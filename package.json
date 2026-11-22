@@ -23,7 +23,8 @@
     "eval": "node eval/run.mts",
     "map-verify": "node scripts/map-verify.mts",
     "plan-verify": "node scripts/plan-verify.mts",
-    "eval-plan": "node eval/plan-run.mts"
+    "eval-plan": "node eval/plan-run.mts",
+    "check:pdf-reader": "install-electron && electron-vite build && electron scripts/check-pdf-reader.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
