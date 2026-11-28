@@ -6,8 +6,9 @@ import { planCopy } from "../shared/plan-copy.ts";
 import { defaultModel } from "../shared/models.ts";
 import { runMapDraft } from "./case-map-draft.ts";
 import { runDefinitionReview } from "./definition-review.ts";
+import { behaviorsApproved, runPlanChange, runPlanDraft, runPlanReview } from "./plan-draft.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { isMapPartId, MAP_ITEM_ID, type MapCollection } from "../shared/case-map.ts";
+import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type MapCollection } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, markPlanCopied, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseLibrary } from "./cases.ts";
@@ -57,6 +58,8 @@ const DecisionsSchema = z
 const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
 const FieldIdsSchema = z.array(z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/)).min(1).max(10);
 const IntroSchema = z.string().min(1).max(5_000);
+const ChangeTargetSchema = z.union([z.strictObject({ part: z.enum(DECIDED_PARTS), itemId: ItemIdSchema }), z.strictObject({ function: z.enum(FUNCTION_NAMES) })]);
+const ChangeRequestSchema = z.string().min(1).max(4_000);
 
 /** An item's fields as she typed them: a JSON object (the failed-saves path keeps it as text). */
 function itemInput(text: unknown): unknown {
@@ -215,6 +218,61 @@ export class CaseMapService {
       outcome: "ready",
       run: (signal) => runDefinitionReview({ cases: this.cases, caseId: caseId as string, rulesDir: ai.rulesDir, providerId, provider, credential, model, signal, log }),
     };
+  }
+
+  /** What every AI run of the plan needs: the provider, its credential and model, her plan instructions, and the case read. */
+  private async planAi(caseId: unknown, providerId: unknown, gate: boolean) {
+    const ai = this.ai;
+    if (!ai) refuse("the AI is not set up.");
+    if (providerId !== "anthropic" && providerId !== "openai") refuse("unknown provider.");
+    const credential = await ai.credential(providerId);
+    if (!credential) return { outcome: "not-connected" as const };
+    const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
+    if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" as const };
+    // The gate (D6): the map's behaviors part approved; the other parts may be drafts, sent marked.
+    if (gate && !behaviorsApproved(read.data)) return { outcome: "map-not-approved" as const };
+    const model = (await ai.chosenModel(providerId)) ?? defaultModel(providerId);
+    const instructions = (await this.instructions?.plan())?.text ?? "";
+    await ai.rememberProvider(providerId).catch(() => undefined);
+    const log = ai.log ?? ((message: string) => console.warn(message));
+    const id: DraftingProvider = providerId;
+    return { outcome: "ready" as const, base: { cases: this.cases, caseId: caseId as string, rulesDir: ai.rulesDir, providerId: id, provider: ai.provider(providerId), credential, model, instructions, log } };
+  }
+
+  /** "Proponer el plan con la IA" (D8): the three requests and the review; "programs" starts at the programs request. */
+  async preparePlanDraft(
+    caseId: unknown,
+    providerId: unknown,
+    from: unknown,
+  ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
+    if (from !== "all" && from !== "programs") refuse("not a part of the proposal.");
+    const ready = await this.planAi(caseId, providerId, true);
+    if (ready.outcome !== "ready") return ready;
+    return { outcome: "ready", run: (signal) => runPlanDraft({ ...ready.base, signal, from }) };
+  }
+
+  /** "Cambio" (D18): one item, or one function's block, in her words. */
+  async preparePlanChange(
+    caseId: unknown,
+    providerId: unknown,
+    target: unknown,
+    request: unknown,
+  ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
+    const parsedTarget = parse(ChangeTargetSchema, target, "not an item or a block of the plan.");
+    const words = parse(ChangeRequestSchema, typeof request === "string" ? request.trim() : request, "the change must be text, and not that long.");
+    const ready = await this.planAi(caseId, providerId, true);
+    if (ready.outcome !== "ready") return ready;
+    return { outcome: "ready", run: (signal) => runPlanChange({ ...ready.base, signal, target: parsedTarget, request: words }) };
+  }
+
+  /** "Revisar el plan otra vez" (D19): the review on its own, one request. */
+  async preparePlanReview(
+    caseId: unknown,
+    providerId: unknown,
+  ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
+    const ready = await this.planAi(caseId, providerId, false);
+    if (ready.outcome !== "ready") return ready;
+    return { outcome: "ready", run: (signal) => runPlanReview({ ...ready.base, signal }) };
   }
 
   /** Runs a change to the map and answers with the whole map as saved. */

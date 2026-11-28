@@ -48,6 +48,11 @@ function applyEvent(run: Run, event: GenerationUpdateEvent): Run {
     case "map-saved":
     case "map-review":
     case "map-review-saved":
+    case "plan-progress":
+    case "plan-preview":
+    case "plan-saved":
+    case "plan-review":
+    case "plan-review-saved":
       return run;
   }
 }

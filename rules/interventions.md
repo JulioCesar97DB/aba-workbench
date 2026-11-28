@@ -1,6 +1,6 @@
 ---
 id: interventions
-version: 2
+version: 3
 updated: 2026-11-28
 sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words) and the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words). No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
@@ -8,7 +8,7 @@ confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 
 # Interventions: what she uses and how she writes them
 
-For the Plan step: Hypothesis Based Interventions (section 14) and the Interventions glossary (section 15). No request loads this file yet; the Plan step will. Replacements, skills and caregiver goals are in the programs rules, which the Plan step will load with this file. The points that bear on a section the app already drafts are also in that section's rules: no telehealth for caregiver training (Family/Caregiver Involvement), no restraint (Crisis Plan), and no extinction or punishment named (Medical Necessity).
+For the Plan step: Hypothesis Based Interventions (section 14) and the Interventions glossary (section 15). The Plan step's requests load this file in their task, with the plan rules and the programs rules, which hold the replacements, skills and caregiver goals. The points that bear on a section the app already drafts are also in that section's rules: no telehealth for caregiver training (Family/Caregiver Involvement), no restraint (Crisis Plan), and no extinction or punishment named (Medical Necessity).
 
 ## What an initial plan never uses
 

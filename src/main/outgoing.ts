@@ -3,7 +3,8 @@ import path from "node:path";
 import type { PromptParts, SourceDocument } from "../lib/providers/types.ts";
 import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type ReviewFormat } from "../lib/definition-review.ts";
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
-import { buildCaseMapPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import type { CaseData } from "./case-file.ts";
 
@@ -209,6 +210,39 @@ export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> &
     prompt,
     rulesVersions,
     sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })),
+    deidentified: false,
+    restore: restoreNothing,
+  };
+}
+
+/**
+ * A plan request (the Plan step, PR 2): built here like every request about a case, so
+ * de-identification, when it plugs in, covers it too. Her sections, the map, the plan, her
+ * plan instructions, her notes and her words for a change are the case's content.
+ */
+export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string }): Promise<PreparedRequest> {
+  const sources = await loadSources(input.sources);
+  const { sources: _outgoing, rulesDir, ...rest } = input;
+  void _outgoing;
+  const { prompt, rulesVersions } = await buildPlanPrompt({ ...rest, sources }, rulesDir);
+  return {
+    [prepared]: true,
+    prompt,
+    rulesVersions,
+    sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })),
+    deidentified: false,
+    restore: restoreNothing,
+  };
+}
+
+/** The review of the plan (D19): the behaviors' definitions and the plan as saved, its own rules, no sources. */
+export async function preparePlanReviewRequest(input: { behaviors: unknown; plan: unknown; format: PlanReviewFormat; rulesDir: string }): Promise<PreparedRequest> {
+  const rules = await loadRulesFile(input.rulesDir, PLAN_REVIEW_RULES_FILE);
+  return {
+    [prepared]: true,
+    prompt: buildPlanReviewPrompt(rules.body, { behaviors: input.behaviors, plan: input.plan }, input.format),
+    rulesVersions: { [rules.id]: rules.version },
+    sourcesUsed: [],
     deidentified: false,
     restore: restoreNothing,
   };

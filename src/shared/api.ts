@@ -252,7 +252,9 @@ export type StartSectionResult =
   | { outcome: "version-not-found" }
   | { outcome: "case-unavailable" }
   /** A generation is already running in this window. */
-  | { outcome: "busy" };
+  | { outcome: "busy" }
+  /** The plan's AI proposal needs the map's behaviors part approved (the Plan step's D6). */
+  | { outcome: "map-not-approved" };
 
 /** The model used on each provider (chosen in Settings, or the default), and the provider she drafted with last. */
 export interface AiPreferences {
@@ -368,7 +370,26 @@ export type GenerationUpdateEvent =
   | { type: "map-review"; phase: "reviewing" | "plain-json" }
   /** The review's record saved (done, or failed: it could not run): the whole map, and how many findings it has. */
   | { type: "map-review-saved"; result: MapSaveResult; status: "done" | "failed"; findings: number }
+  /**
+   * The plan's AI proposal at work (the Plan step, PR 2; D8): which request ("plan-change" for
+   * a "Cambio"), what it is doing, how much has arrived and how many items passed so far.
+   */
+  | { type: "plan-progress"; step: PlanStep; phase: "writing" | "repairing" | "plain-json"; characters: number; arrived?: number; values?: number }
+  /** An item of the answer that arrived and reads (D8: items show as they arrive), shown by its title until its request saves. Nothing is saved by this event. */
+  | { type: "plan-preview"; step: PlanStep; part: PlanPartId; id: string; title: string }
+  /** One request's parts saved: the whole plan as saved, the parts written, and how many problems the checks still found. */
+  | { type: "plan-saved"; step: PlanStep; result: MapSaveResult; written: PlanPartId[]; problems: number; shortfall?: string | null }
+  /** The AI review of the plan at work (D19). */
+  | { type: "plan-review"; phase: "reviewing" | "plain-json" }
+  /** The review's record saved (done, or failed: it could not run), and how many findings it has. */
+  | { type: "plan-review-saved"; result: MapSaveResult; status: "done" | "failed"; findings: number }
   | { type: "finished"; cancelled: boolean };
+
+/** A request of the plan's AI: the three of the proposal, or a "Cambio" (D18). */
+export type PlanStep = "plan-interventions" | "plan-programs" | "plan-glossary" | "plan-change";
+
+/** What a "Cambio" asks to change (D18): one item, or one function's block. */
+export type PlanChangeTarget = { part: DecidedPart; itemId: string } | { function: string };
 
 export interface GenerationUpdate {
   generationId: string;
@@ -680,6 +701,17 @@ export interface AbaApi {
    * Stop is cancelGeneration.
    */
   startMapReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+  /**
+   * "Proponer el plan con la IA" (the Plan step, PR 2; D8): the three requests, then the review.
+   * `from` "programs" runs only the programs request and what follows it ("Proponer los
+   * programas", after it failed). Progress arrives as "plan-progress", each request's saved
+   * parts as "plan-saved", the review as "plan-review-saved"; Stop is cancelGeneration.
+   */
+  startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs"): Promise<StartSectionResult>;
+  /** "Cambio" (D18): one small request for one item, or one for a function's block, in her words; it comes back as a new proposed version. */
+  startPlanChange(caseId: string, generationId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string): Promise<StartSectionResult>;
+  /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */
+  startPlanReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
 }
 
 export const IPC_CHANNELS = {
@@ -747,6 +779,9 @@ export const IPC_CHANNELS = {
   confirmHbiIntro: "plan:confirm-intro",
   startMapDraft: "case-map:draft",
   startMapReview: "case-map:review",
+  startPlanDraft: "plan:draft",
+  startPlanChange: "plan:change",
+  startPlanReview: "plan:review",
   getAiPreferences: "settings:get-ai",
   setModel: "settings:set-model",
 } as const;
