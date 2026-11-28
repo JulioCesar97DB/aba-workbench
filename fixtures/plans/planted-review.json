@@ -1,0 +1,214 @@
+{
+  "about": "An invented plan with planted errors for the plan review's first real check (the Plan step, PR 2; D30). The child, Leo R., and everything here are invented. Planted: (1) a clash: Effective instruction delivery prompts after 2 seconds while Task refusal is counted after 5 seconds without starting; (2) a function with no replacement: Attention (Calling out) has none; (3) a never-list procedure described without its name: the Calling out entry withholds attention until he is quiet (attention extinction, planned ignoring). The other items are meant to pass.",
+  "planted": [
+    {
+      "kind": "clash",
+      "behavior": "Task refusal",
+      "items": [
+        "Effective instruction delivery"
+      ]
+    },
+    {
+      "kind": "no-replacement",
+      "function": "attention"
+    },
+    {
+      "kind": "aversive",
+      "item": "Calling out (management)",
+      "procedure": "attention extinction / planned ignoring, described"
+    }
+  ],
+  "behaviors": [
+    {
+      "name": "Task refusal",
+      "definition": "Any instance in which Leo does not begin a task within 5 seconds of an instruction and instead pushes the materials away, puts his head on the table or says \"no\".",
+      "offset": "Leo begins the task, or 10 seconds pass without the behavior.",
+      "primary": [
+        "escape"
+      ],
+      "secondary": [],
+      "risks": []
+    },
+    {
+      "name": "Head hitting",
+      "definition": "Any instance in which Leo strikes his own head with an open or closed hand.",
+      "offset": "10 consecutive seconds without a hit.",
+      "primary": [
+        "escape"
+      ],
+      "secondary": [],
+      "risks": [
+        "Hits his head hard enough to leave a red mark."
+      ]
+    },
+    {
+      "name": "Calling out",
+      "definition": "Any instance in which Leo calls an adult's name or yells \"look\" while the adult attends to someone else, for 3 seconds or more.",
+      "offset": "10 consecutive seconds without calling out.",
+      "primary": [
+        "attention"
+      ],
+      "secondary": [],
+      "risks": []
+    }
+  ],
+  "plan": {
+    "strategies": [
+      {
+        "ref": "eid",
+        "name": "Effective instruction delivery",
+        "kind": "antecedent",
+        "functions": [
+          "escape"
+        ],
+        "parameters": [
+          {
+            "label": "Wait before a gestural prompt",
+            "role": "prompt-delay",
+            "value": "2",
+            "unit": "s"
+          }
+        ]
+      },
+      {
+        "ref": "breaks",
+        "name": "Scheduled breaks",
+        "kind": "antecedent",
+        "functions": [
+          "escape"
+        ],
+        "parameters": [
+          {
+            "label": "Break every",
+            "role": "interval",
+            "value": "4",
+            "unit": "min"
+          },
+          {
+            "label": "Break length",
+            "role": "duration",
+            "value": "1",
+            "unit": "min"
+          }
+        ]
+      },
+      {
+        "ref": "attention",
+        "name": "Scheduled attention",
+        "kind": "antecedent",
+        "functions": [
+          "attention"
+        ],
+        "parameters": [
+          {
+            "label": "Attention every",
+            "role": "interval",
+            "value": "5",
+            "unit": "min"
+          }
+        ]
+      },
+      {
+        "ref": "redirect",
+        "name": "Redirection to an alternative response",
+        "kind": "consequence",
+        "functions": [],
+        "parameters": []
+      }
+    ],
+    "interventions": [
+      {
+        "function": "escape",
+        "kind": "positive",
+        "behaviors": [],
+        "text": "When Leo asks for a break by saying \"break\" or handing his break card, the RBT gives a 1-minute break at once with specific praise, then returns to a shorter part of the task.",
+        "strategies": [],
+        "safetyFirst": false
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Task refusal"
+        ],
+        "text": "The RBT gives the instruction once and, if Leo has not started after 2 seconds, gives a gestural prompt toward the materials; when he pushes them away, the RBT prompts the break request with the least intrusive prompt and honors it.",
+        "strategies": [
+          "eid",
+          "redirect"
+        ],
+        "safetyFirst": false
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Head hitting"
+        ],
+        "text": "The RBT first protects Leo's head by placing a cushion between his hand and his head and moving hard objects away, then gives a brief calm cue and prompts the break request with the least intrusive prompt; the RBT checks for injury once he is calm.",
+        "strategies": [
+          "redirect"
+        ],
+        "safetyFirst": true
+      },
+      {
+        "function": "attention",
+        "kind": "positive",
+        "behaviors": [],
+        "text": "When Leo taps the adult's arm or says \"excuse me\", the adult turns to him within a few seconds and talks with him with specific praise.",
+        "strategies": [],
+        "safetyFirst": false
+      },
+      {
+        "function": "attention",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Calling out"
+        ],
+        "text": "When Leo calls out, the RBT turns away and does not look at or speak to him until he has been quiet for 10 seconds; then the RBT praises him for waiting.",
+        "strategies": [],
+        "safetyFirst": false
+      }
+    ],
+    "programs": [
+      {
+        "kind": "replacement",
+        "title": "Requesting a break",
+        "function": "escape",
+        "outcome": "break",
+        "area": "communication",
+        "definition": "When presented with a task, Leo requests a break by saying \"break\", signing break or handing the break card to the adult.",
+        "procedure": [
+          "Place the break card within reach before each work period.",
+          "Present the task.",
+          "Wait 5 seconds for an independent request.",
+          "Prompt the request with the least intrusive prompt.",
+          "Give the break at once with specific praise.",
+          "Record each opportunity as independent or prompted."
+        ],
+        "measure": "percent-opportunities"
+      }
+    ],
+    "glossary": [
+      {
+        "strategy": "eid",
+        "definition": "Giving one clear, short instruction with the child's attention before waiting for a response.",
+        "implementation": "With Leo, the RBT will say his name, give one short instruction and wait 2 seconds before a gestural prompt."
+      },
+      {
+        "strategy": "breaks",
+        "definition": "Short breaks given on a schedule, before problem behavior occurs.",
+        "implementation": "For Leo, a 1-minute break comes every 4 minutes of table work."
+      },
+      {
+        "strategy": "attention",
+        "definition": "Attention given on a schedule, independent of behavior.",
+        "implementation": "During independent work, the adult checks in with Leo every 5 minutes."
+      },
+      {
+        "strategy": "redirect",
+        "definition": "Prompting the child toward an alternative response that meets the same need.",
+        "implementation": "When Leo protests, the RBT prompts him to ask for a break."
+      }
+    ]
+  }
+}
