@@ -8,6 +8,7 @@ import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } 
 import { splitParagraphs } from "../shared/section-text.ts";
 import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
+import type { CaseMapBlockInput, MapUsed } from "../lib/case-map-block.ts";
 import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
@@ -45,6 +46,8 @@ export interface OutgoingInput {
   herSections: ContextSection[];
   instructions: string | null;
   notes: string | null;
+  /** The case map's parts, approved or not (caseMapBlockInput in src/main/case-map.ts): the case's content too; none approved when left out. */
+  caseMap?: CaseMapBlockInput;
   rulesDir: string;
 }
 
@@ -61,6 +64,8 @@ export interface PreparedRequest {
   readonly deidentified: boolean;
   /** The request's de-identification: its restore map, and the checks of what comes back. */
   readonly privacy: OutgoingPrivacy;
+  /** A section request: which approved version of each map part it sent (none approved: empty). Other requests send no map. */
+  readonly mapUsed?: MapUsed;
   /** Turns what the provider wrote back into the case's own words (the placeholders restored). */
   restore(text: string): string;
 }
@@ -319,8 +324,8 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const instructions = await privacy.optional(input.instructions, "Her standing instructions");
   const notes = await privacy.optional(input.notes, "Her session notes");
   const request = await sectionRequestSent(privacy, input.request);
-  const { prompt, rulesVersions } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes }, input.rulesDir);
-  return preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null });
+  const { prompt, rulesVersions, mapUsed } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap: input.caseMap }, input.rulesDir);
+  return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
 }
 
 /** Characters that open a placeholder the restore reads: brackets of every kind it accepts, and a backslash before one. */
