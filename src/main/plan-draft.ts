@@ -520,7 +520,7 @@ export function interventionsParts(answer: InterventionsAnswer, checks: PlanChec
   });
   const replacements = answer.replacements
     .filter((replacement) => context.blocks.some((block) => block.function === replacement.function))
-    .map((replacement) => ({ ...blankProgram(), key: replacement.key, kind: "replacement", title: proposedClaim(replacement.title, T.name), function: replacement.function, outcome: replacement.outcome }));
+    .map((replacement) => ({ key: replacement.key, kind: "replacement", title: proposedClaim(replacement.title, T.name), function: replacement.function, outcome: replacement.outcome, ...blankProgram() }));
   return { strategies, interventions: management, programs: replacements };
 }
 

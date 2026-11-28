@@ -1426,8 +1426,9 @@ export function applyPlanAnswer<D extends WithCaseMap>(
     const strategies = part === "glossary" ? currentContent(storedPart(next, "strategies")).items : [];
     for (const raw of answer.items) {
       const { key, strategyKeys, ...rest } = raw as AnswerItem & { strategyKeys?: unknown };
-      const item = { ...(rest as Record<string, unknown>), decision: "proposed", decidedAt: null, by: "ai" } as unknown as StoredItem;
-      delete (item as Record<string, unknown>).editedAt;
+      const item: Record<string, unknown> = { ...(rest as Record<string, unknown>), decision: "proposed", decidedAt: null, by: "ai" };
+      delete item.editedAt;
+      delete item.id;
       if (Array.isArray(strategyKeys)) item.strategyIds = [...new Set(strategyKeys.map((strategyKey) => ids.get("strategies:" + String(strategyKey)) ?? String(strategyKey)))].filter((id) => MAP_ITEM_ID.test(id));
       if (part === "glossary") {
         const strategy = strategies.find((candidate) => candidate.id === item.strategyId);
@@ -1437,7 +1438,7 @@ export function applyPlanAnswer<D extends WithCaseMap>(
       const original = content.items.find((candidate) => candidate.id === key);
       if (original && (isUndecidedAi(original) || overwrite.has(key))) {
         // The item it replaces, in place (a stub filled, a change she asked for).
-        const replaced = { ...item, id: key } as StoredItem;
+        const replaced = { id: key, ...item } as StoredItem;
         if (at >= 0) items[at] = replaced;
         else items.push(replaced);
         ids.set(part + ":" + key, key);
@@ -1455,7 +1456,7 @@ export function applyPlanAnswer<D extends WithCaseMap>(
       }
       const id = newId();
       ids.set(part + ":" + key, id);
-      items.push({ ...item, id } as StoredItem);
+      items.push({ id, ...item } as StoredItem);
     }
     let nextContent: Content = { ...content, items };
     if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {

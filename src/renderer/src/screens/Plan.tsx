@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { FUNCTION_NAMES, type ClientItem, type FunctionName } from "../../../shared/case-map.ts";
-import { FINDING_GROUPS, findingGroup, findingItems, planChecks, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
+import { FINDING_GROUPS, findingItems, groupOf, planChecks, reviewFindings, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
 import { ageInYears, byName, caregiverBaseline, caregiverMastery, masteryPercent, programTarget, skillBaseline } from "../../../shared/plan-compute.ts";
 import { baselineSentence, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
 import {
@@ -36,6 +36,8 @@ import { TwoWays } from "../components/TwoWays.tsx";
 import { useOpenedCase } from "../open-case.tsx";
 import { CopyList, CopyPreview, useCopyFields } from "../plan/copy.tsx";
 import { usePlanData, type PlanData } from "../plan/data.ts";
+import { useOnPlanSaved } from "../plan/ai.ts";
+import { PlanAiButton, PlanAiPanel, PlanChangeButton, PlanReviewLine } from "../plan/PlanAi.tsx";
 import { planInput, type PlanFormContext } from "../plan/forms.tsx";
 import { DecisionChip, findingText, ItemCard, parameterLine, RejectedList } from "../plan/items.tsx";
 import { StepHeader } from "../shell/PageHeader.tsx";
@@ -86,13 +88,19 @@ export function PlanScreen() {
   const navigate = useNavigate();
   const [fresh, setFresh] = useState<string | null>(null);
   const state = data.state;
+  // Each request the AI saves reaches the screen at once (D8).
+  const accept = data.accept;
+  useOnPlanSaved(useCallback((savedCase: string, result: Parameters<typeof accept>[0]) => {
+    if (savedCase === caseId) accept(result);
+  }, [caseId, accept]));
 
   const derived = useMemo(() => {
     if (state.status !== "ready") return null;
     const mapInput = planMapInputOf(state.map);
     const blocks = functionBlocks(mapInput);
     const hbiIntro = state.instructions.hbiIntro?.text ?? null;
-    const findings = planChecks({ plan: state.plan, map: mapInput, hbiIntro });
+    // The code's checks, then the AI review's (PR 2, D19), side by side.
+    const findings = [...planChecks({ plan: state.plan, map: mapInput, hbiIntro }), ...reviewFindings({ plan: state.plan, map: mapInput })];
     const groups = planCopy({ plan: state.plan, map: mapInput, hbiIntro });
     const client = state.map.parts.client.items[0] as unknown as ClientItem | undefined;
     const hasPlan = DECIDED_PARTS.some((part) => state.plan.parts[part].items.length > 0);
@@ -191,11 +199,7 @@ export function PlanScreen() {
     </>
   );
 
-  const aiSoon = (
-    <span data-testid="plan-ai-soon" className="inline-flex items-center rounded-sm border border-dashed border-accent px-2 py-0.5 text-sm font-medium text-fg-on-accent-subtle">
-      {t("planStep.aiNext")}
-    </span>
-  );
+  const aiSoon = <PlanAiButton caseId={caseId} hasPlan={false} behaviorsApproved={behaviorsApproved} align="start" />;
 
   return (
     <WorkArea header={header} rail={rail} railLabel={t("planStep.railLabel")} railCount={view === "checks" || view === "copy" ? null : viewFindings.length}>
@@ -205,6 +209,7 @@ export function PlanScreen() {
             {t("caseMap.actionFailed")}
           </p>
         ) : null}
+        <PlanAiPanel caseId={caseId} />
         {view === "start" ? (
           <StartView
             t={t}
@@ -217,7 +222,7 @@ export function PlanScreen() {
           />
         ) : (
           <>
-            <TwoWays layout="bar" active="hand" hand={{ body: t(`planStep.hand.${view.startsWith("fn:") ? "function" : (view as "programs")}`) }} ai={{ body: t("planStep.aiBar") }} />
+            <TwoWays layout="bar" active="hand" hand={{ body: t(`planStep.hand.${view.startsWith("fn:") ? "function" : (view as "programs")}`) }} ai={{ body: t("planStep.aiBar"), actions: <PlanAiButton caseId={caseId} hasPlan behaviorsApproved={behaviorsApproved} /> }} />
             <ViewTabs t={t} plan={plan} blocks={blocks} view={view} findings={findings.length} copied={copiedCount} fields={fieldCount} onGo={(next) => go(next)} />
             {!behaviorsApproved && view.startsWith("fn:") ? <p className="text-sm text-warning">{t("planStep.behaviorsNotApproved")}</p> : null}
             {view.startsWith("fn:") ? (
@@ -240,6 +245,7 @@ export function PlanScreen() {
             ) : null}
             {view === "glossary" ? <GlossaryView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} /> : null}
             {view === "goals" ? <GoalsView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} /> : null}
+            {view === "checks" ? <PlanReviewLine caseId={caseId} plan={plan} /> : null}
             {view === "checks" ? <ChecksView t={t} findings={findings} onSee={(finding) => go(finding.view, findingItems(finding)[0]?.id ?? null)} /> : null}
             {view === "copy" ? <CopyView caseId={caseId} plan={plan} groups={groups} data={data} undecided={undecidedCount(plan)} onReport={() => navigate(casePath(caseId, "report"))} /> : null}
           </>
@@ -426,6 +432,11 @@ function FunctionView({ fn, block, onOpenProgram, ...props }: ViewProps & { fn: 
         )}{" "}
         <span className="text-fg-muted">{t("planStep.fromYourMap")}</span>
       </p>
+      {block ? (
+        <div>
+          <PlanChangeButton caseId={caseId} target={{ function: fn }} name={FUNCTION_TITLES[fn]} block />
+        </div>
+      ) : null}
       <div className="grid items-start gap-4 @4xl:grid-cols-3">
         <Column title={t("planStep.columns.preventive")}>
           {content.preventive.map((item) => card({ part: "strategies", item }, <Params parameters={item.parameters} />, strategyName(item)))}
@@ -768,7 +779,7 @@ function ChecksView({ t, findings, onSee }: { t: TFunction; findings: readonly P
       <p className="max-w-reading text-md">{t("planStep.checks.intro")}</p>
       {findings.length === 0 ? <p className="text-md text-success">{t("planStep.checks.none")}</p> : null}
       {FINDING_GROUPS.map((group) => {
-        const list = findings.filter((finding) => findingGroup(finding.kind) === group);
+        const list = findings.filter((finding) => groupOf(finding) === group);
         if (list.length === 0) return null;
         return (
           <section key={group} data-testid={`plan-checks-${group}`} className="flex flex-col gap-2">
@@ -784,9 +795,10 @@ function ChecksView({ t, findings, onSee }: { t: TFunction; findings: readonly P
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
                         {text.title}
-                        <StatusBadge>{t("planStep.checks.byApp")}</StatusBadge>
+                        <StatusBadge tone={finding.kind === "ai-review" ? "accent" : "neutral"}>{finding.kind === "ai-review" ? t("planStep.checks.aiHeading") : t("planStep.checks.byApp")}</StatusBadge>
+                        {finding.kind === "ai-review" && finding.stale ? <span className="text-xs font-normal text-fg-muted">{t("planStep.ai.stale")}</span> : null}
                       </p>
-                      <p className="text-sm">{text.body}</p>
+                      <p className="text-sm" lang={finding.kind === "ai-review" ? "en" : undefined}>{text.body}</p>
                       <p className="text-xs text-fg-muted">{finding.view.startsWith("fn:") ? FUNCTION_TITLES[finding.view.slice(3) as FunctionName] : t(`planStep.view.${finding.view as "programs"}`)}</p>
                     </div>
                     <Button size="sm" onClick={() => onSee(finding)}>

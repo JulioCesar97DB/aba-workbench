@@ -128,7 +128,10 @@ export async function byHandFlow(page: Page, deps: PlanFlowDeps): Promise<void> 
   await deps.goTo(PLAN);
   await expect(heading(page)).toHaveText("Plan");
   await expect(page.getByRole("heading", { name: "Write it yourself, function by function" })).toBeVisible();
-  await expect(page.getByTestId("plan-ai-soon").first()).toHaveText("In the next version");
+  // The AI's way (PR 2), Beta; with no AI connected it waits and says how to connect one.
+  await expect(page.getByTestId("plan-ai-propose")).toHaveText("Propose the plan with the AI");
+  await expect(page.getByTestId("plan-ai-propose")).toBeDisabled();
+  await expect(page.getByText("Connect ChatGPT or Claude so the AI can propose the plan.")).toBeVisible();
   // No hours yet: the app counts 30 and says so; her hours give the count by her rule.
   await expect(page.getByTestId("plan-target")).toContainText("~30");
   await page.getByLabel("Weekly hours of direct therapy (97153)").fill("20");

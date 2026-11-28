@@ -11,6 +11,7 @@ import { Icon } from "../components/Icon.tsx";
 import { StatusBadge, type StatusTone } from "../components/StatusBadge.tsx";
 import type { PlanData } from "./data.ts";
 import { PlanItemForm, type PlanFormContext } from "./forms.tsx";
+import { PlanChangeButton } from "./PlanAi.tsx";
 
 /*
  * A plan item on screen (the Plan step's D2 to D4): its state in words ("Propuesta",
@@ -53,6 +54,11 @@ export function findingText(t: TFunction, finding: PlanFinding): { title: string
   const fn = finding.function ? FUNCTION_TITLES[finding.function] : "";
   const key = `planStep.finding.${finding.kind.replace(/-([a-z])/gu, (_m, c: string) => c.toUpperCase())}`;
   const values: Record<string, unknown> = { function: fn };
+  if (finding.kind === "ai-review") {
+    // The AI's reason stays in English (as T3's); the title is the app's, in her language.
+    const sub = finding.review === "not-equivalent" ? "notEquivalent" : finding.review === "safety-missing" ? "safetyMissing" : finding.review;
+    return { title: t(`planStep.finding.aiReview.${sub}.title`, { behavior: finding.behaviorName ?? "", function: fn, procedure: finding.procedure ?? "" }), body: finding.why };
+  }
   switch (finding.kind) {
     case "prompt-before-latency":
       Object.assign(values, { behavior: finding.behaviorName, item: finding.itemName, label: finding.label || finding.itemName, seconds: finding.seconds, latency: finding.latency });
@@ -109,7 +115,8 @@ export function FindingLines({ findings }: { findings: readonly PlanFinding[] })
         <li key={index} className="flex items-start gap-1.5 rounded-sm bg-warning-subtle px-2 py-1 text-sm text-warning">
           <span aria-hidden="true">⚠</span>
           <span>
-            {t("planStep.qaPrefix")} {lineOf(t, finding)}
+            {finding.kind === "ai-review" ? t("planStep.ai.qaPrefix") : t("planStep.qaPrefix")} <span lang={finding.kind === "ai-review" ? "en" : undefined}>{lineOf(t, finding)}</span>
+            {finding.kind === "ai-review" && finding.stale ? <span className="ml-1 text-fg-muted">{t("planStep.ai.stale")}</span> : null}
           </span>
         </li>
       ))}
@@ -217,6 +224,7 @@ export function ItemCard<P extends DecidedPart>({
               {t("planStep.reject")}
             </Button>
             {extraActions}
+            <PlanChangeButton caseId={caseId} target={{ part, itemId: item.id }} name={title} />
           </>
         )}
       </div>

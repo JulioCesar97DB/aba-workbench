@@ -603,3 +603,33 @@ test("the stored case keeps every request's record: kind, format, repair and the
     ["plan-review", "json-schema", false, null],
   ]);
 });
+
+
+/* The screen's run state (src/renderer/src/plan/ai-state.ts) */
+
+test("the screen's run: steps, items shown as they arrive and dropped when their request saves, the review, and how it ended", async () => {
+  const { freshPlanRun, reducePlanRun, programsMissing } = await import("../src/renderer/src/plan/ai-state.ts");
+  let run = freshPlanRun("r", "c", "openai", "draft", null, 0);
+  const step = (event: GenerationUpdateEvent) => (run = reducePlanRun(run, event, 10).next);
+  step({ type: "plan-progress", step: "plan-interventions", phase: "writing", characters: 10, arrived: 0 });
+  step({ type: "plan-preview", step: "plan-interventions", part: "strategies", id: "p1", title: "First/Then" });
+  assert.equal(run.previews.length, 1);
+  step({ type: "plan-saved", step: "plan-interventions", result: { outcome: "not-saved" }, written: ["strategies"], problems: 2 });
+  assert.deepEqual(run.previews, []);
+  assert.equal(run.problems, 2);
+  step({ type: "plan-progress", step: "plan-programs", phase: "writing", characters: 0, arrived: 0 });
+  assert.equal(run.stepStartedAt, 10);
+  step({ type: "error", code: "connection_failed", message: "dropped", status: null });
+  step({ type: "finished", cancelled: false });
+  assert.deepEqual(run.outcome, { kind: "partial", code: "connection_failed", message: "dropped" });
+  assert.equal(programsMissing(run), true, "the blocks saved, the programs not: Proponer los programas");
+  run = freshPlanRun("r2", "c", "openai", "review", null, 0);
+  assert.equal(run.reviewing, true);
+  step({ type: "plan-review-saved", result: { outcome: "not-saved" }, status: "done", findings: 3 });
+  step({ type: "finished", cancelled: false });
+  assert.equal(run.findings, 3);
+  assert.deepEqual(run.outcome, { kind: "saved" });
+  run = freshPlanRun("r3", "c", "openai", "change", "hbi-1", 0);
+  step({ type: "finished", cancelled: true });
+  assert.deepEqual(run.outcome, { kind: "stopped" });
+});
