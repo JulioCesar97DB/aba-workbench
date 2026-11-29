@@ -25,6 +25,7 @@
  *   pnpm eval-plan --from-run <run folder> resume: keep every finished proposal and judge answer of that run, do what is missing
  *   pnpm eval-plan --baseline <name>       compare with eval/baselines/plan/<name>/ (default: the newest of the same kind)
  *   pnpm eval-plan --accept <name>         also save this run as eval/baselines/plan/<name>/ (refused if dirty, partial or incomplete)
+ *   pnpm eval-plan --max-requests <n>      stop, saved, before this run could make more than n requests (repairs and retries included)
  *   pnpm eval-plan --label <text>, --no-build
  */
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
@@ -77,8 +78,14 @@ const { values: args } = parseArgs({
     accept: { type: "string" },
     label: { type: "string" },
     "no-build": { type: "boolean", default: false },
+    "max-requests": { type: "string" },
   },
 });
+/** A hard cap on this run's requests, repairs and retries included: the run stops, saved, before it could go over (resume with --from-run). */
+const maxRequests = args["max-requests"] === undefined ? Infinity : Number(args["max-requests"]);
+/** What one proposal can cost at most: 4 requests and a repair on each of the first three. */
+const PROPOSAL_MAX = 7;
+const budgetLeft = () => maxRequests - requests.total;
 
 const rehearse = args.rehearse === true;
 const prior: PlanRunResult | null = args["from-run"] ? (JSON.parse(readFileSync(path.join(path.resolve(args["from-run"]), "results.json"), "utf8")) as PlanRunResult) : null;
@@ -343,6 +350,7 @@ async function judgePart(page: Page, caseId: string, key: PlanKey, part: PlanJud
   const record: PlanJudgeRecord = { part, format: input.format, repaired: false, answer: null, error: null, requests: 0, seconds: 0, usage: null, fingerprint: judgeFingerprint(input, model) };
   const itemIds = input.items.map((item) => item.id);
   const send = async (request: PlanJudgeInput, retried = false): Promise<{ text: string; error: { code: string; message: string } | null }> => {
+    if (budgetLeft() < 1) fail("stopped: --max-requests " + maxRequests + " reached. The run is saved; resume with --from-run.");
     record.requests++;
     requests.total++;
     if (request.repair) requests.judgeRepairs++;
@@ -506,6 +514,7 @@ async function main(label: string, runDir: string, profile: string, home: string
           if (existsSync(saved)) cpSync(saved, path.join(runDir, "cases", loaded.key.caseId, "run-" + r), { recursive: true });
           console.log("  run " + r + ": proposal kept from " + prior!.label);
         } else {
+          if (budgetLeft() < PROPOSAL_MAX) fail("stopped before run " + r + " of " + loaded.key.caseId + ": a proposal could take " + PROPOSAL_MAX + " requests and " + budgetLeft() + " are left under --max-requests " + maxRequests + ". The run is saved; resume with --from-run.");
           console.log("  run " + r + ": making the case and its approved map ...");
           const made = await makeCase(app.page, app.app, loaded, loaded.key.child.fullName + " (plan evaluation " + label.slice(5, 24) + ", run " + r + ")");
           caseId = made.caseId;
@@ -514,7 +523,7 @@ async function main(label: string, runDir: string, profile: string, home: string
           let error = outcome.events.find((event) => event.type === "error") as { code: string; message: string } | undefined;
           if (error && STOPPING.test(error.code)) fail("stopped: " + error.message);
           // A failure on the provider's side once the blocks are saved: "Proponer los programas", once, after a pause.
-          if (error && TRANSIENT.test(error.code + " " + error.message)) {
+          if (error && TRANSIENT.test(error.code + " " + error.message) && budgetLeft() >= PROPOSAL_MAX + 4) {
             const saved = outcome.events.some((event) => event.type === "plan-saved" && (event as { step?: string }).step === "plan-interventions");
             process.stdout.write("(" + error.code + "; once more in " + RETRY_PAUSE_MS / 1000 + " s) ");
             await pause(RETRY_PAUSE_MS);

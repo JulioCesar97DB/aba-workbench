@@ -205,6 +205,7 @@ The app is started hidden and checked as for `pnpm eval`.
 | `pnpm eval-plan --from-run <run folder>` | Resume, as above |
 | `pnpm eval-plan --baseline <name>` | Compare with `eval/baselines/plan/<name>/` (default: the newest of the same kind) |
 | `pnpm eval-plan --accept <name>` | Also save the run as `eval/baselines/plan/<name>/`. Refused for an invalid run, a rehearsal, a dirty checkout (`rules/`, `src/`, `eval/`, `fixtures/`), a run with a failed proposal, a judge error, an unscored item, or a map fixture that does not match its key |
+| `pnpm eval-plan --max-requests <n>` | Stops, with the run saved, before this process could make more than n requests (repairs and retries included); resume with `--from-run` and the requests left |
 | `pnpm eval-plan --label <text>`, `--no-build` | Names the run folder; uses the app as built |
 
 **Requests per comparison** (3 runs per case):
