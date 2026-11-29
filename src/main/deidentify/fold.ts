@@ -61,6 +61,8 @@ const HOMOGLYPHS: Record<string, string> = {
   "\u{A731}": "s", "\u{1D1B}": "t", "\u{1D1C}": "u", "\u{1D20}": "v", "\u{1D21}": "w", "\u{028F}": "y", "\u{1D22}": "z",
 };
 
+/** Letterlike symbols (U+2100 to U+214F) and the squared "c/o", whose NFKC forms are letters. */
+const LETTERLIKE = /[\u{2100}-\u{214F}\u{33C7}\u{33C2}\u{33D8}\u{33DA}]/u;
 /** Every line break folds to one "\n" (CRLF as one). */
 const LINE_BREAK = /[\n\r\v\f\u{85}\u{2028}\u{2029}]/u;
 /** An inline HTML tag: folds to nothing inside a word; one that breaks a line or a block folds to a line break. */
@@ -108,6 +110,9 @@ function foldUncached(ch: string): string {
   if (DASHES.test(ch)) return "-";
   if (SPACES.test(ch)) return " ";
   if (INVISIBLE.test(ch)) return "";
+  // A letterlike symbol whose compatibility form is letters ("™", "℠", "℡", "№", "㏇") is no part of a word: a separator
+  // ("Thiago™", "Nadège№1"; review round 12, M8). "ª" and "º" stay, for "1º" and "2ª".
+  if (LETTERLIKE.test(ch)) return " ";
   const compatible = ch.normalize("NFKC");
   let out = "";
   for (const c of compatible) {
@@ -173,6 +178,10 @@ export function fold(original: string): Folded {
       length = 1;
       folded = "\n";
       quoted = false;
+    } else if ((c === "ª" || c === "º") && /\p{L}/u.test(original[i - 1] ?? "")) {
+      // After a letter, "ª" and "º" are no ordinal: a separator ("Ximenaª"); after a digit they stay ("1º", "2ª").
+      length = 1;
+      folded = " ";
     } else if (tag) {
       length = tag[0].length;
       folded = INLINE_TAGS.has(tag[1].toLowerCase()) ? "" : "\n";

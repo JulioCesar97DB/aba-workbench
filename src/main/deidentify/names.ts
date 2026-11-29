@@ -27,6 +27,8 @@ export interface Person {
   priority: number;
   sheet: SheetPerson;
   roles: Map<string, Set<Role>>;
+  /** The forms made from the sheet's (diminutives): read whole only. */
+  derived: Set<string>;
   givenInitials: Set<string>;
   surnameInitials: Set<string>;
   /** "m.f." style initials, folded with no spaces. */
@@ -93,7 +95,15 @@ export function peopleOf(sheet: ClientSheet): Person[] {
         }
       }
       // Spanish diminutives of each given name and nickname: "Mateíto", "Teíto", "Carmencita", "Valerita".
-      for (const word of given) for (const d of diminutives(word)) if (!roles.has(d) && !isCommonWordName(d)) addRole(roles, d, "given");
+      const derived = new Set<string>();
+      const addDerived = (d: string) => {
+        if (roles.has(d) || isCommonWordName(d)) return;
+        addRole(roles, d, "given");
+        derived.add(d);
+      };
+      for (const word of given) for (const d of diminutives(word)) addDerived(d);
+      // And of each usual short form of a given name: "Rafa" gives "Rafinha", "Rafita" (review round 12, M3).
+      for (const word of given) for (const short of HYPOCORISTICS[word] ?? []) if (short.length >= 3) for (const d of diminutives(short)) addDerived(d);
       for (const word of surnames) addRole(roles, word, PARTICLES.has(word) ? "particle" : "surname");
       // A name word with an apostrophe, as forms and EMR exports write it without one: "O'Neill" as "ONEILL", "Oneill"; "D'Angelo" as "DANGELO".
       // (Spaced or hyphenated, "O Neill", "D-Angelo", it is found as a broken name word.)
@@ -121,6 +131,7 @@ export function peopleOf(sheet: ClientSheet): Person[] {
         initials: firstGiven && firstSurname ? `${firstGiven[0]}.${firstSurname[0]}.` : undefined,
         surnameSequence: ` ${surnames.join(" ")} `,
         surnames: surnames.filter((w) => !PARTICLES.has(w)),
+        derived,
         longWords: [...roles.entries()].flatMap(([word, set]) =>
           word.length >= 3 && !set.has("particle") ? [{ word, role: set.has("given") ? ("given" as const) : ("surname" as const) }] : [],
         ),
@@ -181,6 +192,14 @@ function diminutives(word: string): string[] {
   // more letters ("Woodlycito", "Wiwicita"; review round 11, M7).
   if (/[yi]$/u.test(word) && word.length >= 4) for (const suffix of ["ito", "ita", "in", "ina", "illo", "illa"]) out.add(`${word.slice(0, -1)}${suffix}`);
   if (word.length >= 4) for (const suffix of ["cito", "cita"]) out.add(`${word}${suffix}`);
+  // Portuguese diminutives and augmentatives (review round 12, M3): -inho/-inha on the stem as Portuguese spells it ("Thiaguinho",
+  // "Ofelinha"), -zinho/-zinha on the whole name ("Thiagozinho", "Nadègezinha", "Titizinho"), and -ote/-ota ("Thiagote", "Ximenota").
+  for (const base of new Set([stem, spelled])) for (const suffix of ["inho", "inha"]) out.add(base.endsWith("i") ? `${base}${suffix.slice(1)}` : `${base}${suffix}`);
+  if (word.length >= 4) for (const suffix of ["zinho", "zinha"]) out.add(`${word}${suffix}`);
+  if (/[aeo]$/u.test(word)) for (const suffix of ["ote", "ota"]) out.add(`${stem}${suffix}`);
+  // A name ending in "-on" or "-son": "Mackensito", "Mackencito".
+  if (/on$/u.test(word) && word.length >= 6) for (const suffix of ["ito", "ita"]) out.add(`${word.slice(0, -2)}${suffix}`);
+  if (/son$/u.test(word) && word.length >= 6) for (const suffix of ["cito", "cita"]) out.add(`${word.slice(0, -3)}${suffix}`);
   if (/z$/u.test(word)) for (const suffix of ["ecito", "ecita", "ito", "ita"]) out.add(`${word.slice(0, -1)}c${suffix}`);
   return [...out].filter((d) => d.length >= 5 && d !== word);
 }
@@ -202,10 +221,18 @@ function wordsOf(folded: string, known: ReadonlySet<string> = new Set()): Word[]
     // Only when the rest is a sheet name word and the whole word is not one ("D'Angelo's" stays whole).
     const elided = ELISION.exec(m[0]);
     const bare = (w: string) => w.replace(/'s$/u, "");
+    let start = m.index;
+    let text = m[0];
     if (elided && m[0].length > elided[0].length && !known.has(m[0]) && !known.has(bare(m[0]))) {
       const rest = m[0].slice(elided[0].length);
-      if (known.has(rest) || known.has(bare(rest))) return { start: m.index + elided[0].length, end: m.index + m[0].length, text: rest };
+      const core = rest.replace(/'\p{L}{1,3}$/u, "");
+      if (known.has(rest) || known.has(bare(rest)) || known.has(core)) [start, text] = [m.index + elided[0].length, rest];
     }
+    // And a clitic after it: English "Thiago'll", "Nadège'd", Kreyòl "Titi'a", "Thiago'l", "Nadège'm" (review round 12, M2).
+    // The possessive "'s" stays with the name, as before; a sheet name with its own apostrophe keeps priority.
+    const clitic = /^(.+?)'(\p{L}{1,3})$/u.exec(text);
+    if (clitic && clitic[2] !== "s" && !known.has(text) && known.has(clitic[1])) return { start, end: start + clitic[1].length, text: clitic[1] };
+    if (start !== m.index) return { start, end: m.index + m[0].length, text };
     return { start: m.index, end: m.index + m[0].length, text: m[0] };
   });
 }
@@ -294,6 +321,42 @@ function initialsFit(person: Person, letters: string[]): boolean {
   };
   for (let k = 1; k < letters.length; k++) if (inOrder(letters.slice(0, k), given) && inOrder(letters.slice(k), surnames)) return true;
   return false;
+}
+
+/**
+ * A name as it sounds, for spellings by sound (review round 12, M9): Haitian Creole writes French and Spanish names as they are
+ * said ("Nadèj" for Nadège, "Makenson" for Mackenson, "Kinyonès" for Quiñones, "Tiyago" for Thiago, "Tousen" for Toussaint).
+ * Folded; th, ph, ck, qu, x and soft c and g written as said; ai and ei as e, eau and au as o; h, a doubled letter, an r before a
+ * consonant and a silent ending (final e, t or d after n) dropped.
+ */
+export function soundKey(word: string): string {
+  let w = word.replace(/[^\p{L}]/gu, "");
+  w = w
+    .replace(/eau|au/gu, "o")
+    .replace(/ph/gu, "f")
+    .replace(/th/gu, "t")
+    .replace(/ck/gu, "k")
+    .replace(/qu/gu, "k")
+    .replace(/gu(?=[eiy])/gu, "g")
+    .replace(/c(?=[eiy])/gu, "s")
+    .replace(/c/gu, "k")
+    .replace(/x/gu, "ks")
+    .replace(/g(?=[eiy])/gu, "j")
+    .replace(/z/gu, "s")
+    .replace(/ny/gu, "n")
+    .replace(/ai|ei/gu, "e")
+    .replace(/y/gu, "i")
+    .replace(/h/gu, "")
+    .replace(/r(?=[^aeiou])/gu, "")
+    .replace(/(\p{L})\1+/gu, "$1")
+    .replace(/(?<=n)[td]$/u, "")
+    .replace(/e$/u, "");
+  return w;
+}
+
+/** The sound key with every run of vowels as one "a": the same consonants, vowels written any way ("Bobren" for Beaubrun). */
+export function soundSkeleton(word: string): string {
+  return soundKey(word).replace(/[aeiou]+/gu, "a");
 }
 
 function bestRole(roles: Set<Role> | undefined): Role | null {
@@ -512,7 +575,8 @@ export function findBrokenNames(folded: Folded, original: string, people: Person
   const gap = "(?:[ \\t]*-[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]{1,6}|[ \\t]*\\|[ \\t]*|[ \\t]*\\r?\\n[ \\t]*)?";
   const seen = new Set<string>();
   for (const person of people) {
-    for (const { word, role } of person.longWords.filter((w) => w.word.length >= 4)) {
+    // Diminutives are read whole, never broken inside: reading each one broken would cost a regex per form (review round 12).
+    for (const { word, role } of person.longWords.filter((w) => w.word.length >= 4 && !person.derived.has(w.word))) {
       if (seen.has(`${person.priority}:${word}`)) continue;
       seen.add(`${person.priority}:${word}`);
       // A plural or possessive s may follow ("Mu-estras", "Ficti-cio's").

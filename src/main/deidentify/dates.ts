@@ -55,9 +55,15 @@ const MONTHS: Record<string, number> = {
   janeiro: 1, fevereiro: 2, marco: 3, maio: 5, junho: 6, julho: 7, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
 };
 /** Month names that are also everyday words ("me", "out", "mai", "mars", "Marco", "Avril"): a month only with a day and a year, or after a birth word. */
-const AMBIGUOUS_MONTHS = new Set(["me", "out", "mas", "jen", "mai", "mars", "marco", "avril"]);
+const AMBIGUOUS_MONTHS = new Set(["me", "out", "mas", "jen", "mai", "mars", "marco", "avril", "set"]);
+/** Month words that are everyday words in lowercase ("Scores of 8 may indicate", "two weeks ago 8", "jun 8 items"): written so, ambiguous (review round 12, S2). */
+const LOWERCASE_AMBIGUOUS_MONTHS = new Set(["may", "ago", "sep", "march", "jun", "jan", "ene", "abr", "mar"]);
+/** Month words read only after a birth word: the Portuguese "set" is the English "set" ("target set 8", "Set 8, 2020 edition"). */
+const BIRTH_ONLY_MONTHS = new Set(["set"]);
+/** A count noun right after a day-sized number: "Jan 8 trials", "jun 8 items" are counts, not dates. */
+const COUNT_NOUN = /^(?:trials?|items?|times?|steps?|cards?|goals?|tantrums?|targets?|sessions?|minutes?|mins?|points?|responses?|probes?|ensayos?|veces|pasos|metas|sesiones|minutos|fwa)$/u;
 /** Birth words in French, Haitian Creole and Portuguese, folded, besides the English and Spanish ones. */
-const BIRTH_WORDS = new Set(["dob", "born", "birth", "birthdate", "birthday", "nacimiento", "nacio", "nacido", "nacida", "ne", "nee", "naissance", "anniversaire", "fet", "nesans", "anivese", "nascido", "nascida", "nascimento", "aniversario", "cumpleanos"]);
+const BIRTH_WORDS = new Set(["turns", "turn", "turned", "cumple", "bday", "dob", "born", "birth", "birthdate", "birthday", "nacimiento", "nacio", "nacido", "nacida", "ne", "nee", "naissance", "anniversaire", "fet", "nesans", "anivese", "nascido", "nascida", "nascimento", "aniversario", "cumpleanos"]);
 const ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12 };
 /** Words that announce a date: three numbers apart only by spaces after one of these are read as a date. */
 const DATE_LABELS = new Set(["dob", "date", "born", "birth", "birthdate", "birthday", "fecha", "nacimiento", "nacio", "fdn", "evaluated", "diagnosed", "seen", "on", "el", "le", "dat", "data", "naissance", "nesans", "nascimento", "fet", "ne", "nee"]);
@@ -233,7 +239,7 @@ const YEAR_WORDS = new Map<string, number>();
   }
 }
 
-export function findDates(folded: Folded, today: Date): DateMatch[] {
+export function findDates(folded: Folded, today: Date, original?: string): DateMatch[] {
   const thisYear = today.getUTCFullYear();
   const t = tokenize(folded.text);
   const n = t.length;
@@ -252,7 +258,7 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
       if (is(i + 1, "word") && (t[i + 1].text === "month" || t[i + 1].text === "mes")) return { month: ORDINAL_MONTHS[t[i].text], last: i + 1 };
     }
     if (!is(i, "word") || !(t[i].text in MONTHS)) return null;
-    if (AMBIGUOUS_MONTHS.has(t[i].text) && !ambiguousOk(i)) return null;
+    if ((AMBIGUOUS_MONTHS.has(t[i].text) || (LOWERCASE_AMBIGUOUS_MONTHS.has(t[i].text) && lowercaseAt(i))) && !ambiguousOk(i)) return null;
     const abbreviation = t[i].text.length <= 4 && !["june", "july", "mayo"].includes(t[i].text);
     const last = abbreviation && is(i + 1, "sep", ".") && !t[i + 1].gap ? i + 1 : i;
     return { month: MONTHS[t[i].text], last };
@@ -321,13 +327,26 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
   const freeAfter = (i: number) => !(is(i + 1, "sep") && !t[i + 1].gap && (is(i + 2, "num") || is(i + 2, "apos")) && !t[i + 2].gap);
 
   /** An everyday word read as a month ("me", "out", "mai"): with a day before or after it and a year, or a birth word before it. */
-  const ambiguousOk = (i: number): boolean => {
-    for (let k = i - 1; k >= Math.max(0, i - 6); k--) if (t[k].kind === "word" && BIRTH_WORDS.has(t[k].text)) return true;
-    const dayBefore = is(i - 1, "num") || (is(i - 2, "num") && t[i - 1].kind === "word" && ["de", "of"].includes(t[i - 1].text));
-    const dayAfter = is(i + 1, "num") && t[i + 1].text.length <= 2;
-    const yearNear = [i + 1, i + 2, i + 3, i + 4].some((k) => is(k, "num") && t[k].text.length === 4);
-    return (dayBefore || dayAfter) && yearNear;
+  // The year right after the month or the day: past a comma and the little words "de", "del", "an", "of", "em", "do" only
+  // ("A los 8 me dijo en 2019" has no year right after "me": not a date; review round 12, S1).
+  const yearRightAfter = (k: number): boolean => {
+    let j = k;
+    while (j < n && ((t[j].kind === "sep" && [",", ".", "-", "/"].includes(t[j].text.trim())) || (t[j].kind === "word" && ["de", "del", "an", "of", "em", "do"].includes(t[j].text)))) j++;
+    return is(j, "num") && t[j].text.length === 4;
   };
+  const ambiguousOk = (i: number): boolean => {
+    for (let k = i - 1; k >= Math.max(0, i - 8); k--) if (t[k].kind === "word" && BIRTH_WORDS.has(t[k].text)) return true;
+    if (BIRTH_ONLY_MONTHS.has(t[i].text)) return false;
+    const dayBefore =
+      (is(i - 1, "num") && t[i - 1].text.length <= 2) ||
+      (is(i - 2, "num") && t[i - 2].text.length <= 2 && ((t[i - 1].kind === "word" && ["de", "of"].includes(t[i - 1].text)) || (t[i - 1].kind === "sep" && ["-", "/", "."].includes(t[i - 1].text.trim())))) ||
+      (is(i - 1, "word") && ORDINAL_SUFFIXES.has(t[i - 1].text) && is(i - 2, "num")) ||
+      (is(i - 3, "num") && t[i - 2].kind === "word" && ORDINAL_SUFFIXES.has(t[i - 2].text) && t[i - 1].kind === "word" && ["de", "of"].includes(t[i - 1].text));
+    const dayAfter = is(i + 1, "num") && t[i + 1].text.length <= 2;
+    return (dayBefore && yearRightAfter(i + 1)) || (dayAfter && yearRightAfter(i + 2));
+  };
+  /** A month word that is also an everyday word when written in lowercase ("may", "ago", "set", "jun"): ambiguous then. */
+  const lowercaseAt = (i: number): boolean => original !== undefined && !/\p{Lu}/u.test(original[folded.from[t[i].start]] ?? "");
   /** A date label among the three tokens before token i ("DOB:", "Date of birth |"). */
   const labelledAt = (i: number) => {
     for (let k = i - 1; k >= Math.max(0, i - 4); k--) if (t[k].kind === "word" && DATE_LABELS.has(t[k].text)) return true;
@@ -352,6 +371,11 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
         const year = yearAt(c, false);
         if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[t[b].text], day: +tok.text }], "full", { loose: true, labelled: true });
       }
+    }
+    // A Roman month first, after a date label: "DOB: V-8-2020", "V/8/2020", "V.8.2020" (review round 12, M7).
+    if (tok.kind === "word" && tok.text in ROMAN && is(i + 2, "num") && t[i + 2].text.length <= 2 && ["-", "/", "."].includes(sepChar(i + 1)) && sepChar(i + 3) === sepChar(i + 1) && labelledAt(i)) {
+      const year = yearAt(i + 4, true);
+      if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[tok.text], day: +t[i + 2].text }], "full", { labelled: true });
     }
     // A day in words first: "catorce/03/2020".
     if (tok.kind === "word" && DAY_WORDS.has(tok.text) && (sepChar(i + 1) === "/" || sepChar(i + 1) === "-") && is(i + 2, "num") && sepChar(i + 3) === sepChar(i + 1)) {
@@ -451,7 +475,7 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
     const year = yearAfter(end, shortYear);
     if (year && freeAfter(year.last)) {
       push(start, year.last, [{ year: year.year, month: month.month, day }], day === undefined ? "month-year" : "full");
-    } else if (day !== undefined) {
+    } else if (day !== undefined && !(is(end + 1, "word") && COUNT_NOUN.test(t[end + 1].text))) {
       push(start, end, [{ year: 2000, month: month.month, day }], "month-day");
     }
   }
