@@ -19,7 +19,7 @@ import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
 import { findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
-import { isKnownPlace, isProtectedTerm } from "./protected-words.ts";
+import { isCalendarWord, isKnownPlace, isProtectedTerm } from "./protected-words.ts";
 import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
 import type { ClientSheet, FoundKind } from "./sheet.ts";
@@ -150,6 +150,25 @@ const SCHOOL_GENERIC = new Set(
 );
 
 const ARTICLES = new Set(["of", "the", "de", "la", "el", "and"]);
+
+/**
+ * A school's or an "other" value's words written as one, as handles, hashtags and file names write them (review round 14, M5):
+ * every run of two or more of its words in order, generic words included, one word skipped at most ("CoralLakes",
+ * "CoralLakesAcademy", "RitmoKids", "ritmo_kids"), with nothing, "_", "-" or "." between. Not a run of generic words alone, and
+ * eight letters or more.
+ */
+function joinedRuns(tokens: string[], generic: Set<string>): RegExp[] {
+  const words = tokens.filter((t) => !ARTICLES.has(t) && /^\p{L}+$/u.test(t));
+  const runs = new Set<string>();
+  for (let a = 0; a < words.length; a++) {
+    for (let b = a + 2; b <= words.length; b++) {
+      const run = words.slice(a, b);
+      const skips = [run, ...run.slice(1, -1).map((_, k) => run.filter((__, j) => j !== k + 1))];
+      for (const r of skips) if (r.length >= 2 && r.join("").length >= 8 && r.some((w) => !generic.has(w))) runs.add(r.map(escape).join("[_.-]?"));
+    }
+  }
+  return [...runs].map((r) => new RegExp(`(?<![\\p{L}\\p{N}])${r}(?![\\p{L}\\p{N}])`, "gu"));
+}
 
 /** Every way of writing each canonical street word ("ter": terrace, terr, trce, ter). */
 const ADDRESS_SPELLINGS = new Map<string, Set<string>>();
@@ -472,7 +491,7 @@ const UNIT_BEFORE = /(?:(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite
 function unitContext(homeOnly: boolean): string {
   // Kreyòl and French too: apatman, aptman, ap, appartement, appt, app, dpto, logement, chanm, porte (review round 13, M4).
   const home = "apt|apartment|apto|apartamento|depto|departamento|dpto|apatman|aptman|appartement|appt|app|ap|logement|chanm";
-  const words = homeOnly ? home : `${home}|unit|suite|ste|unidad|rm|room|porte|number`;
+  const words = homeOnly ? home : `${home}|unit|suite|ste|unidad|inite|rm|room|porte|number`;
   const keys = homeOnly ? "apt|apartment|apto" : "unit|apt|apartment|suite|unidad|apto";
   return `(?<=(?:(?<![\\p{L}])(?:${words})\\.?(?:[ \\t]+(?:is|es|number|no\\.?|num\\.?))?|"[\\p{L}_\\-]*(?:${keys})[\\p{L}_\\-]*")[ \\t]*"?[ \\t]*:?[ \\t]*"?[ \\t]*(?:\\|[ \\t]*)?(?:-[ \\t]*)?(?:#|no\\.?|n[oº°]\\.?)?[ \\t]*|(?:^|[\\s(,;|"])#[ \\t]*)`;
 }
@@ -573,6 +592,52 @@ const CITY_WORD_FORMS: Record<string, string[]> = {
   city: ["cy\\.?"],
 };
 
+/** Words that follow an instrument's or an author's name in a test title. */
+const TITLE_WORDS = "assessment|battery|scales?|tests?|intelligence|curriculum|international|infant|brief|inventory|inventories|developmental|development|adaptive|preschool|early|rating|profile|comprehensive|nonverbal|screening|checklist|system|achievement|clinic|intellectual|adolescent|child|children|depression|anxiety|manifest|verbal|motor|visual|language|oral|reading|memory";
+/** Words before or after a state's or a country's name. */
+const PLACE_BEFORE = /(?:^|[^\p{L}])(?:north|south|west|east|new|el|la|san|santa|state of|estado de)[ \t]+$/iu;
+const PLACE_AFTER = /^[ \t]+(?:medicaid|department|dept\.?|kidcare|beach|state|university|blue|health|county)(?![\p{L}])|^,[ \t]*(?:usa|us|u\.s\.a?\.?|france|haiti|cuba|spain|españa|mexico|méxico)(?![\p{L}])/iu;
+
+/**
+ * Whether a stop-list word at [start, end) is used as the test, the author or the place it names: before a title word or an
+ * edition ("Kaufman Test", "Bayley-4", "Leiter-3", "WISC-V"), in a citation ("(Durand, 1990)", "Reynolds & Kamphaus",
+ * "Kaufman & Kaufman, 2018"), or as a state or a country ("North Carolina", "Florida Medicaid", "Atlanta, Georgia").
+ */
+function termInUse(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - 30), start);
+  const after = text.slice(end, end + 40);
+  if (new RegExp(`^(?:[ \\t]+(?:${TITLE_WORDS})(?![\\p{L}])|-[ \\t]?(?:\\d|[IVX]+(?![\\p{L}])))`, "iu").test(after)) return true;
+  if (/^[ \t]*(?:,[ \t]*(?:\d{4}|n\.d\.)|&|and[ \t]|et al)/u.test(after) && /(?:\(|;|&|and)[ \t]*$/u.test(before)) return true;
+  if (/(?:&|and)[ \t]*$/u.test(before) && /^[ \t]*,?[ \t]*\d{4}/u.test(after)) return true;
+  if (/^\(\s*$/u.test(before.slice(-2)) && /^[ \t]*,[ \t]*\d{4}/u.test(after)) return true;
+  // A month before a year ("Julio 2026", "abril de 2026"), a weekday or a month in a row of them ("Sábado | Domingo").
+  const word = foldString(text.slice(start, end));
+  if (isCalendarWord(word)) {
+    if (/^[ \t]*(?:de[ \t]+|del[ \t]+|,[ \t]*)?\d{4}(?!\d)/u.test(after)) return true;
+    const near = /(\p{L}+)[ \t]*[|,/][ \t]*$/u.exec(before)?.[1] ?? /^[ \t]*[|,/][ \t]*(\p{L}+)/u.exec(after)?.[1];
+    if (near && isCalendarWord(foldString(near))) return true;
+  }
+  if (isKnownPlace(word) && (PLACE_BEFORE.test(before) || PLACE_AFTER.test(after) || /\p{Lu}\p{Ll}+,[ \t]*$/u.test(before))) return true;
+  return false;
+}
+
+/** Degrees whose letters are also a person's initials ("M.S.", "M.A.", "B.S."), dotted or not. */
+const DEGREE = /^(?:m\.?[ \t]?s|m\.?[ \t]?a|b\.?[ \t]?s|b\.?[ \t]?a|m\.?[ \t]?d|r\.?[ \t]?n|m\.?[ \t]?ed|ph\.?[ \t]?d|psy\.?[ \t]?d|ed\.?[ \t]?d|m\.?[ \t]?s\.?[ \t]?w|l\.?[ \t]?c\.?[ \t]?s\.?[ \t]?w)\.?$/iu;
+/** Credentials after a degree in a signature. */
+const CREDENTIAL = /^[ \t]*,?[ \t]*(?:bcba-?d?|bcaba|rbt|ccc-slp|slp|lmhc|lcsw|otr\/l|ot|pt|dpt|psyd|phd|lmft|np|aprn|faap|m\.?ed\.?)(?![\p{L}])/iu;
+
+/**
+ * Whether the initials at [start, end) are a degree in a signature, not a person: after a name and a comma ("Ana Paz, M.S."),
+ * before a credential ("M.S., BCBA"), or in brackets after a degree's name ("Master of Science (M.S.)"). "M.S. picked him up"
+ * is still a person.
+ */
+function isCredential(text: string, start: number, end: number): boolean {
+  if (!DEGREE.test(text.slice(start, end).trim())) return false;
+  const before = text.slice(Math.max(0, start - 40), start);
+  const after = text.slice(end, end + 20);
+  return /\p{L}[.)]?[ \t]*,[ \t]*$/u.test(before) || CREDENTIAL.test(after) || (/(?:master|bachelor|doctor|science|arts|education)\p{L}*[^()\n]{0,30}\($/iu.test(before) && /^\)/u.test(after));
+}
+
 /** A name as said, to compare a pet name's syllables with it: dj and g before e or i as j, gu as g, no h. */
 function sayAs(folded: string): string {
   return folded.replace(/dj/gu, "j").replace(/gu(?=[ei])/gu, "g").replace(/g(?=[ei])/gu, "j").replace(/h/gu, "");
@@ -670,6 +735,8 @@ export class Deidentifier {
   /** The sheet's numbered streets with a direction. */
   #laStreets: Array<{ name: string; dir: string; number: string; type: string }> = [];
   /** The distinctive words of the sheet's multi-word cities and "other" values, read by sound for review. */
+  /** The sheet's units of one or two digits: hidden after a unit word only on a line of the same address. */
+  #shortUnits: string[] = [];
   #placeWords: Array<{ word: string; kind: "city" | "other" }> = [];
   /** Each sheet school's words, each with the forms a district header abbreviates it to. */
   #schoolTokens: SchoolToken[][] = [];
@@ -779,6 +846,7 @@ export class Deidentifier {
         const digitsOnly = /^\d+$/u.test(unit);
         if (unit) literal(new RegExp(`${unitContext(unit.length < 3 && digitsOnly)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])`, "gu"), "address");
         if (unit && !digitsOnly) this.#unitValues.push(unit);
+        if (unit && digitsOnly && unit.length < 3) this.#shortUnits.push(unit);
         // Or right before a unit word in brackets: "7C (apartment)".
         if (unit && !digitsOnly) literal(new RegExp(`(?<![\\p{L}\\p{N}])${[...unit].map(escape).join("[ \\t.\\-]?")}(?=[ \\t]*\\((?:apartment|apt\\.?|apto|apatman|appartement|unit|unidad)\\))`, "gu"), "address");
         // Its floor and its door apart: "piso 3, apto C", "3rd floor, apartment C".
@@ -816,6 +884,7 @@ export class Deidentifier {
     (sheet.schools ?? []).forEach((school) => {
       const tokens = tokensOf(school);
       literal(phraseRegex(tokens.map((t) => [t]), true), "school");
+      for (const regex of joinedRuns(tokens, SCHOOL_GENERIC)) literal(regex, "school");
       this.#schoolTokens.push(schoolTokenForms(tokens));
       const core = tokens.filter((t) => !SCHOOL_GENERIC.has(t));
       if (core.length && core.length < tokens.length) {
@@ -914,9 +983,10 @@ export class Deidentifier {
       literal(phraseRegex(tokensOf(other).map((t) => [t]), true), "other");
       // Its distinctive words, as a school's (review round 9, M7): capitalized, alone or beside a generic word ("Club Delfines",
       // "los Delfines", "the Delfines club"), hidden; in lowercase, where they are as often ordinary words ("delfines"), reported.
-      // Its words joined, two or more in a row, in any case: a handle or a file name ("Bonberger", "BONBERGER"; review round 13, M6).
+      // Its words joined, in any case: a handle or a file name ("Bonberger", "BONBERGER", "RitmoKids"; review rounds 13, M6, and 14, M5).
       const own = tokensOf(other).filter((t) => !OTHER_GENERIC.has(t) && !/^\d+$/u.test(t));
       for (let a = 0; a + 1 < own.length; a++) literal(new RegExp(`${B}${own.slice(a, a + 2).map(escape).join("[_.-]?")}${E}`, "gu"), "other");
+      for (const regex of joinedRuns(tokensOf(other), OTHER_GENERIC)) literal(regex, "other");
       for (const word of tokensOf(other).filter((t) => t.length >= 4 && !OTHER_GENERIC.has(t) && !/^\d+$/u.test(t))) {
         this.#placeWords.push({ word, kind: "other" });
         literal(new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), "other", true);
@@ -1111,6 +1181,14 @@ export class Deidentifier {
     for (const match of findNames(folded, this.#people)) {
       const [start, end] = range(match.start, match.end);
       const { person, form } = match;
+      // A degree is no person's initials where a signature writes it (review round 14, S2).
+      if (form === "initials" && isCredential(text, start, end)) continue;
+      // A sheet name that is also a test, an author, a state or a place, where the text uses it as that: kept and listed
+      // ("Kaufman Assessment Battery", "Bayley-4", "(Durand, 1990)", "North Carolina", "Florida Medicaid"; review round 14, S3).
+      if (match.words.length === 1 && isProtectedTerm(foldString(text.slice(start, end))) && termInUse(text, start, end)) {
+        possible.push({ text: text.slice(start, end), start, end, reason: "shared-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
+        continue;
+      }
       if (match.ambiguous && this.#commonWordNames === "capitalized" && !capitalized(start)) {
         possible.push({ text: text.slice(start, end), start, end, reason: "common-word-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
         continue;
@@ -1417,6 +1495,42 @@ export class Deidentifier {
    * "Kinyonès", "Tiyago", "Ksimena", "Lafontan"), or is the last five or more letters of a sheet given name of seven or more
    * ("Kenson" for Mackenson); listed for review ("sound-alike") when only its vowels differ ("Bobren", "Dovilis", "Rafayèl").
    */
+  /**
+   * A sheet name of two words, a compound surname above all ("Saint-Fleur"), spelled by sound as one word or two: "Sen Fle",
+   * "Sen-Fle", "Sentfle", "Sainfleur". The French "saint" is "sen" in Kreyòl. Listed, never hidden (review round 14, M4).
+   */
+  #compoundAlikes(text: string, folded: Folded, possible: Possible[]): void {
+    const saint = (s: string) => s.replace(/^(?:sainte|saint|sain|sant|sent|sen|ste|st)(?=\p{L}{2})/u, "sen");
+    const pairs: Array<{ key: string; joined: string; person: Person; role: "given" | "surname" }> = [];
+    for (const person of this.#people) {
+      for (const [name, role] of [[person.sheet.lastName, "surname"], [person.sheet.firstName, "given"]] as const) {
+        const words = name ? foldString(name).split(/[\s-]+/u).filter(Boolean) : [];
+        for (let k = 0; k + 1 < words.length; k++) {
+          const joined = words[k] + words[k + 1];
+          if (joined.length >= 7) pairs.push({ key: looseKey(saint(joined)), joined, person, role });
+        }
+      }
+    }
+    if (!pairs.length) return;
+    const words = [...folded.text.matchAll(/\p{L}{2,20}/gu)];
+    for (let k = 0; k < words.length; k++) {
+      const first = words[k];
+      const runs = [[first]];
+      const next = words[k + 1];
+      if (next && /^[ \t-]{1,2}$/u.test(folded.text.slice(first.index + first[0].length, next.index))) runs.push([first, next]);
+      for (const run of runs) {
+        const joined = run.map((w) => w[0]).join("");
+        if (joined.length < 5) continue;
+        const startF = run[0].index;
+        const endF = run[run.length - 1].index + run[run.length - 1][0].length;
+        const [start, end] = originalRange(folded, startF, endF);
+        if (!/^\p{Lu}/u.test(text.slice(start, end))) continue;
+        const pair = pairs.find((p) => p.joined !== joined && withinOne(p.key, looseKey(saint(joined))));
+        if (pair) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(pair.person.group, pair.person.index, pair.role === "given" ? "first" : "last"), kind: pair.person.group, hidden: false });
+      }
+    }
+  }
+
   #soundAlikeCandidates(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     const keys = new Map<string, { person: Person; role: "given" | "surname" }>();
     const skeletons = new Map<string, { person: Person; role: "given" | "surname" }>();
@@ -1425,13 +1539,15 @@ export class Deidentifier {
     const loose: Array<{ key: string; word: string; long: boolean; near: { person: Person; role: "given" | "surname" } }> = [];
     for (const person of this.#people) {
       for (const { word, role } of person.longWords) {
+        // The looser listing key takes every sheet word of four letters or more, everyday names too ("Mercedes", "Peña").
+        if (word.length >= 4 && !person.derived.has(word)) loose.push({ key: looseKey(word), word, long: word.length >= 6, near: { person, role } });
         if (word.length < 5 || isCommonWordName(word)) continue;
         if (!keys.has(soundKey(word))) keys.set(soundKey(word), { person, role });
         if (soundKey(word).length >= 5 && !skeletons.has(soundSkeleton(word))) skeletons.set(soundSkeleton(word), { person, role });
         if (role === "given" && word.length >= 7) for (let k = 5; k <= word.length - 2; k++) endings.push({ ending: word.slice(-k), person });
-        loose.push({ key: looseKey(word), word, long: word.length >= 6, near: { person, role } });
       }
     }
+    this.#compoundAlikes(text, folded, possible);
     for (const m of folded.text.matchAll(/\p{L}{4,20}/gu)) {
       const word = m[0];
       if (this.#people.some((p) => p.roles.has(word)) || isCommonWordName(word) || isEverydayWord(word)) continue;
@@ -1470,7 +1586,7 @@ export class Deidentifier {
       // Or by the looser listing key: the same, or one letter apart for a sheet name of six letters or more; or the word itself one
       // letter away from such a name ("Senció", "Dieuvent").
       const lk = looseKey(word);
-      const near = (word.length >= 5 ? skeletons.get(soundSkeleton(word)) : undefined) ?? loose.find((l) => l.key === lk || (l.long && lk.length >= 4 && withinOne(l.key, lk)) || (l.long && withinOne(l.word, word)))?.near;
+      const near = (word.length >= 5 ? skeletons.get(soundSkeleton(word)) : undefined) ?? loose.find((l) => l.key === lk || (l.long && (lk.length >= 4 || (lk.length === 3 && lk[0] === l.key[0] && /[òèà]|dj/u.test(text.slice(start, end).toLowerCase()))) && withinOne(l.key, lk)) || (l.long && withinOne(l.word, word)))?.near;
       const place = near || word.length < 4 ? undefined : this.#placeWords.find((p) => p.word !== word && (looseKey(p.word) === lk || (p.word.length >= 6 && withinOne(looseKey(p.word), lk))));
       if (place) {
         possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: place.kind === "city" ? "[CITY]" : "[OTHER]", kind: place.kind, hidden: false });
@@ -1492,11 +1608,25 @@ export class Deidentifier {
 
   /** The sheet's unit with a letter alone on its line, next to a line of the same address ("9135 SW 112th Place⏎3C⏎Kendall, FL"; review round 10, M4). */
   #unitLineCandidates(text: string, folded: Folded, candidates: Candidate[]): void {
-    if (this.#unitValues.length === 0) return;
+    if (this.#unitValues.length === 0 && this.#shortUnits.length === 0) return;
     const lines = folded.text.split("\n");
     const anchored = (line: string | undefined) => line !== undefined && this.#addressAnchors.some((a) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
     let at = 0;
     lines.forEach((line, k) => {
+      // The sheet's short unit after any unit word or a unit key ("Unit 12", "unidad 12", "inite 12", "unit": "12"), on a line or a
+      // table row that holds another piece of the same address: the house number, the city or the ZIP (review round 14, M7).
+      // Alone, "Unit 3" stays: it is as often a curriculum unit.
+      const placeAnchored = this.#addressAnchors.some((a) => !/^(?:unit|suite|apt|apartment|apto|unidad|apartamento)$/iu.test(a) && new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
+      if (this.#shortUnits.length && placeAnchored) {
+        for (const unit of this.#shortUnits) {
+          for (const m of line.matchAll(new RegExp(`${unitContext(false)}${escape(unit)}(?![\\p{L}\\p{N}])`, "gu"))) {
+            const [start, end] = originalRange(folded, at + m.index, at + m.index + m[0].length);
+            const original = text.slice(start, end);
+            const key = valueKey("address", original);
+            candidates.push({ start, end, key, kind: "address", source: "sheet", rank: 1, create: () => this.#numberedSlot(key, "address", original) });
+          }
+        }
+      }
       const value = line.trim().replace(/^(?:#|apt\.?|unit)[ \t]*/u, "");
       if (this.#unitValues.includes(value.replace(/[ .-]/gu, "")) && (anchored(lines[k - 1]) || anchored(lines[k + 1]))) {
         const offset = at + line.indexOf(value);
@@ -1512,16 +1642,26 @@ export class Deidentifier {
   /** A capitalized word that is the start of a long sheet given name ("Vale" for Valeria): possible. */
   #nicknameCandidates(text: string, folded: Folded, possible: Possible[]): void {
     const prefixes = new Map<string, Person>();
+    const endings = new Map<string, Person>();
     for (const person of this.#people) {
       for (const { word, role } of person.longWords) {
         if (role !== "given" || word.length < 6) continue;
         for (let n = 3; n <= word.length - 2; n++) if (!person.roles.has(word.slice(0, n))) prefixes.set(word.slice(0, n), person);
+        // The end of a long given name ("Lina" for Carolina; four letters: five or more are hidden by the sound pass).
+        if (word.length >= 7 && !person.roles.has(word.slice(-4))) endings.set(word.slice(-4), person);
       }
     }
     if (prefixes.size === 0) return;
     for (const m of folded.text.matchAll(/\p{L}+/gu)) {
       // Or the start with a pet ending: "Macky", "Mackie" for Mackenson (review round 12, M9).
-      const person = prefixes.get(m[0]) ?? (m[0].length >= 4 ? prefixes.get(m[0].replace(/(?:y|ie|i)$/u, "")) : undefined);
+      // A doubled consonant before it too ("Roddy", "Tammy", "Carrie"), and a Spanish "-o" ("Santo"; review round 14, M6).
+      // And a Spanish diminutive of the start ("Carito", "Rodito").
+      const stem = m[0].replace(/(?:y|ie|i|o)$/u, "");
+      const small = m[0].replace(/(?:cit[oa]|it[oa]|in)$/u, "");
+      const person =
+        prefixes.get(m[0]) ??
+        (m[0].length >= 4 ? (prefixes.get(stem) ?? prefixes.get(stem.replace(/([^aeiou])\1$/u, "$1")) ?? (small !== m[0] ? prefixes.get(small) : undefined)) : undefined) ??
+        (m[0].length >= 4 ? endings.get(m[0]) : undefined);
       if (!person) continue;
       const [start, end] = originalRange(folded, m.index, m.index + m[0].length);
       if (!/^\p{Lu}/u.test(text.slice(start, end))) continue;

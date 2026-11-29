@@ -51,7 +51,7 @@ const MONTHS: Record<string, number> = {
   // French, Haitian Creole and Portuguese, folded (review round 11, M2).
   janvier: 1, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, aout: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12,
   janv: 1, fevr: 2, fev: 2, avr: 4, juil: 7,
-  janvye: 1, fevriye: 2, mas: 3, me: 5, jen: 6, jiye: 7, out: 8, septanm: 9, oktob: 10, novanm: 11, desanm: 12,
+  janvye: 1, fevriye: 2, mas: 3, me: 5, jen: 6, jiye: 7, out: 8, dawou: 8, daou: 8, dawout: 8, septanm: 9, oktob: 10, novanm: 11, desanm: 12,
   janeiro: 1, fevereiro: 2, marco: 3, maio: 5, junho: 6, julho: 7, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
 };
 /** Month names that are also everyday words ("me", "out", "mai", "mars", "Marco", "Avril"): a month only with a day and a year, or after a birth word. */
@@ -101,6 +101,8 @@ const DAY_WORDS = new Map<string, number>();
   // Haitian Creole, the words that are no everyday Spanish or English word ("de", "en", "sis", "set" stay out), with their
   // ordinals in -yèm ("onzyèm"), and Portuguese (review round 13, M5).
   const ht: Array<[string, number]> = [["youn", 1], ["premye", 1], ["twa", 3], ["senk", 5], ["uit", 8], ["wit", 8], ["nef", 9], ["onz", 11], ["douz", 12], ["trez", 13], ["katoz", 14], ["kenz", 15], ["sez", 16], ["diset", 17], ["dizwit", 18], ["diznef", 19], ["venteyen", 21], ["vennde", 22], ["venntwa", 23], ["vennkat", 24], ["vennsenk", 25], ["vennsis", 26], ["vennset", 27], ["vennwit", 28], ["ventwit", 28], ["vennnef", 29], ["trant", 30], ["tranteyen", 31]];
+  // The "vent-" spellings of 21 to 29 too ("ventset", "ventde"; review round 14, M2).
+  for (const [w, d] of [["ventyen", 21], ["ventde", 22], ["ventwa", 23], ["ventkat", 24], ["ventsenk", 25], ["ventsis", 26], ["ventset", 27], ["vennset", 27], ["ventnef", 29]] as Array<[string, number]>) ht.push([w, d]);
   for (const [w, d] of ht) DAY_WORDS.set(w, d).set(`${w}yem`, d);
   for (const [w, d] of [["dezyem", 2], ["twazyem", 3], ["katyem", 4], ["sizyem", 6], ["setyem", 7], ["dizyem", 10], ["venyem", 20]] as Array<[string, number]>) DAY_WORDS.set(w, d);
   const pt: Array<[string, number]> = [["primeiro", 1], ["dois", 2], ["quatro", 4], ["sete", 7], ["oito", 8], ["nove", 9], ["dez", 10], ["doze", 12], ["catorze", 14], ["quatorze", 14], ["dezesseis", 16], ["dezessete", 17], ["dezoito", 18], ["dezenove", 19], ["vinte", 20], ["trinta", 30], ["trinta e um", 31]];
@@ -377,14 +379,18 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
           push(i, year.last, [{ year: year.year, month: +tok.text, day: +t[b].text }, { year: year.year, month: +t[b].text, day: +tok.text }], "full", { loose: true, labelled: labelledAt(i) });
         }
       }
-      // A roman month between spaces, after a date label: "DOB 23 VIII 2019" (review round 9, M2).
-      if (b !== -1 && c !== -1 && is(b, "word") && t[b].text in ROMAN && (labelledAt(i) || /(?:dob|d\.o\.b\.?|birth\p{L}*|nacimiento|nac\.?)[ \t:|]*$/u.test(folded.text.slice(Math.max(0, tok.start - 25), tok.start)))) {
-        const year = yearAt(c, false);
+      // A roman month between spaces: after a date label with any year ("DOB 23 VIII 19"; review round 9, M2), or anywhere with
+      // a four-digit year, which makes it a date ("27 VIII 2020"; the pronoun "i" aside; review round 14, M3).
+      if (b !== -1 && c !== -1 && is(b, "word") && t[b].text in ROMAN) {
+        const labelled = labelledAt(i) || /(?:dob|d\.o\.b\.?|birth\p{L}*|nacimiento|nac\.?)[ \t:|]*$/u.test(folded.text.slice(Math.max(0, tok.start - 25), tok.start));
+        const year = labelled || (t[b].text.length >= 2 && is(c, "num") && t[c].text.length === 4) ? yearAt(c, false) : null;
         if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[t[b].text], day: +tok.text }], "full", { loose: true, labelled: true });
       }
     }
-    // A Roman month first, after a date label: "DOB: V-8-2020", "V/8/2020", "V.8.2020" (review round 12, M7).
-    if (tok.kind === "word" && tok.text in ROMAN && is(i + 2, "num") && t[i + 2].text.length <= 2 && ["-", "/", "."].includes(sepChar(i + 1)) && sepChar(i + 3) === sepChar(i + 1) && labelledAt(i)) {
+    // A Roman month first: after a date label, "DOB: V-8-2020", "V/8/2020", "V.8.2020" (review round 12, M7); anywhere, with any
+    // of those separators and a four-digit year, the month of two letters or more ("VIII-27-2020", not "Section V-8-2020"; review
+    // round 14, M3).
+    if (tok.kind === "word" && tok.text in ROMAN && (labelledAt(i) || tok.text.length >= 2) && is(i + 2, "num") && t[i + 2].text.length <= 2 && ["-", "/", "."].includes(sepChar(i + 1)) && sepChar(i + 3) === sepChar(i + 1) && (labelledAt(i) || (is(i + 4, "num") && t[i + 4].text.length === 4))) {
       const year = yearAt(i + 4, true);
       if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[tok.text], day: +t[i + 2].text }], "full", { labelled: true });
     }

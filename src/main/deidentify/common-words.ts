@@ -5,6 +5,8 @@
  * so "he will need" and "una rosa" stay readable. Words are folded (lowercase, no
  * accents). Any name part of one or two letters ("Al", "Bo") is treated the same way.
  */
+import { isCalendarWord } from "./protected-words.ts";
+
 
 const ENGLISH = `
 will hope grace joy faith mark rose bill pat sunny summer autumn april may june august
@@ -43,7 +45,8 @@ export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(`${ENGLISH} ${SPAN
 
 /** True for a folded name part that is also an everyday word, or is too short to be safe. */
 export function isCommonWordName(folded: string): boolean {
-  return folded.length <= 2 || COMMON_WORD_NAMES.has(folded);
+  // A weekday or a month is one too: "Abril llegó" is hidden, "en abril de 2026" listed (review round 14, S3).
+  return folded.length <= 2 || COMMON_WORD_NAMES.has(folded) || isCalendarWord(folded);
 }
 
 /**

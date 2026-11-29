@@ -155,7 +155,10 @@ const HYPOCORISTICS: Record<string, string[]> = {
   miguel: ["mike", "mickey"], andrea: ["andy", "andre"], patricia: ["patty", "pati", "tricia"], elena: ["ellie", "lena", "nena"],
   victoria: ["vicky", "tori"], catalina: ["cata", "cathy", "kate"], camila: ["cami", "milly"], valentina: ["vale", "valen", "tina"],
   ximena: ["xime"], jimena: ["jime"], lucas: ["luke"], diego: ["dieguito"], josefina: ["pepa", "fina", "josie"], margarita: ["maggie", "marga", "rita"],
-  ezequiel: ["eze", "zeque"], josue: ["joshua", "josh"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
+  ezequiel: ["eze", "zeque"], josue: ["joshua", "josh"],
+  // English short forms that share no start with the name (review round 14, M6).
+  virginia: ["ginny", "gina", "ginia"], georgia: ["georgie", "gia"], mercedes: ["sadie", "meche", "merche"], tamika: ["tammy", "tami", "mika"],
+  rodney: ["roddy"], carolina: ["lina"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
   ana: ["anita", "annie"], carmen: ["carmencita", "mencha"], beatriz: ["bea", "betty"], cristina: ["cris", "tina"], ricardo: ["ricky", "rick"],
   // English long forms, so a sheet short form finds them too ("Joe" for "Joseph").
   joseph: ["joe", "joey"], josephine: ["josie", "jo"], michael: ["mike", "mikey", "mick"], william: ["will", "bill", "billy", "liam", "willy"],
@@ -366,6 +369,15 @@ export function soundKey(word: string): string {
 export function looseKey(word: string): string {
   let w = word
     .replace(/[^\p{L}]/gu, "")
+    // Kreyòl (review round 14, M4): a soft g as j ("Jòji" for Georgia), an r before a consonant dropped ("Mèsedès" for Mercedes),
+    // ñ as "ny" or "niy" ("Peniya" for Peña; folded, ñ is n), ey and ei as e ("Rènòl" for Reynolds), a final d, s or ds after a
+    // consonant dropped.
+    .replace(/ge(?=[aou])/gu, "j")
+    .replace(/g(?=[ei])/gu, "j")
+    .replace(/(?<=[aeiou])r(?=[^aeiouyhr])/gu, "")
+    .replace(/ni?y(?=[aeiou])/gu, "n")
+    .replace(/e[yi](?![aeiou])/gu, "e")
+    .replace(/(?<=[^aeiou])(?:ds|d|s)$/u, "")
     .replace(/dj/gu, "j")
     .replace(/ll/gu, "j")
     .replace(/^y/u, "j")

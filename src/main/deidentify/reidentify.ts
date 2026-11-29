@@ -118,7 +118,9 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
     const markdownLink = input[end] === "(" && m[0].startsWith("[");
     const firstWord = labelKey(inner).split(" ")[0];
     const allCaps = /\p{Lu}{2}/u.test(inner) && inner === inner.toUpperCase();
-    if (!markdownLink && isLabelLike(inner) && (allCaps || PLACEHOLDER_WORDS.includes(firstWord))) report(start, end, "unknown-placeholder");
+    // In angle brackets, only a placeholder's own word is one: "<SANTIAGO>", "<NOTE>" are the text's (review round 14, N1).
+    const angle = m[0].replace(/^\\/u, "").startsWith("<");
+    if (!markdownLink && isLabelLike(inner) && (angle ? PLACEHOLDER_WORDS.includes(firstWord) : allCaps || PLACEHOLDER_WORDS.includes(firstWord))) report(start, end, "unknown-placeholder");
   }
 
   if (byKey.size) {

@@ -28,12 +28,18 @@ miami hialeah homestead doral orlando tampa jacksonville tallahassee gainesville
 pembroke miramar hallandale aventura gables kissimmee ocala
 haiti cuba havana habana domingo dominicana puerto rico jamaica kingston bahamas nassau venezuela caracas colombia bogota guatemala
 honduras nicaragua salvador panama peru ecuador brasil brazil jacmel gonaives haitien jeremie cayes petionville delmas carrefour cibao
-leogane boston paris marseille montreal toronto madrid lisboa santiago coral lakes
+carolina leogane boston paris marseille montreal toronto madrid lisboa santiago coral lakes
 `;
 const CLINICAL = `
 behavior behaviour behavioral therapy therapist autism autistic speech language occupational physical analysis analyst assessment
 reinforcement extinction intervention evaluation diagnosis disorder spectrum medicaid intelligence vocabulary communication adaptive
 `;
+
+const CALENDAR_WORDS = new Set(CALENDAR.split(/\s+/u).filter(Boolean));
+/** A weekday or a month, in one of the five languages: a sheet name that is one is a common-word name (review round 14, S3). */
+export function isCalendarWord(folded: string): boolean {
+  return CALENDAR_WORDS.has(folded);
+}
 
 const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL].join(" ").split(/\s+/u).filter(Boolean));
 

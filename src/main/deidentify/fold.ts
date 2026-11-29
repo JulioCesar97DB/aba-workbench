@@ -65,9 +65,14 @@ const HOMOGLYPHS: Record<string, string> = {
 const LETTERLIKE = /[\u{2100}-\u{214F}\u{33C7}\u{33C2}\u{33D8}\u{33DA}]/u;
 /** Every line break folds to one "\n" (CRLF as one). */
 const LINE_BREAK = /[\n\r\v\f\u{85}\u{2028}\u{2029}]/u;
-/** An inline HTML tag: folds to nothing inside a word; one that breaks a line or a block folds to a line break. */
-const TAG = /^<\/?([A-Za-z][A-Za-z0-9]{0,9})(?:\s[^<>\n]{0,120})?\/?>/u;
+/**
+ * A real HTML tag, by a closed list of names: its "<name" folds to nothing inside a word (inline) or to a line break (a block),
+ * and its ">" to nothing, or to a space after attributes. Its attributes are read as text, so a value in `title`, `alt` or
+ * `data-*` is seen by every reader; anything else after "<" is ordinary text ("<Carolina>", "To: <Ana Paz>"; review round 14, M1).
+ */
+const TAG = /^<\/?([A-Za-z][A-Za-z0-9]{0,9})(\s[^<>\n]{0,400})?\/?>/u;
 const INLINE_TAGS = new Set(["b", "i", "u", "s", "em", "strong", "span", "font", "sup", "sub", "a", "mark", "small", "big", "tt", "code", "abbr", "ins", "del", "wbr"]);
+const BLOCK_TAGS = new Set(["p", "div", "br", "hr", "td", "th", "tr", "table", "thead", "tbody", "tfoot", "li", "ul", "ol", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header", "footer", "img", "center", "caption", "html", "body", "head", "title", "label", "input", "nav", "main", "aside", "figure", "figcaption"]);
 /** A JSON escape: one character, or a backslash-u escape of four hex digits (a surrogate pair as one). */
 const JSON_ESCAPE = /^\\(?:u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(["\\/bfnrt]))/u;
 const ESCAPED: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "", f: "\n", n: "\n", r: "\n", t: "\t" };
@@ -163,12 +168,16 @@ export function fold(original: string): Folded {
   let i = 0;
   // Inside a double-quoted run on one line: a JSON string, whose escapes are read.
   let quoted = false;
+  // The index of the ">" that closes the tag being read, and whether it had attributes.
+  let tagClose = -1;
+  let tagSpaced = false;
   while (i < original.length) {
     let length: number;
     let folded: string;
     const c = original[i];
     const escape = quoted && c === "\\" ? jsonEscapeAt(original, i) : null;
-    const tag = c === "<" ? TAG.exec(original.slice(i, i + 140)) : null;
+    const found = c === "<" ? TAG.exec(original.slice(i, i + 420)) : null;
+    const tag = found && (INLINE_TAGS.has(found[1].toLowerCase()) || BLOCK_TAGS.has(found[1].toLowerCase())) ? found : null;
     const entity = escape ?? (c === "&" ? entityAt(original, i) : c === "%" ? percentAt(original, i) : null);
     if (c === "\r" && original[i + 1] === "\n") {
       length = 2;
@@ -183,8 +192,15 @@ export function fold(original: string): Folded {
       length = 1;
       folded = " ";
     } else if (tag) {
-      length = tag[0].length;
+      // Only "<name" (or "</name"): its attributes come next as text, and its ">" is folded on its own.
+      length = tag[0].indexOf(tag[1]) + tag[1].length;
       folded = INLINE_TAGS.has(tag[1].toLowerCase()) ? "" : "\n";
+      tagClose = i + tag[0].length - 1;
+      tagSpaced = tag[2] !== undefined;
+    } else if (i === tagClose) {
+      length = 1;
+      folded = tagSpaced ? " " : "";
+      quoted = false;
     } else if (entity) {
       length = entity.length;
       folded = [...entity.value].map((ch) => (LINE_BREAK.test(ch) ? "\n" : foldChar(ch))).join("");

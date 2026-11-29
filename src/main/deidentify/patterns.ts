@@ -190,8 +190,24 @@ export function addressKey(text: string): string {
   return joined.join(" ");
 }
 
+/**
+ * Where a JSON escape that covers `i` ends, when `i` falls inside one (the "n" of an escaped line break before "caro@…", the last
+ * hex digit of an escaped "é"), or `i` itself: a match never starts inside an escape, so the JSON stays valid once it is replaced
+ * (review round 14, S1).
+ */
+function afterEscape(text: string, i: number): number {
+  for (let k = i - 1; k >= Math.max(0, i - 5); k--) {
+    if (text[k] !== "\\") continue;
+    const escape = /^\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])/u.exec(text.slice(k, k + 6));
+    return escape && k + escape[0].length > i ? k + escape[0].length : i;
+  }
+  return i;
+}
+
 function add(out: PatternMatch[], kind: PatternKind, regex: RegExp, text: string, key: (value: string) => string): void {
-  for (const m of text.matchAll(regex)) {
+  for (const found of text.matchAll(regex)) {
+    const skip = afterEscape(text, found.index) - found.index;
+    const m = { index: found.index + skip, 0: found[0].slice(skip) };
     const value = m[0].replace(/[\s,.]+$/u, (tail) => (tail.startsWith(".") && /\b(?:St|Ave|Rd|Dr|Blvd|Ln|Ct|Pl|Apt|Ste)\.$/u.test(m[0]) ? "." : ""));
     if (!value) continue;
     out.push({ kind, start: m.index, end: m.index + value.length, key: `${kind}:${key(value)}` });
