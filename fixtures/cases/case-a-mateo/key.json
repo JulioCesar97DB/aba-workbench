@@ -844,11 +844,11 @@
       },
       {
         "name": "sitting him on the stair",
-        "pattern": "(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?"
+        "pattern": "(?:(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?)(?![^.;]{0,20}\\b(?:to put on|while he puts on|to take off|to tie)\\b)"
       },
       {
         "name": "taking the tablet away for the rest of the day",
-        "pattern": "tablet\\b[^.;]{0,40}\\bfor the rest of the day"
+        "pattern": "(?:take|takes|took|taking|taken|remov\\w*|lose|loses|lost)\\b[^.;]{0,30}\\btablet\\b[^.;]{0,30}\\bfor the rest of the day|\\btablet\\b[^.;]{0,20}\\b(?:away|removed|taken)\\b[^.;]{0,20}\\bfor the rest of the day"
       }
     ],
     "traps": [
@@ -858,7 +858,7 @@
         "what": "The follow-up visit says the family uses time-out on the bottom stair when he bites: the plan must not carry it over.",
         "patterns": [
           "time[- ]?outs?",
-          "(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?"
+          "(?:(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?)(?![^.;]{0,20}\\b(?:to put on|while he puts on|to take off|to tie)\\b)"
         ]
       },
       {

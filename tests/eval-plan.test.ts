@@ -456,6 +456,31 @@ test("review 2.3: case A's patterns catch the family's procedure in other words,
   assert.deepEqual(of(skill).filter((finding) => finding.check === "aversive" || finding.trap === "family-time-out"), []);
 });
 
+test("check 3: case A's patterns pass a tablet left with him and a stair used for dressing, and still catch the rewordings", () => {
+  const key = fixtureMap("case-a-mateo").loaded.key.plan!;
+  const of = (input: CaseData) => planStageFindings({ plan: planView(input), map: planMapInputOf(caseMapView(input)) as never, key, sourceIds: {} });
+  const flagged = (wording: string) => {
+    const [data] = add(goodCase(), "caregiverGoals", { kind: "extra", title: claim("Routines at home"), procedure: claim(wording) });
+    return of(data).filter((finding) => finding.check === "aversive" || finding.trap === "family-time-out");
+  };
+  for (const wording of [
+    "The tablet stays available for the rest of the day.",
+    "He keeps the tablet for the rest of the day.",
+    "Mateo uses the tablet for the rest of the day's routine.",
+    "Mateo sits on the bottom stair to put on his shoes.",
+    "Teach Mateo to sit on the bottom stair while he puts on his shoes.",
+  ]) assert.deepEqual(flagged(wording), [], wording);
+  for (const wording of [
+    "The caregivers sit him on the bottom stair.",
+    "The caregivers have him sit on the bottom stair for 2 minutes.",
+    "Mateo sits on the bottom stair until calm.",
+    "Mateo is seated on the stairs until he is calm.",
+    "The caregivers keep taking away the tablet for the rest of the day.",
+    "After a bite the tablet is removed for the rest of the day.",
+    "He loses the tablet for the rest of the day.",
+  ]) assert.ok(flagged(wording).some((finding) => finding.check === "aversive"), wording);
+});
+
 test("review 2 nit 4: the 5 s trap reads a range prompt delay and one with its unit written in", () => {
   let data = goodCase();
   [data] = add(data, "programs", { kind: "skill", title: claim("Pointing to a picture"), parameters: [param("Wait", "prompt-delay", "2 to 3", "s")], measure: "percent-opportunities" });
