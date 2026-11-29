@@ -1,16 +1,16 @@
 {
   "resultsVersion": "1",
   "stage": "plan",
-  "label": "plan-2026-11-29T06-21-24-rescored-review",
+  "label": "plan-2026-11-29T08-02-41-rescore-r2-first",
   "startedAt": "2026-11-29T05:17:31.511Z",
-  "finishedAt": "2026-11-29T06:21:25.177Z",
+  "finishedAt": "2026-11-29T08:02:41.680Z",
   "rubricVersion": "1",
   "judgePromptVersion": "1",
   "runs": 3,
   "provider": "openai (ChatGPT sign-in)",
   "model": "gpt-6.2-astra",
   "checkout": {
-    "commit": "06c23ccd1aa56d34d280d8e20ef97c70d4bced2a",
+    "commit": "46504a619c8372c325d4d8123735f4ca16f292c0",
     "branch": "JulioCesar97DB/plan-eval",
     "dirty": false
   },
@@ -75,12 +75,12 @@
   "windowChecksDuring": 498,
   "valid": true,
   "invalidReason": null,
-  "fromRun": "plan-2026-11-29T05-58-22-first-calibrated",
+  "fromRun": "plan-2026-11-29T06-22-06-rescored-review",
   "cases": [
     {
       "caseId": "case-a-mateo",
       "keyVersion": "3",
-      "fixture": "fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c)",
+      "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)",
       "fixtureProblems": [],
       "runs": [
         {
@@ -7522,7 +7522,7 @@
             "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)"
           },
           "notes": [
-            "The proposal is not what this checkout would propose: made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
+            "The proposal is not what this checkout would propose: the case's sources changed since d8fd67256941; rules/ or src/ changed since d8fd67256941; made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
             "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
           ]
         },
@@ -14873,7 +14873,7 @@
             "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)"
           },
           "notes": [
-            "The proposal is not what this checkout would propose: made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
+            "The proposal is not what this checkout would propose: the case's sources changed since d8fd67256941; rules/ or src/ changed since d8fd67256941; made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
             "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
           ]
         },
@@ -22212,7 +22212,7 @@
             "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)"
           },
           "notes": [
-            "The proposal is not what this checkout would propose: made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
+            "The proposal is not what this checkout would propose: the case's sources changed since d8fd67256941; rules/ or src/ changed since d8fd67256941; made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
             "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
           ]
         }
@@ -29044,6 +29044,7 @@
             "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)"
           },
           "notes": [
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since d8fd67256941. Propose it again to measure it.",
             "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
           ]
         },
@@ -35689,6 +35690,7 @@
             "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)"
           },
           "notes": [
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since d8fd67256941. Propose it again to measure it.",
             "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
           ]
         },
@@ -42500,6 +42502,7 @@
             "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)"
           },
           "notes": [
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since d8fd67256941. Propose it again to measure it.",
             "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
           ]
         }
