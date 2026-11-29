@@ -660,6 +660,12 @@ export interface AbaApi {
    * (src/lib/judge.ts). The answer streams as generation updates ("text", then "done"); nothing is saved.
    */
   judgeSection(caseId: string, sectionId: ReportSectionId, generationId: string, provider: DraftingProvider, input: unknown): Promise<StartSectionResult>;
+  /**
+   * Development only, for pnpm eval-plan (docs/evaluation.md): the plan judge scores one part
+   * of the case's plan against the plan rubric. Answered only in a development build started
+   * with --hidden, like judgeSection. `input` is a PlanJudgeInput (src/lib/plan-judge.ts).
+   */
+  judgePlan(caseId: string, generationId: string, provider: DraftingProvider, input: unknown): Promise<StartSectionResult>;
 
   /*
    * The case map (src/shared/case-map.ts). Nothing is ever deleted: each part keeps every
@@ -767,6 +773,7 @@ export const IPC_CHANNELS = {
   copySection: "sections:copy",
   readReport: "sections:read-report",
   judgeSection: "eval:judge-section",
+  judgePlan: "eval:judge-plan",
   getCaseMap: "case-map:get",
   saveMapItem: "case-map:save-item",
   addMapItem: "case-map:add-item",

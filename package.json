@@ -22,7 +22,8 @@
     "phase0": "node --env-file-if-exists=.env.phase0 scripts/phase0.mts",
     "eval": "node eval/run.mts",
     "map-verify": "node scripts/map-verify.mts",
-    "plan-verify": "node scripts/plan-verify.mts"
+    "plan-verify": "node scripts/plan-verify.mts",
+    "eval-plan": "node eval/plan-run.mts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

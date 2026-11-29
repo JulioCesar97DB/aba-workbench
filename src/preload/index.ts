@@ -75,6 +75,7 @@ const api: AbaApi = {
   copySection: (caseId, sectionId, version) => ipcRenderer.invoke(IPC_CHANNELS.copySection, caseId, sectionId, version),
   readReport: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.readReport, caseId),
   judgeSection: (caseId, sectionId, generationId, provider, input) => ipcRenderer.invoke(IPC_CHANNELS.judgeSection, caseId, sectionId, generationId, provider, input),
+  judgePlan: (caseId, generationId, provider, input) => ipcRenderer.invoke(IPC_CHANNELS.judgePlan, caseId, generationId, provider, input),
   getCaseMap: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.getCaseMap, caseId),
   saveMapItem: (caseId, part, collection, itemId, item, editing) => ipcRenderer.invoke(IPC_CHANNELS.saveMapItem, caseId, part, collection, itemId, item, editing),
   addMapItem: (caseId, part, collection, item, editing) => ipcRenderer.invoke(IPC_CHANNELS.addMapItem, caseId, part, collection, item, editing),

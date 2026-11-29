@@ -11,7 +11,7 @@ import { writeFileDurably } from "../src/main/durable-write.ts";
 import { FailedSaves, runSaves } from "../src/main/failed-saves.ts";
 import { confirmHbiIntro, planInstructionsOf, readInstructionsFile } from "../src/main/instructions.ts";
 import { acceptedPlan, DECIDING_VIEWS, fingerprint, functionBlocks, HBI_INTRO_DRAFT, planMapInputOf, viewItems, type PlanView } from "../src/shared/plan.ts";
-import { aversiveTerm, elopementFeet, latencySeconds, offsetSeconds, planChecks, type PlanFinding } from "../src/shared/plan-checks.ts";
+import { aversiveTerm, elopementFeet, latencySeconds, offsetSeconds, parameterNumbers, planChecks, type PlanFinding } from "../src/shared/plan-checks.ts";
 import { ageInYears, caregiverBaseline, masteryPercent, parameterSeconds, programTarget, roundToTen, sessionPercent, skillBaseline } from "../src/shared/plan-compute.ts";
 import { baselineSentence, isCopied, planCopy } from "../src/shared/plan-copy.ts";
 
@@ -220,6 +220,9 @@ test("compute: the age from the map's client, or the case's", () => {
   assert.equal(ageInYears("6 years 4 months", null), 6);
   assert.equal(ageInYears("4 años", null), 4);
   assert.equal(ageInYears("6;4", null), 6);
+  // The Vineland-3's years:months (PR 3: case A's "4:2" must give the under-5 rule).
+  assert.equal(ageInYears("4:2", null), 4);
+  assert.equal(ageInYears("9:4 at testing", null), 9);
   assert.equal(ageInYears("born in 2020", { years: 6 }), 6);
   assert.equal(ageInYears(null, null), null);
 });
@@ -452,6 +455,21 @@ test("checks: the glossary covers every strategy by the same name, with its numb
       ["glossary-number", "Effective instruction delivery"],
     ],
   );
+  // PR 3: each end of a range parameter is one ("1 to 2" min), with the unit written in the value or not; "calls 911" has no unit, so the check never reads it.
+  [data] = add(data, "strategies", { name: claim("Scheduled breaks"), kind: "antecedent", functions: ["escape"], parameters: [param("Break length", "duration", "1 to 2", "min")] });
+  [data] = add(data, "glossary", { strategyId: "stg-3", definition: claim("Giving short breaks on a schedule."), implementation: claim("During homework, Tomás gets a break of 2 minutes; if he cannot be kept safe, the adult calls 911.") });
+  found = checksOf(data);
+  assert.deepEqual(
+    found.filter((finding) => finding.kind === "glossary-number").map((finding) => (finding.kind === "glossary-number" ? [finding.itemName, finding.number] : [])),
+    [["Effective instruction delivery", "3 s"]],
+  );
+  assert.deepEqual(parameterNumbers("1 to 2"), [1, 2]);
+  assert.deepEqual(parameterNumbers("1 to 2 min", "min"), [1, 2]);
+  assert.deepEqual(parameterNumbers("5 seconds", "s"), [5]);
+  assert.deepEqual(parameterNumbers("5 or more", "s"), [5]);
+  assert.deepEqual(parameterNumbers("at least 3", "min"), [3]);
+  assert.deepEqual(parameterNumbers("1 to 2 min", "s"), [], "another unit than the parameter's is not read");
+  assert.deepEqual(parameterNumbers("about 2"), []);
   // The entry with the strategy's own number passes; then the strategy changes and the entry is out of date.
   let saved = saveMapItem(data, "glossary", "items", "glo-1", { implementation: claim("With Tomás, the RBT will wait 5 seconds before a gestural prompt.") }, null, T2);
   assert.ok(saved && saved !== "item-not-found");

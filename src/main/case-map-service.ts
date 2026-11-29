@@ -1,16 +1,21 @@
 import { z } from "zod";
 import type { Provider, ProviderCredential } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent, GetCaseMapResult, GetPlanResult, HbiIntroResult, MapSaveResult, PlanCopyResult, StartSectionResult } from "../shared/api.ts";
-import { DECIDED_PARTS, PLAN_PARTS, fingerprint, isPlanPartId, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
+import { DECIDED_PARTS, PLAN_PARTS, fingerprint, functionBlocks, isPlanPartId, isRejected, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
 import { planCopy } from "../shared/plan-copy.ts";
 import { defaultModel } from "../shared/models.ts";
 import { runMapDraft } from "./case-map-draft.ts";
 import { runDefinitionReview } from "./definition-review.ts";
 import { behaviorsApproved, runPlanChange, runPlanDraft, runPlanReview } from "./plan-draft.ts";
+import { PLAN_JUDGE_SCHEMA_NAME, PlanJudgeInputSchema, planJudgeAnswerSchema } from "../lib/plan-judge.ts";
+import { ageInYears, programTarget } from "../shared/plan-compute.ts";
+import { caseCacheKey } from "./cache-key.ts";
+import { preparePlanJudgeRequest } from "./outgoing.ts";
+import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type MapCollection } from "../shared/case-map.ts";
+import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type ClientItem, type MapCollection } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
-import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, markPlanCopied, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
+import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseLibrary } from "./cases.ts";
 
 /*
@@ -274,6 +279,67 @@ export class CaseMapService {
     const ready = await this.planAi(caseId, providerId, true);
     if (ready.outcome !== "ready") return ready;
     return { outcome: "ready", run: (signal) => runPlanReview({ ...ready.base, signal }) };
+  }
+
+  /**
+   * Development only (pnpm eval-plan; registered by src/main/ipc.ts only in a development
+   * build started with --hidden): the plan judge scores one part of the plan as it is saved
+   * now, against the approved map. The answer streams back as text and is never saved.
+   */
+  async preparePlanJudge(
+    caseId: unknown,
+    providerId: unknown,
+    input: unknown,
+  ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
+    const ai = this.ai;
+    if (!ai) refuse("the AI is not set up.");
+    if (providerId !== "anthropic" && providerId !== "openai") refuse("unknown provider.");
+    const judge = parse(PlanJudgeInputSchema, input, "not a plan judge request.");
+    const credential = await ai.credential(providerId);
+    if (!credential) return { outcome: "not-connected" };
+    const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
+    if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
+    const data = read.data;
+    const plan = planView(data);
+    const map = caseMapView(data);
+    const live = (items: ReadonlyArray<{ decision: string }>) => planItemsForPrompt(items.filter((item) => !isRejected(item)) as unknown as Record<string, unknown>[]);
+    const blocks = functionBlocks(planMapInputOf(map));
+    const client = map.parts.client.items[0] as unknown as ClientItem | undefined;
+    const inputs = plan.parts.planInputs.items[0];
+    const target = programTarget({ ageYears: ageInYears(client?.age?.value, data.clientAge ?? null), hoursText: inputs?.weeklyHours?.value, overrideText: inputs?.targetOverride?.value });
+    const judged = {
+      map: mapForPlanPrompt(data),
+      plan: JSON.stringify({
+        blocks: blocks.map((block) => ({ function: block.function, units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous })) })),
+        programTarget: target.target,
+        shortfall: plan.shortfall,
+        strategies: live(plan.parts.strategies.items),
+        management: live(plan.parts.interventions.items),
+        programs: live(plan.parts.programs.items),
+        caregiverGoals: live(plan.parts.caregiverGoals.items),
+        glossary: live(plan.parts.glossary.items),
+      }),
+    };
+    const model = (await ai.chosenModel(providerId)) ?? defaultModel(providerId);
+    const provider = ai.provider(providerId);
+    const prepared = preparePlanJudgeRequest({ judge, judged });
+    const outputFormat = judge.format === "json-schema" ? { name: PLAN_JUDGE_SCHEMA_NAME, schema: planJudgeAnswerSchema(judge.part, judge.items.map((item) => item.id)) } : null;
+    const run = (signal: AbortSignal) =>
+      runSectionGeneration<never>({
+        prepared,
+        provider,
+        credential,
+        model,
+        effort: "high",
+        maxOutputTokens: 16_000,
+        section: "plan:plan-judge",
+        signal,
+        cacheKey: credential.kind === "chatgpt" ? caseCacheKey(caseId as string) : null,
+        outputFormat,
+        // Nothing is saved: the evaluation reads the answer from the stream.
+        save: async () => null,
+      });
+    return { outcome: "ready", run };
   }
 
   /** Runs a change to the map and answers with the whole map as saved. */

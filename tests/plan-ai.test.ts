@@ -12,6 +12,7 @@ import { CASE_FILE_NAME, type CaseData } from "../src/main/case-file.ts";
 import { addMapItem, approveMapPart, caseMapView, decidePlanItems, planView, saveMapItem } from "../src/main/case-map.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
 import { resetPlanFormats, resetPlanReviewFormats } from "../src/main/plan-draft.ts";
+import { PLAN_JUDGE_SCHEMA_NAME } from "../src/lib/plan-judge.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { functionBlocks, planMapInputOf, type PlanView } from "../src/shared/plan.ts";
@@ -860,4 +861,39 @@ test("the screen's run: steps, items shown as they arrive and dropped when their
   run = freshPlanRun("r3", "c", "openai", "change", "hbi-1", 0);
   step({ type: "finished", cancelled: true });
   assert.deepEqual(run.outcome, { kind: "stopped" });
+});
+
+test("the plan judge (pnpm eval-plan, development only): refuses what is not a plan judge request, sends the map and the plan with no sources, streams its answer and saves nothing", async () => {
+  const answer = { part: "management", items: [{ id: "safety-first", score: 2, reason: "Safety first.", evidence: [] }] };
+  const { service, caseId, model, caseFile } = await setup({ glossary: [{ answer }] });
+  await assert.rejects(service.preparePlanJudge(caseId, "anthropic", { part: "management" }), /not a plan judge request/);
+  const before = readFileSync(caseFile, "utf8");
+  const input = { rubricVersion: "1", part: "management", items: [{ id: "safety-first", title: "Safety first", anchors: { "2": "a", "1": "b", "0": "c" } }], expectations: ["Her practice."], caseNotes: ["The child is 6."], format: "json-schema", repair: null };
+  const events = await drain(await service.preparePlanJudge(caseId, "anthropic", input));
+  const text = events.flatMap((event) => (event.type === "text" ? [event.delta] : [])).join("");
+  assert.deepEqual(JSON.parse(text), answer);
+  assert.ok(!events.some((event) => event.type === "saved"));
+  const sent = model.sent.at(-1)!;
+  assert.equal(sent.prompt.kind, "plan-judge");
+  assert.deepEqual(sent.prompt.sources, []);
+  assert.match(sent.prompt.task, /<case-map>[\s\S]*Non-compliant behavior[\s\S]*<\/case-map>/);
+  assert.match(sent.prompt.task, /<plan>\n\{"blocks":\[/);
+  assert.equal(sent.outputFormat?.name, PLAN_JUDGE_SCHEMA_NAME);
+  assert.equal(readFileSync(caseFile, "utf8"), before, "nothing is saved to the case");
+});
+
+test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and 6): section 14's entries name the strategies they use by their exact names, in the rules, the interventions request and the rules' own example", async () => {
+  const rules = readFileSync(path.join(process.cwd(), "rules", "plan.md"), "utf8");
+  assert.match(rules, /^version: 4$/m);
+  assert.match(rules, /its capitals follow the sentence/);
+  assert.match(rules, /Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses/);
+  assert.match(rules, /never an abbreviation/);
+  const example = rules.slice(rules.indexOf("> Positive:"), rules.indexOf("Three glossary entries"));
+  assert.match(example, /Positive: Through functional communication training/);
+  assert.match(example, /uses interruption and redirection/);
+  assert.match(rules, /Three of its glossary entries/, "the example's glossary is a part of it: it names strategies the three entries do not define");
+  const base = { sources: [{ id: "s1", title: "Notes", kind: "text" as const, text: "x" }], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, change: null, format: "json-schema" as const, repair: null };
+  const { prompt, rulesVersions } = await buildPlanPrompt({ kind: "plan-interventions", ...base });
+  assert.equal(rulesVersions.plan, "4");
+  assert.match(prompt.task, /every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence/);
 });

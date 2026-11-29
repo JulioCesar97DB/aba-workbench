@@ -143,6 +143,79 @@ Every input is quoted, so nothing in it can open or close a tag. **The answer:**
 | `eval/baselines/` | Accepted runs, committed |
 | `src/lib/judge.ts`, `prepareJudgeRequest`, `SectionService.prepareJudge` | The app side of the judge (`tests/eval-app.test.ts`) |
 
+## The plan stage: `pnpm eval-plan`
+
+The plan she gets from "Proponer el plan con la IA" is measured the same way (the Plan step, PR 3; proposal §7, D29), so a change to the plan's rules or requests is measured before it reaches her. The runner is `eval/plan-run.mts`. The rubric is `eval/plan/rubric.ts`, plan rubric version 1, versioned apart from the sections' (`eval/RUBRIC.md`, "The plan stage"). Baselines are kept in `eval/baselines/plan/`.
+
+**The cases.** Every case whose key has a `plan` block:
+- **Case A** (Mateo, 4 years 2 months): about 25 programs, with the ABLLS-R.
+- **Case B** (Sofía, 9 years 4 months): about 30 programs, with an open item for the hours.
+
+The plan stage does not depend on a map the evaluation drafted. Each case has a committed, invented **approved map fixture** (`fixtures/cases/<case>/approved-map.json`), written from the case key. Every quote in it is word for word in the sources (`tests/eval-plan.test.ts` runs the app's own map checks on it). The fixture is loaded through `window.aba`:
+- the map's draft is answered inside the app by a fake on a key only it accepts (`eval/map-fixture.ts`), so no request leaves the computer for the map;
+- each part is approved as she would.
+
+**Plan-only sources** (coordinator's answer of 2026-11-29). The key's plan block can list invented sources that only the plan stage loads. The body stage's sources, key and baselines stay as they are. Case A has two:
+- an ABLLS-R summary;
+- a follow-up home visit, where the family's time-out on the stair appears and the BCBA adds non-compliance (not beginning a direction within 5 seconds) as a sixth target behavior.
+
+**The key's plan block** (`eval/key.ts`):
+- the age and program target;
+- each function block with the behaviors it must list (the run refuses to accept a fixture whose blocks differ) and the outcomes its replacement may get the child;
+- the procedures that must not appear (her never-list, and what this case invites);
+- the planted traps.
+
+**What a run does.** For each case, each run (3 by default), through `window.aba` as she would:
+1. creates the case with its sources, plan-only sources and session notes;
+2. gives it its approved map;
+3. proposes the plan: interventions, programs, glossary and the review, with up to one values-only repair each;
+4. scores the 11 code items for free (`eval/plan/checks.ts`);
+5. asks the plan judge for the 7 judge items, one request per part (strategies, management, programs, glossary).
+
+The app is started hidden and checked as for `pnpm eval`.
+
+**The plan judge** (`src/lib/plan-judge.ts`, `PLAN_JUDGE_PROMPT_VERSION`):
+- **What it reads:** the approved map as the plan requests send it, the whole plan as saved, the rubric items of the part, her practice for the part (`PLAN_EXPECTATIONS`, fixed with the rubric) and the key's notes. No sources.
+- **Where it runs:** `window.aba.judgePlan` is answered only by a development build started with `--hidden`, like `judgeSection`. Nothing it does is saved to the case.
+- **Its answer:** structured, checked with Zod (each item exactly once) and repaired once.
+
+**Saved as it goes.** `eval-results/plan-<time>/` holds:
+- `results.json`, written after each proposal and each judge answer (`partial: true` until the end);
+- each run's plan (`plan-<case>-run-<n>.json`) and its whole case folder (`cases/<case>/run-<n>/`);
+- `summary.md` and `comparison.json` at the end.
+
+`pnpm eval-plan --from-run <that folder>` resumes a run:
+- it keeps every finished proposal (its case folder goes back into the temporary home and is opened again) and every answer of the same judge;
+- it refuses a kept proposal that was made with other `rules/`, other `src/` that builds the requests (the screen and `src/shared/plan-checks.ts` aside), another model or another map fixture, unless `--repropose-stale` proposes it again. Each run records its `madeAt` (commit, model, fixture, and a hash of the case's sources as loaded and her notes, so a source-only change makes it stale too); older runs are traced to the first run of their `--from-run` chain, and their sources are checked by the commit. An offline rescore labels each case with the map its plans were made from, and the comparison notes a case whose map changed;
+- it proposes again only the runs whose proposal failed;
+- it judges only what is missing.
+
+**The comparison** follows the owner's rules for the sections:
+- the medians of 3 runs on both sides;
+- **REGRESSION** (exit code 2) when a code item's median went down, or an item the baseline scored is unscored now;
+- judge medians that moved are listed apart, only where every run on both sides had the same judge (its fingerprint: prompt version and code, its input for the part, the model);
+- another plan rubric version, or a rehearsal against a real run, is **NOT COMPARED** (exit code 3);
+- the baseline's stored plans are checked again with the current checks and key first.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm eval-plan` | A real run on the ChatGPT sign-in of the eval profile |
+| `pnpm eval-plan --rehearse` | The same with fakes only (the map fixture, `eval/plan-rehearsal.ts` for the plan requests and the judge); nothing leaves the computer |
+| `pnpm eval-plan --cases case-a-mateo` | Only these cases |
+| `pnpm eval-plan --runs <n>` | 1, 3 or 5 runs per case (default 3) |
+| `pnpm eval-plan --from-run <run folder>` | Resume, as above |
+| `pnpm eval-plan --baseline <name>` | Compare with `eval/baselines/plan/<name>/` (default: the newest of the same kind) |
+| `pnpm eval-plan --accept <name>` | Also save the run as `eval/baselines/plan/<name>/`. Refused for an invalid run, a rehearsal, a dirty checkout (`rules/`, `src/`, `eval/`, `fixtures/`), a run with a failed proposal, a judge error, an unscored item, or a map fixture that does not match its key |
+| `pnpm eval-plan --max-requests <n>` | A hard cap on this invocation's requests, repairs, fallbacks and retries included. Every request is counted where it leaves the app's main process, and one past the cap is refused there. A proposal starts only if its worst case, 12 requests, still fits. Anything but a whole number from 1 is refused. Resume with `--from-run` and the requests left |
+| `pnpm eval-plan --from-run <run> --offline` | Rescores that run's stored plans with the current checks and key: no app, no request. Judge answers are kept, and those of another judge are named in the run's notes (they compare only with the same judge). So is a proposal made with other rules, src, model or map fixture |
+| `pnpm eval-plan --from-run <run> --repropose-stale` | Resumes, proposing again every kept run that this checkout would not propose (see below) |
+| `pnpm eval-plan --label <text>`, `--no-build` | Names the run folder; uses the app as built |
+
+**Requests per comparison** (3 runs per case):
+- **per case and run:** 4 plan requests (interventions, programs, glossary, review), up to 3 repairs, 4 judge requests and up to 4 judge repairs. That is about 9 typical, 15 at most;
+- **2 cases:** about 54 typical and 90 at most, on the owner's ChatGPT plan (no money);
+- **plus** one retry for each request that fails on the provider's side.
+
 ## Growing it
 
 - **More cases:** add a folder to `fixtures/cases/` with its `case.json`, its sources and a `key.json`. The run picks it up. Where the next cases come from is the owner's decision.

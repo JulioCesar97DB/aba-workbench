@@ -168,5 +168,8 @@ test("only src/main/outgoing.ts builds the judge's prompt, and only the section 
   const using = (pattern: RegExp) => files.filter((file) => pattern.test(readFileSync(file, "utf8"))).map((file) => file.split(path.sep).join("/")).sort();
   assert.deepEqual(using(/buildJudgePrompt\(/), ["src/lib/judge.ts", "src/main/outgoing.ts"]);
   assert.deepEqual(using(/prepareJudgeRequest\(/), ["src/main/outgoing.ts", "src/main/sections.ts"]);
-  assert.deepEqual(using(/outputFormat: \{|outputFormat =/), ["src/main/sections.ts"], "her requests never ask for a schema");
+  // The plan judge (pnpm eval-plan) likewise: built in src/lib/plan-judge.ts, prepared in outgoing.ts, run by the case map service only.
+  assert.deepEqual(using(/buildPlanJudgePrompt\(/), ["src/lib/plan-judge.ts", "src/main/outgoing.ts"]);
+  assert.deepEqual(using(/preparePlanJudgeRequest\(/), ["src/main/case-map-service.ts", "src/main/outgoing.ts"]);
+  assert.deepEqual(using(/outputFormat: \{|outputFormat =/), ["src/main/case-map-service.ts", "src/main/sections.ts"], "her requests never ask for a schema: only the two judges do");
 });

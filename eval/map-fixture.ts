@@ -55,7 +55,8 @@ export async function installMapFixtureProvider(app: ElectronApplication, fixtur
       const first = !g.mapFixture;
       g.mapFixture = { answers: setup.answers as Record<string, unknown>, titles: setup.titles };
       if (!first) return;
-      const state = g.mapFixture;
+      // Read at each request, never captured: a later case of the same app brings its own answers and titles.
+      const current = () => g.mapFixture!;
       const previous = g.fetch;
       const fixtureKey = setup.claudeKey;
       const refuseOthers = setup.refuseOthers;
@@ -65,14 +66,15 @@ export async function installMapFixtureProvider(app: ElectronApplication, fixtur
         return headers.get("x-api-key") ?? (headers.get("authorization") ?? "").replace(/^Bearer /, "");
       };
       const answerFor = (texts: string[], task: string): string | null => {
-        if (task.includes("Review request:")) return JSON.stringify({ deadMan: [], overlaps: [] });
+        // The definitions review only: the plan's review also opens with "Review request:" and is not the map's.
+        if (task.includes("Review request: read every definition")) return JSON.stringify({ deadMan: [], overlaps: [] });
         const kind = task.includes("Map request: case facts") ? "map-facts" : task.includes("Map request: behaviors") ? "map-behaviors" : null;
         if (!kind) return null;
         // The case's ids, by the titles the sources are sent under.
         const byTitle = new Map<string, string>();
         for (const text of texts) for (const match of text.matchAll(/<source id="([^"]+)" title="([^"]*)"/g)) byTitle.set(match[2], match[1]);
         const idOf = (fixtureId: string) => {
-          const title = state.titles[fixtureId];
+          const title = current().titles[fixtureId];
           const id = title === undefined ? undefined : byTitle.get(title);
           if (!id) throw new Error(`The map fixture names a source the case does not send: ${fixtureId}.`);
           return id;
@@ -86,7 +88,7 @@ export async function installMapFixtureProvider(app: ElectronApplication, fixtur
           if (node.kind === "source" && typeof node.id === "string" && typeof node.quote === "string") out.id = idOf(node.id);
           return out;
         };
-        return JSON.stringify(walk(state.answers[kind]));
+        return JSON.stringify(walk(current().answers[kind]));
       };
       g.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

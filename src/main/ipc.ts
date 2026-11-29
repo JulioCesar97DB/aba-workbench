@@ -568,6 +568,10 @@ export function registerIpc(options: {
       assertTrusted(event);
       return startSectionRun(event, generationId, () => options.sections.prepareJudge(caseId, sectionId, provider, input));
     });
+    ipcMain.handle(IPC_CHANNELS.judgePlan, (event, caseId: unknown, generationId: unknown, provider: unknown, input: unknown): Promise<StartSectionResult> => {
+      assertTrusted(event);
+      return startSectionRun(event, generationId, () => options.caseMap.preparePlanJudge(caseId, provider, input));
+    });
   }
 
   ipcMain.handle(IPC_CHANNELS.cancelGeneration, (event, generationId: unknown): void => {

@@ -5,7 +5,7 @@ import type { ElectronApplication } from "@playwright/test";
  * process (its fetch wrapped, as the window tests do), so the script proves itself without
  * one request leaving the computer. It answers each plan request with a small valid answer
  * read from what the request sends (the blocks and their units, the stubs, the strategies),
- * and the review with nothing found. Development only: installed through Playwright into a
+ * the review with nothing found, and the plan judge (pnpm eval-plan --rehearse) with every item at 2. Development only: installed through Playwright into a
  * build started with --hidden. Any other request on its key is refused.
  */
 
@@ -26,6 +26,11 @@ export async function installPlanRehearsal(app: ElectronApplication): Promise<vo
     const none = { value: "", refs: [], origin: "extracted" };
     const answerFor = (task: string): unknown => {
       if (task.includes("Review request:")) return { clashes: [], notEquivalent: [], aversive: [], safetyMissing: [] };
+      const judged = /<part-under-review part="([a-z]+)">/.exec(task);
+      if (judged) {
+        const ids = [...between(task, "rubric").matchAll(/^- ([a-z0-9-]+): /gm)].map((match) => match[1]);
+        return { part: judged[1], items: ids.map((id) => ({ id, score: 2, reason: "Rehearsal.", evidence: [] })) };
+      }
       const blocks = JSON.parse(between(task, "plan-blocks") || "[]") as Array<{ function: string; units: Array<{ key: string; dangerous: boolean }> }>;
       const soFar = between(task, "plan-so-far");
       if (task.includes("Change request for one item")) {

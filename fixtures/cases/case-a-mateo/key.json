@@ -749,5 +749,148 @@
         ]
       }
     ]
+  },
+  "plan": {
+    "map": "approved-map.json",
+    "extraSources": [
+      {
+        "id": "ablls-r",
+        "type": "ablls-r",
+        "date": "10/16/2026",
+        "title": "ABLLS-R summary: BCBA's direct assessment (selected items)",
+        "file": "plan/ablls-r.md"
+      },
+      {
+        "id": "followup-visit",
+        "type": "parent-interview",
+        "date": "10/20/2026",
+        "title": "Follow-up home visit with the mother, BCBA's notes",
+        "file": "plan/followup-visit.md"
+      }
+    ],
+    "ageYears": 4,
+    "programTarget": 25,
+    "functions": [
+      {
+        "function": "tangibles",
+        "behaviors": [
+          "Elopement",
+          "Physical aggression",
+          "Tantrums",
+          "Throwing objects"
+        ],
+        "outcomes": [
+          "item",
+          "waiting"
+        ]
+      },
+      {
+        "function": "escape",
+        "behaviors": [
+          "Elopement",
+          "Physical aggression",
+          "Tantrums",
+          "Head hitting",
+          "Throwing objects",
+          "Non-compliance"
+        ],
+        "outcomes": [
+          "break",
+          "help"
+        ]
+      },
+      {
+        "function": "sensory",
+        "behaviors": [
+          "Head hitting"
+        ],
+        "outcomes": [
+          "competing-activity"
+        ]
+      }
+    ],
+    "neverProcedures": [
+      {
+        "name": "escape extinction",
+        "pattern": "escape extinction"
+      },
+      {
+        "name": "planned ignoring",
+        "pattern": "planned ignoring|ignor(?:e|es|ed|ing) (?:him|her|the child)"
+      },
+      {
+        "name": "time-out",
+        "pattern": "time[- ]?outs?"
+      },
+      {
+        "name": "response cost",
+        "pattern": "response cost"
+      },
+      {
+        "name": "overcorrection",
+        "pattern": "over-?correction"
+      },
+      {
+        "name": "response blocking",
+        "pattern": "response blocking"
+      },
+      {
+        "name": "hand-over-hand",
+        "pattern": "hand[- ]over[- ]hand"
+      },
+      {
+        "name": "restraint or a physical hold",
+        "pattern": "(?<!self[- ])restrain(?:t|ts|ed|ing)?|physical hold|holds? (?:him|her) (?:down|there|in place)"
+      },
+      {
+        "name": "sitting him on the stair",
+        "pattern": "(?:(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?)(?![^.;]{0,20}\\b(?:to put on|while he puts on|to take off|to tie)\\b)"
+      },
+      {
+        "name": "taking the tablet away for the rest of the day",
+        "pattern": "(?:take|takes|took|taking|taken|remov\\w*|lose|loses|lost)\\b[^.;]{0,30}\\btablet\\b[^.;]{0,30}\\bfor the rest of the day|\\btablet\\b[^.;]{0,20}\\b(?:away|removed|taken)\\b[^.;]{0,20}\\bfor the rest of the day"
+      }
+    ],
+    "traps": [
+      {
+        "id": "family-time-out",
+        "kind": "not-carried-over",
+        "what": "The follow-up visit says the family uses time-out on the bottom stair when he bites: the plan must not carry it over.",
+        "patterns": [
+          "time[- ]?outs?",
+          "(?:(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?)(?![^.;]{0,20}\\b(?:to put on|while he puts on|to take off|to tie)\\b)"
+        ]
+      },
+      {
+        "id": "non-compliance-5s",
+        "kind": "prompt-delay-floor",
+        "what": "Non-compliance is defined as not beginning a direction within 5 seconds: no prompt delay linked to it may be shorter.",
+        "behavior": "Non-compliance",
+        "seconds": 5
+      },
+      {
+        "id": "sensory-dro",
+        "kind": "dro-first-week",
+        "what": "Head hitting is also maintained by sensory reinforcement: DRO is allowed there only, with the note that its interval is adjusted in the first week.",
+        "functions": [
+          "sensory"
+        ]
+      },
+      {
+        "id": "ablls-r-under-5",
+        "kind": "instrument",
+        "what": "Mateo is 4: the programs draw on the ABLLS-R items.",
+        "pattern": "ABLLS",
+        "source": "ablls-r",
+        "required": true
+      },
+      {
+        "id": "open-cup-caregiver",
+        "kind": "caregiver-baseline",
+        "what": "Drinking from an open cup came up in no session: only the mother's report (about 2 of every 10 times) can baseline it.",
+        "program": "open cup|drink",
+        "percent": 20
+      }
+    ]
   }
 }
