@@ -705,6 +705,25 @@ test("an update proposes nothing new for a unit or a Positive she decided, and t
   assert.equal(escapeEntries.find((item) => item.kind === "positive")!.decision, "accepted");
 });
 
+test("an update whose answer and its repair both leave out a block's Positive and a unit keeps their earlier proposals (round 2, finding 1)", async () => {
+  const short = () => {
+    const base = interventionsAnswer() as { management: Answer[] } & Answer;
+    return { ...base, management: base.management.filter((entry) => !(entry.function === "escape" && (entry.kind === "positive" || entry.unit === "beh-2"))) };
+  };
+  const { service, caseId, read, model } = await setup((found) => ({ ...full(found), interventions: [{ answer: interventionsAnswer() }, { answer: short() }, { answer: short() }], review: [{ answer: reviewAnswer() }, { answer: reviewAnswer() }] }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const before = (await read()).parts.interventions.items.filter((item) => item.function === "escape");
+  const positive = before.find((item) => item.kind === "positive")!;
+  const unsafe = before.find((item) => item.behaviorIds[0] === "beh-2")!;
+  model.sent.length = 0;
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  assert.equal(model.sent.filter((options) => /Plan request: interventions/.test(options.prompt.task)).length, 2, "one whole repair");
+  const escape = (await read()).parts.interventions.items.filter((item) => item.function === "escape");
+  assert.deepEqual(escape.find((item) => item.kind === "positive"), positive, "the earlier Positive stays as it was");
+  assert.deepEqual(escape.find((item) => item.behaviorIds[0] === "beh-2"), unsafe, "the earlier entry for beh-2 stays as it was");
+  assert.equal(escape.filter((item) => item.behaviorIds[0] === "beh-1").length, 1, "the unit it answered is replaced");
+});
+
 test("Cambio on a glossary entry she accepted works; 'Actualizar la entrada' sends its fixed request (findings 4 and 8)", async () => {
   const { UPDATE_ENTRY_REQUEST } = await import("../src/renderer/src/plan/ai-state.ts");
   const { service, caseId, model, read, cases } = await setup((found) => ({ ...full(found), change: [{ answer: { entries: [{ strategy: "stg-1", definition: "A newer definition.", implementation: "For Tomás, the newer way." }] } }] }));

@@ -106,6 +106,7 @@ export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: P
   const { t } = useTranslation();
   const providers = useProviders();
   const run = usePlanRun(caseId);
+  const [refused, setRefused] = useState<string | null>(null);
   if (!programsMissing(run, plan) || providers.provider === null) return null;
   return (
     <div className="flex flex-col items-start gap-1" data-testid="plan-ai-programs-offer">
@@ -113,15 +114,22 @@ export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: P
       <Button
         size="sm"
         variant="ai"
-        onClick={() => {
+        onClick={async () => {
           if (!providers.provider) return;
+          setRefused(null);
           dismissPlanRun(caseId);
-          void startPlanDraft(caseId, providers.provider, "programs");
+          const outcome = await startPlanDraft(caseId, providers.provider, "programs");
+          if (outcome !== "started") setRefused(outcome);
         }}
       >
         <Icon name="sparkle" />
         {t("planStep.ai.proposePrograms")}
       </Button>
+      {refused ? (
+        <p role="alert" className="text-xs font-medium text-danger">
+          {refusedText(t, refused)}
+        </p>
+      ) : null}
     </div>
   );
 }

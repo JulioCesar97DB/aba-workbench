@@ -657,12 +657,14 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
     if (!outcome || options.signal.aborted) return;
     const items = partsOf(kind, outcome.answer, outcome.checks, context);
     const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
-    // An answer that still leaves a unit (or a block's replacement) out after its repair keeps that unit's earlier proposal (review of PR 2, finding 7).
+    // An answer that still leaves a unit, a block's Positive or its replacement out after its repair keeps the earlier proposal (review of PR 2, finding 7; round 2, finding 1).
     const incoming = new Set((items.interventions ?? []).map((entry) => nameOfPlanItem("interventions", entry)));
     const replaced = new Set((items.programs ?? []).filter((program) => program.kind === "replacement").map((program) => String(program.function)));
     const kept = (part: PlanPartId, item: Item) =>
       kind === "plan-interventions" &&
-      ((part === "interventions" && unitKeyOf(context.blocks, item) !== null && !incoming.has(nameOfPlanItem("interventions", item))) ||
+      ((part === "interventions" &&
+        (item.kind === "positive" ? context.blocks.some((block) => block.function === item.function) : unitKeyOf(context.blocks, item) !== null) &&
+        !incoming.has(nameOfPlanItem("interventions", item))) ||
         (part === "programs" && context.blocks.some((block) => block.function === item.function) && !replaced.has(String(item.function))));
     for (const [part, list] of Object.entries(items) as Array<[PlanPartId, AnswerItem[]]>) {
       const owns = OWNS[kind][part];
