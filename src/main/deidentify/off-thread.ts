@@ -1,6 +1,6 @@
 /*
  * De-identification off the main process's event loop: a worker thread inside the main
- * process (not another process: the process boundary is unchanged). The part-2 screen shows
+ * process (not another process: the process boundary is unchanged). The review screen shows
  * `state`: "preparing" from the moment a text is handed over until its result is back, so the
  * window is never frozen and never silent while a long PDF text is read.
  *

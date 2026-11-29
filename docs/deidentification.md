@@ -1,6 +1,6 @@
 # De-identification
 
-Clients' health data never reaches an AI provider in a form that identifies them. Before any request, the app replaces what identifies the client with placeholders, and puts the values back in the text the AI returns, on the clinician's computer only (owner's decision, 2026-11-22). PDFs are never sent as files: their text is extracted on the computer, de-identified like any other text, and only that text is sent.
+Once this is wired (see "Status on dev" below), clients' health data never reaches an AI provider in a form that identifies them. Before any request, the app replaces what identifies the client with placeholders, and puts the values back in the text the AI returns, on the clinician's computer only (owner's decision, 2026-11-22). PDFs are never sent as files: their text is extracted on the computer, de-identified like any other text, and only that text is sent.
 
 The owner's decisions on this core (2026-11-22):
 - PDF.js reads the PDFs, in a separate process for each PDF (an Electron utility process) with its own heap cap, killed at a hard 30-second limit; a crash or an out-of-memory marks only that PDF unreadable.
@@ -11,7 +11,19 @@ The owner's decisions on this core (2026-11-22):
 - The city or neighborhood of any address on the sheet is always hidden, also alone ("lives in [CITY 1]").
 - The age may be sent, but the days part of an age ("6;8;8") is dropped: with a test date it gives the date of birth.
 
-This is the core, in the main process (and the PDF reading process), with no screen: `src/main/deidentify/` and `src/main/pdf-text/`. Part 2 adds the client sheet to the case, the review screen she sees before every send (what was found and how it will be sent, with a way to hide something else), and the wiring into every request.
+This is the core, in the main process (and the PDF reading process), with no screen: `src/main/deidentify/` and `src/main/pdf-text/`.
+
+## Status on dev
+
+The core is on dev and nothing calls it yet (T9, PR 1). Every request about a case is already prepared in one place, `src/main/outgoing.ts`, and each one is recorded with `deidentified: false`; the PDFs still go to the provider as files, and the app says above every screen that it is not ready for real client data. The owner accepted the port plan on 2026-11-29:
+- **What is hidden:** everything this core hides, wider than her minimum (the client's and caregivers' full names, the date of birth, the address and the Medicaid ID): her agency allows AI only without client data, and her text comes back the same. Full dates older than 12 months are hidden, their year alone is kept.
+- **The next pull requests**, each reviewed with no round limit until nothing slips through:
+  2. the client sheet in the case (a new schema version), with her four fields first;
+  3. PDFs read as text once, when they are added, kept with the case; a scan is never sent: she is asked to paste its text; a PDF with some scanned pages sends the others and names the missing ones; the case map's PDF quotes are then checked like any other;
+  4. the wiring: every request of `outgoing.ts` through one `DeidentifyThread`, the sources first in their order (so the cached prefixes stay byte for byte the same), then every other text; prose restored as it streams; a JSON answer (the case map, the definition review, the plan, a Cambio, the plan review) parsed, checked and repaired in placeholders and only then restored string by string, so a repair never sends a real value back; nothing sent if de-identification fails;
+  5. the review screen before sending: in full the first time in a case and whenever something new is found, otherwise one line she can open;
+  6. the evaluation with de-identification on, and a new baseline.
+- The app warns, without blocking, when the cases folder is inside a folder OneDrive, iCloud, Google Drive or Dropbox syncs: de-identification protects what is sent, not the case files on her disk.
 
 ## How it is used
 
@@ -38,7 +50,7 @@ const back = reidentify(aiText, engine.map); // { text, restored, unrestored }
 
 `deidentify(text, sheet)` is the one-text shorthand. One call takes at most 2,000,000 characters (`MAX_TEXT_LENGTH`, what a PDF can give). Every step is linear in the text's length (overlaps are tracked per character, never by shifting arrays; a value's context is read at most 200 characters each way). Measured at the 2,000,000 limit on Node 26: ordinary prose 1.0 s; item-score rows, spaced numbers, digit boxes, OCR-like text and mixed dates 0.8 to 1.2 s; dense, split and letter-spaced names 1.1 to 2.2 s; long runs without spaces (single letters joined by dots, underscores or hyphens, link-like runs with @ or %) 0.7 to 1.7 s, each run read once (before round 7's follow-up, 80,000 characters of "a.b.c.d…" took 73 s: the link pattern and the joined-name check restarted at every character of a run); a dense text of short names, handles and file names on the short-name sheet 4.8 s.
 
-The app calls it off the main process's event loop, through a worker thread in the main process (`off-thread.ts`, built as `out/main/deidentify-worker.js`; no new process). Its `state` is `"preparing"` from the moment a text is handed over until its result is back, for the part-2 screen to show:
+The app calls it off the main process's event loop, through a worker thread in the main process (`off-thread.ts`, built as `out/main/deidentify-worker.js`; no new process). Its `state` is `"preparing"` from the moment a text is handed over until its result is back, for the review screen to show:
 
 ```ts
 import { DeidentifyThread } from "../main/deidentify/index.ts";
@@ -51,7 +63,7 @@ await thread.close();
 
 `pnpm check:pdf-reader` runs the built thread inside Electron on a 2,000,000-character text: about 0.8 s, with the main process's event loop never held more than a few milliseconds.
 
-A call that takes longer than `timeoutMs` (30 s by default: `new DeidentifyThread(sheet, options, { timeoutMs })`) ends the thread: that call and every pending one are rejected, and the state becomes `"closed"`. The same happens if the thread crashes. A closed thread's placeholders are gone with it, so part 2 starts a new thread and de-identifies every source of the request again; it never mixes the results of two threads. An idle thread never keeps the app's process alive (it is unreferenced while nothing is pending), but part 2 still closes each thread when its request is done.
+A call that takes longer than `timeoutMs` (30 s by default: `new DeidentifyThread(sheet, options, { timeoutMs })`) ends the thread: that call and every pending one are rejected, and the state becomes `"closed"`. The same happens if the thread crashes. A closed thread's placeholders are gone with it, so the wiring starts a new thread and de-identifies every source of the request again; it never mixes the results of two threads. An idle thread never keeps the app's process alive (it is unreferenced while nothing is pending), but the wiring still closes each thread when its request is done.
 
 ## The client sheet
 
@@ -167,7 +179,7 @@ A row whose first cell is not such a label is a score row. The sheet's phones an
 
 ### Placeholders
 
-Uppercase words in square brackets, numbered where the kind can repeat, in the order they are first met in a request: `[CLIENT]` (the preferred name), `[CLIENT NICKNAME]` (a sheet nickname as written), `[CLIENT FIRST NAME 1]` (any other form of the given name: "MATEO", "M.A.T.E.O."), `[CLIENT FULL NAME]`, `[CLIENT LAST NAME]` (the whole surname) and `[CLIENT LAST NAME 1]`, `[CLIENT LAST NAME 2]` (each part of a double surname), `[CLIENT INITIALS]`, the same for `[CAREGIVER 1]`, `[FAMILY 1]` (siblings and other relatives) and `[PERSON 1]` (professionals), `[SCHOOL n]`, `[ADDRESS n]`, `[CITY n]`, `[PHONE n]`, `[EMAIL n]`, `[ID n]`, `[DOB]` and `[DOB 2]`… (each written form of the date of birth), `[DATE n]`, `[NAME n]`, `[OTHER n]`. The same value always gets the same placeholder within a request. Bracketed text in a source that reads as a placeholder ("[DOB]" or "[Client]" in a blank form, "{Date}", "[CAREGIVER 1]") is sent as `[OTHER n]` and restored as written, so every placeholder the model sees, and so every one it can echo, is one that was issued. Only text that reads as a label counts (words, numbers, spaces and `_ - # . '`): a short JSON object such as `{"id":"set-1","kind":"home"}`, which the case map's compact text is made of, is sent as it is. The app's own markers, `[MISSING]`, `[MISSING: …]`, `[CHECK]` and `[CHECK: …]` (rules/style.md), are text for her: sent as written, with any placeholder inside them, and never reported when they come back; a placeholder inside a marker keeps the marker's closing bracket (`[CHECK: is [OTHER 1]]`). What the model is told about placeholders is `PLACEHOLDER_INSTRUCTIONS` in the same file; it matches what `reidentify` restores, and part 2 puts it in every request's instructions. The format is set in one file, `src/main/deidentify/placeholders.ts`.
+Uppercase words in square brackets, numbered where the kind can repeat, in the order they are first met in a request: `[CLIENT]` (the preferred name), `[CLIENT NICKNAME]` (a sheet nickname as written), `[CLIENT FIRST NAME 1]` (any other form of the given name: "MATEO", "M.A.T.E.O."), `[CLIENT FULL NAME]`, `[CLIENT LAST NAME]` (the whole surname) and `[CLIENT LAST NAME 1]`, `[CLIENT LAST NAME 2]` (each part of a double surname), `[CLIENT INITIALS]`, the same for `[CAREGIVER 1]`, `[FAMILY 1]` (siblings and other relatives) and `[PERSON 1]` (professionals), `[SCHOOL n]`, `[ADDRESS n]`, `[CITY n]`, `[PHONE n]`, `[EMAIL n]`, `[ID n]`, `[DOB]` and `[DOB 2]`… (each written form of the date of birth), `[DATE n]`, `[NAME n]`, `[OTHER n]`. The same value always gets the same placeholder within a request. Bracketed text in a source that reads as a placeholder ("[DOB]" or "[Client]" in a blank form, "{Date}", "[CAREGIVER 1]") is sent as `[OTHER n]` and restored as written, so every placeholder the model sees, and so every one it can echo, is one that was issued. Only text that reads as a label counts (words, numbers, spaces and `_ - # . '`): a short JSON object such as `{"id":"set-1","kind":"home"}`, which the case map's compact text is made of, is sent as it is. The app's own markers, `[MISSING]`, `[MISSING: …]`, `[CHECK]` and `[CHECK: …]` (rules/style.md), are text for her: sent as written, with any placeholder inside them, and never reported when they come back; a placeholder inside a marker keeps the marker's closing bracket (`[CHECK: is [OTHER 1]]`). What the model is told about placeholders is `PLACEHOLDER_INSTRUCTIONS` in the same file; it matches what `reidentify` restores, and the wiring puts it in every request's instructions. The format is set in one file, `src/main/deidentify/placeholders.ts`.
 
 Each form restores exactly what it stood for: `[CLIENT LAST NAME 2]` comes back as "Gómez" and `[CLIENT LAST NAME 1]` as "Ficticio" (exactly as the text wrote it: "de la fuente", "DE LA FUENTE" and "de la Fuente" are three placeholders), `[CLIENT FULL NAME]` as the sheet's full name, `[CLIENT FULL NAME 1]` as the fewer words it stood for, a `[NAME n]`, a `[DATE n]` and every value that is not a name as written.
 
@@ -216,7 +228,7 @@ The layout (`src/main/pdf-text/layout.ts`) rebuilds reading order from each piec
 
 - A person who is not on the sheet, written without a title, a relation word, a credential or a label ("Bruno visits on Sundays"), is not hidden. The review screen is where she adds them.
 - A nickname that is not on the sheet, not a Spanish diminutive and not in the short-forms table ("Pato" for a Patricio not in it) is not caught; a capitalized shortening of a long given name ("Vale") is only reported. A misspelling that is not an OCR confusion ("Mateu"), undotted initials of a first and last name ("MF"), a name word of 2 letters broken inside, a three-letter name split into two everyday words with no label or other name beside it ("E va", listed), and names in another script are not caught.
-- A sheet name split by a space into two everyday words ("mate o") is left as written and listed for the review screen, which part 2 makes mandatory before every send.
+- A sheet name split by a space into two everyday words ("mate o") is left as written and listed for the review screen, which she sees before sending.
 - A sheet name inside an ordinary longer word with no boundary ("mateoficticio" in running text, not a file name or a handle) is only reported.
 - Free-text details that identify without any name or number (a rare event, a unique job) are not caught.
 - A date without a year ("on March 14") is hidden only when it is the birth date.
@@ -229,7 +241,7 @@ The layout (`src/main/pdf-text/layout.ts`) rebuilds reading order from each piec
 - Over-hiding left as harmless (each restores exactly): a decimal with nine digits ("1.23456789") reads as an ID; "Jr." after a surname reads as a name ("Sr. Ficticio Jr."). Left as written next to a hidden school: a lone initial before it ("J. [SCHOOL 1]") and "El" after it ("[SCHOOL 1] El").
 - Rare written forms left documented: the date of birth as a weekday sentence ("the Saturday after Pi Day 2020"), a phone number spelled out with tens ("three oh five, fifty-five…"), an ID in words.
 - Over-hiding the owner's rules accept: the sheet's city inside an institution's name ("[CITY 1] Children's Hospital"), a capitalized common-word name at the start of a sentence ("Brown rice"), a month and day that equal the birthday in another sense ("Set 3 Mar 14 targets").
-- The reading process is checked in real Electron by `pnpm check:pdf-reader`, not by the unit tests; the app does not call it until part 2, which should cover it in a window test.
+- The reading process is checked in real Electron by `pnpm check:pdf-reader`, not by the unit tests; the app does not call it until the wiring, which should cover it in a window test.
 
 ## Tests
 

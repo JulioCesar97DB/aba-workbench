@@ -1,6 +1,6 @@
 /*
  * The client sheet: what the clinician tells the app to hide for one case. The case
- * screens that fill it in come with part 2; this is the shape the core reads.
+ * screens that fill it in come with a later pull request; this is the shape the core reads.
  * Every field is optional: whatever is filled in is hidden, and the patterns
  * (src/main/deidentify/patterns.ts, dates.ts) run on every text whether it is filled in or not.
  */
