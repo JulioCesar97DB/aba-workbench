@@ -98,6 +98,14 @@ const DAY_WORDS = new Map<string, number>();
   fr.forEach((w, n) => n > 0 && !DAY_WORDS.has(w) && DAY_WORDS.set(w, n));
   DAY_WORDS.set("premier", 1).set("vingt et un", 21).set("trente", 30).set("trente et un", 31);
   for (let n = 2; n <= 9; n++) DAY_WORDS.set(`vingt ${fr[n]}`, 20 + n);
+  // Haitian Creole, the words that are no everyday Spanish or English word ("de", "en", "sis", "set" stay out), with their
+  // ordinals in -yèm ("onzyèm"), and Portuguese (review round 13, M5).
+  const ht: Array<[string, number]> = [["youn", 1], ["premye", 1], ["twa", 3], ["senk", 5], ["uit", 8], ["wit", 8], ["nef", 9], ["onz", 11], ["douz", 12], ["trez", 13], ["katoz", 14], ["kenz", 15], ["sez", 16], ["diset", 17], ["dizwit", 18], ["diznef", 19], ["venteyen", 21], ["vennde", 22], ["venntwa", 23], ["vennkat", 24], ["vennsenk", 25], ["vennsis", 26], ["vennset", 27], ["vennwit", 28], ["ventwit", 28], ["vennnef", 29], ["trant", 30], ["tranteyen", 31]];
+  for (const [w, d] of ht) DAY_WORDS.set(w, d).set(`${w}yem`, d);
+  for (const [w, d] of [["dezyem", 2], ["twazyem", 3], ["katyem", 4], ["sizyem", 6], ["setyem", 7], ["dizyem", 10], ["venyem", 20]] as Array<[string, number]>) DAY_WORDS.set(w, d);
+  const pt: Array<[string, number]> = [["primeiro", 1], ["dois", 2], ["quatro", 4], ["sete", 7], ["oito", 8], ["nove", 9], ["dez", 10], ["doze", 12], ["catorze", 14], ["quatorze", 14], ["dezesseis", 16], ["dezessete", 17], ["dezoito", 18], ["dezenove", 19], ["vinte", 20], ["trinta", 30], ["trinta e um", 31]];
+  for (const [w, d] of pt) if (!DAY_WORDS.has(w)) DAY_WORDS.set(w, d);
+  ["um", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove"].forEach((w, k) => DAY_WORDS.set(`vinte e ${w}`, 21 + k));
   ["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"].forEach((w, i) => DAY_WORDS.set(`veinte y ${w}`, 21 + i));
 }
 
@@ -341,6 +349,9 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
       (is(i - 1, "num") && t[i - 1].text.length <= 2) ||
       (is(i - 2, "num") && t[i - 2].text.length <= 2 && ((t[i - 1].kind === "word" && ["de", "of"].includes(t[i - 1].text)) || (t[i - 1].kind === "sep" && ["-", "/", "."].includes(t[i - 1].text.trim())))) ||
       (is(i - 1, "word") && ORDINAL_SUFFIXES.has(t[i - 1].text) && is(i - 2, "num")) ||
+      // A day in words: "onz mas", "onze de março", "onzyèm jou mas".
+      dayEndingAt(i - 1) !== null ||
+      (is(i - 1, "word") && ["de", "jou"].includes(t[i - 1].text) && dayEndingAt(i - 2) !== null) ||
       (is(i - 3, "num") && t[i - 2].kind === "word" && ORDINAL_SUFFIXES.has(t[i - 2].text) && t[i - 1].kind === "word" && ["de", "of"].includes(t[i - 1].text));
     const dayAfter = is(i + 1, "num") && t[i + 1].text.length <= 2;
     return (dayBefore && yearRightAfter(i + 1)) || (dayAfter && yearRightAfter(i + 2));
@@ -441,7 +452,7 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
     let k = i - 1;
     // "the 14th day of March", "segundo día de julio", and the legal Spanish "a los cuatro días del mes de noviembre",
     // "al primer día del mes de marzo" (review round 10, M7): the little words between the day and the month are skipped.
-    const BETWEEN = new Set(["of", "de", "del", "the", "el", "day", "days", "dia", "dias", "mes", "month"]);
+    const BETWEEN = new Set(["of", "de", "del", "the", "el", "day", "days", "dia", "dias", "mes", "month", "jou"]);
     for (let steps = 0; k >= 0 && steps < 12; steps++) {
       if (t[k].kind === "sep" && t[k].text !== ".") k--;
       else if (t[k].kind === "word" && BETWEEN.has(t[k].text)) k--;

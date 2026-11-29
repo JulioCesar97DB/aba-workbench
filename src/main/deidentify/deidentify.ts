@@ -17,8 +17,9 @@
 import { isCommonWordName, isEverydayWord } from "./common-words.ts";
 import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
-import { findBrokenNames, findJoinedNames, findNames, findOcrNames, peopleOf, soundKey, soundSkeleton, type NameForm, type Person } from "./names.ts";
+import { findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
+import { isKnownPlace, isProtectedTerm } from "./protected-words.ts";
 import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
 import type { ClientSheet, FoundKind } from "./sheet.ts";
@@ -469,9 +470,11 @@ const UNIT_BEFORE = /(?:(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite
  * ("unit":"12B", "apt_no": "12B"), or a lone "#", with an optional colon, "#" or "no." between.
  */
 function unitContext(homeOnly: boolean): string {
-  const words = homeOnly ? "apt|apartment|apto|apartamento|depto|departamento" : "apt|apartment|apto|apartamento|unit|suite|ste|unidad|depto|departamento|rm|room";
+  // Kreyòl and French too: apatman, aptman, ap, appartement, appt, app, dpto, logement, chanm, porte (review round 13, M4).
+  const home = "apt|apartment|apto|apartamento|depto|departamento|dpto|apatman|aptman|appartement|appt|app|ap|logement|chanm";
+  const words = homeOnly ? home : `${home}|unit|suite|ste|unidad|rm|room|porte|number`;
   const keys = homeOnly ? "apt|apartment|apto" : "unit|apt|apartment|suite|unidad|apto";
-  return `(?<=(?:(?<![\\p{L}])(?:${words})\\.?(?:[ \\t]+(?:is|es|number|no\\.?|num\\.?))?|"[\\p{L}_\\-]*(?:${keys})[\\p{L}_\\-]*")[ \\t]*"?[ \\t]*:?[ \\t]*"?[ \\t]*(?:\\|[ \\t]*)?(?:#|no\\.?|n[oº°]\\.?)?[ \\t]*|(?:^|[\\s(,;|"])#[ \\t]*)`;
+  return `(?<=(?:(?<![\\p{L}])(?:${words})\\.?(?:[ \\t]+(?:is|es|number|no\\.?|num\\.?))?|"[\\p{L}_\\-]*(?:${keys})[\\p{L}_\\-]*")[ \\t]*"?[ \\t]*:?[ \\t]*"?[ \\t]*(?:\\|[ \\t]*)?(?:-[ \\t]*)?(?:#|no\\.?|n[oº°]\\.?)?[ \\t]*|(?:^|[\\s(,;|"])#[ \\t]*)`;
 }
 
 interface SchoolToken {
@@ -513,7 +516,10 @@ const SCHOOL_TYPES = "escuela|colegio|academia|instituto|centro|school|academy|p
 /** The words of an "other" sheet value that are not its own: what kind of place it is, articles. */
 const OTHER_GENERIC = new Set(
   `club church iglesia team equipo clinic clinica center centre centro academy academia gym gimnasio liga league school escuela program programa
-  camp campamento group grupo the of de del la las los el and y san santa saint`.split(/\s+/u),
+  camp campamento group grupo the of de del la las los el and y san santa saint
+  therapy therapies terapia terapi behavior behavioral behaviour conducta autism autismo learning aprendizaje speech language services
+  servicios care daycare kids children pediatric pediatrics development developmental desarrollo health salud aba family familia
+  eglise legliz temple tanp chapel chapelle paroisse parroquia capilla ministry ministerio mission`.split(/\s+/u),
 );
 
 /**
@@ -566,6 +572,11 @@ const CITY_WORD_FORMS: Record<string, string[]> = {
   mount: ["mt\\.?"],
   city: ["cy\\.?"],
 };
+
+/** A name as said, to compare a pet name's syllables with it: dj and g before e or i as j, gu as g, no h. */
+function sayAs(folded: string): string {
+  return folded.replace(/dj/gu, "j").replace(/gu(?=[ei])/gu, "g").replace(/g(?=[ei])/gu, "j").replace(/h/gu, "");
+}
 
 /** A counting word right before a number: "Room 33135" is a room. */
 const COUNT_BEFORE = /(?<![\p{L}])(?:room|page|pages|total|code|item|items|score|scores|raw|trials?|session|cpt|claim|invoice|units?\s+of|count|n)[ \t]*[:=#]?[ \t]*$/iu;
@@ -658,6 +669,8 @@ export class Deidentifier {
   #unitValues: string[] = [];
   /** The sheet's numbered streets with a direction. */
   #laStreets: Array<{ name: string; dir: string; number: string; type: string }> = [];
+  /** The distinctive words of the sheet's multi-word cities and "other" values, read by sound for review. */
+  #placeWords: Array<{ word: string; kind: "city" | "other" }> = [];
   /** Each sheet school's words, each with the forms a district header abbreviates it to. */
   #schoolTokens: SchoolToken[][] = [];
   /** The sheet addresses' house numbers, ZIP codes and city words, to tell an address block. */
@@ -766,6 +779,8 @@ export class Deidentifier {
         const digitsOnly = /^\d+$/u.test(unit);
         if (unit) literal(new RegExp(`${unitContext(unit.length < 3 && digitsOnly)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])`, "gu"), "address");
         if (unit && !digitsOnly) this.#unitValues.push(unit);
+        // Or right before a unit word in brackets: "7C (apartment)".
+        if (unit && !digitsOnly) literal(new RegExp(`(?<![\\p{L}\\p{N}])${[...unit].map(escape).join("[ \\t.\\-]?")}(?=[ \\t]*\\((?:apartment|apt\\.?|apto|apatman|appartement|unit|unidad)\\))`, "gu"), "address");
         // Its floor and its door apart: "piso 3, apto C", "3rd floor, apartment C".
         const parts = /^(\d{1,3})([a-z])$/u.exec(unit);
         if (parts) {
@@ -859,6 +874,16 @@ export class Deidentifier {
         literal(new RegExp(`(?<![\\p{L}\\p{N}])${forms.join("[\\s|_\\-.,]*")}(?![\\p{L}\\p{N}])`, "gu"), "city");
         // Its initials in capitals, three or more letters ("NMB", "N.M.B."): too short to hide everywhere, listed for review.
         const initials = tokens.map((t) => t[0].toUpperCase());
+        // Its distinctive words alone (not a direction, a common place word or a place of their own, as "Miami" of "Miami Beach"):
+        // hidden when capitalized, listed in lowercase; with up to four letters joined ("Cutler", "Cutler B.", "Cutlerbey"; the
+        // owner's decision of 2026-11-22, review round 13, M3). And read by sound for review ("Kotlè Be", "Kutler").
+        for (const t of tokens.filter((w) => w.length >= 4 && !COMMON_PLACE_WORDS.has(w) && !CITY_WORD_FORMS[w] && !isKnownPlace(w) && !isCommonWordName(w))) {
+          // Joined to the start of the city's next word only ("Cutlerbey"), so an ordinary longer word stays ("Cutlery").
+          const next = tokens[tokens.indexOf(t) + 1];
+          literal(new RegExp(`${B}${brokenWord(t)}${next ? `(?:${escape(next[0])}\\p{L}{0,3})?` : ""}${E}`, "gu"), "city", true);
+          this.#literals.push({ regex: new RegExp(`${B}${brokenWord(t)}${E}`, "gu"), kind: "city", capitalizedOnly: false, possible: "possible-sheet-value" });
+          this.#placeWords.push({ word: t, kind: "city" });
+        }
         if (initials.length >= 3) this.#literals.push({ regex: new RegExp(`(?<![\\p{L}\\p{N}])${initials.join("\\.?[ ]?")}\\.?(?![\\p{L}\\p{N}])`, "gu"), kind: "city", capitalizedOnly: false, original: true, possible: "possible-sheet-value" });
       }
     }
@@ -889,7 +914,11 @@ export class Deidentifier {
       literal(phraseRegex(tokensOf(other).map((t) => [t]), true), "other");
       // Its distinctive words, as a school's (review round 9, M7): capitalized, alone or beside a generic word ("Club Delfines",
       // "los Delfines", "the Delfines club"), hidden; in lowercase, where they are as often ordinary words ("delfines"), reported.
+      // Its words joined, two or more in a row, in any case: a handle or a file name ("Bonberger", "BONBERGER"; review round 13, M6).
+      const own = tokensOf(other).filter((t) => !OTHER_GENERIC.has(t) && !/^\d+$/u.test(t));
+      for (let a = 0; a + 1 < own.length; a++) literal(new RegExp(`${B}${own.slice(a, a + 2).map(escape).join("[_.-]?")}${E}`, "gu"), "other");
       for (const word of tokensOf(other).filter((t) => t.length >= 4 && !OTHER_GENERIC.has(t) && !/^\d+$/u.test(t))) {
+        this.#placeWords.push({ word, kind: "other" });
         literal(new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), "other", true);
         this.#literals.push({ regex: new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), kind: "other", capitalizedOnly: false, possible: "other-word" });
       }
@@ -1392,27 +1421,61 @@ export class Deidentifier {
     const keys = new Map<string, { person: Person; role: "given" | "surname" }>();
     const skeletons = new Map<string, { person: Person; role: "given" | "surname" }>();
     const endings: Array<{ ending: string; person: Person }> = [];
+    const givenStarts = this.#people.flatMap((person) => [...person.roles].filter(([, set]) => set.has("given")).map(([w]) => ({ person, said: sayAs(w) })));
+    const loose: Array<{ key: string; word: string; long: boolean; near: { person: Person; role: "given" | "surname" } }> = [];
     for (const person of this.#people) {
       for (const { word, role } of person.longWords) {
         if (word.length < 5 || isCommonWordName(word)) continue;
         if (!keys.has(soundKey(word))) keys.set(soundKey(word), { person, role });
         if (soundKey(word).length >= 5 && !skeletons.has(soundSkeleton(word))) skeletons.set(soundSkeleton(word), { person, role });
         if (role === "given" && word.length >= 7) for (let k = 5; k <= word.length - 2; k++) endings.push({ ending: word.slice(-k), person });
+        loose.push({ key: looseKey(word), word, long: word.length >= 6, near: { person, role } });
       }
     }
-    for (const m of folded.text.matchAll(/\p{L}{5,20}/gu)) {
+    for (const m of folded.text.matchAll(/\p{L}{4,20}/gu)) {
       const word = m[0];
       if (this.#people.some((p) => p.roles.has(word)) || isCommonWordName(word) || isEverydayWord(word)) continue;
       const [start, end] = originalRange(folded, m.index, m.index + word.length);
       if (!/^\p{Lu}/u.test(text.slice(start, end)) || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "")) continue;
-      const exact = keys.get(soundKey(word)) ?? endings.find((e) => e.ending === word);
+      // A test, an author, a weekday, a month, a place or a clinical word that only sounds like a sheet name is listed, never
+      // hidden ("Wechsler" for Wexler, "Jeudi" for Jeudy; review round 13, S1).
+      // A protected term is listed only when its sound key is a sheet name's: its weaker matches are noise (review round 13, S1).
+      if (isProtectedTerm(word)) {
+        const near = keys.get(soundKey(word));
+        if (near) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(near.person.group, near.person.index, near.role === "given" ? "first" : "last"), kind: near.person.group, hidden: false });
+        continue;
+      }
+      // A pet name that repeats the start of a sheet given name ("Yoyo" for Yohandry, "Gege", "Djodjo", "Jhonjhon"; review round 13,
+      // M2): listed. The halves are compared as said (dj as j, gu as g, no h, y as i).
+      const said = sayAs(word);
+      // The same syllable twice, or with its last vowel changed ("Yoyi").
+      const same = /^(\p{L}{2,4})\1$/u.exec(said);
+      const changed = /^(\p{L}{1,3})([aeiouy])\1[aeiouy]$/u.exec(said);
+      const syllable = same ? same[1] : changed ? changed[1] + changed[2] : null;
+      if (syllable && word.length <= 9) {
+        const owner = givenStarts.find((g) => g.said.startsWith(syllable));
+        if (owner) {
+          possible.push({ text: text.slice(start, end), start, end, reason: "possible-nickname", placeholder: personPlaceholder(owner.person.group, owner.person.index, "first"), kind: owner.person.group, hidden: false });
+          continue;
+        }
+      }
+      // A four-letter word is only ever listed ("Jevè"); hiding takes five letters or more.
+      const exact = word.length < 5 ? undefined : (keys.get(soundKey(word)) ?? endings.find((e) => e.ending === word));
       if (exact) {
         const person = "person" in exact ? exact.person : exact;
         const role = "role" in exact ? exact.role : "given";
         candidates.push(this.#nameCandidate(person, role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
         continue;
       }
-      const near = skeletons.get(soundSkeleton(word));
+      // Or by the looser listing key: the same, or one letter apart for a sheet name of six letters or more; or the word itself one
+      // letter away from such a name ("Senció", "Dieuvent").
+      const lk = looseKey(word);
+      const near = (word.length >= 5 ? skeletons.get(soundSkeleton(word)) : undefined) ?? loose.find((l) => l.key === lk || (l.long && lk.length >= 4 && withinOne(l.key, lk)) || (l.long && withinOne(l.word, word)))?.near;
+      const place = near || word.length < 4 ? undefined : this.#placeWords.find((p) => p.word !== word && (looseKey(p.word) === lk || (p.word.length >= 6 && withinOne(looseKey(p.word), lk))));
+      if (place) {
+        possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: place.kind === "city" ? "[CITY]" : "[OTHER]", kind: place.kind, hidden: false });
+        continue;
+      }
       if (near) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(near.person.group, near.person.index, near.role === "given" ? "first" : "last"), kind: near.person.group, hidden: false });
     }
   }

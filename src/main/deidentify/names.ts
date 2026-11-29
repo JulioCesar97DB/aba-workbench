@@ -155,7 +155,7 @@ const HYPOCORISTICS: Record<string, string[]> = {
   miguel: ["mike", "mickey"], andrea: ["andy", "andre"], patricia: ["patty", "pati", "tricia"], elena: ["ellie", "lena", "nena"],
   victoria: ["vicky", "tori"], catalina: ["cata", "cathy", "kate"], camila: ["cami", "milly"], valentina: ["vale", "valen", "tina"],
   ximena: ["xime"], jimena: ["jime"], lucas: ["luke"], diego: ["dieguito"], josefina: ["pepa", "fina", "josie"], margarita: ["maggie", "marga", "rita"],
-  ezequiel: ["eze", "zeque"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
+  ezequiel: ["eze", "zeque"], josue: ["joshua", "josh"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
   ana: ["anita", "annie"], carmen: ["carmencita", "mencha"], beatriz: ["bea", "betty"], cristina: ["cris", "tina"], ricardo: ["ricky", "rick"],
   // English long forms, so a sheet short form finds them too ("Joe" for "Joseph").
   joseph: ["joe", "joey"], josephine: ["josie", "jo"], michael: ["mike", "mikey", "mick"], william: ["will", "bill", "billy", "liam", "willy"],
@@ -332,6 +332,9 @@ function initialsFit(person: Person, letters: string[]): boolean {
 export function soundKey(word: string): string {
   let w = word.replace(/[^\p{L}]/gu, "");
   w = w
+    // Kreyòl writes an English J as "dj" and x as "gz" ("Djonli", "Egzantis"; review round 13, M1).
+    .replace(/dj/gu, "j")
+    .replace(/[gk]z/gu, "ks")
     .replace(/eau|au/gu, "o")
     .replace(/ph/gu, "f")
     .replace(/th/gu, "t")
@@ -349,9 +352,50 @@ export function soundKey(word: string): string {
     .replace(/h/gu, "")
     .replace(/r(?=[^aeiou])/gu, "")
     .replace(/(\p{L})\1+/gu, "$1")
-    .replace(/(?<=n)[td]$/u, "")
-    .replace(/e$/u, "");
+    // The final e first, then a t or d after n: "Almonte" and "Almont" both end in "n" (review round 13, M1).
+    .replace(/e$/u, "")
+    .replace(/(?<=n)[td]$/u, "");
   return w;
+}
+
+/**
+ * A looser key, to list a word for review and never to hide it (review round 13, M1): spellings by Spanish, Kreyòl and English
+ * convention that the sound key keeps apart. b, v and w are one sound; j, y, ll and dj one; s and z one; a w before o is an r
+ * (Kreyòl "Woslann" for Roselande); an h, a final r and a final vowel are dropped; "ei" and "ee" are "i".
+ */
+export function looseKey(word: string): string {
+  let w = word
+    .replace(/[^\p{L}]/gu, "")
+    .replace(/dj/gu, "j")
+    .replace(/ll/gu, "j")
+    .replace(/^y/u, "j")
+    .replace(/(?<=[aeiou])y(?=[aeiou])/gu, "j")
+    // Kreyòl "we" for "ue" ("Jozwe" for Josué), "dy" or "di" before a vowel for "j" ("Dyevè", "Jevè" for Dieuveut), "eu" as "e";
+    // Spanish "h" for "j" at the start ("Hosue"); a final silent s or t ("Eksanti" for Exantus).
+    .replace(/(?<=[^aeiou])w(?=e)/gu, "u")
+    .replace(/^d[iy](?=[aeiou])/u, "j")
+    .replace(/eu/gu, "e")
+    .replace(/^h(?=[aeiou])/u, "j")
+    .replace(/(?<=[aeiou])[st]$/u, "");
+  w = soundKey(w)
+    .replace(/w(?=o)/gu, "r")
+    .replace(/[vw]/gu, "b")
+    .replace(/z/gu, "s")
+    .replace(/ei|ee|ie/gu, "i")
+    .replace(/r$/u, "")
+    .replace(/[aeiou]$/u, "")
+    .replace(/(\p{L})\1+/gu, "$1");
+  return w;
+}
+
+/** Whether two strings are the same but for one letter added, dropped or changed. */
+export function withinOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 
 /** The sound key with every run of vowels as one "a": the same consonants, vowels written any way ("Bobren" for Beaubrun). */

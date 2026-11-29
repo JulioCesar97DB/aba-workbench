@@ -1,0 +1,49 @@
+/*
+ * Words the sound key never hides (review round 13, S1): test and instrument names and their authors, weekdays and months in
+ * English, Spanish, French, Haitian Creole and Portuguese, US states, Florida and Caribbean places, and clinical words. A word
+ * here that only sounds like a sheet name ("Wechsler" for a Dr. Wexler, "Jeudi" for a Ms. Jeudy, "Carolina" for a Karolina) is
+ * listed for review, never hidden; the sheet's own names, written as the sheet writes them, are still hidden by the name readers.
+ * Folded: lowercase, no accents.
+ */
+
+const INSTRUMENTS = `
+wechsler wppsi wisc wais kaufman kabc ktea beery buktenica bayley conners mullen leiter brigance peabody vineland woodcock johnson
+stanford binet battelle carolina achenbach gilliam reynolds kamphaus sparrow cicchetti balla rutter schopler sundberg partington
+ablls mapp afls dixon denver squires bricker gesell griffiths bracken boehm celf wiig semel secord zimmerman goldman fristoe ppvt
+rossetti robins barton parham ecker bruininks oseretsky sattler durand crimmins iwata hanley skinner lovaas heward heron matson
+basc vbmapp ados adir cars gars mchat qabf scales scale assessment inventory profile checklist battery
+`;
+const CALENDAR = `
+monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december
+lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre
+lundi mardi mercredi jeudi vendredi samedi dimanche janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre
+lendi madi mekredi jedi vandredi samdi dimanch janvye fevriye mas jen jiye out septanm oktob novanm desanm
+segunda terca quarta quinta sexta janeiro fevereiro marco maio junho julho setembro outubro novembro dezembro
+`;
+const PLACES = `
+alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas
+kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada hampshire jersey mexico
+york dakota ohio oklahoma oregon pennsylvania rhode island tennessee texas utah vermont virginia washington wisconsin wyoming
+miami hialeah homestead doral orlando tampa jacksonville tallahassee gainesville naples sarasota broward dade lauderdale hollywood
+pembroke miramar hallandale aventura gables kissimmee ocala
+haiti cuba havana habana domingo dominicana puerto rico jamaica kingston bahamas nassau venezuela caracas colombia bogota guatemala
+honduras nicaragua salvador panama peru ecuador brasil brazil jacmel gonaives haitien jeremie cayes petionville delmas carrefour cibao
+leogane boston paris marseille montreal toronto madrid lisboa santiago coral lakes
+`;
+const CLINICAL = `
+behavior behaviour behavioral therapy therapist autism autistic speech language occupational physical analysis analyst assessment
+reinforcement extinction intervention evaluation diagnosis disorder spectrum medicaid intelligence vocabulary communication adaptive
+`;
+
+const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL].join(" ").split(/\s+/u).filter(Boolean));
+
+/** Whether a folded word is a term the sound key never hides. */
+export function isProtectedTerm(folded: string): boolean {
+  return PROTECTED.has(folded);
+}
+
+/** Florida and Caribbean places, US states: a multi-word city's word that is itself a place is never hidden alone ("Miami"). */
+const PLACE_WORDS = new Set(PLACES.split(/\s+/u).filter(Boolean));
+export function isKnownPlace(folded: string): boolean {
+  return PLACE_WORDS.has(folded);
+}
