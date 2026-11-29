@@ -23,6 +23,7 @@
 
 import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
 import { thresholdPairs } from "./case-map-thresholds.ts";
+import { partOfItem, reviewedBeforeEdit, type PlanReviewFinding } from "./plan-review.ts";
 import { plainNumber, parameterFeet, parameterSeconds } from "./plan-compute.ts";
 import {
   EQUIVALENT_OUTCOMES,
@@ -65,6 +66,8 @@ export type PlanFinding = { view: PlanViewId; function: FunctionName | null } & 
   | { kind: "few-openings"; distinct: number; total: number }
   | { kind: "task-analysis-steps"; item: ItemRef; itemName: string; steps: number }
   | { kind: "baseline-not-ten"; item: ItemRef; itemName: string; percent: number }
+  /** A finding of the AI review (PR 2, D19), on the items it names; `stale` when one of them changed since the review read it. */
+  | { kind: "ai-review"; review: PlanReviewFinding["kind"]; items: ItemRef[]; why: string; procedure: string | null; behaviorName: string | null; stale: boolean }
 );
 
 export type PlanFindingKind = PlanFinding["kind"];
@@ -78,6 +81,12 @@ export function findingGroup(kind: PlanFindingKind): FindingGroup {
   if (kind === "no-replacement" || kind === "no-equivalent-replacement" || kind === "replacement-outcome-other" || kind === "replacement-no-outcome") return "replacement";
   if (kind === "aversive") return "aversive";
   return "other";
+}
+
+/** The group of "Antes de QA" a finding goes in: the AI review's by what it reports. */
+export function groupOf(finding: PlanFinding): FindingGroup {
+  if (finding.kind !== "ai-review") return findingGroup(finding.kind);
+  return finding.review === "clash" ? "clash" : finding.review === "not-equivalent" ? "replacement" : finding.review === "aversive" ? "aversive" : "other";
 }
 
 /** The items a finding is about, so the item's card can show it. */
@@ -415,4 +424,43 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     if (percent !== null && percent % 10 !== 0) findings.push({ view: "goals", function: null, kind: "baseline-not-ten", item: { part: "caregiverGoals", id: goal.id }, itemName: nameOf(goal.title, goal.id), percent });
   }
   return findings;
+}
+
+
+/**
+ * The AI review's findings (PR 2, D19), as findings beside the code's: each on the items it
+ * names, in the view where they are decided, marked when one of them changed since the review
+ * read it ("Revisado antes de tu edición"). An item no longer in the plan is left out of it; a
+ * finding with no item left goes to its behavior's (or its function's) block.
+ */
+export function reviewFindings(input: Pick<PlanCheckInput, "plan" | "map">): PlanFinding[] {
+  const review = input.plan.review;
+  if (!review || review.status !== "done") return [];
+  const behaviors = new Map(input.map.behaviors.map((behavior) => [behavior.id, behavior]));
+  const blocks = functionBlocks(input.map);
+  const fnOfBehavior = (id: string): FunctionName | null => blocks.find((block) => block.behaviors.some((behavior) => behavior.id === id))?.function ?? null;
+  const out: PlanFinding[] = [];
+  for (const finding of review.findings) {
+    const ids = finding.kind === "clash" || finding.kind === "not-equivalent" ? finding.itemIds : finding.kind === "aversive" ? [finding.itemId] : finding.itemId ? [finding.itemId] : [];
+    const items = ids.flatMap((id) => {
+      const part = partOfItem(input.plan, id);
+      return part ? [{ part, id }] : [];
+    });
+    const first = items[0];
+    const behaviorId = finding.kind === "clash" || finding.kind === "safety-missing" ? finding.behaviorId : null;
+    let fn: FunctionName | null = finding.kind === "not-equivalent" ? finding.function : behaviorId ? fnOfBehavior(behaviorId) : null;
+    let view: PlanViewId | null = fn ? ("fn:" + fn) as PlanViewId : null;
+    if (first) {
+      const item = (input.plan.parts[first.part].items as unknown as ReadonlyArray<Record<string, unknown>>).find((candidate) => candidate.id === first.id)!;
+      if (first.part === "interventions" && typeof item.function === "string" && (FUNCTION_NAMES as readonly string[]).includes(item.function)) fn = item.function as FunctionName;
+      if (first.part === "programs") fn = item.kind === "replacement" && typeof item.function === "string" ? (item.function as FunctionName) : null;
+      if (first.part === "strategies") fn = item.kind === "antecedent" && Array.isArray(item.functions) && item.functions.length > 0 ? (item.functions[0] as FunctionName) : null;
+      if (first.part === "glossary") fn = null;
+      view = fn ? (("fn:" + fn) as PlanViewId) : first.part === "programs" ? "programs" : "glossary";
+    }
+    if (!view) continue;
+    const name = behaviorId ? (behaviors.get(behaviorId)?.name?.value ?? behaviorId) : null;
+    out.push({ view, function: fn, kind: "ai-review", review: finding.kind, items, why: finding.why, procedure: finding.kind === "aversive" ? finding.procedure : null, behaviorName: name, stale: reviewedBeforeEdit(review, input.plan, finding) });
+  }
+  return out;
 }

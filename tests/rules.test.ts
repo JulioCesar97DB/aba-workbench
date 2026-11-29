@@ -131,10 +131,10 @@ test("the whole-assessment rules keep the four kinds of content and the line on 
   assert.match(text, /you never write a proposal into a section/);
 });
 
-test("the interventions rules wait for the Plan step: listed in the README, sent with no request yet (2026-11-27)", async () => {
+test("the interventions rules go with the Plan step's requests only (D26): listed in the README, never with a section", async () => {
   const text = readFileSync("rules/interventions.md", "utf8");
   assert.match(text, /^id: interventions$/m);
-  assert.match(text, /No request loads this file yet/);
+  assert.match(text, /The Plan step's requests load this file in their task/);
   assert.match(readFileSync("rules/README.md", "utf8"), /`interventions.md`/);
   for (const section of ["medical-necessity", "crisis-plan", "family-caregiver-involvement"] as const) {
     const { prompt, rulesVersions } = await buildPrompt(section, [{ id: "a", title: "A", kind: "text", text: "x" }]);
@@ -249,10 +249,10 @@ test("T2: the behaviors rules carry her confirmed defaults: 8 to 14 behaviors, e
   assert.match(behaviors, /seconds or minutes per incident[^\n]*total minutes per session/);
 });
 
-test("T2: the programs rules wait for the Plan step: listed in the README, sent with no request", async () => {
+test("T2: the programs rules go with the Plan step's requests only (D26): listed in the README, never with a section", async () => {
   const text = readFileSync("rules/programs.md", "utf8");
   assert.match(text, /^id: programs$/m);
-  assert.match(text, /No request loads this file yet/);
+  assert.match(text, /The Plan step's requests load this file in their task/);
   for (const needle of [/about 25 programs/, /4 to 6 steps/, /10 opportunities/, /Crossing the street: 100%/, /10% or 20%/, /written in English/, /One set of goals for all the caregivers/, /functionally equivalent replacement/]) assert.match(text, needle);
   assert.match(readFileSync("rules/README.md", "utf8"), /`programs\.md`/);
   for (const section of ["medical-necessity", "family-caregiver-involvement"] as const) {

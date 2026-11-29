@@ -3,6 +3,7 @@ import path from "node:path";
 import type { PromptParts, SourceDocument } from "./providers/types.ts";
 import { splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { mapAnswerSchema, type MapAnswerFormat, type MapRequestKind } from "./case-map-extraction.ts";
+import { planAnswerSchema, type PlanAnswerFormat, type PlanRequestKind } from "./plan-extraction.ts";
 
 export type { SectionShape } from "../shared/section-text.ts";
 
@@ -178,12 +179,34 @@ export interface SectionPromptInput {
 }
 
 /** The tags the section prompt uses: text she typed can never open or close one of them. */
-const PROMPT_TAGS = ["her-sections", "section", "standing-instructions", "session-notes", "current-text", "marked-paragraph", "her-request", "her-own-text", "source", "sources", "her-map", "map-facts", "previous-answer"];
+const PROMPT_TAGS = [
+  "her-sections",
+  "section",
+  "standing-instructions",
+  "session-notes",
+  "current-text",
+  "marked-paragraph",
+  "her-request",
+  "her-own-text",
+  "source",
+  "sources",
+  "her-map",
+  "map-facts",
+  "previous-answer",
+];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
+/** The tags only the plan's requests use: guarded in those requests only, so the requests that existed before do not change (D26; review of PR 2, nit 9). */
+const PLAN_PROMPT_TAGS = ["case-map", "plan-blocks", "plan-so-far", "do-not-propose", "plan-target", "her-change", "changed-item", "behaviors", "plan"];
+const PLAN_TAG_PATTERN = new RegExp(`<(/?)(${[...PROMPT_TAGS, ...PLAN_PROMPT_TAGS].join("|")})\\b`, "giu");
 
 /** Text typed or pasted by her, made unable to break out of the tag it is put in. */
 export function quoteForPrompt(text: string): string {
   return text.replace(TAG_PATTERN, (_whole, slash: string, name: string) => `‹${slash}${name}`).trim();
+}
+
+/** The same for a plan request or the plan's review, with their own tags too. */
+export function quoteForPlanPrompt(text: string): string {
+  return text.replace(PLAN_TAG_PATTERN, (_whole, slash: string, name: string) => `‹${slash}${name}`).trim();
 }
 
 function currentTextBlock(text: string, markedIndex: number | null): string {
@@ -364,4 +387,128 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
     );
   }
   return { prompt: { system, sources: input.sources, task: parts.join("\n\n"), kind: "case-map" }, rulesVersions };
+}
+
+
+/* The plan's requests (the Plan step, PR 2: D8, D16, D17, D26) */
+
+/**
+ * The rules files of the plan's requests, sent in their task only (D26): the system prefix
+ * stays the sections', so the cache every request of a case shares does not change.
+ */
+export const PLAN_RULES_FILES = ["plan.md", "interventions.md", "programs.md"] as const;
+
+/** A change she asks for with the AI (D18): one item, or one function's block. */
+export interface PlanChangeInput {
+  /** Her words. */
+  request: string;
+  /** The item as saved, as JSON with its id (an item change). */
+  item: string | null;
+  /** The function of the block (a block change). */
+  function: string | null;
+}
+
+export interface PlanPromptInput {
+  kind: PlanRequestKind;
+  sources: SourceDocument[];
+  herSections: ReadonlyArray<ContextSection & { id: string }>;
+  /** The map, as JSON with its ids; each part says whether she approved it (D6). */
+  caseMap: string;
+  /** The function blocks, computed by code from the map (D7), as JSON. */
+  blocks: string;
+  /** The plan as it stands: what she accepted, edited or added, and what this run already saved, with ids. Null when empty. */
+  planSoFar: string | null;
+  /** What she rejected, sent as "do not propose again" (D4). Null when nothing. */
+  doNotPropose: string | null;
+  /** Her plan standing instructions (D17). */
+  instructions: string | null;
+  notes: string | null;
+  /** The programs request: the count computed by code (D10), as JSON. */
+  target: string | null;
+  change: PlanChangeInput | null;
+  format: PlanAnswerFormat;
+  repair: { previousAnswer: string; problems: string[]; whole?: boolean } | null;
+}
+
+const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
+  "plan-interventions": [
+    "Plan request: interventions. For each block of <plan-blocks>, in its order, return:",
+    "- its preventive strategies (kind antecedent, naming the block in functions), each tracing to the antecedents of the block's behaviors in <case-map>, copied word for word;",
+    "- the consequence strategies (and any teaching procedure) its management entries name, each once for the whole plan;",
+    '- its Positive paragraph (kind positive, unit "") and one Maladaptive entry for each of its units, by the unit\'s key; the safety step first (safetyFirst true) for a unit marked dangerous;',
+    "- at least one replacement stub for its function (title, function, outcome), with an outcome functionally equivalent to what the behaviors get.",
+    "A unit marked hers, a block marked positiveHers or replacementHers already has her own entry, Positive or replacement in <plan-so-far>: return nothing new for it.",
+  ].join("\n"),
+  "plan-programs": [
+    "Plan request: programs and caregiver goals. Return:",
+    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
+    "- procedures: each teaching procedure the programs use (discrete trial teaching, prompting and prompt fading, chaining…), once, with its parameters; one of <plan-so-far> is named by its id and not returned again;",
+    "- caregiverGoals: one set for all the caregivers, the three standard goals and a fourth when the case needs one;",
+    '- shortfall: why there are fewer programs than the target, or "".',
+    "Each baseline session gives its date, correct responses and opportunities, each quoted from where the sources state it; the app computes the percent. A mastery is a category; the app sets the percent.",
+  ].join("\n"),
+  "plan-glossary": [
+    "Plan request: glossary. Return one entry for each strategy of <plan-so-far> that has no entry there, by its id in strategy: a definition sentence, then how it is carried out with this child, with its parameters as the strategy gives them.",
+    "The app sets each entry's name (the strategy's) and the alphabetical order: do not write them.",
+  ].join("\n"),
+};
+
+/**
+ * The prompt of one plan request. The system prefix and the sources are the section requests'
+ * own, so they share the cache; the task holds, in order: the plan's rules, her sections, the
+ * map, the blocks, the plan so far, what she rejected, her plan standing instructions, her
+ * notes, the target (programs), a change she asks for, then the request.
+ */
+export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string = DEFAULT_RULES_DIR): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string> }> {
+  const [systemFiles, planFiles] = await Promise.all([
+    Promise.all(SECTION_REQUEST_SYSTEM_FILES.map((file) => loadRulesFile(rulesDir, file))),
+    Promise.all(PLAN_RULES_FILES.map((file) => loadRulesFile(rulesDir, file))),
+  ]);
+  const rulesVersions = Object.fromEntries([...systemFiles, ...planFiles].map((f) => [f.id, f.version]));
+  const system = systemFiles.map((f) => f.body).join("\n\n---\n\n");
+  const parts: string[] = [planFiles.map((f) => f.body).join("\n\n---\n\n"), "---"];
+  if (input.herSections.length > 0) {
+    const blocks = input.herSections.map((section) => '<section id="' + section.id + '" title="' + section.title + '">\n' + quoteForPlanPrompt(section.text) + "\n</section>");
+    parts.push("<her-sections>\n" + blocks.join("\n\n") + "\n</her-sections>");
+  }
+  parts.push("<case-map>\n" + quoteForPlanPrompt(input.caseMap) + "\n</case-map>");
+  parts.push("<plan-blocks>\n" + quoteForPlanPrompt(input.blocks) + "\n</plan-blocks>");
+  if (input.planSoFar) parts.push("<plan-so-far>\n" + quoteForPlanPrompt(input.planSoFar) + "\n</plan-so-far>");
+  if (input.doNotPropose) parts.push("<do-not-propose>\n" + quoteForPlanPrompt(input.doNotPropose) + "\n</do-not-propose>");
+  const instructions = input.instructions?.trim();
+  if (instructions) parts.push("<standing-instructions>\n" + quoteForPlanPrompt(instructions) + "\n</standing-instructions>");
+  const notes = input.notes?.trim();
+  if (notes) parts.push("<session-notes>\n" + quoteForPlanPrompt(notes) + "\n</session-notes>");
+  if (input.target && input.kind === "plan-programs") parts.push("<plan-target>\n" + quoteForPlanPrompt(input.target) + "\n</plan-target>");
+  const ask: string[] = [];
+  if (input.change) {
+    if (input.change.item) parts.push("<changed-item>\n" + quoteForPlanPrompt(input.change.item) + "\n</changed-item>");
+    parts.push("<her-change>\n" + quoteForPlanPrompt(input.change.request) + "\n</her-change>");
+    ask.push(
+      input.change.item
+        ? "Change request for one item. Rewrite the item in <changed-item> as she asks in <her-change>, within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty. Keep what she did not ask to change."
+        : "Change request for the " + input.change.function + " block. Change that block as she asks in <her-change>, within the plan's rules, and return only the items of the block you change or add: its preventive strategies, its Positive paragraph, its Maladaptive entries (one per unit) and its replacement stubs, and nothing of any other block. An item of <plan-so-far> you rewrite keeps its id as its key; a new item gets a new key. What you leave out stays as it is. Items she accepted, edited or wrote are not returned.",
+    );
+  } else ask.push(PLAN_REQUESTS[input.kind]);
+  ask.push(
+    "Items of <plan-so-far> keep their ids: name them by id, and do not return one again unless the request asks for it. Never propose again, by name or in substance, an item of <do-not-propose>. Every new key is new: new-1, new-2, and so on, unique within the answer. Every quote is copied word for word from the place it cites.",
+  );
+  ask.push(input.format === "json-schema" ? "Answer in the structured format." : "Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n" + JSON.stringify(planAnswerSchema(input.kind)));
+  parts.push(ask.join("\n"));
+  if (input.repair) {
+    parts.push(
+      [
+        "<previous-answer>",
+        quoteForPlanPrompt(input.repair.previousAnswer),
+        "</previous-answer>",
+        input.repair.whole ? "Your previous answer could not be used as it is:" : "These values of your previous answer could not be used as they are. <previous-answer> shows only them, each under its item's key:",
+        ...input.repair.problems.map((problem) => "- " + problem),
+        input.repair.whole
+          ? "Answer again, complete, with these fixed."
+          : "Answer with the same JSON shape holding only these items, each under the same key, with only the values shown corrected. Leave every other value and list empty: what you leave empty stays as it was.",
+        "Copy every quote word for word from the place it cites, at least three words. A value no quote supports is left empty.",
+      ].join("\n"),
+    );
+  }
+  return { prompt: { system, sources: input.sources, task: parts.join("\n\n"), kind: "plan" }, rulesVersions };
 }

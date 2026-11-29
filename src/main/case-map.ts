@@ -10,6 +10,7 @@ import {
   MAX_MAP_LIST,
   MAX_MAP_REFS,
   MAX_MAP_VERSIONS,
+  FUNCTION_NAMES,
   mapPartStatus,
   type CaseMapSummary,
   type CaseMapView,
@@ -21,6 +22,7 @@ import {
   type MapVersionKind,
 } from "../shared/case-map.ts";
 import type { DefinitionReviewFinding, DefinitionReviewView } from "../shared/definition-checks.ts";
+import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
 import {
   MAX_BASELINE_SESSIONS,
   MAX_PARAMETERS,
@@ -1029,7 +1031,7 @@ export function planView(data: WithCaseMap): PlanView {
   const parts = Object.fromEntries(PLAN_PARTS.map((part) => [part, planPartView(data, part)])) as unknown as PlanView["parts"];
   const copied: Record<string, PlanCopiedMark> = {};
   for (const [id, mark] of Object.entries(data.caseMap?.planCopied ?? {})) copied[id] = { copiedAt: mark.copiedAt, fingerprint: mark.fingerprint, versions: { ...mark.versions } };
-  return { parts, copied, revision: data.updatedAt };
+  return { parts, copied, revision: data.updatedAt, review: planReviewView(data), shortfall: planShortfallOf(data) };
 }
 
 export function planSummaryOf(data: WithCaseMap): PlanSummary {
@@ -1116,7 +1118,9 @@ export interface MapExtractionRecord {
   /** How long the answer, and the repair when there was one, took, in seconds. */
   seconds?: { answer: number; repair?: number };
   /** A review of the definitions (kind "map-review", T3): what it read and found (DefinitionReviewView). */
-  review?: Omit<DefinitionReviewView, "at">;
+  review?: Omit<DefinitionReviewView, "at"> | Omit<PlanReviewView, "at">;
+  /** A programs proposal (the Plan step, PR 2): why it proposed fewer programs than the target, as the AI said. */
+  shortfall?: string;
 }
 
 /** An item as the AI's answer gives it, already in the stored shape, with its key instead of an id. */
@@ -1349,4 +1353,235 @@ export function mapFactsForPrompt(data: WithCaseMap): { text: string; settingIds
 /** Every id an item of these parts has had, for the answers' keys to reuse (D5). */
 export function partsWithVersions(data: WithCaseMap): Set<MapPartId> {
   return new Set(MAP_PARTS.filter((part) => storedPart(data, part).versions.length > 0));
+}
+
+
+/* The AI's plan (the Plan step, PR 2): saving a proposal, the review record, and what the prompts send */
+
+/** A plan item the AI proposed and she has not decided or touched: what a new proposal may replace. */
+export function isUndecidedAi(item: Record<string, unknown>): boolean {
+  return (item.decision === undefined || item.decision === "proposed") && item.by !== "her" && typeof item.editedAt !== "string";
+}
+
+/**
+ * One part of a plan answer: its items with their keys, which of the part's undecided AI items
+ * this write replaces (`owns`), ids it may write over though she decided them (an item
+ * "Cambio" on an item unchanged since it started), and whether an incoming item named as an
+ * undecided item of the AI that stays takes its place and id (`matchUndecided`: a block
+ * "Cambio", which changes only what it returns).
+ */
+export interface PlanAnswerPart {
+  items: AnswerItem[];
+  owns?: (item: StoredItem) => boolean;
+  overwrite?: ReadonlySet<string>;
+  matchUndecided?: boolean;
+}
+
+/**
+ * What names a plan item for matching: a strategy's name, a program's or goal's title, and a
+ * management entry's place: its block and unit (its behaviors, or its group), or its block's
+ * Positive paragraph. A block has one entry per unit (review of PR 2, finding 3).
+ */
+export const nameOfPlanItem = (part: PlanPartId, item: Record<string, unknown>): string => {
+  if (part === "interventions") {
+    if (typeof item.function !== "string") return "";
+    if (item.kind === "positive") return item.function + "|positive";
+    const unit = typeof item.groupId === "string" ? "group:" + item.groupId : Array.isArray(item.behaviorIds) ? [...(item.behaviorIds as string[])].sort().join(",") : "";
+    return unit === "" ? "" : item.function + "|" + unit;
+  }
+  const field = part === "strategies" ? item.name : part === "programs" || part === "caregiverGoals" ? item.title : null;
+  return typeof field === "object" && field !== null && typeof (field as { value?: unknown }).value === "string" ? normalizeName((field as { value: string }).value) : "";
+};
+const normalizeName = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** The plan's parts in the order a proposal saves them: the strategies first, so the entries can name them by id. */
+const PLAN_SAVE_ORDER: readonly PlanPartId[] = ["strategies", "programs", "interventions", "glossary", "caregiverGoals"];
+
+/**
+ * Saves a plan answer as new versions of its parts (D1, D2, D4, D8, D18). For each part:
+ * - every item she accepted, rejected, added or edited is kept as it is (her decision is never
+ *   written over), except an id named in \`overwrite\` (her "Cambio" on that item);
+ * - the AI's undecided items the write \`owns\` are replaced by the new proposals (earlier
+ *   versions keep them); those it does not own stay;
+ * - an incoming item under the id of an undecided item of the part takes its place and id
+ *   (a replacement stub filled, a change); one with the name of an item she kept is that item
+ *   (its key maps to its id, nothing added); one with the name of an item she rejected is left
+ *   out and recorded (D4: "do not propose again");
+ * - every other item gets a new id from code; every item is proposed, by the AI.
+ * Links go from keys to ids: an entry's \`strategyKeys\` become \`strategyIds\`. A glossary
+ * entry records the fingerprint of the strategy it was written from. The new version is "ai"
+ * when the part had none, "update" otherwise; a part whose content would not change gets none.
+ */
+export function applyPlanAnswer<D extends WithCaseMap>(
+  data: D,
+  parts: Partial<Record<PlanPartId, PlanAnswerPart>>,
+  record: MapExtractionRecord,
+  now: string,
+): { data: D; written: PlanPartId[]; ids: Map<string, string>; problems: string[] } {
+  let next = data;
+  const written: PlanPartId[] = [];
+  const ids = new Map<string, string>();
+  const problems = [...record.problems];
+  for (const part of PLAN_SAVE_ORDER) {
+    const answer = parts[part];
+    if (!answer) continue;
+    const stored = storedPart(next, part);
+    const content = currentContent(stored);
+    const everIds = new Set(stored.versions.flatMap((version) => version.content.items.map((item) => item.id)));
+    let max = 0;
+    for (const id of everIds) {
+      const match = new RegExp("^" + PLAN_ID_PREFIX[part] + "-(\\d+)$").exec(id);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    const newId = () => PLAN_ID_PREFIX[part] + "-" + ++max;
+    const owns = answer.owns ?? (() => false);
+    const overwrite = answer.overwrite ?? new Set<string>();
+    const items: StoredItem[] = content.items.filter((item) => !(isUndecidedAi(item) && owns(item)));
+    const keptNames = new Map(items.filter((item) => !isUndecidedAi(item) && item.decision !== "rejected").map((item) => [nameOfPlanItem(part, item), item.id]));
+    const undecidedNames = new Map(answer.matchUndecided ? items.filter((item) => isUndecidedAi(item)).map((item) => [nameOfPlanItem(part, item), item.id]) : []);
+    // A management entry she rejected is no name to leave out: its unit still needs an entry (its words go as "do not propose again").
+    const rejectedNames = new Set(part === "interventions" ? [] : content.items.filter((item) => item.decision === "rejected").map((item) => nameOfPlanItem(part, item)));
+    keptNames.delete("");
+    undecidedNames.delete("");
+    rejectedNames.delete("");
+    const strategies = part === "glossary" ? currentContent(storedPart(next, "strategies")).items : [];
+    for (const raw of answer.items) {
+      const { key, strategyKeys, ...rest } = raw as AnswerItem & { strategyKeys?: unknown };
+      const item: Record<string, unknown> = { ...(rest as Record<string, unknown>), decision: "proposed", decidedAt: null, by: "ai" };
+      delete item.editedAt;
+      delete item.id;
+      if (Array.isArray(strategyKeys)) item.strategyIds = [...new Set(strategyKeys.map((strategyKey) => ids.get("strategies:" + String(strategyKey)) ?? String(strategyKey)))].filter((id) => MAP_ITEM_ID.test(id));
+      if (part === "glossary") {
+        const strategy = strategies.find((candidate) => candidate.id === item.strategyId);
+        item.writtenFrom = strategy ? strategyFingerprint(strategy as Parameters<typeof strategyFingerprint>[0]) : null;
+      }
+      const incomingName = nameOfPlanItem(part, item);
+      // A block "Cambio": an item it returns under a new key, named as an undecided item of the AI, is that item.
+      const target = content.items.some((candidate) => candidate.id === key) ? String(key) : (undecidedNames.get(incomingName) ?? String(key));
+      if (target !== key) undecidedNames.delete(incomingName);
+      const at = items.findIndex((candidate) => candidate.id === target);
+      const original = content.items.find((candidate) => candidate.id === target);
+      if (original && (isUndecidedAi(original) || overwrite.has(target))) {
+        // The item it replaces, in place (a stub filled, a change she asked for).
+        const replaced = { id: target, ...item } as StoredItem;
+        if (at >= 0) items[at] = replaced;
+        else items.push(replaced);
+        ids.set(part + ":" + key, target);
+        continue;
+      }
+      const name = incomingName;
+      if (original || (name !== "" && keptNames.has(name))) {
+        // Hers already (accepted, edited, added): the proposal is that item; nothing is written over.
+        ids.set(part + ":" + key, original?.id ?? keptNames.get(name)!);
+        continue;
+      }
+      if (name !== "" && rejectedNames.has(name)) {
+        problems.push(part + ': "' + name + '" was proposed again though she rejected it, and was left out.');
+        continue;
+      }
+      const id = newId();
+      ids.set(part + ":" + key, id);
+      items.push({ id, ...item } as StoredItem);
+    }
+    let nextContent: Content = { ...content, items };
+    if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {
+      const fits = nextContent.items.filter((item) => {
+        const ok = ITEM_SCHEMAS[part].safeParse(item).success;
+        if (!ok && isUndecidedAi(item)) problems.push(part + ": " + item.id + " does not fit the plan's limits and was left out.");
+        return ok || !isUndecidedAi(item);
+      });
+      nextContent = { ...nextContent, items: fits.slice(0, PLAN_PART_LIMITS[part]) };
+    }
+    if (JSON.stringify(nextContent) === JSON.stringify(content)) continue;
+    if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {
+      problems.push(part + ": the AI's content does not fit the plan's limits, so this part was left as it was.");
+      continue;
+    }
+    const number = nextNumber(stored);
+    const version: StoredMapVersion = {
+      number,
+      kind: stored.versions.length > 0 ? "update" : "ai",
+      createdAt: now,
+      ...(currentPartVersion(stored) ? { basedOn: currentPartVersion(stored)!.number } : {}),
+      extraction: record.id,
+      content: nextContent,
+    };
+    next = withPart(next, part, { ...stored, versions: [...stored.versions, version], currentVersion: number });
+    written.push(part);
+  }
+  next = appendMapExtraction(next, { ...record, problems });
+  return { data: next, written, ids, problems };
+}
+
+const PlanFindingSchema = z.union([
+  z.strictObject({ kind: z.literal("clash"), behaviorId: ItemIdSchema, itemIds: z.array(ItemIdSchema).max(20), why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("not-equivalent"), function: z.enum(FUNCTION_NAMES), itemIds: z.array(ItemIdSchema).max(20), why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("aversive"), itemId: ItemIdSchema, procedure: z.string().max(T.text), why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("safety-missing"), behaviorId: ItemIdSchema, itemId: ItemIdSchema.nullable(), why: z.string().max(T.text) }),
+]);
+const PlanReviewRecordSchema = z.looseObject({
+  at: z.string().max(64),
+  review: z.looseObject({
+    status: z.enum(["done", "failed"]),
+    failure: z.string().max(64).nullable(),
+    fingerprints: z.record(ItemIdSchema, z.string().max(16)),
+    findings: z.array(z.unknown()).max(240),
+  }),
+});
+
+/** The newest review of the plan (D19), or null when none ran; a finding in a shape this version does not know is left out. */
+export function planReviewView(data: WithCaseMap): PlanReviewView | null {
+  const extractions = data.caseMap?.extractions ?? [];
+  for (let index = extractions.length - 1; index >= 0; index--) {
+    if (extractions[index].kind !== "plan-review") continue;
+    const read = PlanReviewRecordSchema.safeParse(extractions[index]);
+    if (!read.success) continue;
+    const { review, at } = read.data;
+    const findings = review.findings.flatMap((finding) => {
+      const parsed = PlanFindingSchema.safeParse(finding);
+      return parsed.success ? [parsed.data as PlanReviewFinding] : [];
+    });
+    return { at, status: review.status, failure: review.failure, fingerprints: { ...review.fingerprints }, findings };
+  }
+  return null;
+}
+
+/** Why the newest programs proposal proposed fewer programs than the target, as the AI said; null when it did not say. */
+export function planShortfallOf(data: WithCaseMap): string | null {
+  const extractions = data.caseMap?.extractions ?? [];
+  for (let index = extractions.length - 1; index >= 0; index--) {
+    const record = extractions[index] as { kind: string; shortfall?: unknown };
+    if (record.kind !== "plan-programs") continue;
+    return typeof record.shortfall === "string" && record.shortfall.trim() !== "" ? record.shortfall.slice(0, T.text) : null;
+  }
+  return null;
+}
+
+/** The map parts the plan's requests send (D6): each with whether she approved it, and its items (values only) with their ids. */
+const PLAN_MAP_PARTS: readonly MapPartId[] = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"];
+
+export function mapForPlanPrompt(data: WithCaseMap): string {
+  const out: Record<string, unknown> = {};
+  for (const part of PLAN_MAP_PARTS) {
+    const view = mapPartView(data, part);
+    const stored = currentPartVersion(storedPart(data, part));
+    if (!stored || stored.content.items.length === 0) continue;
+    out[part] = {
+      approved: view.status === "approved",
+      items: valuesOnly(stored.content.items),
+      ...(part === "behaviors" && (stored.content.groups ?? []).length > 0 ? { groups: valuesOnly(stored.content.groups) } : {}),
+    };
+  }
+  return JSON.stringify(out);
+}
+
+/** Plan items as a prompt sends them: values only, with their ids, and whether she accepted each. */
+export function planItemsForPrompt(items: readonly Record<string, unknown>[]): unknown[] {
+  return items.map((item) => {
+    const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, ...rest } = item;
+    void _decidedAt;
+    void _editedAt;
+    void _writtenFrom;
+    return { ...(valuesOnly(rest) as Record<string, unknown>), status: decision === "accepted" ? (by === "her" ? "written by her" : "accepted") : decision === "rejected" ? "rejected" : "proposed" };
+  });
 }

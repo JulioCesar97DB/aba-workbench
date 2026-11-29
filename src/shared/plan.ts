@@ -22,6 +22,7 @@
  * item accepts it (D3); a rejected item stays, under "Rechazadas", and can be recovered (D4).
  */
 
+import type { PlanReviewView } from "./plan-review.ts";
 import { FUNCTION_NAMES, type BehaviorItem, type CaseMapView, type FunctionName, type MapPartVersionInfo, type RiskItem, type TextClaim } from "./case-map.ts";
 
 export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "planInputs"] as const;
@@ -214,6 +215,10 @@ export interface PlanView {
   parts: { [P in PlanPartId]: PlanPartView<P> };
   copied: Record<string, PlanCopiedMark>;
   revision: string;
+  /** The newest AI review of the plan (PR 2, D19), or null when none ran. */
+  review: PlanReviewView | null;
+  /** Why the newest programs proposal proposed fewer than the target, as the AI said (programs.md); null when it did not say. */
+  shortfall: string | null;
 }
 
 /** For the sidebar: items decided (accepted or rejected), out of the plan's items (planInputs not counted). */

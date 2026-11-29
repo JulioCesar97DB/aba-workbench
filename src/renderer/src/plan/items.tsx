@@ -11,6 +11,8 @@ import { Icon } from "../components/Icon.tsx";
 import { StatusBadge, type StatusTone } from "../components/StatusBadge.tsx";
 import type { PlanData } from "./data.ts";
 import { PlanItemForm, type PlanFormContext } from "./forms.tsx";
+import { PlanChangeButton } from "./PlanAi.tsx";
+import { usePlanRun } from "./ai.ts";
 
 /*
  * A plan item on screen (the Plan step's D2 to D4): its state in words ("Propuesta",
@@ -53,6 +55,11 @@ export function findingText(t: TFunction, finding: PlanFinding): { title: string
   const fn = finding.function ? FUNCTION_TITLES[finding.function] : "";
   const key = `planStep.finding.${finding.kind.replace(/-([a-z])/gu, (_m, c: string) => c.toUpperCase())}`;
   const values: Record<string, unknown> = { function: fn };
+  if (finding.kind === "ai-review") {
+    // The AI's reason stays in English (as T3's); the title is the app's, in her language.
+    const sub = finding.review === "not-equivalent" ? "notEquivalent" : finding.review === "safety-missing" ? "safetyMissing" : finding.review;
+    return { title: t(`planStep.finding.aiReview.${sub}.title`, { behavior: finding.behaviorName ?? "", function: fn, procedure: finding.procedure ?? "" }), body: finding.why };
+  }
   switch (finding.kind) {
     case "prompt-before-latency":
       Object.assign(values, { behavior: finding.behaviorName, item: finding.itemName, label: finding.label || finding.itemName, seconds: finding.seconds, latency: finding.latency });
@@ -109,7 +116,8 @@ export function FindingLines({ findings }: { findings: readonly PlanFinding[] })
         <li key={index} className="flex items-start gap-1.5 rounded-sm bg-warning-subtle px-2 py-1 text-sm text-warning">
           <span aria-hidden="true">⚠</span>
           <span>
-            {t("planStep.qaPrefix")} {lineOf(t, finding)}
+            {finding.kind === "ai-review" ? t("planStep.ai.qaPrefix") : t("planStep.qaPrefix")} <span lang={finding.kind === "ai-review" ? "en" : undefined}>{lineOf(t, finding)}</span>
+            {finding.kind === "ai-review" && finding.stale ? <span className="ml-1 text-fg-muted">{t("planStep.ai.stale")}</span> : null}
           </span>
         </li>
       ))}
@@ -163,6 +171,9 @@ export function ItemCard<P extends DecidedPart>({
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const look = decisionLook(item);
+  // While a "Cambio" on this item runs, the card waits: her decision or edit would race the answer (review of PR 2, finding 1).
+  const run = usePlanRun(caseId);
+  const changing = run !== null && run.phase === "running" && run.kind === "change" && run.target === item.id;
   // The button she pressed goes away with the decision: the focus moves to the item's heading,
   // or to "Rechazadas" when the item went there, never back to the top (review of PR 1, finding 6).
   const decide = async (decision: "accepted" | "rejected" | "proposed") => {
@@ -196,27 +207,28 @@ export function ItemCard<P extends DecidedPart>({
       {editing ? <PlanItemForm caseId={caseId} part={part} item={item} data={data} context={context} title={title} onDone={closeForm} autoFocus /> : null}
       <div className="flex flex-wrap gap-1.5">
         {look === "rejected" ? (
-          <Button size="sm" onClick={() => void decide("proposed")}>
+          <Button size="sm" disabled={changing} onClick={() => void decide("proposed")}>
             {t("planStep.recover")}
           </Button>
         ) : (
           <>
             {look === "proposed" ? (
-              <Button size="sm" aria-describedby={titleId} onClick={() => void decide("accepted")}>
+              <Button size="sm" aria-describedby={titleId} disabled={changing} onClick={() => void decide("accepted")}>
                 <Icon name="check" />
                 {t("planStep.accept")}
               </Button>
             ) : null}
             {editing ? null : (
-              <Button size="sm" aria-describedby={titleId} onClick={() => setEditing(true)}>
+              <Button size="sm" aria-describedby={titleId} disabled={changing} onClick={() => setEditing(true)}>
                 <Icon name="pencil" />
                 {t("planStep.edit")}
               </Button>
             )}
-            <Button size="sm" aria-describedby={titleId} onClick={() => void decide("rejected")}>
+            <Button size="sm" aria-describedby={titleId} disabled={changing} onClick={() => void decide("rejected")}>
               {t("planStep.reject")}
             </Button>
             {extraActions}
+            <PlanChangeButton caseId={caseId} target={{ part, itemId: item.id }} name={title} describedBy={titleId} />
           </>
         )}
       </div>

@@ -1,6 +1,6 @@
 ---
 id: programs
-version: 1
+version: 2
 updated: 2026-11-28
 sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the owner's decision of 2026-11-28 that her confirmed practice is the default in these rules for every user. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
@@ -8,7 +8,7 @@ confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 
 # Programs: replacements, skills and caregiver goals
 
-For the Plan step: the replacement behaviors and the skills acquisition programs (sections 9, 11 and 12) and the caregiver goals of Family/Caregiver Involvement (section 16). No request loads this file yet; the Plan step will, with the interventions rules. These are her defaults: a standing instruction, or a note of hers for this case, overrides them. ABA Matrix builds the goal ladders (the STOs and the LTO) from what she enters, so never write the ladders.
+For the Plan step: the replacement behaviors and the skills acquisition programs (sections 9, 11 and 12) and the caregiver goals of Family/Caregiver Involvement (section 16). The Plan step's requests load this file in their task, with the plan rules and the interventions rules. These are her defaults: a standing instruction, or a note of hers for this case, overrides them. ABA Matrix builds the goal ladders (the STOs and the LTO) from what she enters, so never write the ladders.
 
 ## Replacements
 
