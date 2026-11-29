@@ -37,7 +37,7 @@ import { useOpenedCase } from "../open-case.tsx";
 import { CopyList, CopyPreview, useCopyFields } from "../plan/copy.tsx";
 import { usePlanData, type PlanData } from "../plan/data.ts";
 import { useOnPlanSaved } from "../plan/ai.ts";
-import { PlanAiButton, PlanAiPanel, PlanChangeButton, PlanReviewLine } from "../plan/PlanAi.tsx";
+import { PlanAiButton, PlanAiPanel, PlanChangeButton, PlanEntryUpdateButton, PlanReviewLine, ProposeProgramsOffer } from "../plan/PlanAi.tsx";
 import { planInput, type PlanFormContext } from "../plan/forms.tsx";
 import { DecisionChip, findingText, ItemCard, parameterLine, RejectedList } from "../plan/items.tsx";
 import { StepHeader } from "../shell/PageHeader.tsx";
@@ -209,7 +209,7 @@ export function PlanScreen() {
             {t("caseMap.actionFailed")}
           </p>
         ) : null}
-        <PlanAiPanel caseId={caseId} />
+        <PlanAiPanel caseId={caseId} plan={plan} />
         {view === "start" ? (
           <StartView
             t={t}
@@ -231,6 +231,7 @@ export function PlanScreen() {
                 caseId={caseId}
                 fn={view.slice(3) as FunctionName}
                 block={blocks.find((block) => block.function === view.slice(3)) ?? null}
+                behaviorsApproved={behaviorsApproved}
                 plan={plan}
                 data={data}
                 context={context}
@@ -404,7 +405,7 @@ function Params({ parameters }: { parameters: PlanItemByPart["strategies"]["para
 }
 
 /** A function's block: its behaviors (from the map), then preventive, replacement and management columns. */
-function FunctionView({ fn, block, onOpenProgram, ...props }: ViewProps & { fn: FunctionName; block: FunctionBlock | null; onOpenProgram: (id: string) => void }) {
+function FunctionView({ fn, block, behaviorsApproved, onOpenProgram, ...props }: ViewProps & { fn: FunctionName; block: FunctionBlock | null; behaviorsApproved: boolean; onOpenProgram: (id: string) => void }) {
   const { t } = useTranslation();
   const { caseId, plan, data, context, fresh, findingsOf, onAdd } = props;
   const content = blockContent(plan, fn);
@@ -434,7 +435,7 @@ function FunctionView({ fn, block, onOpenProgram, ...props }: ViewProps & { fn: 
       </p>
       {block ? (
         <div>
-          <PlanChangeButton caseId={caseId} target={{ function: fn }} name={FUNCTION_TITLES[fn]} block />
+          <PlanChangeButton caseId={caseId} target={{ function: fn }} name={FUNCTION_TITLES[fn]} block disabled={!behaviorsApproved} />
         </div>
       ) : null}
       <div className="grid items-start gap-4 @4xl:grid-cols-3">
@@ -630,6 +631,7 @@ function ProgramsView({ selected, target, onSelect, ...props }: ViewProps & { se
         <p className="text-sm font-semibold" data-testid="plan-program-count">
           {t("planStep.programsCount", { count: live.length, target })}
         </p>
+        <ProposeProgramsOffer caseId={caseId} plan={plan} />
         {list("replacement")}
         {list("skill")}
         <div className="flex flex-wrap gap-1.5">
@@ -696,7 +698,18 @@ function GlossaryView(props: ViewProps) {
       ) : null}
       <div className="flex flex-col gap-2">
         {entries.map((entry) => (
-          <ItemCard key={entry.id} caseId={caseId} part="glossary" item={entry} title={`${nameOf(entry.strategyId)}:`} findings={findingsOf(entry.id)} data={data} context={context} startEditing={fresh === entry.id}>
+          <ItemCard
+            key={entry.id}
+            caseId={caseId}
+            part="glossary"
+            item={entry}
+            title={`${nameOf(entry.strategyId)}:`}
+            findings={findingsOf(entry.id)}
+            data={data}
+            context={context}
+            startEditing={fresh === entry.id}
+            extraActions={findingsOf(entry.id).some((finding) => finding.kind === "glossary-stale") ? <PlanEntryUpdateButton caseId={caseId} itemId={entry.id} /> : undefined}
+          >
             <p lang="en" className="text-sm">
               {[entry.definition?.value, entry.implementation?.value].filter(Boolean).join(" ")}
             </p>

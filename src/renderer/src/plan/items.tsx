@@ -12,6 +12,7 @@ import { StatusBadge, type StatusTone } from "../components/StatusBadge.tsx";
 import type { PlanData } from "./data.ts";
 import { PlanItemForm, type PlanFormContext } from "./forms.tsx";
 import { PlanChangeButton } from "./PlanAi.tsx";
+import { usePlanRun } from "./ai.ts";
 
 /*
  * A plan item on screen (the Plan step's D2 to D4): its state in words ("Propuesta",
@@ -170,6 +171,9 @@ export function ItemCard<P extends DecidedPart>({
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const look = decisionLook(item);
+  // While a "Cambio" on this item runs, the card waits: her decision or edit would race the answer (review of PR 2, finding 1).
+  const run = usePlanRun(caseId);
+  const changing = run !== null && run.phase === "running" && run.kind === "change" && run.target === item.id;
   // The button she pressed goes away with the decision: the focus moves to the item's heading,
   // or to "Rechazadas" when the item went there, never back to the top (review of PR 1, finding 6).
   const decide = async (decision: "accepted" | "rejected" | "proposed") => {
@@ -203,28 +207,28 @@ export function ItemCard<P extends DecidedPart>({
       {editing ? <PlanItemForm caseId={caseId} part={part} item={item} data={data} context={context} title={title} onDone={closeForm} autoFocus /> : null}
       <div className="flex flex-wrap gap-1.5">
         {look === "rejected" ? (
-          <Button size="sm" onClick={() => void decide("proposed")}>
+          <Button size="sm" disabled={changing} onClick={() => void decide("proposed")}>
             {t("planStep.recover")}
           </Button>
         ) : (
           <>
             {look === "proposed" ? (
-              <Button size="sm" aria-describedby={titleId} onClick={() => void decide("accepted")}>
+              <Button size="sm" aria-describedby={titleId} disabled={changing} onClick={() => void decide("accepted")}>
                 <Icon name="check" />
                 {t("planStep.accept")}
               </Button>
             ) : null}
             {editing ? null : (
-              <Button size="sm" aria-describedby={titleId} onClick={() => setEditing(true)}>
+              <Button size="sm" aria-describedby={titleId} disabled={changing} onClick={() => setEditing(true)}>
                 <Icon name="pencil" />
                 {t("planStep.edit")}
               </Button>
             )}
-            <Button size="sm" aria-describedby={titleId} onClick={() => void decide("rejected")}>
+            <Button size="sm" aria-describedby={titleId} disabled={changing} onClick={() => void decide("rejected")}>
               {t("planStep.reject")}
             </Button>
             {extraActions}
-            <PlanChangeButton caseId={caseId} target={{ part, itemId: item.id }} name={title} />
+            <PlanChangeButton caseId={caseId} target={{ part, itemId: item.id }} name={title} describedBy={titleId} />
           </>
         )}
       </div>

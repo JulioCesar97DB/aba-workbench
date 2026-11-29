@@ -33,6 +33,9 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
         return { strategies: [], management: [{ key: id, function: "escape", kind: "positive", unit: "", text: "Shorter: the RBT honors each break request at once.", strategyKeys: [], safetyFirst: false }], replacements: [] };
       }
       if (task.includes("Plan request: interventions")) {
+        const start = task.indexOf("<plan-blocks>\n");
+        const blocks = JSON.parse(task.slice(start + 14, task.indexOf("\n</plan-blocks>"))) as Array<{ function: string; units: Array<{ key: string; dangerous: boolean }> }>;
+        const OUTCOMES: Record<string, string> = { escape: "break", attention: "attention", tangibles: "item" };
         return {
           strategies: [
             { key: "new-1", name: "First/Then", kind: "antecedent", functions: ["escape"], parameters: [param("Wait before prompting", "prompt-delay", "5", "s")], tracesTo: [] },
@@ -40,22 +43,19 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
             { key: "new-3", name: "Scheduled attention", kind: "antecedent", functions: ["attention"], parameters: [param("Every", "interval", "5", "min")], tracesTo: [] },
             { key: "new-4", name: "Environmental manipulation", kind: "antecedent", functions: ["sensory"], parameters: [], tracesTo: [] },
           ],
-          management: [
-            { key: "new-5", function: "escape", kind: "positive", unit: "", text: "When Tomás asks for a break, the RBT gives it at once with specific praise.", strategyKeys: [], safetyFirst: false },
-            { key: "new-6", function: "escape", kind: "maladaptive", unit: "beh-1", text: "The RBT redirects Tomás to ask for a break with the least intrusive prompt.", strategyKeys: ["new-2"], safetyFirst: false },
-            { key: "new-7", function: "escape", kind: "maladaptive", unit: "beh-2", text: "The RBT first creates space and protects others, then redirects.", strategyKeys: ["new-2"], safetyFirst: true },
-          ],
-          replacements: [
-            { key: "new-8", function: "escape", outcome: "break", title: "Requesting a break" },
-            { key: "new-9", function: "attention", outcome: "attention", title: "Requesting attention" },
-            { key: "new-10", function: "sensory", outcome: "competing-activity", title: "A competing chewing activity" },
-          ],
+          // Complete, as the checks ask: a Positive and one entry per unit for every block of <plan-blocks>, and a replacement each.
+          management: blocks.flatMap((block, b) => [
+            { key: "new-p" + b, function: block.function, kind: "positive", unit: "", text: block.function === "escape" ? "When Tomás asks for a break, the RBT gives it at once with specific praise." : "The RBT honors each request at once.", strategyKeys: [], safetyFirst: false },
+            ...block.units.map((unit, u) => ({ key: "new-m" + b + "-" + u, function: block.function, kind: "maladaptive", unit: unit.key, text: unit.dangerous ? "The RBT first creates space and protects others, then redirects." : "The RBT redirects Tomás to the request with the least intrusive prompt.", strategyKeys: ["new-2"], safetyFirst: unit.dangerous })),
+          ]),
+          replacements: blocks.map((block, b) => ({ key: "new-r" + b, function: block.function, outcome: OUTCOMES[block.function] ?? "competing-activity", title: block.function === "escape" ? "Requesting a break" : "Requesting " + block.function })),
         };
       }
       if (task.includes("Plan request: programs")) {
-        const stub = /"id":"(prg-\d+)","kind":"replacement","title":"Requesting a break"/.exec(task)?.[1] ?? "new-20";
-        const program = (key: string, kind: string, title: string) => ({ key, kind, title, function: kind === "replacement" ? "escape" : "none", outcome: kind === "replacement" ? "break" : "none", area: "communication", answers: [], definition: "When asked, Tomás answers.", procedure: ["Set up the opportunity.", "Ask.", "Wait 5 seconds.", "Record each trial."], targets: [], measure: "percent-opportunities", parameters: [], baseline: { sessions: [], caregiverReport: none, caregiverPercent: "" }, mastery: "general" });
-        return { programs: [program(stub, "replacement", "Requesting a break"), program("new-1", "skill", "Saying his address")], procedures: [], caregiverGoals: [{ key: "new-2", kind: "interventions", title: "Carrying out the interventions", procedure: "The caregivers carry out the plan's strategies.", baselinePercent: "0", evidence: none }], shortfall: "" };
+        // Every stub filled under its id, as the checks ask.
+        const stubs = [...task.matchAll(/"id":"(prg-\d+)","kind":"replacement","title":"([^"]*)","function":"([a-z]+)","outcome":"([a-z-]+)"/g)];
+        const program = (key: string, kind: string, title: string, fn = "none", outcome = "none") => ({ key, kind, title, function: fn, outcome, area: "communication", answers: [], definition: "When asked, Tomás answers.", procedure: ["Set up the opportunity.", "Ask.", "Wait 5 seconds.", "Record each trial."], targets: [], measure: "percent-opportunities", parameters: [], baseline: { sessions: [], caregiverReport: none, caregiverPercent: "" }, mastery: "general" });
+        return { programs: [...stubs.map((match) => program(match[1], "replacement", match[2], match[3], match[4])), program("new-1", "skill", "Saying his address")], procedures: [], caregiverGoals: [{ key: "new-2", kind: "interventions", title: "Carrying out the interventions", procedure: "The caregivers carry out the plan's strategies.", baselinePercent: "0", evidence: none }], shortfall: "" };
       }
       if (task.includes("Plan request: glossary")) {
         const plan = task.slice(task.indexOf("<plan-so-far>"), task.indexOf("</plan-so-far>"));

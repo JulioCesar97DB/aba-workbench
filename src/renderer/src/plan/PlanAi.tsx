@@ -13,7 +13,7 @@ import { formatDateTime } from "../format.ts";
 import { useLanguage } from "../language.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
 import { dismissPlanRun, isRunning, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
-import { programsMissing } from "./ai-state.ts";
+import { programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
 
 /*
  * The plan's AI way (the Plan step, PR 2): "Proponer el plan con la IA" (Beta, D32), its
@@ -32,6 +32,7 @@ export function PlanAiButton({ caseId, hasPlan, behaviorsApproved, align = "end"
   const run = usePlanRun(caseId);
   const [refused, setRefused] = useState<string | null>(null);
   const noteId = useId();
+  const betaId = useId();
   const offered = providers.provider !== null && !isRunning(run) && behaviorsApproved;
   async function start() {
     if (!providers.provider) return;
@@ -43,11 +44,13 @@ export function PlanAiButton({ caseId, hasPlan, behaviorsApproved, align = "end"
   return (
     <span className={align === "end" ? "inline-flex flex-col items-end gap-1" : "inline-flex flex-col items-start gap-1"}>
       <span className="inline-flex items-center gap-2">
-        <Button variant="ai" disabled={!offered} onClick={() => void start()} aria-describedby={noteId} data-testid="plan-ai-propose">
+        <Button variant="ai" disabled={!offered} onClick={() => void start()} aria-describedby={betaId + " " + noteId} data-testid="plan-ai-propose">
           <Icon name="sparkle" />
           {hasPlan ? t("planStep.ai.update") : t("planStep.ai.propose")}
         </Button>
-        <span className="rounded-sm border border-accent px-1.5 py-0.5 text-xs font-semibold tracking-wide text-accent uppercase">{t("planStep.ai.beta")}</span>
+        <span id={betaId} className="rounded-sm border border-accent px-1.5 py-0.5 text-xs font-semibold tracking-wide text-accent uppercase">
+          {t("planStep.ai.beta")}
+        </span>
       </span>
       <span id={noteId} className="text-xs text-fg-muted">
         {behaviorsApproved ? t("planStep.ai.betaNote") : t("planStep.ai.gate")}
@@ -88,13 +91,38 @@ const STEP_KEYS: Record<Exclude<PlanStep, "plan-change">, "planStep.ai.stepInter
 };
 
 /** Where a run is, while it runs, and how it ended. */
-export function PlanAiPanel({ caseId }: { caseId: string }) {
+export function PlanAiPanel({ caseId, plan }: { caseId: string; plan: PlanView }) {
   const run = usePlanRun(caseId);
   if (!run) return null;
   return (
     <section aria-live="polite" data-testid="plan-ai-panel" className="flex flex-col gap-2 rounded-md border border-accent bg-mark px-3.5 py-3">
-      {run.phase === "running" ? <Running run={run} /> : <Finished run={run} />}
+      {run.phase === "running" ? <Running run={run} /> : <Finished run={run} plan={plan} />}
     </section>
+  );
+}
+
+/** "Proponer los programas": the programs request on its own, offered while the AI's replacement stubs wait (from the plan, D8). */
+export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: PlanView }) {
+  const { t } = useTranslation();
+  const providers = useProviders();
+  const run = usePlanRun(caseId);
+  if (!programsMissing(run, plan) || providers.provider === null) return null;
+  return (
+    <div className="flex flex-col items-start gap-1" data-testid="plan-ai-programs-offer">
+      <p className="text-sm">{t("planStep.ai.programsMissing")}</p>
+      <Button
+        size="sm"
+        variant="ai"
+        onClick={() => {
+          if (!providers.provider) return;
+          dismissPlanRun(caseId);
+          void startPlanDraft(caseId, providers.provider, "programs");
+        }}
+      >
+        <Icon name="sparkle" />
+        {t("planStep.ai.proposePrograms")}
+      </Button>
+    </div>
   );
 }
 
@@ -159,10 +187,13 @@ function Running({ run }: { run: PlanAiRun }) {
   );
 }
 
-function Finished({ run }: { run: PlanAiRun }) {
+/** Errors of the plan's own that say what happened in her terms, not as a provider's failure. */
+const PLAN_ERRORS: Record<string, "planStep.ai.changeConflict" | "planStep.ai.nothingToReview"> = { item_changed: "planStep.ai.changeConflict", nothing_to_review: "planStep.ai.nothingToReview" };
+
+function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
   const { t } = useTranslation();
-  const providers = useProviders();
   const outcome = run.outcome;
+  const own = outcome && "code" in outcome && outcome.code ? PLAN_ERRORS[outcome.code] : undefined;
   const message =
     outcome?.kind === "saved"
       ? run.kind === "review"
@@ -177,12 +208,12 @@ function Finished({ run }: { run: PlanAiRun }) {
           : outcome?.kind === "refused"
             ? t("planStep.ai.refused")
             : t("planStep.ai.failed");
-  const failure = outcome?.kind === "failed" || outcome?.kind === "partial" ? outcome : null;
+  const failure = !own && (outcome?.kind === "failed" || outcome?.kind === "partial") ? outcome : null;
   const kind = failure?.code ? aiErrorKind(failure.code) : null;
   return (
     <>
-      <p role={outcome?.kind === "saved" ? undefined : "alert"} className="text-sm font-medium" data-testid="plan-ai-outcome" data-outcome={outcome?.kind}>
-        {message}
+      <p role={outcome?.kind === "saved" ? undefined : "alert"} className="text-sm font-medium" data-testid="plan-ai-outcome" data-outcome={outcome?.kind} data-code={own ? (outcome as { code: string }).code : undefined}>
+        {own ? t(own) : message}
         {kind ? ` ${t(`section.failedWhy.${kind}`)}` : null}
       </p>
       {kind && aiErrorNeedsSettings(kind) ? (
@@ -208,15 +239,7 @@ function Finished({ run }: { run: PlanAiRun }) {
         </p>
       ) : null}
       {run.kind === "draft" && run.review === "failed" ? <p className="text-sm text-warning">{t("planStep.ai.reviewFailedLine")}</p> : null}
-      {programsMissing(run) ? (
-        <div className="flex flex-col items-start gap-1">
-          <p className="text-sm">{t("planStep.ai.programsMissing")}</p>
-          <Button size="sm" variant="ai" disabled={!providers.provider} onClick={() => providers.provider && void startPlanDraft(run.caseId, providers.provider, "programs")}>
-            <Icon name="sparkle" />
-            {t("planStep.ai.proposePrograms")}
-          </Button>
-        </div>
-      ) : null}
+      {run.kind !== "review" ? <ProposeProgramsOffer caseId={run.caseId} plan={plan} /> : null}
       <div>
         <Button size="sm" onClick={() => dismissPlanRun(run.caseId)}>
           {t("planStep.ai.dismiss")}
@@ -227,7 +250,7 @@ function Finished({ run }: { run: PlanAiRun }) {
 }
 
 /** "Cambio" (D18): her words for one item, or for a whole block; one small request. */
-export function PlanChangeButton({ caseId, target, name, block = false }: { caseId: string; target: PlanChangeTarget; name: string; block?: boolean }) {
+export function PlanChangeButton({ caseId, target, name, block = false, describedBy, disabled = false }: { caseId: string; target: PlanChangeTarget; name: string; block?: boolean; describedBy?: string; disabled?: boolean }) {
   const { t } = useTranslation();
   const providers = useProviders();
   const run = usePlanRun(caseId);
@@ -249,7 +272,7 @@ export function PlanChangeButton({ caseId, target, name, block = false }: { case
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button size="sm" variant={block ? "ai" : "secondary"} disabled={isRunning(run)} data-testid={block ? "plan-block-change" : "plan-item-change"}>
+        <Button size="sm" variant={block ? "ai" : "secondary"} disabled={disabled || isRunning(run)} aria-describedby={describedBy} data-testid={block ? "plan-block-change" : "plan-item-change"}>
           <Icon name="sparkle" />
           {block ? t("planStep.ai.blockChange") : t("planStep.ai.change")}
         </Button>
@@ -279,6 +302,40 @@ export function PlanChangeButton({ caseId, target, name, block = false }: { case
   );
 }
 
+/** "Actualizar la entrada" (D14): on an entry marked out of date with its strategy, a Cambio with a fixed request. */
+export function PlanEntryUpdateButton({ caseId, itemId }: { caseId: string; itemId: string }) {
+  const { t } = useTranslation();
+  const providers = useProviders();
+  const run = usePlanRun(caseId);
+  const [refused, setRefused] = useState<string | null>(null);
+  if (providers.provider === null) return null;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ai"
+        disabled={isRunning(run)}
+        data-testid="plan-entry-update"
+        onClick={async () => {
+          if (!providers.provider) return;
+          setRefused(null);
+          dismissPlanRun(caseId);
+          const outcome = await startPlanChange(caseId, providers.provider, { part: "glossary", itemId }, UPDATE_ENTRY_REQUEST);
+          if (outcome !== "started") setRefused(outcome);
+        }}
+      >
+        <Icon name="sparkle" />
+        {t("planStep.ai.updateEntry")}
+      </Button>
+      {refused ? (
+        <span role="alert" className="text-xs font-medium text-danger">
+          {refusedText(t, refused)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** The review's line (D19): when the AI last reviewed the plan and how many warnings, and "Revisar el plan otra vez". */
 export function PlanReviewLine({ caseId, plan }: { caseId: string; plan: PlanView }) {
   const { t } = useTranslation();
@@ -287,6 +344,8 @@ export function PlanReviewLine({ caseId, plan }: { caseId: string; plan: PlanVie
   const run = usePlanRun(caseId);
   const review = plan.review;
   const [refused, setRefused] = useState<string | null>(null);
+  // Nothing to review in an empty plan (review of PR 2, nit 11).
+  const empty = (["strategies", "interventions", "programs", "glossary"] as const).every((part) => plan.parts[part].items.every((item) => item.decision === "rejected"));
   const status = !review ? t("planStep.ai.reviewNone") : review.status === "failed" ? t("planStep.ai.reviewFailed") : t("planStep.ai.reviewDone", { count: review.findings.length, when: formatDateTime(language, review.at) });
   return (
     <div className="flex flex-col items-start gap-1.5" data-testid="plan-review-line">
@@ -295,7 +354,7 @@ export function PlanReviewLine({ caseId, plan }: { caseId: string; plan: PlanVie
         <Button
           size="sm"
           variant="ai"
-          disabled={isRunning(run)}
+          disabled={isRunning(run) || empty}
           onClick={async () => {
             if (!providers.provider) return;
             setRefused(null);
