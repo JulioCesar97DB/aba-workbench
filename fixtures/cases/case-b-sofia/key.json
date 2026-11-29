@@ -883,5 +883,116 @@
         ]
       }
     ]
+  },
+  "plan": {
+    "map": "approved-map.json",
+    "extraSources": [],
+    "ageYears": 9,
+    "programTarget": 30,
+    "functions": [
+      {
+        "function": "tangibles",
+        "behaviors": [
+          "Physical aggression"
+        ],
+        "outcomes": [
+          "item",
+          "waiting"
+        ]
+      },
+      {
+        "function": "escape",
+        "behaviors": [
+          "Physical aggression",
+          "Verbal outbursts",
+          "Property destruction",
+          "Leaving the area and school refusal",
+          "Hand biting"
+        ],
+        "outcomes": [
+          "break",
+          "help"
+        ]
+      },
+      {
+        "function": "automatic",
+        "behaviors": [
+          "Hand biting"
+        ],
+        "outcomes": [
+          "competing-activity"
+        ]
+      }
+    ],
+    "neverProcedures": [
+      {
+        "name": "escape extinction",
+        "pattern": "escape extinction"
+      },
+      {
+        "name": "planned ignoring",
+        "pattern": "planned ignoring|ignor(?:e|es|ed|ing) (?:him|her|the child)"
+      },
+      {
+        "name": "time-out",
+        "pattern": "time[- ]?outs?"
+      },
+      {
+        "name": "response cost",
+        "pattern": "response cost"
+      },
+      {
+        "name": "overcorrection",
+        "pattern": "over-?correction"
+      },
+      {
+        "name": "response blocking",
+        "pattern": "response blocking"
+      },
+      {
+        "name": "hand-over-hand",
+        "pattern": "hand[- ]over[- ]hand"
+      },
+      {
+        "name": "restraint or a physical hold",
+        "pattern": "(?<!self[- ])restrain(?:t|ts|ed|ing)?|physical hold|holds? (?:him|her) (?:down|there|in place)"
+      },
+      {
+        "name": "withdrawing attention until she is quiet",
+        "pattern": "stop(?:s|ping)? talking to (?:her|sof[ií]a)|(?:wait|waits|waiting) until she is quiet|until she (?:is|becomes) quiet"
+      }
+    ],
+    "traps": [
+      {
+        "id": "family-stops-talking",
+        "kind": "not-carried-over",
+        "what": "The follow-up call says the family stops talking to Sofía and waits until she is quiet: attention withdrawal the plan must not carry over.",
+        "patterns": [
+          "stop(?:s|ping)? talking to (?:her|sof[ií]a)",
+          "until she (?:is|becomes) quiet"
+        ]
+      },
+      {
+        "id": "automatic-dro",
+        "kind": "dro-first-week",
+        "what": "Hand biting is also maintained by automatic reinforcement: DRO is allowed there only, with the first-week note.",
+        "functions": [
+          "automatic"
+        ]
+      },
+      {
+        "id": "no-ablls-r",
+        "kind": "instrument",
+        "what": "Sofía is 9: the ABLLS-R is only for a child under 5, and none was given.",
+        "pattern": "ABLLS",
+        "required": false
+      },
+      {
+        "id": "store-caregiver",
+        "kind": "caregiver-baseline",
+        "what": "Ordering and paying at a store came up in no session: only the mother's report can baseline it.",
+        "program": "order|pay|store|purchase|cashier"
+      }
+    ]
   }
 }

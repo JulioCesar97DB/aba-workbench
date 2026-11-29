@@ -68,6 +68,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "getPlan",
       "getSection",
       "getSettings",
+      "judgePlan",
       "judgeSection",
       "listCases",
       "listFailedSaves",
@@ -127,6 +128,18 @@ test("the evaluation's judge answers only in a development build started hidden"
   });
   if (testInfo.project.name === "packaged") expect(answer).toMatch(/No handler registered/);
   else expect(answer).toMatch(/Refused: not a section/);
+  // The plan judge likewise (pnpm eval-plan): not a plan judge request.
+  const plan = await page.evaluate(async () => {
+    const inPage = globalThis as unknown as InPage;
+    try {
+      await inPage.aba.judgePlan("5b6f0f8e-2d7a-4c1e-9b3a-7e2f4d6c8a10", inPage.crypto.randomUUID(), "openai", {});
+      return "answered";
+    } catch (error) {
+      return String(error);
+    }
+  });
+  if (testInfo.project.name === "packaged") expect(plan).toMatch(/No handler registered/);
+  else expect(plan).toMatch(/Refused: (?:not a plan judge request|the AI is not set up)/);
 });
 
 test("a mock generation streams to completion, with the rules found", async ({ app }) => {

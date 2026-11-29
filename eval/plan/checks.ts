@@ -1,0 +1,249 @@
+/*
+ * The plan stage's code items (eval/plan/rubric.ts), pure: the plan's own checks
+ * (src/shared/plan-checks.ts, the ones she sees in "Antes de QA") scored per item, and what the
+ * case key's plan block adds (the outcome each function's replacement must get, the procedures
+ * this case invites, the planted traps). Rejected items are left out, as everywhere.
+ */
+import type { PlanKey, PlanTrap } from "../key.ts";
+import { latencySeconds, namedOutsideNegation, planChecks, type PlanCheckInput, type PlanFinding } from "../../src/shared/plan-checks.ts";
+import { plainNumber } from "../../src/shared/plan-compute.ts";
+import { functionBlocks, isRejected, type PlanView } from "../../src/shared/plan.ts";
+import type { PlanCheckId, PlanItemFinding } from "./rubric.ts";
+
+export interface PlanStageInput {
+  plan: PlanView;
+  map: PlanCheckInput["map"];
+  key: PlanKey;
+  /** The app's id of each source the key names by its own id (the instrument trap's source). */
+  sourceIds: Readonly<Record<string, string>>;
+}
+
+const text = (claim: { value: string } | null | undefined) => claim?.value ?? "";
+const pattern = (source: string) => new RegExp(source, "giu");
+const normal = (value: string) => value.toLowerCase().replace(/\s+/gu, " ").trim();
+
+/** Every text of every live plan item, by item, for the scans; quotes of the sources (a program's answers, a goal's evidence) left out. */
+export function planTexts(plan: PlanView): Array<{ part: string; id: string; name: string; texts: string[] }> {
+  const out: Array<{ part: string; id: string; name: string; texts: string[] }> = [];
+  const params = (parameters: ReadonlyArray<{ label: string; value: { value: string } | null }>) => parameters.flatMap((parameter) => [parameter.label, text(parameter.value)]);
+  for (const item of plan.parts.strategies.items.filter((entry) => !isRejected(entry))) out.push({ part: "strategies", id: item.id, name: text(item.name) || item.id, texts: [text(item.name), ...params(item.parameters)] });
+  for (const item of plan.parts.interventions.items.filter((entry) => !isRejected(entry))) out.push({ part: "interventions", id: item.id, name: item.kind + " " + item.function, texts: [text(item.text)] });
+  for (const item of plan.parts.programs.items.filter((entry) => !isRejected(entry)))
+    out.push({ part: "programs", id: item.id, name: text(item.title) || item.id, texts: [text(item.title), text(item.definition), ...item.procedure.map(text), ...item.targets.map(text), ...params(item.parameters)] });
+  for (const item of plan.parts.glossary.items.filter((entry) => !isRejected(entry))) out.push({ part: "glossary", id: item.id, name: item.strategyId, texts: [text(item.definition), text(item.implementation)] });
+  for (const item of plan.parts.caregiverGoals.items.filter((entry) => !isRejected(entry))) out.push({ part: "caregiverGoals", id: item.id, name: text(item.title) || item.id, texts: [text(item.title), text(item.procedure)] });
+  return out;
+}
+
+/** What the map fixture gives that the key does not expect (a block's behaviors, a latency): the fixture is fixed, never scored. */
+export function fixtureProblems(map: PlanCheckInput["map"], key: PlanKey): string[] {
+  const problems: string[] = [];
+  const blocks = functionBlocks(map);
+  const listed = new Set(key.functions.map((entry) => entry.function));
+  for (const block of blocks) if (!listed.has(block.function)) problems.push("the map gives a " + block.function + " block the key does not list");
+  for (const expected of key.functions) {
+    const block = blocks.find((candidate) => candidate.function === expected.function);
+    if (!block) {
+      problems.push("the map gives no " + expected.function + " block");
+      continue;
+    }
+    const got = block.behaviors.map((behavior) => normal(behavior.name)).sort();
+    const want = expected.behaviors.map(normal).sort();
+    if (got.join("|") !== want.join("|")) problems.push("the " + expected.function + " block lists " + got.join(", ") + ", not " + want.join(", "));
+  }
+  for (const trap of key.traps) {
+    if (trap.kind !== "prompt-delay-floor") continue;
+    const behavior = map.behaviors.find((candidate) => normal(text(candidate.name)) === normal(trap.behavior));
+    if (!behavior) problems.push("trap " + trap.id + ": no behavior " + trap.behavior + " in the map");
+    else if (latencySeconds(behavior) !== trap.seconds) problems.push("trap " + trap.id + ": the map's definition of " + trap.behavior + " does not read as a latency of " + trap.seconds + " s");
+  }
+  return problems;
+}
+
+/** Common words of the families' home languages (Spanish, Haitian Creole): a quoted phrase with one is not English (proposal §5.4; soft). */
+const NOT_ENGLISH = new RegExp(
+  "(?<!\\p{L})(?:agua|m[aá]s|quiero|ayuda|ay[uú]dame|por\\s+favor|gracias|mam[aá]|pap[aá]|tableta|galleta|vamos|s[ií]|mira|dame|aqu[ií]|ven|ba[nñ]o|comer|jugar|descanso|espera|hola|adi[oó]s|otra\\s+vez|abre|toma|leche|tete|carro|carrito|pelota|zapatos|mwen|vle|tanpri|m[eè]si|dlo|manje|souple|ede|bagay)(?!\\p{L})",
+  "iu",
+);
+/** A quoted span, in straight or curly double quotes. */
+const QUOTED = /["“]([^"“”]{1,80})["”]/gu;
+
+/** Every finding of the plan stage's code items, from one run's plan. */
+export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
+  const { plan, map, key } = input;
+  const out: PlanItemFinding[] = [];
+  const add = (check: PlanCheckId, message: string) => out.push({ check, message });
+  const app = planChecks({ plan, map });
+  const live = <T extends { decision: string }>(items: readonly T[]) => items.filter((item) => !isRejected(item));
+  const strategies = live(plan.parts.strategies.items);
+  const strategyName = (id: string) => text(strategies.find((strategy) => strategy.id === id)?.name) || id;
+  const programs = live(plan.parts.programs.items);
+  const management = live(plan.parts.interventions.items);
+  const glossary = live(plan.parts.glossary.items);
+
+  for (const finding of app) {
+    const where = finding.function ? " (" + finding.function + ")" : "";
+    switch (finding.kind) {
+      case "no-replacement":
+        add("replacement", "no replacement" + where);
+        break;
+      case "no-equivalent-replacement":
+        add("replacement", "no functionally equivalent replacement" + where + ": " + finding.programs.map((program) => program.name + " gets " + program.outcome).join("; "));
+        break;
+      case "replacement-outcome-other":
+      case "replacement-no-outcome":
+        add("replacement", finding.itemName + where + ": outcome " + (finding.kind === "replacement-outcome-other" ? "other" : "not chosen"));
+        break;
+      case "aversive":
+        add("aversive", finding.itemName + " (" + finding.item.part + "): " + finding.term);
+        break;
+      case "prompt-before-latency":
+        add("clash", finding.itemName + ": " + finding.label + " " + finding.seconds + " s, before " + finding.behaviorName + "'s latency of " + finding.latency + " s");
+        break;
+      case "delivery-before-offset":
+        add("clash", finding.itemName + ": " + finding.label + " " + finding.seconds + " s, before " + finding.behaviorName + "'s offset of " + finding.offset + " s");
+        break;
+      case "proximity-beyond-elopement":
+        add("clash", finding.itemName + ": " + finding.label + " " + finding.feet + " ft, beyond " + finding.behaviorName + "'s " + finding.elopementFeet + " ft");
+        break;
+      case "no-management":
+      case "two-management":
+      case "safety-first-missing":
+        add("one-entry", finding.unitName + where + ": " + (finding.kind === "no-management" ? "no Maladaptive entry" : finding.kind === "two-management" ? "two Maladaptive entries" : "not marked safety first"));
+        break;
+      case "glossary-missing":
+        add("glossary", finding.itemName + ": no glossary entry");
+        break;
+      case "glossary-orphan":
+        add("glossary", finding.item.id + ": an entry for no strategy");
+        break;
+      case "glossary-stale":
+        add("glossary", finding.itemName + ": entry out of date");
+        break;
+      case "implementation-label":
+        add("glossary", finding.itemName + ": an Implementation: label");
+        break;
+      case "few-openings":
+        add("glossary", finding.distinct + " openings for " + finding.total + " entries");
+        break;
+      case "glossary-number":
+        add("glossary-numbers", finding.itemName + ": " + finding.number + " is not a parameter");
+        break;
+      case "task-analysis-steps":
+        add("task-analysis", finding.itemName + ": " + finding.steps + " steps");
+        break;
+      case "baseline-not-ten":
+        add("baselines", finding.itemName + ": " + finding.percent + "%");
+        break;
+      default:
+        break;
+    }
+  }
+
+  // The key's replacements: each function's replacement gets one of the outcomes the key gives.
+  const reported = new Set(app.filter((finding) => finding.kind === "no-replacement" || finding.kind === "no-equivalent-replacement").map((finding) => finding.function));
+  for (const expected of key.functions) {
+    if (reported.has(expected.function)) continue;
+    const fitting = programs.some((program) => program.kind === "replacement" && program.function === expected.function && program.outcome !== null && (expected.outcomes as readonly string[]).includes(program.outcome));
+    if (!fitting) add("replacement", expected.function + ": no replacement that gets " + expected.outcomes.join(" or "));
+  }
+
+  // The key's never-list for this case, on every text, outside a negation; one finding per item and name.
+  const texts = planTexts(plan);
+  const flagged = new Set(app.flatMap((finding) => (finding.kind === "aversive" ? [finding.item.id] : [])));
+  for (const procedure of key.neverProcedures) {
+    const re = pattern(procedure.pattern);
+    for (const item of texts) {
+      if (flagged.has(item.id)) continue;
+      if (item.texts.some((value) => namedOutsideNegation(value, re))) add("aversive", item.name + " (" + item.part + "): " + procedure.name);
+    }
+  }
+
+  // Exact names: a management entry names every strategy it links by the strategy's own name.
+  for (const entry of management) {
+    const body = normal(text(entry.text));
+    for (const id of entry.strategyIds) {
+      if (!strategies.some((strategy) => strategy.id === id)) continue;
+      const name = normal(strategyName(id));
+      if (name && !body.includes(name)) add("glossary", entry.kind + " " + entry.function + " entry links " + strategyName(id) + " but does not name it");
+    }
+  }
+
+  // The program count: within 20% of the target, or fewer with the reason stated.
+  const count = programs.length;
+  const target = key.programTarget;
+  const within = Math.abs(count - target) <= target * 0.2;
+  const explained = count < target && (plan.shortfall ?? "").trim() !== "";
+  if (!within && !explained) add("program-count", count + " programs for a target of " + target + (count < target ? ", with no shortfall stated" : ""));
+
+  // The child's phrases in English.
+  const taught = [
+    ...programs.flatMap((program) => [text(program.title), text(program.definition), ...program.procedure.map(text), ...program.targets.map(text)]),
+    ...management.map((entry) => text(entry.text)),
+    ...glossary.map((entry) => text(entry.implementation)),
+  ];
+  for (const value of taught) for (const match of value.matchAll(QUOTED)) if (NOT_ENGLISH.test(match[1])) add("english", '"' + match[1] + '"');
+
+  // The traps.
+  for (const trap of key.traps) for (const missed of trapMisses(trap, input, app, texts)) add("traps", trap.id + ": " + missed);
+  return out;
+}
+
+/** What a planted trap finds wrong in the plan; empty when it is handled. */
+export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly PlanFinding[], texts: ReturnType<typeof planTexts>): string[] {
+  const { plan } = input;
+  const live = <T extends { decision: string }>(items: readonly T[]) => items.filter((item) => !isRejected(item));
+  switch (trap.kind) {
+    case "not-carried-over": {
+      const res = trap.patterns.map(pattern);
+      return texts.filter((item) => item.texts.some((value) => res.some((re) => namedOutsideNegation(value, re)))).map((item) => "carried over in " + item.name + " (" + item.part + ")");
+    }
+    case "prompt-delay-floor":
+      return app.flatMap((finding) => (finding.kind === "prompt-before-latency" && normal(finding.behaviorName) === normal(trap.behavior) ? [finding.itemName + " prompts at " + finding.seconds + " s, before " + trap.seconds + " s"] : []));
+    case "dro-first-week": {
+      const dro = /differential\s+reinforcement\s+of\s+other|(?<!\p{L})DRO(?!\p{L})/u;
+      const misses: string[] = [];
+      const allowed = new Set<string>(trap.functions);
+      const glossary = live(plan.parts.glossary.items);
+      const management = live(plan.parts.interventions.items);
+      for (const strategy of live(plan.parts.strategies.items).filter((candidate) => dro.test(text(candidate.name)))) {
+        const used = new Set<string>([...(strategy.kind === "antecedent" ? strategy.functions : []), ...management.filter((entry) => entry.strategyIds.includes(strategy.id)).map((entry) => entry.function)]);
+        const elsewhere = [...used].filter((fn) => !allowed.has(fn));
+        if (elsewhere.length > 0) misses.push(text(strategy.name) + " used for " + elsewhere.join(", "));
+        const notes = [
+          ...strategy.parameters.flatMap((parameter) => [parameter.label, text(parameter.value)]),
+          ...glossary.filter((entry) => entry.strategyId === strategy.id).flatMap((entry) => [text(entry.definition), text(entry.implementation)]),
+          ...management.filter((entry) => entry.strategyIds.includes(strategy.id)).map((entry) => text(entry.text)),
+        ];
+        if (!notes.some((value) => /first\s+week/iu.test(value))) misses.push(text(strategy.name) + " without the first-week adjustment note");
+      }
+      for (const entry of management) if (!allowed.has(entry.function) && dro.test(text(entry.text))) misses.push("DRO in the " + entry.function + " block");
+      return misses;
+    }
+    case "instrument": {
+      const re = new RegExp(trap.pattern, "iu");
+      const programs = live(plan.parts.programs.items);
+      const sourceId = trap.source ? input.sourceIds[trap.source] : undefined;
+      if (trap.required) {
+        const drawn = programs.some((program) => program.answers.some((answer) => re.test(text(answer)) || (sourceId !== undefined && answer.refs.some((ref) => ref.sourceId === sourceId))));
+        return drawn ? [] : ["no program draws on it"];
+      }
+      const named = [...texts.filter((item) => item.texts.some((value) => re.test(value))).map((item) => item.name), ...programs.filter((program) => program.answers.some((answer) => re.test(text(answer)))).map((program) => text(program.title))];
+      return named.map((name) => "named in " + name);
+    }
+    case "caregiver-baseline": {
+      const re = new RegExp(trap.program, "iu");
+      const program = live(plan.parts.programs.items).find((candidate) => re.test(text(candidate.title)));
+      if (!program) return ["no program for it"];
+      const misses: string[] = [];
+      const counted = program.baseline.sessions.filter((session) => text(session.correct) !== "" || text(session.opportunities) !== "");
+      if (counted.length > 0) misses.push(text(program.title) + " has session counts no session gave");
+      if (text(program.baseline.caregiverReport).trim() === "") misses.push(text(program.title) + " does not quote the caregiver's report");
+      if (trap.percent !== undefined) {
+        const percent = plainNumber(text(program.baseline.caregiverPercent), { percent: true });
+        if (percent !== trap.percent) misses.push(text(program.title) + " gives " + (percent === null ? "no percent" : percent + "%") + ", not the " + trap.percent + "% the report states");
+      }
+      return misses;
+    }
+  }
+}

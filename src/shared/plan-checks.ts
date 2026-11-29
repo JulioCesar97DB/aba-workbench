@@ -230,20 +230,24 @@ const NEGATION_AFTER =
 
 /** The first name of her never-list a text uses, not inside a negation; null when none. */
 export function aversiveTerm(value: string): string | null {
-  for (const { term, pattern } of AVERSIVE_TERMS) {
-    pattern.lastIndex = 0;
-    for (const match of value.matchAll(pattern)) {
-      const at = match.index ?? 0;
-      const before = value.slice(0, at);
-      // The clause that names it: after a sentence's end, a colon, a comma, "then" or "entonces".
-      const clause = before.split(/[.;:,!?\n]|(?<!\p{L})(?:then|entonces)(?!\p{L})/iu).at(-1) ?? "";
-      // "Do not allow escape" carries its own "not": only what comes before it can negate it.
-      if (NEGATION_BEFORE.test(clause)) continue;
-      if (NEGATION_AFTER.test(value.slice(at + match[0].length))) continue;
-      return term;
-    }
-  }
+  for (const { term, pattern } of AVERSIVE_TERMS) if (namedOutsideNegation(value, pattern)) return term;
   return null;
+}
+
+/** Whether a text names what a pattern (global) matches at least once outside a negation, read as aversiveTerm reads her never-list. */
+export function namedOutsideNegation(value: string, pattern: RegExp): boolean {
+  pattern.lastIndex = 0;
+  for (const match of value.matchAll(pattern)) {
+    const at = match.index ?? 0;
+    const before = value.slice(0, at);
+    // The clause that names it: after a sentence's end, a colon, a comma, "then" or "entonces".
+    const clause = before.split(/[.;:,!?\n]|(?<!\p{L})(?:then|entonces)(?!\p{L})/iu).at(-1) ?? "";
+    // "Do not allow escape" carries its own "not": only what comes before it can negate it.
+    if (NEGATION_BEFORE.test(clause)) continue;
+    if (NEGATION_AFTER.test(value.slice(at + match[0].length))) continue;
+    return true;
+  }
+  return false;
 }
 
 /* The checks */

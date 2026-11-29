@@ -33,11 +33,12 @@ export function roundToTen(percent: number): number {
 
 /**
  * The child's age in whole years: from the map's client age when it reads plainly ("6 years
- * 4 months", "6 años", "6;4", "6"), otherwise the case's own age; null when neither says.
+ * 4 months", "6 años", "6;4", "6", and the Vineland-3's "4:2"), otherwise the case's own age;
+ * null when neither says.
  */
 export function ageInYears(mapAge: string | null | undefined, caseAge: ClientAge | null | undefined): number | null {
   const text = (mapAge ?? "").trim().toLowerCase();
-  const match = /^(\d{1,2})(?:\s*(?:years?|yrs?|y|años?|a)(?![a-z])|\s*;\s*\d{1,2}|\s*$)/u.exec(text);
+  const match = /^(\d{1,2})(?:\s*(?:years?|yrs?|y|años?|a)(?![a-z])|\s*[;:]\s*\d{1,2}(?!\d)|\s*$)/u.exec(text);
   if (match) return Number(match[1]);
   return caseAge ? caseAge.years : null;
 }

@@ -220,6 +220,9 @@ test("compute: the age from the map's client, or the case's", () => {
   assert.equal(ageInYears("6 years 4 months", null), 6);
   assert.equal(ageInYears("4 años", null), 4);
   assert.equal(ageInYears("6;4", null), 6);
+  // The Vineland-3's years:months (PR 3: case A's "4:2" must give the under-5 rule).
+  assert.equal(ageInYears("4:2", null), 4);
+  assert.equal(ageInYears("9:4 at testing", null), 9);
   assert.equal(ageInYears("born in 2020", { years: 6 }), 6);
   assert.equal(ageInYears(null, null), null);
 });

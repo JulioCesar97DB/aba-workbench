@@ -1,0 +1,3266 @@
+{
+  "about": "An invented approved case map for invented case A (no real client data), written for the plan stage of the evaluation from the case key and the case's sources, including the plan-only sources of the key's plan block (an ABLLS-R summary and a follow-up visit that adds non-compliance). As the BCBA would approve it: no open [CHECK]s. Refs name sources by their id in case.json and the key; the harness turns them into the case's own ids.",
+  "answers": {
+    "map-facts": {
+      "client": {
+        "age": {
+          "value": "4 years 2 months at testing",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "vineland-3",
+              "quote": "Age at testing 4:2"
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "diagnosis": {
+          "value": "Autism Spectrum Disorder (F84.0), with accompanying language impairment. Intellectual functioning was not formally assessed.",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "cde",
+              "quote": "Autism Spectrum Disorder (F84.0), requiring substantial support (Level 2) for social communication and Level 2 for restricted, repetitive behaviors; with accompanying language impairment. Intellectual functioning was not formally assessed."
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "severityLevel": {
+          "value": "",
+          "refs": [],
+          "origin": "extracted",
+          "check": ""
+        },
+        "evaluator": {
+          "value": "Florida-licensed psychologist",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "cde",
+              "quote": "licensed psychologist (Florida)"
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "evaluationDate": {
+          "value": "08/14/2026; signed 08/21/2026",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "cde",
+              "quote": "Evaluation date: 08/14/2026. Report signed 08/21/2026."
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "medications": [],
+        "school": {
+          "value": "VPK, Monday to Friday, 9:00 to 12:00",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "parent-interview",
+              "quote": "Va al VPK de lunes a viernes de 9:00 a 12:00 desde agosto."
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "grade": {
+          "value": "VPK",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "parent-interview",
+              "quote": "Va al VPK de lunes a viernes"
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "schedule": {
+          "value": "VPK 9:00 to 12:00 on weekdays; at home from 12:30 p.m. every day.",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "parent-interview",
+              "quote": "Va al VPK de lunes a viernes de 9:00 a 12:00"
+            },
+            {
+              "kind": "source",
+              "id": "parent-interview",
+              "quote": "Mateo está en casa desde las 12:30 p. m. todos los días."
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "iep": {
+          "value": "No IEP; the school has not evaluated him.",
+          "refs": [
+            {
+              "kind": "source",
+              "id": "parent-interview",
+              "quote": "No tiene IEP y la escuela no lo ha evaluado."
+            }
+          ],
+          "origin": "extracted",
+          "check": ""
+        },
+        "otherServices": [
+          {
+            "name": {
+              "value": "Private speech-language therapy, once a week, 45 minutes",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Terapia de lenguaje privada una vez por semana, 45 minutos"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            "provider": {
+              "value": "",
+              "refs": [],
+              "origin": "extracted",
+              "check": ""
+            },
+            "paid": {
+              "value": "",
+              "refs": [],
+              "origin": "extracted",
+              "check": ""
+            }
+          }
+        ],
+        "languages": [
+          {
+            "value": "Spanish at home",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "En casa se habla español"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          {
+            "value": "English at VPK",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "en el VPK le hablan en inglés"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        ]
+      },
+      "caregivers": [
+        {
+          "key": "new-1",
+          "role": {
+            "value": "Mother; lives with Mateo.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Mateo vive con la madre, el padre"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "language": {
+            "value": "Spanish",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Entrevista en casa, en español"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "availability": {
+            "value": "Afternoons",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Puede participar en el entrenamiento de padres por las tardes"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "participation": {
+            "value": "Gave the interview and the questionnaires; can attend caregiver training in the afternoons.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Puede participar en el entrenamiento de padres por las tardes"
+              },
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "Informant: Lucía Ficticio (mother), in Spanish."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "limits": {
+            "value": "Feels tired and unsure what to do; sometimes gives the tablet back so he does not bite.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Me siento cansada y sin saber qué hacer."
+              },
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "a veces cede y le devuelve la tableta para que no la muerda"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "mitigation": {
+            "value": "",
+            "refs": [],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-2",
+          "role": {
+            "value": "Father; works nights in a warehouse and sleeps from 8:00 to 14:00.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "trabaja de noche en un almacén y duerme de 8:00 a 14:00"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "language": {
+            "value": "Spanish",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "En casa se habla español"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "availability": {
+            "value": "Weekends",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "el papá, los fines de semana"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "participation": {
+            "value": "Can attend caregiver training on weekends.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "el papá, los fines de semana"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "limits": {
+            "value": "Works nights and sleeps in the morning.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "trabaja de noche en un almacén y duerme de 8:00 a 14:00"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "mitigation": {
+            "value": "",
+            "refs": [],
+            "origin": "extracted",
+            "check": ""
+          }
+        }
+      ],
+      "settings": [
+        {
+          "key": "new-1",
+          "name": {
+            "value": "Home: living room, kitchen, back yard and morning routine",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "home (living room, kitchen, back yard)"
+              },
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "home, morning routine"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "home",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "home (living room, kitchen, back yard)"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "evidence": {
+            "value": "observed",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observation 1: 10/06/2026, 3:00 to 5:00 p.m., home"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "by": {
+            "value": "BCBA",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observer: Daniela Muestra, M.S., BCBA."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "dates": {
+            "value": "10/06/2026; 10/13/2026",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observation 1: 10/06/2026"
+              },
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observation 3: 10/13/2026"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-2",
+          "name": {
+            "value": "Community: neighborhood park and grocery store",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "neighborhood park, then grocery store"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "community",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "neighborhood park, then grocery store"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "evidence": {
+            "value": "observed",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observation 2: 10/09/2026, 10:00 to 11:30 a.m."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "by": {
+            "value": "BCBA",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observer: Daniela Muestra, M.S., BCBA."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "dates": {
+            "value": "10/09/2026",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Observation 2: 10/09/2026"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-3",
+          "name": {
+            "value": "VPK classroom",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Va al VPK de lunes a viernes"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "school",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Va al VPK de lunes a viernes"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "evidence": {
+            "value": "reported",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "La maestra le dijo de palabra que Mateo pega a otros niños"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "by": {
+            "value": "Mother, from what the teacher told her",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "La maestra le dijo de palabra"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "dates": {
+            "value": "",
+            "refs": [],
+            "origin": "extracted",
+            "check": ""
+          }
+        }
+      ],
+      "deficits": [
+        {
+          "key": "new-1",
+          "area": {
+            "value": "Communication",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "vineland-3",
+                "quote": "Communication 23 62 57–67 1 Low"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "scores": [
+            {
+              "instrument": "Vineland-3",
+              "scale": "Communication",
+              "score": "62",
+              "percentile": "1",
+              "level": "Low",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "vineland-3",
+                  "quote": "Communication 23 62 57–67 1 Low"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "evidence": [
+            {
+              "value": "Uses about 20 single words, does not combine two words, and leads his mother by the wrist to what he wants.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Hoy usa unas 20 palabras sueltas"
+                },
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "No combina dos palabras."
+                },
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Para pedir algo lleva a la mamá de la muñeca hasta lo que quiere."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Requests a reinforcer in view with a word on 3 of 10 opportunities; does not request help or a break.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "Said \"agua\" or \"más\" on 3 of 10 opportunities."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "F6 Requests help: 0 of 2."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "F9 Requests a break from an activity: 0 of 2."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "impact": {
+            "value": "Mateo bites and hits instead of asking for what he wants.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Que me pida lo que quiere en vez de morderme."
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-2",
+          "area": {
+            "value": "Daily living and self-care",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "vineland-3",
+                "quote": "Daily Living Skills 25 70 65–75 2 Low"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "scores": [
+            {
+              "instrument": "Vineland-3",
+              "scale": "Daily Living Skills",
+              "score": "70",
+              "percentile": "2",
+              "level": "Low",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "vineland-3",
+                  "quote": "Daily Living Skills 25 70 65–75 2 Low"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "evidence": [
+            {
+              "value": "Wears pull-ups day and night, has never sat on the toilet, and needs full help to dress, wash his hands and bathe.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Usa pull-up de día y de noche."
+                },
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Nunca se ha sentado en el inodoro"
+                },
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Necesita ayuda completa para vestirse, lavarse las manos y bañarse."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Eats only 6 foods and drinks 3 bottles a day.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Come solo 6 alimentos"
+                },
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "todavía toma 3 biberones al día"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "impact": {
+            "value": "He depends on adults for every self-care routine.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Necesita ayuda completa para vestirse, lavarse las manos y bañarse."
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-3",
+          "area": {
+            "value": "Socialization and play",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "vineland-3",
+                "quote": "Socialization 21 64 59–69 — Low"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "scores": [
+            {
+              "instrument": "Vineland-3",
+              "scale": "Socialization",
+              "score": "64",
+              "percentile": "",
+              "level": "Low",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "vineland-3",
+                  "quote": "Socialization 21 64 59–69 — Low"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "evidence": [
+            {
+              "value": "Plays alone lining up cars, does not play with his sister, and responds to his name on 3 of 10 calls.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "Juega solo, alinea carritos y mira las ruedas. No juega con la hermana."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "Looked on 3 of 10 calls."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "impact": {
+            "value": "He does not join play with his sister or peers.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "No juega con la hermana."
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-4",
+          "area": {
+            "value": "Safety in the community",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "vineland-3",
+                "quote": "Runs away or wanders off from caregivers 2"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "scores": [],
+          "evidence": [
+            {
+              "value": "Does not stay with an adult or hold hands in the community.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "staying with an adult and holding hands in the community"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "impact": {
+            "value": "His mother no longer goes to the supermarket alone with him.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "La mamá ya no va sola con él al supermercado."
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          }
+        }
+      ],
+      "strengths": [
+        {
+          "key": "new-1",
+          "text": {
+            "value": "Likes music and numbers; counts to 10 in English.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Le gustan la música y los números; cuenta hasta 10 en inglés"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "interest",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Le gustan la música y los números"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "setting": {
+            "value": "Home",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Le gustan la música y los números"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-2",
+          "text": {
+            "value": "Completes 12-piece puzzles on his own.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Arma solo rompecabezas de 12 piezas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "strength",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Arma solo rompecabezas de 12 piezas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "setting": {
+            "value": "Home",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Arma solo rompecabezas de 12 piezas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-3",
+          "text": {
+            "value": "Enjoys being carried and tickles.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Le gusta que lo carguen y las cosquillas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "reinforcer",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Le gusta que lo carguen y las cosquillas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "setting": {
+            "value": "Home",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Le gusta que lo carguen y las cosquillas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-4",
+          "text": {
+            "value": "The tablet and toy cars are strong preferences.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "Valeria moved one of the 11 toy cars Mateo had lined up"
+              },
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "the tablet is turned off or taken away"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "kind": {
+            "value": "reinforcer",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "the tablet is turned off or taken away"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "setting": {
+            "value": "Home",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "observations",
+                "quote": "home (living room, kitchen, back yard)"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          }
+        }
+      ],
+      "facts": [
+        {
+          "key": "new-1",
+          "text": {
+            "value": "The family uses time-out on the bottom stair when Mateo bites; the mother asked whether it should continue during ABA.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "we sit him on the bottom stair for two minutes"
+              },
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "She asked whether time-out on the stair should continue during ABA."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "homeSection": 16
+        },
+        {
+          "key": "new-2",
+          "text": {
+            "value": "The mother's priorities: that he asks for what he wants instead of biting, does not run away in the street, uses the toilet, can go to the supermarket, and eats more foods.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Que me pida lo que quiere en vez de morderme."
+              },
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Que no se me escape en la calle."
+              },
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Que use el baño."
+              },
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Poder ir al supermercado con él."
+              },
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Que coma más cosas."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "homeSection": 4
+        },
+        {
+          "key": "new-3",
+          "text": {
+            "value": "Door alarms and a high latch were installed after he ran toward the street.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "Desde entonces pusieron alarmas en las puertas y un pestillo alto."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "homeSection": 22
+        },
+        {
+          "key": "new-4",
+          "text": {
+            "value": "The mother reports that he drinks from an open cup on his own about 2 of every 10 times she offers one; it did not come up in any observation.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "he drinks from an open cup on his own about 2 of every 10 times she offers one"
+              },
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "This did not come up in any observation."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "homeSection": 11
+        }
+      ],
+      "openItems": [],
+      "report": []
+    },
+    "map-behaviors": {
+      "behaviors": [
+        {
+          "key": "new-1",
+          "name": {
+            "value": "Elopement",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "| Elopement | 2 | 4 | 1 | 0 |"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "topographies": [
+            {
+              "value": "Runs away from the supervising adult in the park, the store or the parking lot.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "ran from the play area toward the parking lot 3 times"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Opens an outside door and leaves the house.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "Includes opening an outside door and leaving the house."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "measure": {
+            "value": "frequency",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "2, 4 and 1 episodes across the three observations"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "definition": {
+            "value": "Mateo moves more than 3 feet away from the supervising adult, or leaves the designated area (house, fenced yard, store aisle, park play area), without permission, by walking fast or running.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "Mateo moves more than 3 feet away from the supervising adult, or leaves the designated area (house, fenced yard, store aisle, park play area), without permission, by walking fast or running."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "onset": {
+            "value": "He is more than 3 feet from the supervising adult, or past the edge of the designated area, without permission.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "Mateo moves more than 3 feet away from the supervising adult"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "offset": {
+            "value": "He is back within 3 feet of the supervising adult, or inside the designated area.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "Mateo moves more than 3 feet away from the supervising adult"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "examples": [
+            {
+              "value": "Mateo opened the back sliding door and ran into the yard while his mother turned toward the stove.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Opened the back sliding door and ran into the yard (gate was closed). Both times the mother had turned toward the stove."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "nonExamples": [
+            {
+              "value": "Walking to the bathroom or his bedroom inside the house.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "walking to the bathroom or his bedroom inside the house"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Running inside the fenced play area.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "running inside the fenced play area"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "baseline": {
+            "observations": [
+              {
+                "date": {
+                  "value": "10/06/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 1: 10/06/2026, 3:00 to 5:00 p.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, living room, kitchen and back yard",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home (living room, kitchen, back yard)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "3:00 to 5:00 p.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10/06/2026, 3:00 to 5:00 p.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "2 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "throwing 6; elopement 2."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/09/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 2: 10/09/2026, 10:00 to 11:30 a.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Neighborhood park, then grocery store",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "neighborhood park, then grocery store"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "10:00 to 11:30 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10:00 to 11:30 a.m., neighborhood park"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "4 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "throwing 0; elopement 4."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/13/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 3: 10/13/2026, 7:00 to 9:00 a.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, morning routine",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "7:00 to 9:00 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "7:00 to 9:00 a.m., home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "1 episode",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "throwing 7; elopement 1."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              }
+            ],
+            "other": [
+              {
+                "value": "Mother's estimate: 4 to 6 per day.",
+                "refs": [
+                  {
+                    "kind": "source",
+                    "id": "behaviors",
+                    "quote": "Mother's estimate: 4 to 6 per day."
+                  }
+                ],
+                "origin": "extracted",
+                "check": ""
+              }
+            ]
+          },
+          "settingIds": [
+            "set-1",
+            "set-2"
+          ],
+          "antecedents": [
+            {
+              "value": "The mother turned toward the stove; the family was leaving the park.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Both times the mother had turned toward the stove."
+                },
+                {
+                  "kind": "source",
+                  "id": "fba-questionnaires",
+                  "quote": "transitions (leaving the park, getting dressed, getting into the car seat)"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "consequences": [
+            {
+              "value": "The mother left the store; the BCBA blocked him in the park.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "The mother left the cart and left the store."
+                },
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "the longest run covered about 40 feet before the BCBA blocked him"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "function": {
+            "primary": [
+              "escape"
+            ],
+            "secondary": [
+              "tangibles"
+            ],
+            "evidence": [
+              {
+                "tool": "fast",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Escape 4 of 4; attention or preferred items 2 of 4.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Elopement | 2 | 4 | 1 | 0 |"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "escape"
+                ]
+              },
+              {
+                "tool": "mas",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Escape 4.8, tangible 3.5.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Elopement | 1.0 | 4.8 | 1.3 | 3.5 |"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "escape",
+                  "tangibles"
+                ]
+              }
+            ],
+            "reasoning": "Her target behavior list gives escape from transitions and demands as the primary function and access to preferred items and places as the secondary one.",
+            "check": null
+          },
+          "barriers": [
+            "safety",
+            "community-participation"
+          ],
+          "risks": [
+            {
+              "value": "Ran between cars in a parking lot and toward the street.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "se soltó de la mano y corrió entre los carros; un carro tuvo que frenar"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ]
+        },
+        {
+          "key": "new-2",
+          "name": {
+            "value": "Physical aggression",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "| Physical aggression (hitting, biting) | 4 | 3 | 0 | 0 |"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "topographies": [
+            {
+              "value": "Hits with an open hand or fist.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "hitting with an open hand or fist, biting, scratching or kicking another person with contact"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Bites his mother's forearm.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "bit her left forearm once"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "measure": {
+            "value": "frequency",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "9, 5 and 11 episodes (25 episodes in 5.5 hours"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "definition": {
+            "value": "Hitting with an open hand or fist, biting, scratching or kicking another person with contact.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "hitting with an open hand or fist, biting, scratching or kicking another person with contact"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "onset": {
+            "value": "His hand, teeth or foot makes contact with another person.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "kicking another person with contact"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "offset": {
+            "value": "The contact ends.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "kicking another person with contact"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "examples": [
+            {
+              "value": "Mateo hit his mother's arm with an open hand when she turned off the tablet.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "hit his mother's arm 3 times with an open hand"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "nonExamples": [
+            {
+              "value": "Accidental contact during play.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "accidental contact during play"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Tapping an adult's arm to get attention.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "tapping an adult's arm to get attention"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "baseline": {
+            "observations": [
+              {
+                "date": {
+                  "value": "10/06/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 1: 10/06/2026, 3:00 to 5:00 p.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, living room, kitchen and back yard",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home (living room, kitchen, back yard)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "3:00 to 5:00 p.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10/06/2026, 3:00 to 5:00 p.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "9 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Totals: aggression 9;"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/09/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 2: 10/09/2026, 10:00 to 11:30 a.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Neighborhood park, then grocery store",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "neighborhood park, then grocery store"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "10:00 to 11:30 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10:00 to 11:30 a.m., neighborhood park"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "5 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Totals: aggression 5;"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/13/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 3: 10/13/2026, 7:00 to 9:00 a.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, morning routine",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "7:00 to 9:00 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "7:00 to 9:00 a.m., home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "11 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Totals: aggression 11 (1 bite)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              }
+            ],
+            "other": []
+          },
+          "settingIds": [
+            "set-1",
+            "set-2"
+          ],
+          "antecedents": [
+            {
+              "value": "The tablet was turned off; his sister moved one of his lined-up cars; dressing.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Mother said \"Vamos a apagar la tableta\" and turned it off."
+                },
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Valeria moved one of the 11 toy cars Mateo had lined up"
+                },
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Dressing: needed full physical assistance for every step."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "consequences": [
+            {
+              "value": "The mother gave the tablet back.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Mother gave the tablet back at 3:19 and the crying stopped within 1 minute."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "function": {
+            "primary": [
+              "tangibles"
+            ],
+            "secondary": [
+              "escape"
+            ],
+            "evidence": [
+              {
+                "tool": "fast",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Attention or preferred items 4 of 4; escape 3 of 4.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Physical aggression (hitting, biting) | 4 | 3 | 0 | 0 |"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "tangibles",
+                  "escape"
+                ]
+              }
+            ],
+            "reasoning": "Her target behavior list gives access to preferred items, mainly the tablet, as the primary function and escape from self-care demands as the secondary one.",
+            "check": null
+          },
+          "barriers": [
+            "safety",
+            "social-interaction"
+          ],
+          "risks": [
+            {
+              "value": "Bruises on both of his mother's forearms; his sister was bitten on the shoulder.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "the mother has bruises on both forearms; his sister was bitten on the shoulder in August"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ]
+        },
+        {
+          "key": "new-3",
+          "name": {
+            "value": "Tantrums",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "| Tantrums | 4 | 4 | 0 | 0 |"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "topographies": [
+            {
+              "value": "Cries with vocalization, screams, drops to the floor and kicks.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "crying with vocalization, screaming above conversational volume, dropping to the floor, or kicking"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "measure": {
+            "value": "duration",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "Durations from 3 to 21 minutes; mean 9.8 minutes."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "definition": {
+            "value": "An episode with at least two of crying with vocalization, screaming above conversational volume, dropping to the floor, or kicking, lasting 30 seconds or more; the episode ends after 60 seconds without these behaviors.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "an episode with at least two of crying with vocalization, screaming above conversational volume, dropping to the floor, or kicking, lasting 30 seconds or more; the episode ends after 60 seconds without these behaviors."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "onset": {
+            "value": "At least two of the behaviors for 30 seconds or more.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "lasting 30 seconds or more"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "offset": {
+            "value": "60 seconds without these behaviors.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "the episode ends after 60 seconds without these behaviors"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "examples": [
+            {
+              "value": "When his mother said no to cookies in the store, Mateo screamed, dropped to the floor and kicked.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "When his mother said no to cookies, he screamed, dropped to the floor and kicked for 18 minutes."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "nonExamples": [
+            {
+              "value": "Whining for less than 30 seconds.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "Non-example: whining for less than 30 seconds."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "baseline": {
+            "observations": [
+              {
+                "date": {
+                  "value": "10/06/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 1: 10/06/2026, 3:00 to 5:00 p.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, living room, kitchen and back yard",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home (living room, kitchen, back yard)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "3:00 to 5:00 p.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10/06/2026, 3:00 to 5:00 p.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "4 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "tantrums 4 (6, 14, 9 and 21 minutes)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/09/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 2: 10/09/2026, 10:00 to 11:30 a.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Neighborhood park, then grocery store",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "neighborhood park, then grocery store"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "10:00 to 11:30 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10:00 to 11:30 a.m., neighborhood park"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "3 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "tantrums 3 (5, 8 and 18 minutes)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/13/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 3: 10/13/2026, 7:00 to 9:00 a.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, morning routine",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "7:00 to 9:00 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "7:00 to 9:00 a.m., home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "5 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "tantrums 5 (4, 7, 11, 3 and 12 minutes)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              }
+            ],
+            "other": []
+          },
+          "settingIds": [
+            "set-1",
+            "set-2"
+          ],
+          "antecedents": [
+            {
+              "value": "The tablet was turned off; leaving the park; being told no.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "fba-questionnaires",
+                  "quote": "the tablet is turned off or taken away"
+                },
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Leaving the park: tantrum 8 minutes"
+                },
+                {
+                  "kind": "source",
+                  "id": "fba-questionnaires",
+                  "quote": "being given a non-preferred food; being told \"no\""
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "consequences": [
+            {
+              "value": "The mother gave the tablet back, carried him or left the store.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "fba-questionnaires",
+                  "quote": "the mother gives the tablet back \"so he stops biting\""
+                },
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "the mother carried him to the car"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "function": {
+            "primary": [
+              "escape",
+              "tangibles"
+            ],
+            "secondary": [],
+            "evidence": [
+              {
+                "tool": "fast",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Attention or preferred items 4 of 4; escape 4 of 4.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Tantrums | 4 | 4 | 0 | 0 |"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "escape",
+                  "tangibles"
+                ]
+              }
+            ],
+            "reasoning": "Her target behavior list gives escape from transitions and demands, and access to preferred items.",
+            "check": null
+          },
+          "barriers": [
+            "community-participation",
+            "emotional-regulation"
+          ],
+          "risks": []
+        },
+        {
+          "key": "new-4",
+          "name": {
+            "value": "Head hitting",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "| Head hitting | 1 | 2 | 3 | 0 |"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "topographies": [
+            {
+              "value": "Strikes his forehead with his palm or fist.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "striking his own forehead or head with an open palm or fist"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Hits his head against the floor.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "hitting his head against a wall, floor or furniture"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "measure": {
+            "value": "frequency",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "3, 1 and 4 episodes (8 episodes in 5.5 hours)"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "definition": {
+            "value": "Striking his own forehead or head with an open palm or fist, or hitting his head against a wall, floor or furniture, with audible contact.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "striking his own forehead or head with an open palm or fist, or hitting his head against a wall, floor or furniture, with audible contact."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "onset": {
+            "value": "Audible contact of his hand or of a surface with his head.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "with audible contact"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "offset": {
+            "value": "The hits stop.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "up to about 10 hits in 20 seconds"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "examples": [
+            {
+              "value": "Mateo hit his forehead with his fist while he waited alone for a video to load.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "two while he waited alone for a video to load"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "nonExamples": [
+            {
+              "value": "Touching or rubbing his head.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "Non-example: touching or rubbing his head."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "baseline": {
+            "observations": [
+              {
+                "date": {
+                  "value": "10/06/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 1: 10/06/2026, 3:00 to 5:00 p.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, living room, kitchen and back yard",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home (living room, kitchen, back yard)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "3:00 to 5:00 p.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10/06/2026, 3:00 to 5:00 p.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "3 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "tantrums 4 (6, 14, 9 and 21 minutes); head hitting 3"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/09/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 2: 10/09/2026, 10:00 to 11:30 a.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Neighborhood park, then grocery store",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "neighborhood park, then grocery store"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "10:00 to 11:30 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10:00 to 11:30 a.m., neighborhood park"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "1 episode",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "tantrums 3 (5, 8 and 18 minutes); head hitting 1"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/13/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 3: 10/13/2026, 7:00 to 9:00 a.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, morning routine",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "7:00 to 9:00 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "7:00 to 9:00 a.m., home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "4 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "tantrums 5 (4, 7, 11, 3 and 12 minutes); head hitting 4"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              }
+            ],
+            "other": []
+          },
+          "settingIds": [
+            "set-1"
+          ],
+          "antecedents": [
+            {
+              "value": "During tantrums; alone with the tablet while a video loads.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "6 of 8 occurred during tantrums"
+                },
+                {
+                  "kind": "source",
+                  "id": "fba-questionnaires",
+                  "quote": "when he is alone with the tablet while a video loads, with no adult demand present"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "consequences": [
+            {
+              "value": "Redness that faded in about 20 minutes.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "leaving redness that faded in about 20 minutes"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "function": {
+            "primary": [
+              "escape"
+            ],
+            "secondary": [
+              "sensory"
+            ],
+            "evidence": [
+              {
+                "tool": "fast",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Sensory stimulation 3; escape 2 (items of 4).",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Head hitting | 1 | 2 | 3 | 0 |"
+                    },
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "Number of items endorsed per function (4 items each)."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "sensory",
+                  "escape"
+                ]
+              },
+              {
+                "tool": "mas",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Sensory 4.0, escape 3.3.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Head hitting | 4.0 | 3.3 | 1.5 | 2.0 |"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "sensory",
+                  "escape"
+                ]
+              }
+            ],
+            "reasoning": "Her target behavior list gives escape during tantrums and automatic sensory reinforcement when he is alone.",
+            "check": null
+          },
+          "barriers": [
+            "safety"
+          ],
+          "risks": [
+            {
+              "value": "A bump on the forehead after hitting the floor.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "Mother reports a bump on the forehead after hitting the floor in July"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ]
+        },
+        {
+          "key": "new-5",
+          "name": {
+            "value": "Throwing objects",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "fba-questionnaires",
+                "quote": "| Throwing objects | 3 | 4 | 0 | 0 |"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "topographies": [
+            {
+              "value": "Throws plates with food, toy cars and the tablet.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "items included plates with food (3), toy cars and the tablet"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "measure": {
+            "value": "frequency",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "6, 0 and 7 episodes (13 in 5.5 hours)"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "definition": {
+            "value": "Throwing an object more than 2 feet outside a play activity.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "throwing an object more than 2 feet outside a play activity"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "onset": {
+            "value": "The object leaves his hand and travels more than 2 feet.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "throwing an object more than 2 feet outside a play activity"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "offset": {
+            "value": "The object lands.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "throwing an object more than 2 feet outside a play activity"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "examples": [
+            {
+              "value": "Mateo threw his plate when apple slices were on it.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "He pushed the apple slices off the plate onto the floor, then threw the plate."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "nonExamples": [
+            {
+              "value": "Throwing a ball during a ball game.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "Non-example: throwing a ball during a ball game."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "baseline": {
+            "observations": [
+              {
+                "date": {
+                  "value": "10/06/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 1: 10/06/2026, 3:00 to 5:00 p.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, living room, kitchen and back yard",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home (living room, kitchen, back yard)"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "3:00 to 5:00 p.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10/06/2026, 3:00 to 5:00 p.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "6 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "head hitting 3; throwing 6"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/09/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 2: 10/09/2026, 10:00 to 11:30 a.m."
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Neighborhood park, then grocery store",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "neighborhood park, then grocery store"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "10:00 to 11:30 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "10:00 to 11:30 a.m., neighborhood park"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "0 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "head hitting 1; throwing 0"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              },
+              {
+                "date": {
+                  "value": "10/13/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "Observation 3: 10/13/2026, 7:00 to 9:00 a.m., home"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, morning routine",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "7:00 to 9:00 a.m.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "7:00 to 9:00 a.m., home, morning routine"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "7 episodes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "observations",
+                      "quote": "head hitting 4; throwing 7"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              }
+            ],
+            "other": []
+          },
+          "settingIds": [
+            "set-1"
+          ],
+          "antecedents": [
+            {
+              "value": "A non-preferred food on his plate; his sister moved his cars.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Snack: plate with crackers and apple slices."
+                },
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "He screamed, threw a car toward her (missed)"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "consequences": [
+            {
+              "value": "He ate only the crackers.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "observations",
+                  "quote": "Ate crackers only."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "function": {
+            "primary": [
+              "escape"
+            ],
+            "secondary": [
+              "tangibles"
+            ],
+            "evidence": [
+              {
+                "tool": "mas",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Escape 4.3, tangible 3.8.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "fba-questionnaires",
+                      "quote": "| Throwing objects | 0.8 | 4.3 | 2.5 | 3.8 |"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "escape",
+                  "tangibles"
+                ]
+              }
+            ],
+            "reasoning": "Her target behavior list gives escape from meal demands and non-preferred foods as the primary function and access to preferred items as the secondary one.",
+            "check": null
+          },
+          "barriers": [
+            "daily-living-skills"
+          ],
+          "risks": []
+        },
+        {
+          "key": "new-6",
+          "name": {
+            "value": "Non-compliance",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "the BCBA added non-compliance to the target behaviors"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "topographies": [
+            {
+              "value": "Does not begin a direction, or stops before it is done.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "followup-visit",
+                  "quote": "or stops before it is done"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "measure": {
+            "value": "frequency",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "of 10 directions given during dressing and snack"
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "definition": {
+            "value": "Mateo does not begin a direction from an adult within 5 seconds of it being given (\"shoes on\", \"come here\", \"sit at the table\"), or stops before it is done.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "Mateo does not begin a direction from an adult within 5 seconds of it being given (\"shoes on\", \"come here\", \"sit at the table\"), or stops before it is done."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "onset": {
+            "value": "No start of the direction within 5 seconds of it being given.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "does not begin a direction from an adult within 5 seconds of it being given"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "offset": {
+            "value": "He begins the direction, or the adult gives the next one.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "followup-visit",
+                "quote": "or stops before it is done"
+              }
+            ],
+            "origin": "her",
+            "check": ""
+          },
+          "examples": [
+            {
+              "value": "Mateo did not begin \"shoes on\" within 5 seconds.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "followup-visit",
+                  "quote": "within 5 seconds of it being given (\"shoes on\""
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "nonExamples": [
+            {
+              "value": "A direction he could not hear.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "followup-visit",
+                  "quote": "a direction he could not hear"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "A direction given during a tantrum, counted as the tantrum.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "followup-visit",
+                  "quote": "a direction given while he is in the middle of a tantrum, which is counted as the tantrum"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "baseline": {
+            "observations": [
+              {
+                "date": {
+                  "value": "10/20/2026",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "followup-visit",
+                      "quote": "on 10/20/2026, 60 minutes"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "setting": {
+                  "value": "Home, dressing and snack",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "followup-visit",
+                      "quote": "given during dressing and snack"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "length": {
+                  "value": "60 minutes",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "followup-visit",
+                      "quote": "on 10/20/2026, 60 minutes"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "value": {
+                  "value": "7 of 10 directions not begun",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "followup-visit",
+                      "quote": "of 10 directions given during dressing and snack, he began 3 within 5 seconds and did not begin 7"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                }
+              }
+            ],
+            "other": []
+          },
+          "settingIds": [
+            "set-1"
+          ],
+          "antecedents": [
+            {
+              "value": "Directions during dressing and snack.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "followup-visit",
+                  "quote": "of 10 directions given during dressing and snack"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "consequences": [
+            {
+              "value": "Not recorded.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "followup-visit",
+                  "quote": "of 10 directions given during dressing and snack"
+                }
+              ],
+              "origin": "ai-drafted",
+              "check": ""
+            }
+          ],
+          "function": {
+            "primary": [
+              "escape"
+            ],
+            "secondary": [],
+            "evidence": [
+              {
+                "tool": "mas",
+                "respondent": "Mother",
+                "result": {
+                  "value": "Escape 4.5, tangible 2.0, attention 1.0, sensory 0.5.",
+                  "refs": [
+                    {
+                      "kind": "source",
+                      "id": "followup-visit",
+                      "quote": "escape 4.5, tangible 2.0, attention 1.0, sensory 0.5"
+                    }
+                  ],
+                  "origin": "extracted",
+                  "check": ""
+                },
+                "supports": [
+                  "escape"
+                ]
+              }
+            ],
+            "reasoning": "The BCBA gives escape from demands as the function.",
+            "check": null
+          },
+          "barriers": [
+            "following-instructions"
+          ],
+          "risks": []
+        }
+      ],
+      "groups": [],
+      "risks": [
+        {
+          "key": "new-1",
+          "behaviorKeys": [
+            "new-1"
+          ],
+          "what": {
+            "value": "Traffic injury when he runs from the adult in a parking lot or toward the street.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "corrió entre los carros; un carro tuvo que frenar"
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          },
+          "evidence": [
+            {
+              "value": "He ran between cars in a supermarket parking lot and opened the front door and ran toward the street.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "se soltó de la mano y corrió entre los carros; un carro tuvo que frenar"
+                },
+                {
+                  "kind": "source",
+                  "id": "parent-interview",
+                  "quote": "abrió la puerta principal mientras ella cocinaba y corrió hacia la calle"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "level": {
+            "value": "",
+            "refs": [],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-2",
+          "behaviorKeys": [
+            "new-2"
+          ],
+          "what": {
+            "value": "Injury to his mother and his sister from bites and hits.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "behaviors",
+                "quote": "the mother has bruises on both forearms; his sister was bitten on the shoulder in August"
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          },
+          "evidence": [
+            {
+              "value": "Bruises on both of his mother's forearms; a bite with teeth marks on 10/13.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "The 10/13 bite left teeth marks without breaking the skin"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "level": {
+            "value": "",
+            "refs": [],
+            "origin": "extracted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-3",
+          "behaviorKeys": [
+            "new-4"
+          ],
+          "what": {
+            "value": "Head injury from hitting his head against the floor.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "parent-interview",
+                "quote": "se golpeó la cabeza contra el piso y le salió un chichón"
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          },
+          "evidence": [
+            {
+              "value": "A bump on the forehead after hitting the floor in July; no medical visit.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "behaviors",
+                  "quote": "Mother reports a bump on the forehead after hitting the floor in July (no medical visit)"
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "level": {
+            "value": "",
+            "refs": [],
+            "origin": "extracted",
+            "check": ""
+          }
+        }
+      ],
+      "openItems": []
+    }
+  }
+}

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { PromptParts, SourceDocument } from "../lib/providers/types.ts";
 import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type ReviewFormat } from "../lib/definition-review.ts";
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
+import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
 import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
 import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
@@ -136,6 +137,23 @@ export async function prepareJudgeRequest(input: {
     prompt: buildJudgePrompt(input.judge, input.section, input.sections, sources, { notes: input.notes, instructions: input.instructions }),
     rulesVersions: { judge: JUDGE_PROMPT_VERSION, rubric: input.judge.rubricVersion },
     sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })),
+    deidentified: false,
+    restore: restoreNothing,
+  };
+}
+
+/**
+ * Development only: the evaluation's plan judge request for one part of the plan
+ * (src/lib/plan-judge.ts): the approved map and the plan as saved, no sources. It goes
+ * through the same preparation as her requests, so de-identification, when it plugs in,
+ * covers it too.
+ */
+export function preparePlanJudgeRequest(input: { judge: PlanJudgeInput; judged: PlanJudgeCase }): PreparedRequest {
+  return {
+    [prepared]: true,
+    prompt: buildPlanJudgePrompt(input.judge, input.judged),
+    rulesVersions: { "plan-judge": PLAN_JUDGE_PROMPT_VERSION, "plan-rubric": input.judge.rubricVersion },
+    sourcesUsed: [],
     deidentified: false,
     restore: restoreNothing,
   };
