@@ -177,6 +177,10 @@ function diminutives(word: string): string[] {
     for (const suffix of endings) out.add(base.endsWith("i") ? `${base}${suffix.slice(1)}` : `${base}${suffix}`);
   }
   if (/[nrl]$/u.test(word) || /[eo]$/u.test(word)) for (const suffix of ["cito", "cita"]) out.add(`${word}${suffix}`);
+  // A name ending in "y" or "i" also loses it ("Woodly": "Woodlito", "Woodlín"), and -cito/-cita may follow any name of four or
+  // more letters ("Woodlycito", "Wiwicita"; review round 11, M7).
+  if (/[yi]$/u.test(word) && word.length >= 4) for (const suffix of ["ito", "ita", "in", "ina", "illo", "illa"]) out.add(`${word.slice(0, -1)}${suffix}`);
+  if (word.length >= 4) for (const suffix of ["cito", "cita"]) out.add(`${word}${suffix}`);
   if (/z$/u.test(word)) for (const suffix of ["ecito", "ecita", "ito", "ita"]) out.add(`${word.slice(0, -1)}c${suffix}`);
   return [...out].filter((d) => d.length >= 5 && d !== word);
 }
@@ -189,8 +193,21 @@ interface Word {
 
 const WORD = /\p{L}+(?:'\p{L}+)*/gu;
 
-function wordsOf(folded: string): Word[] {
-  return [...folded.matchAll(WORD)].map((m) => ({ start: m.index, end: m.index + m[0].length, text: m[0] }));
+/** An elided article before a word: French "d'", "l'", "qu'", Italian "dell'", "all'" (review round 11, M1). */
+const ELISION = /^(?:d|l|j|m|n|s|t|c|qu|jusqu|lorsqu|puisqu|dell|all|nell|dall|sull|coll|tutt)'/u;
+
+function wordsOf(folded: string, known: ReadonlySet<string> = new Set()): Word[] {
+  return [...folded.matchAll(WORD)].map((m) => {
+    // "d'Exantus" is the article and the name: the name alone is the word, unless the whole word is a sheet name ("D'Angelo").
+    // Only when the rest is a sheet name word and the whole word is not one ("D'Angelo's" stays whole).
+    const elided = ELISION.exec(m[0]);
+    const bare = (w: string) => w.replace(/'s$/u, "");
+    if (elided && m[0].length > elided[0].length && !known.has(m[0]) && !known.has(bare(m[0]))) {
+      const rest = m[0].slice(elided[0].length);
+      if (known.has(rest) || known.has(bare(rest))) return { start: m.index + elided[0].length, end: m.index + m[0].length, text: rest };
+    }
+    return { start: m.index, end: m.index + m[0].length, text: m[0] };
+  });
 }
 
 /** What may stand between two words of one name. */
@@ -262,6 +279,23 @@ function pieceAt(text: string, words: Word[], i: number, person: Person): Piece 
   return null;
 }
 
+/** Whether letters are some of a person's given initials in order, then some of their surname initials in order. */
+function initialsFit(person: Person, letters: string[]): boolean {
+  const given = parts(person.sheet.firstName).filter((w) => !PARTICLES.has(w)).map((w) => w[0]);
+  const surnames = person.surnames.map((w) => w[0]);
+  const inOrder = (want: string[], have: string[]) => {
+    let at = 0;
+    for (const letter of want) {
+      at = have.indexOf(letter, at);
+      if (at === -1) return false;
+      at++;
+    }
+    return true;
+  };
+  for (let k = 1; k < letters.length; k++) if (inOrder(letters.slice(0, k), given) && inOrder(letters.slice(k), surnames)) return true;
+  return false;
+}
+
 function bestRole(roles: Set<Role> | undefined): Role | null {
   if (!roles) return null;
   if (roles.has("given")) return "given";
@@ -321,7 +355,7 @@ function formOf(pieces: Piece[]): NameForm {
 /** Every mention of the sheet's people in `folded`, left to right, never overlapping. */
 export function findNames(folded: Folded, people: Person[]): NameMatch[] {
   const text = folded.text;
-  const words = wordsOf(text);
+  const words = wordsOf(text, new Set(people.flatMap((p) => [...p.roles.keys()])));
   const matches: NameMatch[] = [];
   let i = 0;
   while (i < words.length) {
@@ -359,13 +393,19 @@ export function findNames(folded: Folded, people: Person[]): NameMatch[] {
     matches.push({ person: best.person, form, start: kept[0].start, end: kept.at(-1)!.end, ambiguous, surnameWords, surnamePart: form === "last" ? surnamePart(best.person, surnameWords) : "", words: nameWords, shared });
     i = best.next;
   }
-  // Dotted initials: "M.F.", "M. F."
-  for (const m of text.matchAll(/(?<![\p{L}\p{N}.])(\p{L})\.[ \t]?(\p{L})\.(?![\p{L}\p{N}])/gu)) {
-    const initials = `${m[1]}.${m[2]}.`;
-    const person = people.find((p) => p.initials === initials);
+  // Dotted initials, two to four ("M.F.", "M. F.", "W.D.T.", "W.M.D.T.", "W. D.-T."; review round 11, M5): some of the person's
+  // given initials in order, then some of their surname initials in order. They win over a name read from the same letters.
+  for (const m of text.matchAll(/(?<![\p{L}\p{N}.])\p{L}\.(?:[ \t]?-?[ \t]?\p{L}\.){1,3}(?![\p{L}\p{N}])/gu)) {
+    const letters = [...m[0].matchAll(/\p{L}/gu)].map((x) => x[0]);
+    // Two letters are the canonical first given and first surname only ("M.F."), so a credential ("M.S.", "M.D.") stays.
+    // Two letters are the first given initial and a surname initial ("M.F.", "W.T." for a second surname), so a credential made of
+    // a second given name ("M.S." for Yolette Marie-Ange Sénatus) stays.
+    const person = letters.length === 2 ? people.find((p) => p.initials?.[0] === letters[0] && p.surnames.some((s) => s[0] === letters[1])) : people.find((p) => initialsFit(p, letters));
     const start = m.index;
     const end = m.index + m[0].length;
-    if (person && !matches.some((n) => n.start < end && start < n.end)) matches.push({ person, form: "initials", start, end, ambiguous: false, surnameWords: "", surnamePart: "", words: [] });
+    if (!person) continue;
+    for (let k = matches.length - 1; k >= 0; k--) if (matches[k].start < end && start < matches[k].end && matches[k].end - matches[k].start <= end - start) matches.splice(k, 1);
+    if (!matches.some((n) => n.start < end && start < n.end)) matches.push({ person, form: "initials", start, end, ambiguous: false, surnameWords: "", surnamePart: "", words: [] });
   }
   return matches.sort((a, b) => a.start - b.start);
 }

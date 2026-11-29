@@ -159,6 +159,11 @@ for (const [word, canonical] of Object.entries(ADDRESS_WORDS)) {
 const DIRECTIONS = new Set(["n", "s", "e", "w", "ne", "nw", "se", "sw"]);
 const STREET_TYPES = new Set(["st", "ave", "rd", "blvd", "dr", "ln", "ct", "pl", "ter", "cir", "hwy", "pkwy", "trl", "plz", "sq", "way", "loop", "path", "row", "pike", "cl", "camino"]);
 const TYPE_FIRST = new Set(["cl", "ave", "camino", "carrera", "paseo"]);
+/** A street type's Spanish names, folded, by its canonical abbreviation. */
+const SPANISH_TYPES: Record<string, string> = {
+  ter: "terraza|terr\\.?", st: "calle", ave: "avenida|av\\.?", ct: "corte", rd: "camino|carretera", blvd: "bulevar|boulevard",
+  pl: "plaza|pl\\.?", cir: "circulo", dr: "paseo|via", ln: "callejon", way: "via", pkwy: "autopista", hwy: "autopista|carretera",
+};
 /** A street direction in Spanish, folded: "NO" or "noroeste" for NW. */
 // After "la" alone: the long forms, and "SO" and "NE", which are no Spanish words; "NO" and "SE" are read with their capitals elsewhere.
 const SPANISH_DIRECTIONS_LONG: Record<string, string> = { n: "norte", s: "sur", e: "este", w: "oeste", ne: "(?:ne|noreste|nordeste)", nw: "noroeste", se: "(?:sureste|sudeste)", sw: "(?:so|suroeste|sudoeste)" };
@@ -311,12 +316,16 @@ function parseAddress(address: string): SheetAddress {
         // After "la" alone, only a direction that is no ordinary word ("la 47 NW", "la 47 del noroeste"; "la 47 no fue" is Spanish for "was not").
         const esDir = (short: boolean) => `(?:del${ADDRESS_SEPARATOR})?(?:${short ? SPANISH_DIRECTIONS[dir] : SPANISH_DIRECTIONS_LONG[dir]}|${streetWord(dir)})`;
         // The street's type may stand before or after the number: "Calle 112 Pl. SO", "la Place 112 SO" (review round 10, M14).
-        const typeWord = type ? streetWord(type) : "";
+        // And its Spanish names: Terrace is "Terraza", Street "Calle", Avenue "Avenida" (review round 11, M4).
+        const typeWord = type ? `(?:${streetWord(type)}${SPANISH_TYPES[type] ? `|${SPANISH_TYPES[type]}` : ""})` : "";
         const number47 = typeWord
           ? `(?:${typeWord}${ADDRESS_SEPARATOR})?${name[0]}(?:st|nd|rd|th|a|o)?(?:${ADDRESS_SEPARATOR}${typeWord})?`
           : `${name[0]}(?:st|nd|rd|th|a|o)?`;
-        const body = `(?:(?:calle|c/|cll\\.?|cl\\.?)${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(true)}|la${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(false)})`;
-        const before = number ? `(?:${escape(number)}${ADDRESS_SEPARATOR}(?:de${ADDRESS_SEPARATOR}(?:la${ADDRESS_SEPARATOR}(?=calle|c/|cll|cl)|(?=la)))?)?` : "";
+        const typeFirstWord = typeWord ? `|${typeWord}` : "";
+        const body = `(?:(?:calle|c/|cll\\.?|cl\\.?${typeFirstWord})${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(true)}|la${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(false)})`;
+        // The number and direction first, then the Spanish type and the street's number: "4418 NE Terraza 154".
+        if (typeWord && number) regexes.push(new RegExp(`${NUMBER_START}${escape(number)}(?![\\p{N}])${ADDRESS_SEPARATOR}${esDir(true)}${ADDRESS_SEPARATOR}${typeWord}${ADDRESS_SEPARATOR}${name[0]}(?:st|nd|rd|th|a|o)?${tail}${E}`, "gu"));
+        const before = number ? `(?:${escape(number)}${ADDRESS_SEPARATOR}(?:de${ADDRESS_SEPARATOR}(?:la${ADDRESS_SEPARATOR}(?=calle|c/|cll|cl|${type && SPANISH_TYPES[type] ? SPANISH_TYPES[type] : "(?!)"})|(?=la)))?)?` : "";
         regexes.push(new RegExp(`${B}${before}${body}${numberAfter}${tail}${E}`, "gu"));
       }
     }
@@ -475,6 +484,28 @@ function jsonDecoded(value: string): { decoded: string } | Record<string, never>
     return {};
   }
 }
+
+/** How forms write a word of a multi-word city: directions abbreviated or in Spanish and French, USPS city-word abbreviations. */
+const CITY_WORD_FORMS: Record<string, string[]> = {
+  north: ["n\\.?", "no\\.?", "nort?h?\\.?", "norte(?:[ \\t]+de)?", "nord"],
+  south: ["s\\.?", "so\\.?", "sur(?:[ \\t]+de)?", "sud"],
+  east: ["e\\.?", "este(?:[ \\t]+de)?", "est"],
+  west: ["w\\.?", "oeste(?:[ \\t]+de)?", "ouest"],
+  beach: ["bch\\.?", "bea\\.?"],
+  heights: ["hts\\.?", "hgts\\.?"],
+  springs: ["spgs\\.?", "spg\\.?"],
+  gardens: ["gdns\\.?"],
+  lakes: ["lks\\.?"],
+  lake: ["lk\\.?"],
+  point: ["pt\\.?", "pte\\.?"],
+  village: ["vlg\\.?", "vil\\.?"],
+  island: ["is\\.?", "isl\\.?"],
+  park: ["pk\\.?"],
+  fort: ["ft\\.?"],
+  saint: ["st\\.?", "ste\\.?"],
+  mount: ["mt\\.?"],
+  city: ["cy\\.?"],
+};
 
 /** A counting word right before a number: "Room 33135" is a room. */
 const COUNT_BEFORE = /(?<![\p{L}])(?:room|page|pages|total|code|item|items|score|scores|raw|trials?|session|cpt|claim|invoice|units?\s+of|count|n)[ \t]*[:=#]?[ \t]*$/iu;
@@ -745,6 +776,18 @@ export class Deidentifier {
       const tokens = tokensOf(place);
       const common = tokens.every((t) => isCommonWordName(t) || COMMON_PLACE_WORDS.has(t));
       literal(phraseRegex(tokens.map((t) => [t]), true), "city", common);
+      // A city of two or more words as forms cut it, split it or join it (review round 11, M3): each direction word abbreviated or
+      // in Spanish or French ("N. Miami Beach", "No. Miami Beach", "Norte de Miami Beach", "Nord Miami Beach"), the USPS
+      // abbreviation of a city word ("North Miami Bch"), and the words joined, in snake case or in table cells
+      // ("NorthMiamiBeach", "north_miami_beach", "City | North | Miami | Beach"). Every word must be there, in order: "Miami Beach"
+      // and "North Miami" are other cities.
+      if (tokens.length >= 2) {
+        const forms = tokens.map((t) => `(?:${[escape(t), ...(CITY_WORD_FORMS[t] ?? [])].join("|")})`);
+        literal(new RegExp(`(?<![\\p{L}\\p{N}])${forms.join("[\\s|_\\-.,]*")}(?![\\p{L}\\p{N}])`, "gu"), "city");
+        // Its initials in capitals, three or more letters ("NMB", "N.M.B."): too short to hide everywhere, listed for review.
+        const initials = tokens.map((t) => t[0].toUpperCase());
+        if (initials.length >= 3) this.#literals.push({ regex: new RegExp(`(?<![\\p{L}\\p{N}])${initials.join("\\.?[ ]?")}\\.?(?![\\p{L}\\p{N}])`, "gu"), kind: "city", capitalizedOnly: false, original: true, possible: "possible-sheet-value" });
+      }
     }
     (sheet.phones ?? []).forEach((phone) => {
       const digits = phoneKey(phone);
@@ -815,7 +858,8 @@ export class Deidentifier {
    * "ficticio gómez" and "Mateo⏎Ficticio Gómez" are other forms, each restored as written.
    */
   #isBase(person: Person, form: NameForm, original: string): boolean {
-    if (form === "initials") return true;
+    // The initials as the sheet's canonical form ("R.T."); written otherwise ("R. T.") they are a form of their own, restored as written (review round 11, S2).
+    if (form === "initials") return original === person.initials?.toUpperCase();
     const clean = (s: string | undefined) => (s ? s.normalize("NFC").trim().replace(/\s+/gu, " ") : undefined);
     const used = original.normalize("NFC");
     const { firstName, lastName, preferredName } = person.sheet;
@@ -1121,7 +1165,10 @@ export class Deidentifier {
         const [open, close] = [text[start - 1] === '"', text[end] === '"'];
         const ends = /^[ \t\r\n]*[,}\]]/u.test(text.slice(end + (close ? 1 : 0), end + 12));
         if (ends && !open && !close && /^(?:-?\d[\d.]*|\[[\d \t,.-]*\])$/u.test(text.slice(start, end))) bareJson = true;
-        else if (ends && open !== close) {
+        // A lone quote at one end only when the hidden text crosses a string boundary itself ("305","prefix":555): otherwise the
+        // comma, "}" or "]" after it is inside the string ("Kesner Altidor, MD") and the plain placeholder keeps the JSON valid
+        // (review round 11, S1).
+        else if (ends && open !== close && text.slice(start, end).includes('"')) {
           if (open) start--;
           else end++;
           bareJson = true;

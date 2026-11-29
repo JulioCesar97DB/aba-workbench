@@ -85,7 +85,7 @@ const NOT_PLACES = new Set(
   week weeks day days month months year years age total raw standard percentile composite index item line lines box boxes table tables`.split(/\s+/u),
 );
 // Without a city before it, a state that is also a label ("ID 98765" is an ID, not Idaho) or a word ("IN", "OR", "ME") is not read.
-const CITY_ZIP = new RegExp(`(?<![\\p{L}\\p{N}])(?:${PLACE_WORD}(?:\\s+${PLACE_WORD}){0,3},\\s*${STATES}|(?!(?:ID|IN|OR|ME|OK|HI)\\b)${STATES})\\.?\\s+\\d{5}(?:-\\d{4})?(?![\\p{N}])`, "gu");
+const CITY_ZIP = new RegExp(`(?<![\\p{L}\\p{N}])(?:${PLACE_WORD}(?:\\s+${PLACE_WORD}){0,3},\\s*${STATES}|(?!(?:ID|IN|OR|ME|OK|HI|PR)\\b)${STATES})\\.?\\s+\\d{5}(?:-\\d{4})?(?![\\p{N}])`, "gu");
 const ZIP_LABELLED = /(?<=\b(?:zip|zip\s+code|c[oó]digo\s+postal)\s*:?\s*)\d{5}(?:-\d{4})?(?![\p{N}])/giu;
 // "Apartado" alone is Spanish for "section" ("Apartado 2 del informe"): a P.O. box only as "Apartado postal", "Apartado de
 // correos" or "Apdo." (review round 10, O1).

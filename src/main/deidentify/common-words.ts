@@ -25,6 +25,7 @@ dolly molly polly peg patty sally tammy terry trey harry jimmy billy willy bobby
 
 const SPANISH = `
 palacios palacio campos ramos ribera rivera vega
+desir espoir jeune fils petit belle bien charles julien jean pierre vincent fleur
 luz paz rosa rosario pilar dolores mercedes consuelo soledad amparo rocio alegria
 esperanza cruz blanca clara angeles salvador jesus concepcion asuncion encarnacion
 remedios socorro milagros gracia fe victoria aurora estrella perla paloma flor marina sol

@@ -53,6 +53,8 @@ const HOMOGLYPHS: Record<string, string> = {
   // Greek, by the Latin letter the capital looks like: Ο, Α, Ε, Ι, Κ, Ν, Ρ, Τ, Υ, Χ, Β, Ζ, Η, Μ.
   "\u{03BF}": "o", "\u{03B1}": "a", "\u{03B5}": "e", "\u{03B9}": "i", "\u{03BA}": "k", "\u{03BD}": "n", "\u{03C1}": "p", "\u{03C4}": "t", "\u{03C5}": "y", "\u{03C7}": "x",
   "\u{03B2}": "b", "\u{03B6}": "z", "\u{03B7}": "h", "\u{03BC}": "m",
+  // Dotless i, and Cherokee letters drawn like Latin capitals, with their lowercase forms (review round 11, M6).
+  "\u{131}": "i", "\u{13A1}": "r", "\u{AB71}": "r", "\u{13A2}": "t", "\u{AB72}": "t", "\u{13A5}": "i", "\u{AB75}": "i", "\u{13AA}": "a", "\u{AB7A}": "a", "\u{13AB}": "j", "\u{AB7B}": "j", "\u{13AC}": "e", "\u{AB7C}": "e", "\u{13B3}": "w", "\u{AB83}": "w", "\u{13B7}": "m", "\u{AB87}": "m", "\u{13BB}": "h", "\u{AB8B}": "h", "\u{13C3}": "z", "\u{AB93}": "z", "\u{13CB}": "g", "\u{AB9B}": "g", "\u{13D9}": "v", "\u{ABA9}": "v", "\u{13DA}": "s", "\u{ABAA}": "s", "\u{13DE}": "l", "\u{ABAE}": "l", "\u{13DF}": "c", "\u{ABAF}": "c", "\u{13E2}": "p", "\u{ABB2}": "p", "\u{13E6}": "k", "\u{ABB6}": "k", "\u{13F4}": "b",
   // Small capitals, which NFKC leaves alone (review round 10, M16).
   "\u{1D00}": "a", "\u{0299}": "b", "\u{1D04}": "c", "\u{1D05}": "d", "\u{1D07}": "e", "\u{A730}": "f", "\u{0262}": "g", "\u{029C}": "h", "\u{026A}": "i",
   "\u{1D0A}": "j", "\u{1D0B}": "k", "\u{029F}": "l", "\u{1D0D}": "m", "\u{0274}": "n", "\u{1D0F}": "o", "\u{1D18}": "p", "\u{A7AF}": "q", "\u{0280}": "r",
