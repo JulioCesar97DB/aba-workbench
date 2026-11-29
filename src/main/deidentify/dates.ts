@@ -74,7 +74,7 @@ const DAY_WORDS = new Map<string, number>();
   DAY_WORDS.set("thirty one", 31).set("thirty first", 31);
   const es = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete", "dieciocho", "diecinueve", "veinte"];
   es.forEach((w, n) => n > 0 && DAY_WORDS.set(w, n));
-  DAY_WORDS.set("primero", 1).set("primer", 1).set("un", 1).set("treinta", 30).set("treinta y uno", 31).set("treintaiuno", 31);
+  DAY_WORDS.set("veintiun", 21).set("primero", 1).set("primer", 1).set("un", 1).set("treinta", 30).set("treinta y uno", 31).set("treintaiuno", 31);
   ["segundo", "tercero", "cuarto", "quinto", "sexto", "septimo", "octavo", "noveno", "decimo"].forEach((w, i) => DAY_WORDS.set(w, 2 + i));
   DAY_WORDS.set("tercer", 3);
   ["veintiuno", "veintidos", "veintitres", "veinticuatro", "veinticinco", "veintiseis", "veintisiete", "veintiocho", "veintinueve"].forEach((w, i) => DAY_WORDS.set(w, 21 + i));
@@ -194,6 +194,12 @@ function labelledFields(text: string): Array<Record<"month" | "day" | "year", Fi
   return out;
 }
 
+/** A month as its ordinal, before "month" or "mes": "the eleventh month", "el undécimo mes". */
+const ORDINAL_MONTHS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12,
+  primer: 1, primero: 1, segundo: 2, tercer: 3, tercero: 3, cuarto: 4, quinto: 5, sexto: 6, septimo: 7, octavo: 8, noveno: 9, decimo: 10, undecimo: 11, duodecimo: 12,
+};
+
 export function findDates(folded: Folded, today: Date): DateMatch[] {
   const thisYear = today.getUTCFullYear();
   const t = tokenize(folded.text);
@@ -208,6 +214,10 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
   };
   /** A month at token i: its number and the index of its last token (an abbreviation may take a period). */
   const monthAt = (i: number): { month: number; last: number } | null => {
+    // "the eleventh month", "el undécimo mes" (review round 10, M16).
+    if (is(i, "word") && t[i].text in ORDINAL_MONTHS) {
+      if (is(i + 1, "word") && (t[i + 1].text === "month" || t[i + 1].text === "mes")) return { month: ORDINAL_MONTHS[t[i].text], last: i + 1 };
+    }
     if (!is(i, "word") || !(t[i].text in MONTHS)) return null;
     const abbreviation = t[i].text.length <= 4 && !["june", "july", "mayo"].includes(t[i].text);
     const last = abbreviation && is(i + 1, "sep", ".") && !t[i + 1].gap ? i + 1 : i;
@@ -219,7 +229,11 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
       const day = Number(t[i].text);
       if (day < 1 || day > 31) return null;
       const suffix = is(i + 1, "word") && ORDINAL_SUFFIXES.has(t[i + 1].text) && !t[i + 1].gap;
-      return { day, last: suffix ? i + 1 : i };
+      // "1.º", "1.ª" (folded "1.o", "1.a") and a period after the ordinal: "1ro.", "4o." (review round 10, M7).
+      const dotted = !suffix && is(i + 1, "sep", ".") && !t[i + 1].gap && is(i + 2, "word") && ["o", "a", "er"].includes(t[i + 2].text) && !t[i + 2].gap;
+      let last = suffix ? i + 1 : dotted ? i + 2 : i;
+      if (last > i && is(last + 1, "sep", ".") && !t[last + 1].gap) last++;
+      return { day, last };
     }
     if (!is(i, "word")) return null;
     for (let length = 3; length >= 1; length--) {
@@ -326,6 +340,9 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
           }
           // 03/2020
           if (s1 === "/" && is(i + 2, "num") && b.length === 4 && tok.text.length <= 2 && freeAfter(i + 2)) push(i, i + 2, [{ year: +b, month: +tok.text }], "month-year");
+          // 03-2020, 03.2020 and year first, 2020-03, 2020/03, 2020.03: the caller hides them after a birth word only (review round 10, M6).
+          else if ((s1 === "-" || s1 === ".") && is(i + 2, "num") && b.length === 4 && tok.text.length <= 2 && freeAfter(i + 2)) push(i, i + 2, [{ year: +b, month: +tok.text }], "month-year");
+          else if (is(i + 2, "num") && tok.text.length === 4 && b.length <= 2 && !is(i + 3, "sep") && freeAfter(i + 2)) push(i, i + 2, [{ year: +tok.text, month: +b }], "month-year");
         }
       }
       continue;
@@ -341,10 +358,14 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
     const j = skip(month.last + 1, ["the", "el"]);
     let after = j - month.last <= 3 ? dayAt(j) : null;
     let k = i - 1;
-    while (k >= 0 && t[k].kind === "sep" && t[k].text !== ".") k--;
-    if (k >= 0 && t[k].kind === "word" && (t[k].text === "of" || t[k].text === "de")) k--;
-    // "the 14th day of March", "segundo día de julio"
-    if (k >= 0 && t[k].kind === "word" && (t[k].text === "day" || t[k].text === "dia")) k--;
+    // "the 14th day of March", "segundo día de julio", and the legal Spanish "a los cuatro días del mes de noviembre",
+    // "al primer día del mes de marzo" (review round 10, M7): the little words between the day and the month are skipped.
+    const BETWEEN = new Set(["of", "de", "del", "the", "el", "day", "days", "dia", "dias", "mes", "month"]);
+    for (let steps = 0; k >= 0 && steps < 12; steps++) {
+      if (t[k].kind === "sep" && t[k].text !== ".") k--;
+      else if (t[k].kind === "word" && BETWEEN.has(t[k].text)) k--;
+      else break;
+    }
     const before = k >= 0 ? dayEndingAt(k) : null;
     const yearAfter = (last: number, short: boolean) => {
       const y = skip(last + 1, ["of", "de", "del", "ano", "in", "en"]);

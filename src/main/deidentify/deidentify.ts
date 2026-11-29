@@ -18,6 +18,7 @@ import { isCommonWordName, isEverydayWord } from "./common-words.ts";
 import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
 import { findBrokenNames, findJoinedNames, findNames, findOcrNames, peopleOf, type NameForm, type Person } from "./names.ts";
+import { numberInWords, ordinalInWords } from "./number-words.ts";
 import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
 import type { ClientSheet, FoundKind } from "./sheet.ts";
@@ -47,6 +48,8 @@ export interface MapEntry {
   kind: FoundKind;
   /** It was a bare JSON number, sent in quotes ("[ADDRESS 2]"): restored without the quotes. */
   unquote?: boolean;
+  /** The value as a JSON string decodes it, when it was written with JSON escapes (an escaped "í"): what reidentifyJson puts back in a parsed string. */
+  decoded?: string;
 }
 
 /** What reidentify needs. Stays on the clinician's computer. */
@@ -157,7 +160,8 @@ const DIRECTIONS = new Set(["n", "s", "e", "w", "ne", "nw", "se", "sw"]);
 const STREET_TYPES = new Set(["st", "ave", "rd", "blvd", "dr", "ln", "ct", "pl", "ter", "cir", "hwy", "pkwy", "trl", "plz", "sq", "way", "loop", "path", "row", "pike", "cl", "camino"]);
 const TYPE_FIRST = new Set(["cl", "ave", "camino", "carrera", "paseo"]);
 /** A street direction in Spanish, folded: "NO" or "noroeste" for NW. */
-const SPANISH_DIRECTIONS_LONG: Record<string, string> = { n: "norte", s: "sur", e: "este", w: "oeste", ne: "(?:noreste|nordeste)", nw: "noroeste", se: "(?:sureste|sudeste)", sw: "(?:suroeste|sudoeste)" };
+// After "la" alone: the long forms, and "SO" and "NE", which are no Spanish words; "NO" and "SE" are read with their capitals elsewhere.
+const SPANISH_DIRECTIONS_LONG: Record<string, string> = { n: "norte", s: "sur", e: "este", w: "oeste", ne: "(?:ne|noreste|nordeste)", nw: "noroeste", se: "(?:sureste|sudeste)", sw: "(?:so|suroeste|sudoeste)" };
 const SPANISH_DIRECTIONS: Record<string, string> = { n: "norte", s: "sur", e: "este", w: "(?:oeste|o)", ne: "(?:ne|noreste|nordeste)", nw: "(?:no|noroeste)", se: "(?:se|sureste|sudeste)", sw: "(?:so|suroeste|sudoeste)" };
 const UNIT_WORD = "(?:apt|apartment|apto|apartamento|unit|suite|ste|no|#)\\.?";
 /** City names that are also ordinary words: hidden only when capitalized. */
@@ -170,6 +174,8 @@ function escape(text: string): string {
 const SEPARATOR = "[\\s\\-.,'/#]+";
 /** Between the words of the sheet's address: also nothing ("4471SW12th", from PDF text with lost spaces). */
 const ADDRESS_SEPARATOR = "[\\s\\-.,'/#]*";
+/** Between the cells of a form with one box per field: "9135 | SW | 112th | Pl" (review round 10, M5). */
+const CELL_SEPARATOR = "[\\s\\-.,'/#|]*";
 /** Before the house number: no digit (a letter may touch it: "at4471"). */
 const NUMBER_START = "(?<![\\p{N}])";
 const B = "(?<![\\p{L}\\p{N}])";
@@ -217,7 +223,9 @@ function canonicalAddressWord(word: string): string {
 function streetWord(canonical: string): string {
   if (/^\d+$/u.test(canonical)) {
     const words = Object.entries(ADDRESS_WORDS).filter(([, c]) => c === canonical).map(([w]) => w);
-    return `(?:${[`${canonical}(?:st|nd|rd|th)?`, ...words].join("|")})`;
+    // And in words: "One Hundred Twelfth", "forty-seventh" (review round 10, M16).
+    const spelled = [ordinalInWords(Number(canonical)), numberInWords(Number(canonical))].filter((w): w is string => w !== null);
+    return `(?:${[`${canonical}(?:st|nd|rd|th)?`, ...words, ...spelled].join("|")})`;
   }
   if (DIRECTIONS.has(canonical)) {
     const words = Object.entries(ADDRESS_WORDS).filter(([, c]) => c === canonical).map(([w]) => w);
@@ -229,6 +237,8 @@ function streetWord(canonical: string): string {
 interface SheetAddress {
   regexes: RegExp[];
   places: string[];
+  /** A numbered street with its direction ("NW 47th Street" is 47, nw), for "la 47 NO", read with its capitals. */
+  numbered: { name: string; dir: string; number: string; type: string } | null;
 }
 
 /** Reads a sheet address: "4471 SW 12th Terrace, Apt 3, Miami, FL 33135". */
@@ -283,6 +293,15 @@ function parseAddress(address: string): SheetAddress {
       // With its number, the type may be left out ("4471 SW 12th"); without it, the type must be there ("SW 12th Terrace").
       // The number ends before the street ("201 5th", never "2015").
       if (number) regexes.push(new RegExp(`${NUMBER_START}${escape(number)}(?![\\p{N}])${ADDRESS_SEPARATOR}${dirPart}${nameBody}${typePart}?${tail}${E}`, "gu"));
+      // The street split into table cells, its words in order and its direction or its type there ("Street | SW | 112th | Pl"): a
+      // number and a name alone in cells ("Raw | 102 | 5") are as often scores (review round 10, M5).
+      if (dir || type) {
+        const cells = (parts: string[]) => parts.join(CELL_SEPARATOR);
+        const numberCell = number ? `(?:${escape(number)}(?![\\p{N}])${CELL_SEPARATOR})?` : "";
+        const nameCells = name.map(streetWord);
+        if (dir) regexes.push(new RegExp(`${NUMBER_START}${numberCell}${cells([streetWord(dir), ...nameCells])}${type ? `(?:${CELL_SEPARATOR}${streetWord(type)})?` : ""}${E}`, "gu"));
+        if (type) regexes.push(new RegExp(`${NUMBER_START}${numberCell}${dir ? `(?:${streetWord(dir)}${CELL_SEPARATOR})?` : ""}${cells([...nameCells, streetWord(type)])}${E}`, "gu"));
+      }
       // Without its number before it, the number may come after ("NW 47th Street 2287", "NW 47th St #2287"; review round 9, M3).
       const numberAfter = number ? `(?:${ADDRESS_SEPARATOR}(?:#|no\\.?|num\\.?|numero)?${ADDRESS_SEPARATOR}${escape(number)}(?![\\p{N}]))?` : "";
       if (type) regexes.push(new RegExp(`${B}${dirPart}${nameBody}${typePart}${numberAfter}${tail}${E}`, "gu"));
@@ -291,14 +310,18 @@ function parseAddress(address: string): SheetAddress {
       if (dir && name.length === 1 && /^\d+$/u.test(name[0])) {
         // After "la" alone, only a direction that is no ordinary word ("la 47 NW", "la 47 del noroeste"; "la 47 no fue" is Spanish for "was not").
         const esDir = (short: boolean) => `(?:del${ADDRESS_SEPARATOR})?(?:${short ? SPANISH_DIRECTIONS[dir] : SPANISH_DIRECTIONS_LONG[dir]}|${streetWord(dir)})`;
-        const number47 = `${name[0]}(?:st|nd|rd|th|a|o)?`;
+        // The street's type may stand before or after the number: "Calle 112 Pl. SO", "la Place 112 SO" (review round 10, M14).
+        const typeWord = type ? streetWord(type) : "";
+        const number47 = typeWord
+          ? `(?:${typeWord}${ADDRESS_SEPARATOR})?${name[0]}(?:st|nd|rd|th|a|o)?(?:${ADDRESS_SEPARATOR}${typeWord})?`
+          : `${name[0]}(?:st|nd|rd|th|a|o)?`;
         const body = `(?:(?:calle|c/|cll\\.?|cl\\.?)${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(true)}|la${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(false)})`;
-        const before = number ? `(?:${escape(number)}${ADDRESS_SEPARATOR}(?:de${ADDRESS_SEPARATOR}la${ADDRESS_SEPARATOR}(?=calle|c/|cll|cl))?)?` : "";
+        const before = number ? `(?:${escape(number)}${ADDRESS_SEPARATOR}(?:de${ADDRESS_SEPARATOR}(?:la${ADDRESS_SEPARATOR}(?=calle|c/|cll|cl)|(?=la)))?)?` : "";
         regexes.push(new RegExp(`${B}${before}${body}${numberAfter}${tail}${E}`, "gu"));
       }
     }
   }
-  return { regexes, places };
+  return { regexes, places, numbered: dir && name.length === 1 && /^\d+$/u.test(name[0]) ? { name: name[0], dir, number, type: type ? streetWord(type) : "" } : null };
 }
 
 /** A URL, a query string, an email address or a file name. */
@@ -398,12 +421,19 @@ function houseInContext(text: string, start: number, end: number, unit = false):
 }
 
 /** A hyphen, maybe a line break, and a word in lowercase after a name word: "Ana-⏎lysis". */
-const HYPHEN_TAIL = /^-[ \t]*(?:\r?\n[ \t]*)?(\p{Ll}\p{L}*)/u;
+const HYPHEN_TAIL = /^-[ \t]*(?:(?:\r\n|[\n\r\v\f\u{85}\u{2028}\u{2029}])[ \t]*)?(\p{Ll}\p{L}*)/u;
 /** Words that make a compound after a name and a hyphen: "Ana-led", "Eva-related goals". */
 const COMPOUND_TAILS = new Set(
   `related led like based focused specific centered centred directed initiated preferred approved friendly style type shaped sized owned made chosen
   selected driven only free oriented appropriate level aged years year time times day days prompted mediated implemented delivered`.split(/\s+/u),
 );
+/** Words a coined token-economy or glossary word glues to a name: "Santiagotime", "QUINOBOARD", "Mateobucks". */
+const COINED_TAILS = new Set(
+  `board boards time times bucks buck tokens token points point power star stars chart charts card cards book books bot coins coin cash money bank
+  club day days land world zone corner box jar ville fest party cam pad show style mode way rules check list plan team buddy pal pals squad crew
+  pass ticket tickets reward rewards bingo game games dollars bux`.split(/\s+/u),
+);
+
 /** Ordinary words of these texts that start with a short given name, hyphenated at a line end: kept without a report ("Ana-⏎lysis"). */
 const KNOWN_HYPHENATED = new Set(
   `analysis analyses analyst analysts analytic analytical analytics analyze analyzed analyzes analyzing analisis analista analistas analizar
@@ -423,14 +453,28 @@ const UNIT_BEFORE = /(?:(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite
 function unitContext(homeOnly: boolean): string {
   const words = homeOnly ? "apt|apartment|apto|apartamento|depto|departamento" : "apt|apartment|apto|apartamento|unit|suite|ste|unidad|depto|departamento";
   const keys = homeOnly ? "apt|apartment|apto" : "unit|apt|apartment|suite|unidad|apto";
-  return `(?<=(?:(?<![\\p{L}])(?:${words})\\.?(?:[ \\t]+(?:is|es|number|no\\.?|num\\.?))?|"[\\p{L}_\\-]*(?:${keys})[\\p{L}_\\-]*")[ \\t]*"?[ \\t]*:?[ \\t]*"?[ \\t]*(?:#|no\\.?|n[oº°]\\.?)?[ \\t]*|(?:^|[\\s(,;|"])#[ \\t]*)`;
+  return `(?<=(?:(?<![\\p{L}])(?:${words})\\.?(?:[ \\t]+(?:is|es|number|no\\.?|num\\.?))?|"[\\p{L}_\\-]*(?:${keys})[\\p{L}_\\-]*")[ \\t]*"?[ \\t]*:?[ \\t]*"?[ \\t]*(?:\\|[ \\t]*)?(?:#|no\\.?|n[oº°]\\.?)?[ \\t]*|(?:^|[\\s(,;|"])#[ \\t]*)`;
 }
+
+/** A school's type words, as they stand before its name in Spanish: "Escuela Arboleda", "Colegio Almendros". */
+const SCHOOL_TYPES = "escuela|colegio|academia|instituto|centro|school|academy|preescolar|kinder|jardin";
 
 /** The words of an "other" sheet value that are not its own: what kind of place it is, articles. */
 const OTHER_GENERIC = new Set(
   `club church iglesia team equipo clinic clinica center centre centro academy academia gym gimnasio liga league school escuela program programa
   camp campamento group grupo the of de del la las los el and y san santa saint`.split(/\s+/u),
 );
+
+/** The value decoded as the inside of a JSON string, when it holds a JSON escape and decodes to something else. */
+function jsonDecoded(value: string): { decoded: string } | Record<string, never> {
+  if (!value.includes("\\")) return {};
+  try {
+    const decoded = JSON.parse(`"${value}"`) as string;
+    return decoded !== value ? { decoded } : {};
+  } catch {
+    return {};
+  }
+}
 
 /** A counting word right before a number: "Room 33135" is a room. */
 const COUNT_BEFORE = /(?<![\p{L}])(?:room|page|pages|total|code|item|items|score|scores|raw|trials?|session|cpt|claim|invoice|units?\s+of|count|n)[ \t]*[:=#]?[ \t]*$/iu;
@@ -460,6 +504,8 @@ function shortInContext(text: string, start: number, end: number, match: { dateL
   for (const previous of above) {
     if (/^[-_=.\s|]*$/u.test(previous)) continue;
     if (previous.length <= 40 && !/\d/u.test(previous) && VALUE_LABEL.test(previous)) return true;
+    // A header row of a date's three parts over the values: "Month | Day | Year", "Mes | Día | Año", "MM/DD/YY" (review round 10, M13).
+    if (previous.length <= 60 && DATE_HEADER.test(previous)) return true;
     break;
   }
   if (!line.includes("|")) return VALUE_LABEL.test(line);
@@ -467,6 +513,9 @@ function shortInContext(text: string, start: number, end: number, match: { dateL
   const own = text.slice(lineStart + text.slice(lineStart, start).lastIndexOf("|") + 1, start);
   return VALUE_LABEL.test(first) || (VALUE_LABEL.test(own) && !/\d/u.test(own));
 }
+
+/** A header row naming a date's three parts, in any order. */
+const DATE_HEADER = /^[\s|]*(?:(?:month|mes|mm|day|d[ií]a|dd|year|a[ñn]o|yyyy|yy)(?:[\s|/.-]+|$)){3}[\s|]*$/iu;
 
 /** An age label right before a number: "Age", "CA =", "Chronological age |", "Edad:". */
 const AGE_BEFORE = /(?:\bages?|\baged|\bchronological\s+age|\bc\.?a\.?|\bedad(?:\s+cronol[oó]gica)?)\s*(?:at\s+testing|al\s+evaluar)?\s*(?:\([^)\n]{0,15}\))?\s*[:=|]?\s*$/iu;
@@ -512,6 +561,16 @@ export class Deidentifier {
   #clientNames: RegExp | null = null;
   /** The sheet addresses' unit numbers ("1405" of "Unit 1405"): hidden after a unit word too. */
   #unitNumbers = new Set<string>();
+  /** The sheet's IDs and phones as digits, for their masked forms. */
+  #maskedValues: Array<{ digits: string; kind: "phone" | "id" }> = [];
+  /** The sheet's units that hold a letter, for a unit alone on its line inside an address block. */
+  #unitValues: string[] = [];
+  /** The sheet's numbered streets with a direction. */
+  #laStreets: Array<{ name: string; dir: string; number: string; type: string }> = [];
+  /** The sheet addresses' house numbers, ZIP codes and city words, to tell an address block. */
+  #addressAnchors: string[] = [];
+  /** The sheet streets' names ("112th"), to tell an address block. */
+  #streetAnchors: RegExp[] = [];
 
   constructor(sheet: ClientSheet, options: DeidentifyOptions = {}) {
     this.#sheet = sheet;
@@ -557,6 +616,16 @@ export class Deidentifier {
         if (!this.#sequences.some((s) => s.chars === chars && s.tag === "dob" && String(s.apart) === String(more.apart))) this.#sequences.push({ chars, minGaps: 0, uniform: false, tag: "dob", ...more });
       };
       forms([[mm, dd, y4], [m1, d1, y4], [dd, mm, y4], [d1, m1, y4], [y4, mm, dd], [y4, m1, d1]], {});
+      // Its ISO week date anywhere ("2018-W44-7", "2018W447"), and after a birth word its spreadsheet serial (the 1900 and 1904
+      // systems: "DOB: 43408"; review round 10, M16).
+      const utc = Date.UTC(dob.year, dob.month - 1, dob.day!);
+      const weekday = new Date(utc).getUTCDay() || 7;
+      const thursday = new Date(utc + (4 - weekday) * 86_400_000);
+      const isoYear = thursday.getUTCFullYear();
+      const week = Math.ceil(((thursday.getTime() - Date.UTC(isoYear, 0, 1)) / 86_400_000 + 1) / 7);
+      literal(new RegExp(`(?<![\\p{L}\\p{N}])${isoYear}-?w${String(week).padStart(2, "0")}-?${weekday}(?![\\p{L}\\p{N}])`, "gu"), "date");
+      const serials = [Math.round((utc - Date.UTC(1899, 11, 30)) / 86_400_000), Math.round((utc - Date.UTC(1904, 0, 1)) / 86_400_000)];
+      literal(new RegExp(`(?<=(?<![\\p{L}])(?:dob|d\\.o\\.b\\.?|birth\\p{L}*|born|nacimiento|nac\\.?|fecha[ \\t]+de[ \\t]+nac\\p{L}*)[^\\p{L}\\p{N}\\n]{0,6})(?:${serials.join("|")})(?![\\p{N}])`, "gu"), "date");
       // With a two-digit year the digits are few enough to occur by chance in a score row: hidden in a date's or a label's context only.
       forms([[mm, dd, y2], [dd, mm, y2], [m1, d1, y2], [d1, m1, y2]], { short: true });
     }
@@ -565,6 +634,10 @@ export class Deidentifier {
       for (const value of values) {
         const last4 = foldString(value).replace(/\D/gu, "").slice(-4);
         if (last4.length === 4) literal(new RegExp(`(?<=(?<![\\p{L}])(?:ends|ending|ext\\.?|extension)[ \\t]*[:#]?[ \\t]*)${last4}(?![\\p{N}])`, "gu"), kind);
+        // Its last four after an ID or a phone label ("Medicaid (last four): 7736", "Phone ... 0177"; review round 10, M3).
+        if (last4.length === 4) literal(new RegExp(`(?<=(?<![\\p{L}])(?:${kind === "phone" ? "phone|tel|telefono|cel|cell|celular|mobile|movil" : "medicaid|member|id|mrn|policy|record|case|numero de miembro"}|last[ \\t]+(?:4|four)|ultimos[ \\t]+(?:4|cuatro)|termina[ \\t]+en)[^\\p{L}\\p{N}\\n]{0,12}(?:\\([^)\\n]{0,20}\\)[^\\p{L}\\p{N}\\n]{0,6})?)${last4}(?![\\p{N}])`, "gu"), kind);
+        this.#maskedValues.push({ digits: foldString(value).replace(/\D/gu, ""), kind });
+        if (kind === "phone") this.#maskedValues.push({ digits: phoneKey(value), kind });
       }
     }
     for (const phone of sheet.phones ?? []) {
@@ -587,17 +660,31 @@ export class Deidentifier {
         if (/^\d{3,}$/u.test(unit)) this.#unitNumbers.add(unit);
         // The unit, letters and short ones included ("12B", "12-B", "12 B", "3"), after a unit word, a JSON unit key or a lone "#" (review round 9, M1).
         // A unit of one or two characters only after a home word or "#": "Unit 3" and "Suite 2" are as often a curriculum unit or a clinic's suite.
-        if (unit) literal(new RegExp(`${unitContext(unit.length < 3)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])`, "gu"), "address");
+        // A short unit with a letter ("3C", "B2") is as distinctive as a long one: after any unit word, a table bar or a JSON key (review round 10, M4).
+        const digitsOnly = /^\d+$/u.test(unit);
+        if (unit) literal(new RegExp(`${unitContext(unit.length < 3 && digitsOnly)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])`, "gu"), "address");
+        if (unit && !digitsOnly) this.#unitValues.push(unit);
+        // Its floor and its door apart: "piso 3, apto C", "3rd floor, apartment C".
+        const parts = /^(\d{1,3})([a-z])$/u.exec(unit);
+        if (parts) {
+          const [, floor, door] = parts;
+          const doorWord = "(?:apt|apto|apartment|apartamento|unit|unidad|puerta|door|suite)\\.?";
+          literal(new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:piso|floor|planta)[ \\t]*${floor}(?:st|nd|rd|th|o|er)?|${floor}(?:st|nd|rd|th|o|er)?[ \\t]+(?:floor|piso|planta))[ \\t]*[,;]?[ \\t]*${doorWord}[ \\t]*#?[ \\t]*${door}(?![\\p{L}\\p{N}])`, "gu"), "address");
+        }
       }
       for (const zip of zips) sequence(zip, "zip", 0, false, { short: true });
       // The house number: with separators and in context only ("4 4 7 1 SW…").
       for (const n of address.match(/\b\d{3,}\b/gu) ?? []) {
         if (zips.includes(n)) continue;
+        // The house number in words: "nine thousand one hundred thirty-five", "nueve mil ciento treinta y cinco" (review round 10, M16).
+        const spelled = numberInWords(Number(n));
+        if (spelled && Number(n) >= 100) literal(new RegExp(`(?<![\\p{L}])${spelled}(?![\\p{L}])`, "gu"), "address");
         sequence(n, "address", 2, true, { short: true });
         // Written whole: after an address word only ("dirección 4471", "house number 4471", "lives at # 4471").
         sequence(n, "house", 0, false, { short: true });
       }
       for (const place of address.split(",").slice(1)) for (const word of tokensOf(place).filter((w) => /^\p{L}{4,}$/u.test(w))) sequence(word, "city", 2, true);
+      this.#addressAnchors.push(...(address.match(/\b\d{3,}\b/gu) ?? []), ...address.split(",").slice(1).flatMap((p) => tokensOf(p).filter((w) => /^\p{L}{4,}$/u.test(w))));
     }
     for (const school of sheet.schools ?? []) {
       const tokens = tokensOf(school);
@@ -626,6 +713,8 @@ export class Deidentifier {
         for (const word of core.filter((w) => w.length >= 4)) {
           // One distinctive word with a generic word after it ("Martí Elementary"): hidden. Alone ("Martí."): possible.
           literal(new RegExp(`${B}${brokenWord(word)}(?:${SEPARATOR}(?:${genericWords}))+${E}`, "gu"), "school", true);
+          // A school's type word before it, Spanish order ("Escuela Arboleda", "el colegio Almendros", "Escuela Arboleda Norte"; review round 10, M10).
+          literal(new RegExp(`${B}(?:${SCHOOL_TYPES})${SEPARATOR}(?:(?:${genericWords})${SEPARATOR})*${brokenWord(word)}(?:${SEPARATOR}(?:${core.filter((w) => w !== word).map(brokenWord).join("|") || "(?!)"}))*${E}`, "gu"), "school");
           this.#literals.push({ regex: new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), kind: "school", capitalizedOnly: true, possible: "school-word" });
         }
       }
@@ -646,6 +735,8 @@ export class Deidentifier {
     (sheet.addresses ?? []).forEach((address) => {
       const parsed = parseAddress(address);
       for (const regex of parsed.regexes) literal(regex, "address");
+      if (parsed.numbered) this.#laStreets.push(parsed.numbered);
+      this.#streetAnchors.push(...parsed.regexes.map((r) => new RegExp(r.source, "u")));
       literal(phraseRegex(tokensOf(address).map((t) => [...(ADDRESS_SPELLINGS.get(canonicalAddressWord(t)) ?? [t]), t])), "address");
       for (const place of parsed.places) if (!places.has(foldString(place))) places.set(foldString(place), place);
     });
@@ -689,7 +780,7 @@ export class Deidentifier {
     for (const slot of this.#slots.values()) {
       if (seen.has(slot.placeholder)) continue;
       seen.add(slot.placeholder);
-      entries.push({ placeholder: slot.placeholder, value: slot.value, kind: slot.kind, ...(slot.unquote ? { unquote: true } : {}) });
+      entries.push({ placeholder: slot.placeholder, value: slot.value, kind: slot.kind, ...(slot.unquote ? { unquote: true } : {}), ...jsonDecoded(slot.value) });
     }
     return { entries };
   }
@@ -884,12 +975,34 @@ export class Deidentifier {
       if (tail) {
         const head = foldString(text.slice(start, end));
         const rest = foldString(tail[1]);
-        if (!isEverydayWord(rest) && !COMPOUND_TAILS.has(rest) && !person.roles.has(rest) && !person.roles.has(head + rest)) {
+        // On one line, a whole name word with a word after the hyphen is a coined compound ("Santi-bucks", "Mateo-board"), unless the two
+        // pieces are an ordinary word written with a hyphen ("Ana-lysis"; review round 10, M9).
+        const sameLine = !/[\n\r\v\f\u{85}\u{2028}\u{2029}]/u.test(tail[0]);
+        const coined = sameLine && head.length >= 3 && !KNOWN_HYPHENATED.has(head + rest);
+        if (!coined && !isEverydayWord(rest) && !COMPOUND_TAILS.has(rest) && !person.roles.has(rest) && !person.roles.has(head + rest)) {
           if (!KNOWN_HYPHENATED.has(head + rest)) possible.push({ text: text.slice(start, end + tail[0].length), start, end: end + tail[0].length, reason: "split-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
           continue;
         }
       }
       candidates.push(this.#nameCandidate(person, form, start, end, text.slice(start, end), match.words, inLink(start, end)));
+    }
+    // A name word glued to an everyday or token-economy word, in any case: "Santiagotime", "QUINOBOARD", "Joaquinboard"
+    // (review round 10, M15). The name part is hidden, the word kept.
+    for (const m of folded.text.matchAll(/\p{L}{6,}/gu)) {
+      const word = m[0];
+      for (const person of this.#people) {
+        if (person.roles.has(word)) continue;
+        // The longest name word the rest of which is a word: "santitokens" is "santi" + "tokens", not "santito" + "kens".
+        const name = [...person.roles.keys()]
+          .filter((w) => w.length >= 4 && word.startsWith(w) && !isCommonWordName(w))
+          .sort((a, b) => b.length - a.length)
+          .find((w) => word.length - w.length >= 3 && (COINED_TAILS.has(word.slice(w.length)) || isEverydayWord(word.slice(w.length))));
+        if (!name) continue;
+        const [start, end] = range(m.index, m.index + name.length);
+        const roles = person.roles.get(name)!;
+        candidates.push(this.#nameCandidate(person, roles.has("given") ? "first" : "last", start, end, text.slice(start, end), [name], true));
+        break;
+      }
     }
     for (const part of [...findJoinedNames(folded, text, this.#people), ...findBrokenNames(folded, text, this.#people), ...findOcrNames(folded, this.#people)]) {
       const [start, end] = range(part.start, part.end);
@@ -940,7 +1053,7 @@ export class Deidentifier {
       const counted = (match.tag === "zip" || match.tag === "house") && match.whole && !plus4 && COUNT_BEFORE.test(text.slice(Math.max(0, start - 20), start));
       const house = match.tag === "house" || (match.tag === "address" && match.short);
       const listed = match.tag === "dob" && !match.dateLike && numbersListContext(text, start, end, original, this.#dob);
-      const inContext = house ? houseInContext(text, start, end, this.#unitNumbers.has(original.replace(/\D/gu, ""))) : shortInContext(text, start, end, { dateLike: match.tag === "dob" && match.dateLike }, this.#clientNames);
+      const inContext = house ? houseInContext(text, start, end, this.#unitNumbers.has(original.replace(/\D/gu, ""))) || this.#houseLabelInBlock(text, start, end) : shortInContext(text, start, end, { dateLike: match.tag === "dob" && match.dateLike }, this.#clientNames);
       if (counted || ((needsContext(match) || listed) && !inContext)) {
         if (reportedValue.subarray(start, end).some((v) => v === 1)) continue;
         reportedValue.fill(1, start, end);
@@ -956,6 +1069,9 @@ export class Deidentifier {
       candidates.push({ start, end, key, kind, source: "sheet", rank: 1, create: () => this.#numberedSlot(key, kind, original) });
     }
     this.#dateCandidates(text, folded, candidates, possible);
+    this.#maskedCandidates(text, folded, candidates);
+    this.#unitLineCandidates(text, folded, candidates);
+    this.#laStreetCandidates(text, candidates, possible);
     for (const match of findPatterns(text)) candidates.push(this.#patternCandidate(text, match));
     for (const { start, end } of findAgeDays(text)) {
       candidates.push({ start, end, key: "", kind: "date", source: "pattern", rank: -1, create: () => {}, drop: true });
@@ -990,7 +1106,12 @@ export class Deidentifier {
       // inside the placeholder, as a written form of their own, so "[[CLIENT]]" is never read back as a doubled
       // bracket and the brackets come back with the value (review round 9, R2).
       let [start, end] = [span.start, span.end];
-      while (start - 1 >= at && text[start - 1] === "[" && text[end] === "]") [start, end] = [start - 1, end + 1];
+      for (;;) {
+        if (start - 1 >= at && text[start - 1] === "[" && text[end] === "]") [start, end] = [start - 1, end + 1];
+        // An escaped pair ("\\[Mateo\\]", a regex or Markdown escape): the same, backslashes included (review round 10, R1).
+        else if (start - 2 >= at && text.slice(start - 2, start) === "\\[" && text.slice(end, end + 2) === "\\]") [start, end] = [start - 2, end + 2];
+        else break;
+      }
       const bracketed = start !== span.start;
       // A hidden JSON value that is not a whole string ("house":4471, "dob":[2020,3,14], or a phone from a number to a string:
       // "area":305,"prefix":555,"line":"0142"): sent as one string, so the JSON stays JSON, and restored without the quotes it was
@@ -1044,6 +1165,90 @@ export class Deidentifier {
       })
       .sort((a, b) => a.start - b.start);
     return { text: out, found: [...found.values()], possible: unique, dropped, map: this.map };
+  }
+
+  /**
+   * A sheet ID or phone written with a mask ("******7736", "•••• 7736", "xxx-xxx-7736", "(305) ***-0177", "990*****36",
+   * "…7736"): two or more mask characters (*, x, •, ·, ●, #, or three dots) next to digits that are the value's own first
+   * and last digits, three or more of them in all. The whole masked token is hidden as that kind (review round 10, M3).
+   */
+  #maskedCandidates(text: string, folded: Folded, candidates: Candidate[]): void {
+    if (this.#maskedValues.length === 0) return;
+    const RUN = /(?<![\p{L}\p{N}*•·●#])[(\d*x•·●#.][\d*x•·●#.()\- ]{2,40}(?<=[\d*x•·●#.)])(?![\p{L}\p{N}])/gu;
+    for (const m of folded.text.matchAll(RUN)) {
+      const run = m[0].replace(/\.{3,}/gu, (dots) => "*".repeat(dots.length));
+      const masks = (run.match(/[*x•·●#]/gu) ?? []).length;
+      if (masks < 2 || /x/u.test(run) && !/^[\d\sx().-]*$/u.test(run)) continue;
+      const lead = /^[(\s]*([\d\s().-]*?)[*x•·●#]/u.exec(run)?.[1].replace(/\D/gu, "") ?? "";
+      const tail = /[*x•·●#]([\d\s().-]*)$/u.exec(run)?.[1].replace(/\D/gu, "") ?? "";
+      if (lead.length + tail.length < 3 || (tail.length === 0 && lead.length < 3)) continue;
+      const match = this.#maskedValues.find((v) => v.digits.length > lead.length + tail.length && v.digits.startsWith(lead) && v.digits.endsWith(tail));
+      if (!match) continue;
+      const trimmed = m[0].replace(/[\s-]+$/u, "");
+      const [start, end] = originalRange(folded, m.index, m.index + trimmed.length);
+      const original = text.slice(start, end);
+      const key = `masked:${match.kind}:${original}`;
+      candidates.push({ start, end, key, kind: match.kind, source: "sheet", rank: 1, create: () => this.#numberedSlot(key, match.kind, original) });
+    }
+  }
+
+  /**
+   * "la 47 NO", "la 112 SO" (review round 10, M11): after "la" alone the short Spanish direction is read with its capitals.
+   * "SO" (southwest) is no Spanish word and is hidden in any case; "NO" and "SE" ("no", "se" are words) when written in capitals
+   * in a text that is not all capitals. In lowercase, or in an all-capitals text, it is listed for review.
+   */
+  #laStreetCandidates(text: string, candidates: Candidate[], possible: Possible[]): void {
+    const SHORT: Record<string, string> = { nw: "no", sw: "so", ne: "ne", se: "se" };
+    const allCaps = !/\p{Ll}/u.test(text);
+    for (const street of this.#laStreets) {
+      const short = SHORT[street.dir];
+      if (!short) continue;
+      const after = street.number ? `(?:[ \\t]*[,#]?[ \\t]*(?:#|no\\.?|n[ºo°]\\.?)?[ \\t]*${escape(street.number)}(?![\\p{N}]))?` : "";
+      const type = street.type ? `(?:${street.type}[ \\t.]+)?` : "";
+      const typeAfter = street.type ? `(?:[ \\t.]+${street.type})?` : "";
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])la[ \\t]+${type}${street.name}(?:st|nd|rd|th|a|o)?${typeAfter}[ \\t.]+(${short})(?![\\p{L}\\p{N}])${after}`, "giu");
+      for (const m of text.matchAll(regex)) {
+        const written = m[1];
+        const sure = short === "so" || short === "ne" ? !allCaps || written === written.toUpperCase() : written === written.toUpperCase() && !allCaps;
+        const [start, end] = [m.index + 3, m.index + m[0].length];
+        const original = text.slice(start, end);
+        if (!sure) {
+          possible.push({ text: original, start, end, reason: "possible-sheet-value", placeholder: numberedPlaceholder("address", (this.#counters.get("address") ?? 0) + 1), kind: "address", hidden: false });
+          continue;
+        }
+        const key = valueKey("address", original);
+        candidates.push({ start, end, key, kind: "address", source: "sheet", rank: 1, create: () => this.#numberedSlot(key, "address", original) });
+      }
+    }
+  }
+
+  /** A house number after a "No.:", "Number:" or "#" field label, in a block of a few lines that also holds the sheet's street (review round 10, M14). */
+  #houseLabelInBlock(text: string, start: number, end: number): boolean {
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    if (!/^[ \t]*(?:no\.?|nr\.?|number|num\.?|n[º°]\.?|#|n[uú]mero|house)[ \t]*:?[ \t]*$/iu.test(text.slice(lineStart, start))) return false;
+    if (/[\p{L}\p{N}]/u.test(text[end] ?? "")) return false;
+    const block = text.slice(Math.max(0, lineStart - 200), Math.min(text.length, end + 200));
+    const folded = foldString(block);
+    return this.#streetAnchors.some((anchor) => anchor.test(folded));
+  }
+
+  /** The sheet's unit with a letter alone on its line, next to a line of the same address ("9135 SW 112th Place⏎3C⏎Kendall, FL"; review round 10, M4). */
+  #unitLineCandidates(text: string, folded: Folded, candidates: Candidate[]): void {
+    if (this.#unitValues.length === 0) return;
+    const lines = folded.text.split("\n");
+    const anchored = (line: string | undefined) => line !== undefined && this.#addressAnchors.some((a) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
+    let at = 0;
+    lines.forEach((line, k) => {
+      const value = line.trim().replace(/^(?:#|apt\.?|unit)[ \t]*/u, "");
+      if (this.#unitValues.includes(value.replace(/[ .-]/gu, "")) && (anchored(lines[k - 1]) || anchored(lines[k + 1]))) {
+        const offset = at + line.indexOf(value);
+        const [start, end] = originalRange(folded, offset, offset + value.length);
+        const original = text.slice(start, end);
+        const key = valueKey("address", original);
+        candidates.push({ start, end, key, kind: "address", source: "sheet", rank: 1, create: () => this.#numberedSlot(key, "address", original) });
+      }
+      at += line.length + 1;
+    });
   }
 
   /** A capitalized word that is the start of a long sheet given name ("Vale" for Valeria): possible. */

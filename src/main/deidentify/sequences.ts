@@ -78,14 +78,26 @@ interface Skeleton {
  * {"area":"305","prefix":"555","line":"0142"} is one phone (review round 9, M4). The key's letters are skipped,
  * and what stands between the two values counts as one separator.
  */
-const JSON_KEY_GAP = /"?[ \t]*,[ \t]*"([\p{L}_-]{1,24})"[ \t]*:[ \t]*"?/gu;
+const JSON_KEY_GAP = /"?[ \t]*,[ \t]*"([\p{L}\p{N}_-]{1,24})"[ \t]*:[ \t]*"?/gu;
+/** The key of the value right before a gap: "medicaid" in {"medicaid":"99024","rest":"17736"}. */
+const KEY_BEFORE = /"([\p{L}\p{N}_-]{1,24})"[ \t]*:[ \t]*"?[^"{}[\],]*"?$/u;
 const VALUE_PART_KEY = /phone|tel|cel|mobile|movil|area|prefix|exchange|line|subscriber|number|num|ext|id|medicaid|member|mrn|zip|postal|house|street|unit|apt/u;
 
 /** Folded positions inside PDF page markers (1), skipped as if the page break were a line break, and inside JSON keys between parts of a value (2). */
 function markerMask(text: string): Uint8Array {
   const mask = new Uint8Array(text.length);
   for (const m of text.matchAll(PAGE_MARKER)) mask.fill(1, m.index + 1, m.index + m[0].length - 1);
-  for (const m of text.matchAll(JSON_KEY_GAP)) if (VALUE_PART_KEY.test(m[1])) mask.fill(2, m.index, m.index + m[0].length);
+  // A key that names a part, or any key after one that names an ID, a phone or an address ({"medicaid":"99024","rest":"17736"},
+  // {"medicaid_1":…,"medicaid_2":…}; review round 10, M12).
+  for (const m of text.matchAll(JSON_KEY_GAP)) {
+    const previous = KEY_BEFORE.exec(text.slice(Math.max(0, m.index - 80), m.index + 1))?.[1] ?? "";
+    // Or the object's first key: {"medicaid":"990","rest":"241","x":"7736"}.
+    const open = text.lastIndexOf("{", m.index);
+    const first = open === -1 || m.index - open > 200 ? "" : (/^\{[ \t]*"([\p{L}\p{N}_-]{1,24})"/u.exec(text.slice(open, open + 40))?.[1] ?? "");
+    if (VALUE_PART_KEY.test(m[1]) || VALUE_PART_KEY.test(previous) || VALUE_PART_KEY.test(first)) mask.fill(2, m.index, m.index + m[0].length);
+  }
+  // Between two strings of a JSON array: each element is a part of its own (["786","555","0193"]; review round 10, R2).
+  for (const m of text.matchAll(/"[ \t]*,[ \t]*"/gu)) mask.fill(2, m.index, m.index + m[0].length);
   return mask;
 }
 
@@ -209,6 +221,17 @@ function search(sk: Skeleton, value: SequenceValue, original: string, folded: Fo
       // (One digit per box, any marks between them, is the boxed form's own: "0;3/1$4…".)
       const wide = commas.filter((k) => pieces[k - 1] >= 2 || pieces[k] >= 2);
       if (wide.length && (wide.some((k) => k !== pieces.length - 1) || inner.some((g) => g !== "" && !/[,;]/u.test(g) && !/^[ \t]+$/u.test(g)))) continue;
+    }
+    // A value spread over JSON fields: each field's part on its own, so the keys stay and each part restores in its own field
+    // ({"area":"[PHONE 1]","prefix":"[PHONE 2]","line":"[PHONE 3]"}; review round 10, R2).
+    if (keys.some(Boolean)) {
+      let from = idx;
+      for (let k = idx + 1; k <= last + 1; k++) {
+        if (k <= last && !keys[k - idx - 1]) continue;
+        out.push({ tag: value.tag, start: sk.pos[from], end: sk.pos[k - 1] + 1, short: false, gaps: [], whole: true, dateLike: false, pieces: [k - from] });
+        from = k;
+      }
+      continue;
     }
     out.push({ tag: value.tag, start: sk.pos[idx], end: sk.pos[last] + 1, short: value.short ?? false, gaps: inner, whole: inner.every((g) => g === ""), dateLike, pieces });
   }

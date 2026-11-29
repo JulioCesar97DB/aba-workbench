@@ -139,12 +139,12 @@ const HYPOCORISTICS: Record<string, string[]> = {
   daniela: ["dani", "danny"], daniel: ["dani", "danny", "dan"], valeria: ["vale", "val"], sofia: ["sophie", "sofi"], isabel: ["isa", "bella", "chabela"],
   guadalupe: ["lupe", "lupita"], dolores: ["lola", "lolita"], concepcion: ["concha", "conchita"], rosario: ["charo"], teresa: ["tere", "terry"],
   gabriela: ["gaby", "gabi"], gabriel: ["gabe", "gabi"], fernanda: ["fer"], fernando: ["fer", "nando"], mateo: ["matt", "matty", "teo", "mati"],
-  santiago: ["santi", "tiago"], sebastian: ["sebas", "seba", "bastian"], nicolas: ["nico", "nick"], samuel: ["sam", "sammy"], benjamin: ["ben", "benja"],
+  santiago: ["santi", "tiago", "santy", "chago", "yago"], sebastian: ["sebas", "seba", "bastian"], nicolas: ["nico", "nick"], samuel: ["sam", "sammy"], benjamin: ["ben", "benja"],
   emiliano: ["emi"], juan: ["johnny", "juanito"], carlos: ["charlie", "carlitos"], luis: ["lucho", "lou"], pedro: ["pete", "perico"],
   miguel: ["mike", "mickey"], andrea: ["andy", "andre"], patricia: ["patty", "pati", "tricia"], elena: ["ellie", "lena", "nena"],
   victoria: ["vicky", "tori"], catalina: ["cata", "cathy", "kate"], camila: ["cami", "milly"], valentina: ["vale", "valen", "tina"],
   ximena: ["xime"], jimena: ["jime"], lucas: ["luke"], diego: ["dieguito"], josefina: ["pepa", "fina", "josie"], margarita: ["maggie", "marga", "rita"],
-  joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
+  ezequiel: ["eze", "zeque"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
   ana: ["anita", "annie"], carmen: ["carmencita", "mencha"], beatriz: ["bea", "betty"], cristina: ["cris", "tina"], ricardo: ["ricky", "rick"],
   // English long forms, so a sheet short form finds them too ("Joe" for "Joseph").
   joseph: ["joe", "joey"], josephine: ["josie", "jo"], michael: ["mike", "mikey", "mick"], william: ["will", "bill", "billy", "liam", "willy"],
@@ -166,9 +166,18 @@ const LONG_FORMS: ReadonlyMap<string, string[]> = (() => {
 function diminutives(word: string): string[] {
   if (word.length < 3 || PARTICLES.has(word)) return [];
   const stem = word.replace(/[aeo]$/u, "");
+  // Spelled as Spanish spells them: g, c and z before i become gu, qu and c ("Santiaguito", "Francisquito", "Olguita", "Lucecita"),
+  // with the -ín/-ina and -ico/-ica endings too ("Santiaguín"; review round 10, M8).
+  const spelled = stem.replace(/g$/u, "gu").replace(/c$/u, "qu").replace(/z$/u, "c");
   const out = new Set<string>();
-  for (const suffix of ["ito", "ita", "illo", "illa"]) out.add(stem.endsWith("i") ? `${stem}${suffix.slice(1)}` : `${stem}${suffix}`);
+  // -ín/-ina and -ico/-ica only for a name ending in a vowel, as Spanish names do ("Santiago", "Olga"): "Adam" gives no "adamin",
+  // which "a dam in" would spell.
+  const endings = /[aeo]$/u.test(word) ? ["ito", "ita", "illo", "illa", "in", "ina", "ico", "ica"] : ["ito", "ita", "illo", "illa"];
+  for (const base of new Set([stem, spelled])) {
+    for (const suffix of endings) out.add(base.endsWith("i") ? `${base}${suffix.slice(1)}` : `${base}${suffix}`);
+  }
   if (/[nrl]$/u.test(word) || /[eo]$/u.test(word)) for (const suffix of ["cito", "cita"]) out.add(`${word}${suffix}`);
+  if (/z$/u.test(word)) for (const suffix of ["ecito", "ecita", "ito", "ita"]) out.add(`${word.slice(0, -1)}c${suffix}`);
   return [...out].filter((d) => d.length >= 5 && d !== word);
 }
 
@@ -188,7 +197,8 @@ function wordsOf(folded: string): Word[] {
 const JOIN = /^(?:[ \t]*(?:\r?\n)?[ \t]*|[ \t]*-[ \t]*(?:\r?\n)?[ \t]*)$/u;
 const JOIN_AFTER_INITIAL = /^\.[ \t]*(?:\r?\n)?[ \t]*$/u;
 // A blank line may stand in the break too ("Fic-⏎⏎ticio"; review round 9, M6).
-const HYPHEN_BREAK = /^-[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*$/u;
+// Or a table bar: a word hyphenated at a cell's end in a PDF table ("Monte- | negro"; review round 10).
+const HYPHEN_BREAK = /^-[ \t]*(?:\r?\n(?:[ \t]*\r?\n)?|\|)[ \t]*$/u;
 /** A hyphen at a page's end, the extractor's page marker, and the rest of the word on the next page (review round 9, M6). */
 const HYPHEN_PAGE_BREAK = /^-[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*-{3}[ \t]*page[ \t]+\d+[ \t]+of[ \t]+\d+[ \t]*-{3}[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*/u;
 const COMMA = /^,[ \t]*(?:\r?\n)?[ \t]*$/u;
@@ -478,7 +488,8 @@ export function findBrokenNames(folded: Folded, original: string, people: Person
       }
       // Spelled out with the same mark between every pair of letters ("M.A.T.E.O.", "M_A_T_E_O", "M/A/T/E/O", "M · A · T · E · O").
       const letters = [...word].map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-      const spelled = new RegExp(`(?<![\\p{L}\\p{N}])${letters[0]}([ \\t]*[^\\p{L}\\p{N}\\s][ \\t]*)${letters.slice(1).join("\\1")}(?:\\1)?(?![\\p{L}\\p{N}])`, "gu");
+      // Or a JSON array of its letters: ["S","a","n","t","i"] (review round 10, M16).
+      const spelled = new RegExp(`(?<![\\p{L}\\p{N}])${letters[0]}([ \\t]*(?:"[ \\t]*,[ \\t]*"|'[ \\t]*,[ \\t]*'|[^\\p{L}\\p{N}\\s])[ \\t]*)${letters.slice(1).join("\\1")}(?:\\1)?(?![\\p{L}\\p{N}])`, "gu");
       for (const m of folded.text.matchAll(spelled)) {
         out.push({ person, role, surnamePart: role === "surname" ? surnamePart(person, word) : "", word, start: m.index, end: m.index + m[0].length, joined: true, spaced: true });
       }

@@ -91,7 +91,11 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
   for (const m of input.matchAll(BRACKETED)) {
     // "[[PHONE 1]" is a bracket of the text before a placeholder, not a doubled bracket: only "[[...]]" and "{{...}}" are doubled.
     const unpaired = (/^\[\[/u.test(m[0]) && !m[0].endsWith("]]")) || (/^\{\{/u.test(m[0]) && !m[0].endsWith("}}"));
-    const start = m.index + (unpaired ? 1 : 0);
+    // An escaped bracket is read only as a pair ("\\[CLIENT\\]"): a backslash before the opening bracket alone belongs to the text
+    // ("C:\\Cases\\[CLIENT]\\report.pdf", a JSON "\\\\[CLIENT]"), and is never taken with the placeholder (review round 10, R1).
+    const escapedOpen = m[0].startsWith("\\");
+    const keepBackslash = escapedOpen && (!/\\\]{1,2}$/u.test(m[0]) || input[m.index - 1] === "\\");
+    const start = m.index + (unpaired ? 1 : 0) + (keepBackslash ? 1 : 0);
     // "[CHECK: is [CLIENT]]": a single bracket before and two after; the last one closes the text around it.
     const unpairedClose = /^\\?\[(?!\[)/u.test(m[0]) && /\]\]$/u.test(m[0]);
     const end = m.index + m[0].length - (unpairedClose ? 1 : 0);
@@ -139,6 +143,8 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       // "CLIENT LAST" of "CLIENT LAST NAME" is not another placeholder: only one that no known label begins with.
       // In quotes it is a JSON string of the text's own ("who":["CLIENT NICKNAME"]; review round 9, R1).
       if (quotedLabel(input, start, end)) continue;
+      // "DOB 2018/11", "DOB 11.2018": a date after a form's label, not a placeholder (review round 10, R4).
+      if (/^[/.-]\d/u.test(input.slice(end, end + 2))) continue;
       if (free(start, end) && !byKey.has(key) && !entries.some((k) => k.startsWith(`${key} `))) report(start, end, "unknown-placeholder");
     }
     // 3. No brackets, or parentheses, capitals only: reported, never restored ("CAREGIVER 1", "(CLIENT)"). Ordinary text can hold
@@ -149,6 +155,7 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       if (!free(start, end) || labelKey(m[1]) === "DOB") continue;
       // A label in quotes ("who":["CLIENT"]) is a JSON string of the text's own, not a placeholder with its brackets lost (review round 9, R1).
       if (quotedLabel(input, start, end)) continue;
+      if (/^[/.-]\d/u.test(input.slice(end, end + 2))) continue;
       report(start, end, "no-brackets");
     }
   }
@@ -167,4 +174,30 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
   }
   text += input.slice(at);
   return { text, restored: [...counts.values()], unrestored: unrestored.sort((a, b) => a.start - b.start) };
+}
+
+/**
+ * A parsed JSON answer restored value by value, keys included, for the wiring (review round 10, R2): a string is restored
+ * with each value as JSON decodes it (a value written with JSON escapes comes back as its letters, not as its escapes), and a
+ * string that is exactly a placeholder sent for a bare JSON number ("[ADDRESS 2]" for 4471) comes back as that number or array.
+ */
+export function reidentifyJson(value: unknown, map: RestoreMap): unknown {
+  const decoded: RestoreMap = { entries: map.entries.map((e) => (e.decoded !== undefined ? { ...e, value: e.decoded } : e)) };
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      const bare = /^\[[^[\]]+\]$/u.test(v) ? map.entries.find((e) => e.unquote && labelKey(v.slice(1, -1)) === labelKey(e.placeholder.slice(1, -1))) : undefined;
+      if (bare) {
+        try {
+          return JSON.parse(bare.value) as unknown;
+        } catch {
+          return bare.value;
+        }
+      }
+      return reidentify(v, decoded).text;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([key, entry]) => [walk(key) as string, walk(entry)]));
+    return v;
+  };
+  return walk(value);
 }

@@ -87,7 +87,9 @@ const NOT_PLACES = new Set(
 // Without a city before it, a state that is also a label ("ID 98765" is an ID, not Idaho) or a word ("IN", "OR", "ME") is not read.
 const CITY_ZIP = new RegExp(`(?<![\\p{L}\\p{N}])(?:${PLACE_WORD}(?:\\s+${PLACE_WORD}){0,3},\\s*${STATES}|(?!(?:ID|IN|OR|ME|OK|HI)\\b)${STATES})\\.?\\s+\\d{5}(?:-\\d{4})?(?![\\p{N}])`, "gu");
 const ZIP_LABELLED = /(?<=\b(?:zip|zip\s+code|c[oó]digo\s+postal)\s*:?\s*)\d{5}(?:-\d{4})?(?![\p{N}])/giu;
-const PO_BOX = /(?<![\p{L}])(?:P\.?\s?O\.?\s*Box|Post\s+Office\s+Box|Apartado(?:\s+[Pp]ostal)?)\s+#?\s*\d+/gu;
+// "Apartado" alone is Spanish for "section" ("Apartado 2 del informe"): a P.O. box only as "Apartado postal", "Apartado de
+// correos" or "Apdo." (review round 10, O1).
+const PO_BOX = /(?<![\p{L}])(?:P\.?\s?O\.?\s*Box|Post\s+Office\s+Box|[Aa]partado\s+(?:[Pp]ostal|de\s+[Cc]orreos)|Apdo\.?(?:\s+[Pp]ostal)?)\s+#?\s*\d+(?![\p{L}\p{N}])/gu;
 
 /** Each letter of a pattern written to match both cases, so the rest of the pattern can stay case-sensitive. */
 function anyCase(pattern: string): string {

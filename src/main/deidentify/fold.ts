@@ -9,6 +9,12 @@
  * character ("Mat%C3%A9o") fold to their letter; a Cyrillic or Greek letter that looks
  * Latin ("Valeriа" with a Cyrillic а) folds to the Latin one; a decimal digit of another script
  * ("٣") folds to its ASCII digit.
+ *
+ * Review round 10: every line break (CR, CRLF, VT, FF, NEL, U+2028, U+2029) folds to one "\n", so every
+ * reader sees one kind; inside a double-quoted run on one line (a JSON string), a JSON escape folds to the
+ * character it stands for ("Monte-\\nnegro" in the case map's JSON reads "Monte-⏎negro"; an escaped soft
+ * hyphen is a soft hyphen, an escaped "S" an "s"); an inline HTML tag inside a word folds to nothing
+ * ("Monte<b>negro</b>"), a tag that breaks a line to a line break; small-capital letters ("Sᴀɴᴛɪ") fold to their letter.
  */
 
 export interface Folded {
@@ -47,7 +53,32 @@ const HOMOGLYPHS: Record<string, string> = {
   // Greek, by the Latin letter the capital looks like: Ο, Α, Ε, Ι, Κ, Ν, Ρ, Τ, Υ, Χ, Β, Ζ, Η, Μ.
   "\u{03BF}": "o", "\u{03B1}": "a", "\u{03B5}": "e", "\u{03B9}": "i", "\u{03BA}": "k", "\u{03BD}": "n", "\u{03C1}": "p", "\u{03C4}": "t", "\u{03C5}": "y", "\u{03C7}": "x",
   "\u{03B2}": "b", "\u{03B6}": "z", "\u{03B7}": "h", "\u{03BC}": "m",
+  // Small capitals, which NFKC leaves alone (review round 10, M16).
+  "\u{1D00}": "a", "\u{0299}": "b", "\u{1D04}": "c", "\u{1D05}": "d", "\u{1D07}": "e", "\u{A730}": "f", "\u{0262}": "g", "\u{029C}": "h", "\u{026A}": "i",
+  "\u{1D0A}": "j", "\u{1D0B}": "k", "\u{029F}": "l", "\u{1D0D}": "m", "\u{0274}": "n", "\u{1D0F}": "o", "\u{1D18}": "p", "\u{A7AF}": "q", "\u{0280}": "r",
+  "\u{A731}": "s", "\u{1D1B}": "t", "\u{1D1C}": "u", "\u{1D20}": "v", "\u{1D21}": "w", "\u{028F}": "y", "\u{1D22}": "z",
 };
+
+/** Every line break folds to one "\n" (CRLF as one). */
+const LINE_BREAK = /[\n\r\v\f\u{85}\u{2028}\u{2029}]/u;
+/** An inline HTML tag: folds to nothing inside a word; one that breaks a line or a block folds to a line break. */
+const TAG = /^<\/?([A-Za-z][A-Za-z0-9]{0,9})(?:\s[^<>\n]{0,120})?\/?>/u;
+const INLINE_TAGS = new Set(["b", "i", "u", "s", "em", "strong", "span", "font", "sup", "sub", "a", "mark", "small", "big", "tt", "code", "abbr", "ins", "del", "wbr"]);
+/** A JSON escape: one character, or a backslash-u escape of four hex digits (a surrogate pair as one). */
+const JSON_ESCAPE = /^\\(?:u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(["\\/bfnrt]))/u;
+const ESCAPED: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "", f: "\n", n: "\n", r: "\n", t: "\t" };
+
+/** The character a JSON escape at `text[i]` stands for, and its length (an escaped CRLF as one line break). */
+function jsonEscapeAt(text: string, i: number): { value: string; length: number } | null {
+  const m = JSON_ESCAPE.exec(text.slice(i, i + 12));
+  if (!m) return null;
+  if (m[4] !== undefined) {
+    if (m[4] === "r" && text.startsWith("\\n", i + 2)) return { value: "\n", length: 4 };
+    return { value: ESCAPED[m[4]], length: 2 };
+  }
+  const value = m[1] !== undefined ? String.fromCharCode(parseInt(m[1], 16), parseInt(m[2], 16)) : String.fromCharCode(parseInt(m[3], 16));
+  return { value: LINE_BREAK.test(value) ? "\n" : value, length: m[0].length };
+}
 
 /** Folded forms of the characters met so far: most texts use a few hundred distinct ones. */
 const FOLDED = new Map<string, string>();
@@ -123,14 +154,31 @@ export function fold(original: string): Folded {
   const from: number[] = [];
   const to: number[] = [];
   let i = 0;
+  // Inside a double-quoted run on one line: a JSON string, whose escapes are read.
+  let quoted = false;
   while (i < original.length) {
     let length: number;
     let folded: string;
-    const entity = original[i] === "&" ? entityAt(original, i) : original[i] === "%" ? percentAt(original, i) : null;
-    if (entity) {
+    const c = original[i];
+    const escape = quoted && c === "\\" ? jsonEscapeAt(original, i) : null;
+    const tag = c === "<" ? TAG.exec(original.slice(i, i + 140)) : null;
+    const entity = escape ?? (c === "&" ? entityAt(original, i) : c === "%" ? percentAt(original, i) : null);
+    if (c === "\r" && original[i + 1] === "\n") {
+      length = 2;
+      folded = "\n";
+      quoted = false;
+    } else if (LINE_BREAK.test(c)) {
+      length = 1;
+      folded = "\n";
+      quoted = false;
+    } else if (tag) {
+      length = tag[0].length;
+      folded = INLINE_TAGS.has(tag[1].toLowerCase()) ? "" : "\n";
+    } else if (entity) {
       length = entity.length;
-      folded = [...entity.value].map(foldChar).join("");
+      folded = [...entity.value].map((ch) => (LINE_BREAK.test(ch) ? "\n" : foldChar(ch))).join("");
     } else {
+      if (c === '"') quoted = !quoted;
       const ch = String.fromCodePoint(original.codePointAt(i)!);
       length = ch.length;
       folded = foldChar(ch);
