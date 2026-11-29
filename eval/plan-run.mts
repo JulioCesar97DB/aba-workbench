@@ -50,7 +50,7 @@ import { approveMapFromFixture, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KE
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "./plan-rehearsal.ts";
 import { addUsage, RUN_COUNTS, type LaunchCheck, type Usage } from "./results.ts";
 import { fixtureProblems, planStageFindings } from "./plan/checks.ts";
-import { comparePlanRuns, incompletePlanParts, parseMaxRequests, planBaselineCopy, planCaseMedians, planExitCode, planSummaryMarkdown, PLAN_RESULTS_VERSION, scorePlanRun, type PlanCaseResult, type PlanJudgeRecord, type PlanRequestRecord, type PlanRun, type PlanRunResult } from "./plan/results.ts";
+import { caseInputsHashOf, comparePlanRuns, incompletePlanParts, parseMaxRequests, planBaselineCopy, planCaseMedians, planExitCode, planSummaryMarkdown, PLAN_RESULTS_VERSION, scorePlanRun, type PlanCaseResult, type PlanJudgeRecord, type PlanRequestRecord, type PlanRun, type PlanRunResult } from "./plan/results.ts";
 import { PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC_VERSION } from "./plan/rubric.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -501,8 +501,29 @@ const NOT_IN_REQUESTS = [":(exclude)src/renderer", ":(exclude)src/shared/plan-ch
  * Why a stored proposal is not what this checkout would propose (review of PR 3, finding 11): rules/ or the src/
  * that builds the requests changed since it was made, another model, or another map fixture. Empty when it is.
  */
-function staleReasons(made: NonNullable<PlanRun["madeAt"]>, model: string | null, fixture: string): string[] {
+/**
+ * A hash of what a case's proposal is given besides the rules and the map: every source as loaded (its type, title,
+ * date and bytes, the plan-only ones included) and her session notes (review round 2 of PR 3, finding 2).
+ */
+function caseInputsHash(loaded: LoadedCase): string {
+  const sources = sourcesOf(loaded).map((source) => ({ id: source.id, type: source.type, title: source.title, date: source.date ?? null, bytes: createHash("sha256").update(readFileSync(path.join(loaded.folder, source.file))).digest("hex") }));
+  return caseInputsHashOf(sources, loaded.key.inputs.notes ?? "");
+}
+
+function staleReasons(made: NonNullable<PlanRun["madeAt"]>, model: string | null, fixture: string, loaded: LoadedCase): string[] {
   const reasons: string[] = [];
+  // The case's own sources and notes: by their hash when the run recorded one, otherwise by the commit (key.json left out:
+  // its traps and patterns are the evaluation's, not the proposal's input; its loads are in the hash of newer runs).
+  if (made.inputs) {
+    if (made.inputs !== caseInputsHash(loaded)) reasons.push("the case's sources or session notes changed");
+  } else {
+    const folder = path.relative(ROOT, loaded.folder).split(path.sep).join("/");
+    try {
+      execFileSync("git", ["-C", ROOT, "diff", "--quiet", made.commit, "HEAD", "--", folder, ":(exclude)" + folder + "/key.json"]);
+    } catch {
+      reasons.push("the case's sources changed since " + made.commit.slice(0, 12));
+    }
+  }
   let changed: boolean;
   try {
     execFileSync("git", ["-C", ROOT, "diff", "--quiet", made.commit, "HEAD", "--", "rules", "src", ...NOT_IN_REQUESTS]);
@@ -539,7 +560,7 @@ function offlineRescore(label: string, runDir: string): number {
       const run: PlanRun = structuredClone(stored);
       run.madeAt = madeAtOf(stored, from, fixtureFile);
       const notes: string[] = [];
-      const stale = staleReasons(run.madeAt, from.model, fixture);
+      const stale = staleReasons(run.madeAt, from.model, fixture, loaded);
       if (stale.length > 0) notes.push("The proposal is not what this checkout would propose: " + stale.join("; ") + ". Propose it again to measure it.");
       if (run.plan && run.map) run.findings = planStageFindings({ plan: run.plan, map: run.map, key, sourceIds: run.sourceIds });
       const staleJudges = PLAN_JUDGE_PARTS.filter((part) => run.judges[part] && run.judges[part]!.fingerprint !== judgeFingerprint(judgeInputFor(key, part, "json-schema"), from.model));
@@ -548,7 +569,9 @@ function offlineRescore(label: string, runDir: string): number {
       run.scores = scorePlanRun(run);
       return run;
     });
-    caseResults.push({ caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, fixture, fixtureProblems: runs[0]?.map ? fixtureProblems(runs[0].map, key) : [], runs, medians: planCaseMedians(runs) });
+    // The map the stored plans answer, not today's (review round 2 of PR 3, finding 1): the comparison notes a change.
+    const madeFrom = [...new Set(runs.map((run) => run.madeAt?.fixture ?? "unknown"))];
+    caseResults.push({ caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, fixture: madeFrom.length === 1 ? madeFrom[0] : "mixed: " + madeFrom.join(", "), fixtureProblems: runs[0]?.map ? fixtureProblems(runs[0].map, key) : [], runs, medians: planCaseMedians(runs) });
   }
   // The stored case folders come along, so this rescore can be resumed in turn (to judge again, or propose again).
   if (priorDir && existsSync(path.join(priorDir, "cases"))) cpSync(path.join(priorDir, "cases"), path.join(runDir, "cases"), { recursive: true });
@@ -664,7 +687,7 @@ async function main(label: string, runDir: string, profile: string, home: string
         let keep = Boolean(earlier?.plan && !earlier.proposal.error);
         if (keep) {
           const made = madeAtOf(earlier!, prior!, fixtureFile);
-          const stale = staleReasons(made, model, fixture);
+          const stale = staleReasons(made, model, fixture, loaded);
           if (stale.length > 0) {
             if (!args["repropose-stale"]) fail("run " + r + " of " + loaded.key.caseId + " in " + prior!.label + " is not what this checkout would propose (" + stale.join("; ") + "). Propose it again with --repropose-stale, or rescore it with --offline.");
             console.log("  run " + r + ": proposed again (" + stale.join("; ") + ")");
@@ -718,7 +741,7 @@ async function main(label: string, runDir: string, profile: string, home: string
           run = {
             run: r,
             caseId,
-            madeAt: { commit: checkout.commit + (checkout.dirty ? "+dirty" : ""), model, fixture },
+            madeAt: { commit: checkout.commit + (checkout.dirty ? "+dirty" : ""), model, fixture, inputs: caseInputsHash(loaded) },
             proposal: { start: outcome.start, seconds: outcome.seconds, error: outcome.start !== "started" ? "not started: " + outcome.start : error ? error.code + ": " + error.message : null, steps, sent },
             requests: records,
             plan,

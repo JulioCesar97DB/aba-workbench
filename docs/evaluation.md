@@ -186,7 +186,7 @@ The app is started hidden and checked as for `pnpm eval`.
 
 `pnpm eval-plan --from-run <that folder>` resumes a run:
 - it keeps every finished proposal (its case folder goes back into the temporary home and is opened again) and every answer of the same judge;
-- it refuses a kept proposal that was made with other `rules/`, other `src/` that builds the requests (the screen and `src/shared/plan-checks.ts` aside), another model or another map fixture, unless `--repropose-stale` proposes it again. Each run records its `madeAt` (commit, model, fixture); older runs are traced to the first run of their `--from-run` chain;
+- it refuses a kept proposal that was made with other `rules/`, other `src/` that builds the requests (the screen and `src/shared/plan-checks.ts` aside), another model or another map fixture, unless `--repropose-stale` proposes it again. Each run records its `madeAt` (commit, model, fixture, and a hash of the case's sources as loaded and her notes, so a source-only change makes it stale too); older runs are traced to the first run of their `--from-run` chain, and their sources are checked by the commit. An offline rescore labels each case with the map its plans were made from, and the comparison notes a case whose map changed;
 - it proposes again only the runs whose proposal failed;
 - it judges only what is missing.
 

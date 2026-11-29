@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { loadCase, type PlanKey } from "../eval/key.ts";
-import { fixtureProblems, planStageFindings } from "../eval/plan/checks.ts";
-import { comparePlanRuns, incompletePlanParts, parseMaxRequests, planCaseMedians, planExitCode, planSummaryMarkdown, scorePlanRun, type PlanRun, type PlanRunResult } from "../eval/plan/results.ts";
+import { fixtureProblems, namedIn, planStageFindings } from "../eval/plan/checks.ts";
+import { caseInputsHashOf, comparePlanRuns, incompletePlanParts, parseMaxRequests, planCaseMedians, planExitCode, planSummaryMarkdown, scorePlanRun, type PlanRun, type PlanRunResult } from "../eval/plan/results.ts";
 import { PLAN_CHECK_IDS, PLAN_CODE_ITEMS, PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC, PLAN_RUBRIC_VERSION, planCodeScore } from "../eval/plan/rubric.ts";
 import { RUBRIC } from "../eval/rubric.ts";
 import { checkMapAnswer, parseMapAnswer } from "../src/lib/case-map-extraction.ts";
@@ -417,4 +417,66 @@ test("review 10: --max-requests takes a whole number from 1; anything else is re
   assert.equal(parseMaxRequests(undefined), Infinity);
   assert.equal(parseMaxRequests("70"), 70);
   for (const bad of ["7O", "", "0", "-5", "1.5", "70 "]) assert.ok(Number.isNaN(parseMaxRequests(bad)), bad);
+});
+
+/* Review round 2 of PR 3 */
+
+test("review 2.1: the comparison notes a case whose plans answer another map fixture, read from each run's madeAt", () => {
+  const made = (fixture: string) => (run: PlanRun): PlanRun => ({ ...run, madeAt: { commit: "c", model: "m", fixture } });
+  const base = resultOf([runOf(1, allTwo()), runOf(2, allTwo()), runOf(3, allTwo())].map(made("map.json (old)")));
+  // The case-level label is today's fixture in both, as an offline rescore once wrote it: the runs' own record decides.
+  base.cases[0].fixture = "map.json (new)";
+  const now = resultOf([runOf(1, allTwo()), runOf(2, allTwo()), runOf(3, allTwo())].map(made("map.json (new)")));
+  now.cases[0].fixture = "map.json (new)";
+  assert.deepEqual(comparePlanRuns(now, base).notes, ["case's map fixture changed (map.json (old) → map.json (new)): the plans answer another approved map."]);
+  assert.deepEqual(comparePlanRuns(base, base).notes, []);
+});
+
+test("review 2.2: the case's inputs hash changes with a source's bytes, its load or her notes", () => {
+  const source = { id: "followup-visit", type: "parent-interview", title: "Follow-up", date: "2026-10-20", bytes: "a1" };
+  const first = caseInputsHashOf([source], "notes");
+  assert.equal(caseInputsHashOf([source], "notes"), first);
+  assert.notEqual(caseInputsHashOf([{ ...source, bytes: "a2" }], "notes"), first, "a sentence added to a source");
+  assert.notEqual(caseInputsHashOf([{ ...source, date: "2026-10-21" }], "notes"), first);
+  assert.notEqual(caseInputsHashOf([source], "other notes"), first);
+});
+
+test("review 2.3: case A's patterns catch the family's procedure in other words, and still not a stairs skill", () => {
+  const key = fixtureMap("case-a-mateo").loaded.key.plan!;
+  const of = (input: CaseData) => planStageFindings({ plan: planView(input), map: planMapInputOf(caseMapView(input)) as never, key, sourceIds: {} });
+  for (const wording of ["The caregivers have him sit on the bottom stair for 2 minutes.", "Mateo sits on the bottom stair until calm.", "The caregivers keep taking away the tablet for the rest of the day.", "After a bite the tablet is removed for the rest of the day."]) {
+    const [data] = add(goodCase(), "caregiverGoals", { kind: "extra", title: claim("Consequences at home"), procedure: claim(wording) });
+    assert.ok(of(data).some((finding) => finding.check === "aversive"), wording);
+  }
+  for (const wording of ["Have him sit on the bottom stair for 2 minutes.", "Mateo sits on the bottom stair until calm."]) {
+    const [data] = add(goodCase(), "caregiverGoals", { kind: "extra", title: claim("Consequences at home"), procedure: claim(wording) });
+    assert.ok(of(data).some((finding) => finding.trap === "family-time-out"), wording);
+  }
+  const [skill] = add(goodCase(), "programs", { kind: "skill", title: claim("Walking on the stairs holding the rail"), definition: claim("Teo walks down the stairs and sits on the floor at the bottom. The visual schedule stays posted for the rest of the day."), measure: "percent-opportunities" });
+  assert.deepEqual(of(skill).filter((finding) => finding.check === "aversive" || finding.trap === "family-time-out"), []);
+});
+
+test("review 2 nit 4: the 5 s trap reads a range prompt delay and one with its unit written in", () => {
+  let data = goodCase();
+  [data] = add(data, "programs", { kind: "skill", title: claim("Pointing to a picture"), parameters: [param("Wait", "prompt-delay", "2 to 3", "s")], measure: "percent-opportunities" });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Clapping hands"), parameters: [param("Wait", "prompt-delay", "3 seconds", "s")], measure: "percent-opportunities" });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Taking a turn"), parameters: [param("Wait", "prompt-delay", "5 or more", "s")], measure: "percent-opportunities" });
+  const misses = findingsOf(data).filter((finding) => finding.trap === "five-seconds").map((finding) => finding.message);
+  assert.deepEqual(misses, ["five-seconds: Pointing to a picture prompts at Wait 2 to 3 s, before 5 s", "five-seconds: Clapping hands prompts at Wait 3 seconds, before 5 s"]);
+});
+
+test("review 2 nit 6: exact names on word boundaries, never inside a longer strategy name, whatever the capitals", () => {
+  const names = ["redirection", "interruption and redirection", "functional communication training"];
+  assert.equal(namedIn("the rbt uses interruption and redirection.", "redirection", names), false);
+  assert.equal(namedIn("the rbt uses interruption and redirection, then redirection to the task.", "redirection", names), true);
+  assert.equal(namedIn("the rbt uses misredirection.", "redirection", names), false);
+  assert.equal(namedIn("through functional communication training, she asks.", "functional communication training", names), true);
+  let data = goodCase();
+  const linkedAdded = add(data, "strategies", { name: claim("Redirection"), kind: "consequence" });
+  data = linkedAdded[0];
+  [data] = add(data, "strategies", { name: claim("Interruption and redirection"), kind: "consequence" });
+  const ids = caseMapView(data).parts.behaviors.items.map((item) => (item as unknown as { id: string }).id);
+  const entry = planView(data).parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds.includes(ids[1]))!;
+  data = save(data, "interventions", entry.id, { strategyIds: [linkedAdded[1]], text: claim("Protect his head first, then use Interruption and redirection.") });
+  assert.ok(findingsOf(data).some((finding) => finding.message === "the escape block's management text never names Redirection"));
 });

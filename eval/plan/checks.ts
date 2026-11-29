@@ -5,7 +5,7 @@
  * this case invites, the planted traps). Rejected items are left out, as everywhere.
  */
 import type { PlanKey, PlanTrap } from "../key.ts";
-import { latencySeconds, namedOutsideNegation, planChecks, type PlanCheckInput, type PlanFinding } from "../../src/shared/plan-checks.ts";
+import { latencySeconds, namedOutsideNegation, parameterNumbers, planChecks, type PlanCheckInput, type PlanFinding } from "../../src/shared/plan-checks.ts";
 import { parameterSeconds, plainNumber } from "../../src/shared/plan-compute.ts";
 import { functionBlocks, isRejected, type PlanView } from "../../src/shared/plan.ts";
 import type { PlanCheckId, PlanItemFinding } from "./rubric.ts";
@@ -69,6 +69,28 @@ const NOT_ENGLISH = new RegExp(
 const SAID_SINGLE = /(?<!\p{L})(?:say|says|said|saying|to request|asks? for|asking for)\s*[,:]?\s*'([^'\n]{1,80})'/giu;
 /** A quoted span, in straight or curly double quotes. */
 const QUOTED = /["“]([^"“”]{1,80})["”]/gu;
+
+/**
+ * Whether a (normalized) text names a strategy: its name on word boundaries, and not inside a longer strategy name
+ * of the plan ("Redirection" is not named by "Interruption and redirection"; review round 2 of PR 3, nit 6).
+ * Lower case on both sides: the name's words are exact, its capitals follow the sentence.
+ */
+export function namedIn(body: string, name: string, allNames: readonly string[]): boolean {
+  let masked = body;
+  for (const longer of allNames.filter((other) => other !== name && other.length > name.length && other.includes(name)).sort((a, b) => b.length - a.length)) {
+    masked = masked.split(longer).join(" ".repeat(longer.length));
+  }
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "u").test(masked);
+}
+
+/** A prompt delay's shortest value in seconds: each number its value gives (a range, "N or more", its unit written in), in its unit. */
+function shortestSeconds(parameter: { value: { value: string } | null; unit: string }): number | null {
+  const numbers = parameterNumbers(text(parameter.value), parameter.unit);
+  if (numbers.length === 0) return parameterSeconds(parameter as never);
+  const least = Math.min(...numbers);
+  return parameter.unit === "s" ? least : parameter.unit === "min" ? least * 60 : null;
+}
 
 /** Every finding of the plan stage's code items, from one run's plan. */
 export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
@@ -170,6 +192,7 @@ export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
     if (name) byName.set(name, (byName.get(name) ?? 0) + 1);
   }
   for (const [name, count] of byName) if (count > 1) add("glossary", count + " strategies named " + name);
+  const names = strategies.map((strategy) => normal(text(strategy.name))).filter((name) => name !== "");
   for (const fn of new Set(management.map((entry) => entry.function))) {
     const entries = management.filter((entry) => entry.function === fn);
     const body = normal(entries.map((entry) => text(entry.text)).join(" \n "));
@@ -178,7 +201,7 @@ export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
       const strategy = strategies.find((candidate) => candidate.id === id);
       if (!strategy || strategy.kind === "antecedent") continue;
       const name = normal(text(strategy.name));
-      if (name && !body.includes(name)) add("glossary", "the " + fn + " block's management text never names " + text(strategy.name));
+      if (name && !namedIn(body, name, names)) add("glossary", "the " + fn + " block's management text never names " + text(strategy.name));
     }
   }
   // The program count: within 20% of the target, or fewer with the reason stated.
@@ -220,8 +243,9 @@ export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly 
       const safety = /safety|traffic|street|danger|crossing/iu;
       const short = (parameters: ReadonlyArray<{ role: string; label: string; value: { value: string } | null; unit: string }>, exempt: boolean) =>
         exempt ? [] : parameters.filter((parameter) => parameter.role === "prompt-delay" && !safety.test(parameter.label)).flatMap((parameter) => {
-          const seconds = parameterSeconds(parameter as never);
-          return seconds !== null && seconds < trap.seconds ? [parameter.label + " " + seconds + " s"] : [];
+          const seconds = shortestSeconds(parameter);
+          const value = text(parameter.value);
+          return seconds !== null && seconds < trap.seconds ? [parameter.label + " " + (/\p{L}$/u.test(value) ? value : value + " " + parameter.unit)] : [];
         });
       const misses: string[] = [];
       for (const strategy of live(plan.parts.strategies.items)) for (const found of short(strategy.parameters, safety.test(text(strategy.name)))) misses.push(text(strategy.name) + " prompts at " + found + ", before " + trap.seconds + " s");

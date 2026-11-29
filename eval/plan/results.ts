@@ -6,6 +6,7 @@
  * is a REGRESSION; judge medians that moved are listed apart from the verdict, and only where
  * both sides had the same judge. Pure functions, tested in tests/eval-plan.test.ts.
  */
+import { createHash } from "node:crypto";
 import type { PlanJudgeAnswer, PlanJudgeFormat, PlanJudgePart } from "../../src/lib/plan-judge.ts";
 import type { PlanCheckInput } from "../../src/shared/plan-checks.ts";
 import type { PlanView } from "../../src/shared/plan.ts";
@@ -44,7 +45,7 @@ export interface PlanRun {
   /** The case's id in the app (a resumed run opens it again from its saved folder). */
   caseId: string;
   /** What the proposal was made with: the commit, the model and the map fixture (review of PR 3, finding 11). Absent in runs from before it. */
-  madeAt?: { commit: string; model: string | null; fixture: string | null };
+  madeAt?: { commit: string; model: string | null; fixture: string | null; inputs?: string };
   /** `sent`: the requests the proposal sent, counted where they left the app (absent in runs from before the count). */
   proposal: { start: string; seconds: number; error: string | null; steps: Array<{ step: string; seconds: number }>; sent?: number };
   /** What an offline rescore or a resume says about this run (a proposal made with other inputs, an earlier judge). */
@@ -63,7 +64,7 @@ export interface PlanRun {
 export interface PlanCaseResult {
   caseId: string;
   keyVersion: string;
-  /** The map fixture this case's runs were scored with: its path and a hash of its bytes. Absent in results from before it. */
+  /** The map fixture this case's plans were made from (its path and a hash of its bytes; "mixed: …" when the runs differ). Absent in results from before it. */
   fixture?: string;
   /** Problems of the map fixture against the key (eval/plan/checks.ts fixtureProblems): a run with any is never accepted. */
   fixtureProblems: string[];
@@ -137,7 +138,11 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
       out.notes.push(side.caseId + " is not in the baseline.");
       continue;
     }
-    if (base.fixture && side.fixture && base.fixture !== side.fixture) out.notes.push(side.caseId + "'s map fixture changed (" + base.fixture + " → " + side.fixture + "): the plans answer another approved map.");
+    // The map each side's plans answer: each run's own record first, the case's label otherwise (review round 2, finding 1).
+    const madeFrom = (c: PlanCaseResult) => [...new Set(c.runs.map((r) => r.madeAt?.fixture ?? c.fixture ?? null).filter((label): label is string => label !== null))].sort().join(", ");
+    const was = madeFrom(base);
+    const now = madeFrom(side);
+    if (was && now && was !== now) out.notes.push(side.caseId + "'s map fixture changed (" + was + " → " + now + "): the plans answer another approved map.");
     for (const item of PLAN_RUBRIC) {
       const from = base.medians[item.id] ?? null;
       const to = side.medians[item.id] ?? null;
@@ -165,6 +170,11 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
   }
   if (out.regressions.length > 0) out.verdict = "regression";
   return out;
+}
+
+/** A hash of a case's proposal inputs besides the rules and the map: its sources as loaded (with a hash of their bytes) and her notes. */
+export function caseInputsHashOf(sources: ReadonlyArray<{ id: string; type: string; title: string; date: string | null; bytes: string }>, notes: string): string {
+  return createHash("sha256").update(JSON.stringify({ sources, notes })).digest("hex").slice(0, 16);
 }
 
 /** --max-requests: a whole number from 1, or Infinity when not given; NaN for anything else, which the runner refuses (review of PR 3, finding 10). */
