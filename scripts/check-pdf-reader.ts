@@ -145,10 +145,11 @@ app.whenReady().then(async () => {
     const heapScript = path.join(probes, "heap.mjs");
     writeFileSync(
       heapScript,
-      'import v8 from "node:v8"; process.parentPort.on("message", () => { let evalBlocked = false; try { new Function("return 1")(); } catch { evalBlocked = true; } process.parentPort.postMessage({ heapMb: Math.round(v8.getHeapStatistics().heap_size_limit / 1048576), evalBlocked, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:ABA_WORKBENCH_PDF_READER|ELECTRON_.*|__CF_USER_TEXT_ENCODING|MACH_PORT_RENDEZVOUS_PEER_VALDATION)$/.test(k))) }); });',
+      'import v8 from "node:v8"; process.parentPort.on("message", () => { let evalBlocked = false; try { new Function("return 1")(); } catch { evalBlocked = true; } process.parentPort.postMessage({ heapMb: Math.round(v8.getHeapStatistics().heap_size_limit / 1048576), evalBlocked, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:ABA_WORKBENCH_PDF_READER|ELECTRON_.*|DBUS_SESSION_BUS_ADDRESS|__CF_USER_TEXT_ENCODING|MACH_PORT_RENDEZVOUS_PEER_VALDATION)$/.test(k))) }); });',
     );
-    // A variable of the app's own (planted here as a canary) never reaches it, and none arrives with the app's value. Electron or
-    // Chromium may add a variable of its own on some systems (named in the output): that is no part of the app's environment.
+    // A variable of the app's own (planted here as a canary) never reaches it, and none arrives with the app's value. What Electron
+    // and Chromium set for every child of theirs is no part of the app's environment: ELECTRON_*, the macOS ones, and on Linux the
+    // session bus address Chromium puts in its own process and its children's (seen on ubuntu-24.04 under xvfb).
     process.env.ABA_CHECK_CANARY = "canary-not-a-secret";
     const heap = (await probe(heapScript)) as { heapMb: number; evalBlocked: boolean; env: Record<string, string> };
     const inherited = Object.entries(heap.env ?? {}).filter(([k, v]) => k === "ABA_CHECK_CANARY" || process.env[k] === v).map(([k]) => k);
