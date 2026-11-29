@@ -1,7 +1,7 @@
 ---
 id: plan
-version: 1
-updated: 2026-11-28
+version: 2
+updated: 2026-11-29
 sources: The owner's decisions D1 to D32 on the Plan step (2026-11-28), the BCBA's questionnaire answers of 2026-11-27 (parts 7, 9 and 10, in our own words) and the owner's notes on her patterns (2026-11-23; patterns only, in our own words). The examples are invented. No text from any real assessment.
 confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (what she uses and never uses, replacements, counts, baselines, mastery, caregiver goals, the glossary's format); how the requests are laid out is the owner's decision of 2026-11-28
 ---
@@ -64,14 +64,14 @@ Her usual starting values, as proposals: a 5-second wait for an independent resp
 - Each skill answers a need the sources show: a behavior cusp for the age, an independence need, a low Vineland-3 item, an ABLLS-R item (only under age 5), a VB-MAPP item, a family priority or her observation. `answers` quotes it word for word, with its ref.
 - Every phrase the child is taught to say is in English.
 - The procedure is numbered steps, in her arc: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, and end with what is recorded. A task analysis has 4 to 6 steps, none of them a physiological need.
-- The baseline: for each session where the skill came up, its date, the correct responses and the opportunities, each quoted from where the sources state it. When no session gave an opportunity, quote the caregiver's report in `caregiverReport` and give the percent it states in `caregiverPercent`. When neither gives it, leave them empty: never estimate.
+- The baseline: for each session where the skill came up, its date, the correct responses and the opportunities, each quoted from where the sources state it. Every count is a number the quote itself writes. Write a 0 only when the quote says none ("completed no step on his own", "did not sit"). A session whose quote gives no count for the skill is left out, never filled in. When no session gave an opportunity, quote the caregiver's report in `caregiverReport` and give the percent it states in `caregiverPercent`. When neither gives it, leave them empty: never estimate.
 - The mastery is a category: `general`, `safety` (personal information, safety in the community, recognizing danger) or `street-crossing`.
 - Teaching procedures the programs use (discrete trial teaching, natural environment teaching, prompting and prompt fading, chaining, shaping…) go in `procedures`, once each, with their parameters.
 - Never pad toward the target. Fewer programs with a reason in `shortfall` are better than invented needs.
 
 ## Caregiver goals
 
-One set for all the caregivers: carrying out the interventions and environmental manipulations, teaching the replacement and acquisition goals, and using reinforcement; a fourth when the case needs a safety plan or a skill that belongs at home. Each has a title and a procedure of two to four sentences. The baseline is `0`, or `10` or `20` only when the sources show earlier training, quoted in `evidence`.
+One set for all the caregivers: carrying out the interventions and environmental manipulations, teaching the replacement and acquisition goals, and using reinforcement; a fourth when the case needs a safety plan or a skill that belongs at home. Each has a title and a procedure of two to four sentences. The baseline is `0`, or `10` or `20` only when the sources show earlier training, quoted in `evidence`. The evidence is about the caregivers' own skill with that goal: training they received, or a strategy of the goal they already use ("the previous provider trained her to use a first-then board"). A fact about the child ("never received ABA", how often a behavior happens) or an emergency the family has not had ("they have never called 911") says nothing about what the caregivers can do: it is no evidence. With a baseline of `0`, quote evidence only when the sources say what the caregivers do not yet know or do; otherwise leave it empty.
 
 ## The glossary (the glossary request)
 

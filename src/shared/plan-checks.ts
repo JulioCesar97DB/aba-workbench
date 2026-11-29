@@ -248,6 +248,22 @@ export function aversiveTerm(value: string): string | null {
 
 /* The checks */
 
+/** Emergency numbers a glossary entry may name ("calls 911"): never read as a parameter's number. */
+const EMERGENCY_NUMBERS: ReadonlySet<string> = new Set(["911", "988"]);
+
+/**
+ * The numbers a parameter's value gives: one plain number ("5"), or each end of a range or a
+ * choice ("1 to 2", "1-2", "1 or 2"). PR 2's real check flagged "2 minutes" in an entry whose
+ * strategy gives "1 to 2" min, which no plain number reads. Anything else gives none.
+ */
+export function parameterNumbers(value: string): number[] {
+  const plain = plainNumber(value);
+  if (plain !== null) return [plain];
+  const trimmed = value.trim();
+  if (!/^\d+(?:[.,]\d+)?(?:\s*(?:to|-|–|or|and|a|o|y)\s*\d+(?:[.,]\d+)?)+$/iu.test(trimmed)) return [];
+  return [...trimmed.matchAll(/\d+(?:[.,]\d+)?/gu)].map((match) => Number(match[0].replace(",", ".")));
+}
+
 const nameOf = (claim: { value: string } | null | undefined, fallback: string) => claim?.value.trim() || fallback;
 
 export function planChecks(input: PlanCheckInput): PlanFinding[] {
@@ -384,13 +400,12 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     const body = `${text(entry.definition)} ${text(entry.implementation)}`;
     if (/(?:^|\n|\.\s+)\s*implementation\s*:/iu.test(body)) findings.push({ view: "glossary", function: null, kind: "implementation-label", item, itemName });
     if (entry.writtenFrom !== null && entry.writtenFrom !== strategyFingerprint(strategy)) findings.push({ view: "glossary", function: null, kind: "glossary-stale", item, itemName });
-    const allowed = strategy.parameters.flatMap((parameter) => {
-      const value = plainNumber(text(parameter.value));
-      return value === null ? [] : [{ value, unit: parameter.unit }];
-    });
+    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(text(parameter.value)).map((value) => ({ value, unit: parameter.unit })));
     for (const pair of thresholdPairs(body)) {
       const unit = pair.unit === "m" ? null : pair.unit;
       if (unit === null) continue;
+      // An emergency number is never a parameter (PR 3, point 2 of PR 2's check).
+      if (EMERGENCY_NUMBERS.has(pair.value)) continue;
       if (!allowed.some((allow) => allow.value === Number(pair.value) && allow.unit === unit)) {
         findings.push({ view: "glossary", function: null, kind: "glossary-number", item, itemName, number: `${pair.value} ${unit}` });
         break;
