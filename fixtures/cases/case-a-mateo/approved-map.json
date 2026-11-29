@@ -1,5 +1,5 @@
 {
-  "about": "An invented approved case map for invented case A (no real client data), written for the plan stage of the evaluation from the case key and the case's sources, including the plan-only sources of the key's plan block (an ABLLS-R summary and a follow-up visit that adds non-compliance). As the BCBA would approve it: no open [CHECK]s. Refs name sources by their id in case.json and the key; the harness turns them into the case's own ids.",
+  "about": "An invented approved case map for invented case A (no real client data), written for the plan stage of the evaluation from the case key and the case's sources, including the plan-only sources of the key's plan block (an ABLLS-R summary and a follow-up visit that adds non-compliance). Version 2 (review of PR 3, finding 9): the ABLLS-R deficits the BCBA would approve after reading the ABLLS-R are a deficit of the map, so the plan judge, which reads the map, sees the needs those programs answer. As the BCBA would approve it: no open [CHECK]s. Refs name sources by their id in case.json and the key; the harness turns them into the case's own ids.",
   "answers": {
     "map-facts": {
       "client": {
@@ -789,6 +789,104 @@
                 "kind": "source",
                 "id": "parent-interview",
                 "quote": "La mamá ya no va sola con él al supermercado."
+              }
+            ],
+            "origin": "ai-drafted",
+            "check": ""
+          }
+        },
+        {
+          "key": "new-5",
+          "area": {
+            "value": "Receptive language, imitation, labeling and turn-taking (ABLLS-R)",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "ablls-r",
+                "quote": "Assessment of Basic Language and Learning Skills, Revised (ABLLS-R), selected items."
+              }
+            ],
+            "origin": "extracted",
+            "check": ""
+          },
+          "scores": [],
+          "evidence": [
+            {
+              "value": "Touches a named item among two on 2 of 10 trials, and follows a routine one-step instruction on 3 of 10 opportunities, only with a gesture.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "C10 Touches a named item among two (\"touch the ball\"): 1 of 4. Correct on 2 of 10 trials."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "Correct on 3 of 10 opportunities, only with a gesture."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Imitates 4 of 10 actions with objects and no gross motor action without objects.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "D1 Imitates a motor action with an object: 1 of 2. Imitated 4 of 10 actions with toy cars and blocks."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "D3 Imitates a gross motor action without objects: 0 of 2."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Labels no common items in a picture, and does not take turns with an adult in a simple game.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "G4 Labels common items in a picture: 0 of 4."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "K6 Takes turns with an adult in a simple game: 0 of 2."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            },
+            {
+              "value": "Completed no step of hand washing on his own and does not pull up his pants.",
+              "refs": [
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "S5 Washes hands: 0 of 4. Completed 0 of 5 steps on 2 trials."
+                },
+                {
+                  "kind": "source",
+                  "id": "ablls-r",
+                  "quote": "S12 Pulls up his pants: 0 of 2."
+                }
+              ],
+              "origin": "extracted",
+              "check": ""
+            }
+          ],
+          "impact": {
+            "value": "Mateo cannot yet learn from instructions, models or pictures, which every other program relies on.",
+            "refs": [
+              {
+                "kind": "source",
+                "id": "ablls-r",
+                "quote": "D3 Imitates a gross motor action without objects: 0 of 2."
               }
             ],
             "origin": "ai-drafted",

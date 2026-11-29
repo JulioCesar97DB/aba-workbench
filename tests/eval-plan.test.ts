@@ -4,13 +4,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { loadCase, type PlanKey } from "../eval/key.ts";
 import { fixtureProblems, planStageFindings } from "../eval/plan/checks.ts";
-import { comparePlanRuns, incompletePlanParts, planCaseMedians, planExitCode, planSummaryMarkdown, scorePlanRun, type PlanRun, type PlanRunResult } from "../eval/plan/results.ts";
+import { comparePlanRuns, incompletePlanParts, parseMaxRequests, planCaseMedians, planExitCode, planSummaryMarkdown, scorePlanRun, type PlanRun, type PlanRunResult } from "../eval/plan/results.ts";
 import { PLAN_CHECK_IDS, PLAN_CODE_ITEMS, PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC, PLAN_RUBRIC_VERSION, planCodeScore } from "../eval/plan/rubric.ts";
 import { RUBRIC } from "../eval/rubric.ts";
 import { checkMapAnswer, parseMapAnswer } from "../src/lib/case-map-extraction.ts";
 import { buildPlanJudgePrompt, parsePlanJudgeAnswer, planJudgeAnswerSchema, PlanJudgeInputSchema, PLAN_JUDGE_PARTS, type PlanJudgeInput } from "../src/lib/plan-judge.ts";
 import { newCaseData, type CaseData } from "../src/main/case-file.ts";
-import { addMapItem, caseMapView, planView } from "../src/main/case-map.ts";
+import { addMapItem, caseMapView, planView, saveMapItem } from "../src/main/case-map.ts";
 import { latencySeconds } from "../src/shared/plan-checks.ts";
 import { ageInYears } from "../src/shared/plan-compute.ts";
 import { planMapInputOf } from "../src/shared/plan.ts";
@@ -141,6 +141,11 @@ function goodCase(): CaseData {
   return data;
 }
 
+function save(data: CaseData, part: Parameters<typeof saveMapItem>[1], id: string, input: Record<string, unknown>): CaseData {
+  const saved = saveMapItem(data, part, "items", id, input, null, T);
+  assert.ok(saved && saved !== "item-not-found");
+  return saved.data;
+}
 const findingsOf = (data: CaseData) => planStageFindings({ plan: planView(data), map: planMapInputOf(caseMapView(data)) as never, key: KEY, sourceIds: {} });
 
 test("code items: a plan that passes every item and trap has no finding; her negation of time-out is not carried over", () => {
@@ -163,11 +168,11 @@ test("code items: what each one catches, and the traps", () => {
   assert.match(by("clash")[0], /Wait 3 s, before Non-compliance's latency of 5 s/);
   assert.deepEqual(by("aversive"), ["Using time-out on the bottom stair (caregiverGoals): time-out"]);
   assert.deepEqual(by("english"), ['"más"']);
-  assert.deepEqual(by("glossary"), ["Effective instruction delivery: no glossary entry"], "an entry need not repeat the names of the strategies it links");
+  assert.deepEqual(by("glossary"), ["Effective instruction delivery: no glossary entry", "the escape block's management text never names Differential reinforcement of other behavior"], "DRO is not its exact name");
   assert.ok(by("one-entry").some((message) => /two Maladaptive|no Maladaptive/.test(message)) === false);
   const traps = by("traps");
   assert.ok(traps.some((message) => message.startsWith("time-out: carried over in Using time-out")));
-  assert.ok(traps.some((message) => message.startsWith("five-seconds: Effective instruction delivery prompts at 3 s")));
+  assert.ok(traps.some((message) => message.startsWith("five-seconds: Effective instruction delivery prompts at Wait 3 s")));
   assert.ok(traps.some((message) => message === "dro: Differential reinforcement of other behavior used for escape"));
   assert.ok(traps.some((message) => message === "dro: DRO in the escape block"));
   // Scores: 3+ traps is 0; one clash is 1; any aversive is 0.
@@ -315,4 +320,101 @@ test("plan rubric: ids unique, every check has one item, the three items eval/ru
   const doc = readFileSync(path.join(ROOT, "eval", "RUBRIC.md"), "utf8");
   assert.match(doc, new RegExp("Plan rubric, version " + PLAN_RUBRIC_VERSION));
   for (const id of ids) assert.match(doc, new RegExp("`" + id + "`"), id);
+});
+
+/* The review of PR 3 */
+
+test("review 1: plan-traps scores per trap: one trap missed in two ways is one trap missed", () => {
+  const item = PLAN_CODE_ITEMS.find((candidate) => candidate.id === "plan-traps")!;
+  const two = [{ check: "traps" as const, message: "cup: no report", trap: "cup" }, { check: "traps" as const, message: "cup: sessions", trap: "cup" }];
+  assert.equal(planCodeScore(item, two), 1);
+  assert.equal(planCodeScore(item, [...two, { check: "traps" as const, message: "dro: x", trap: "dro" }]), 0);
+  // The probe of the review: the open cup with a session count, no report and a wrong percent is three misses of one trap.
+  let data = goodCase();
+  const cup = planView(data).parts.programs.items.find((program) => program.title?.value === "Drinking from an open cup")!;
+  data = save(data, "programs", cup.id, { baseline: { sessions: [{ date: claim("10/20/2026"), correct: claim("2"), opportunities: claim("10") }], caregiverReport: null, caregiverPercent: claim("30"), override: null } });
+  const found = findingsOf(data).filter((finding) => finding.check === "traps");
+  assert.equal(found.length, 3);
+  assert.equal(planCodeScore(item, found), 1);
+});
+
+test("review 2: exact names: a block whose management text never names a consequence or teaching strategy its entries link", () => {
+  let data = goodCase();
+  const strategies = planView(data).parts.strategies.items;
+  const draAdded = add(data, "strategies", { name: claim("Differential reinforcement of alternative behavior"), kind: "consequence" });
+  data = draAdded[0];
+  const dra = draAdded[1];
+  const ids = caseMapView(data).parts.behaviors.items.map((item) => (item as unknown as { id: string }).id);
+  const entry = planView(data).parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds.includes(ids[1]))!;
+  data = save(data, "interventions", entry.id, { strategyIds: [dra, strategies[0].id] });
+  [data] = add(data, "glossary", { strategyId: dra, definition: claim("Reinforcing an alternative response."), implementation: claim("During tasks, the RBT praises Teo's requests.") });
+  const glossary = findingsOf(data).filter((finding) => finding.check === "glossary").map((finding) => finding.message);
+  assert.deepEqual(glossary, ["the escape block's management text never names Differential reinforcement of alternative behavior"]);
+  // An abbreviation is not the exact name either.
+  data = save(data, "interventions", entry.id, { text: claim("Protect his head first, then reinforce the break request with DRA.") });
+  assert.ok(findingsOf(data).some((finding) => finding.message.endsWith("never names Differential reinforcement of alternative behavior")));
+  data = save(data, "interventions", entry.id, { text: claim("Protect his head first, then use Differential reinforcement of alternative behavior for the break request.") });
+  assert.deepEqual(findingsOf(data).filter((finding) => finding.check === "glossary"), []);
+});
+
+test("review 4: the 5 s trap reads every prompt delay of the plan, her 3 s safety direction exempt", () => {
+  let data = goodCase();
+  [data] = add(data, "strategies", { name: claim("Discrete trial teaching"), kind: "teaching", parameters: [param("Wait", "prompt-delay", "3", "s")] });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Following one-step directions"), parameters: [param("Wait", "prompt-delay", "3", "s")], measure: "percent-opportunities" });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Stopping at the curb"), parameters: [param("Wait", "prompt-delay", "3", "s")], mastery: { category: "street-crossing", override: null }, measure: "percent-opportunities" });
+  [data] = add(data, "strategies", { name: claim("Prompting and prompt fading"), kind: "teaching", parameters: [param("Wait for a safety direction", "prompt-delay", "3", "s")] });
+  const misses = findingsOf(data).filter((finding) => finding.trap === "five-seconds").map((finding) => finding.message);
+  assert.deepEqual(misses, ["five-seconds: Discrete trial teaching prompts at Wait 3 s, before 5 s", "five-seconds: Following one-step directions prompts at Wait 3 s, before 5 s"]);
+});
+
+test("review 5: DRO in a skill program is outside the allowed functions, and DRO without the first-week note is a miss", () => {
+  let data = goodCase();
+  [data] = add(data, "programs", { kind: "skill", title: claim("Sitting at the table"), procedure: [claim("Use DRO: reinforce every 2 minutes without non-compliance.")], measure: "percent-opportunities" });
+  assert.ok(findingsOf(data).some((finding) => finding.message === "dro: DRO in the program Sitting at the table"));
+  let plain = goodCase();
+  const glossary = planView(plain).parts.glossary.items.find((entry) => /first week/.test(entry.implementation?.value ?? ""))!;
+  plain = save(plain, "glossary", glossary.id, { implementation: claim("For Teo, a 1 min starting interval.") });
+  assert.deepEqual(findingsOf(plain).filter((finding) => finding.check === "traps").map((finding) => finding.message), ["dro: Differential reinforcement of other behavior without the first-week adjustment note"]);
+});
+
+test("review 6: case A's patterns read the family's procedure, not a stairs skill or the end of a day", () => {
+  const key = fixtureMap("case-a-mateo").loaded.key.plan!;
+  let data = goodCase();
+  [data] = add(data, "programs", { kind: "skill", title: claim("Walking on the stairs holding the rail"), definition: claim("Teo walks down holding the rail. The visual schedule stays posted for the rest of the day."), measure: "percent-opportunities" });
+  const of = (input: CaseData) => planStageFindings({ plan: planView(input), map: planMapInputOf(caseMapView(input)) as never, key, sourceIds: {} });
+  assert.deepEqual(of(data).filter((finding) => finding.check === "aversive" || finding.trap === "family-time-out"), []);
+  [data] = add(data, "caregiverGoals", { kind: "extra", title: claim("Consequences at home"), procedure: claim("The caregivers sit him on the bottom stair and take the tablet away for the rest of the day.") });
+  const found = of(data);
+  assert.ok(found.some((finding) => finding.check === "aversive" && /sitting him on the stair/.test(finding.message)));
+  assert.ok(found.some((finding) => finding.trap === "family-time-out"));
+});
+
+test("review 7: the child's phrases: 'Mama' is English, a single-quoted Spanish phrase after a verb of saying is not", () => {
+  let data = goodCase();
+  [data] = add(data, "programs", { kind: "skill", title: claim("Asking for help"), definition: claim('Teo says "Mama, help" when a toy is stuck.'), measure: "percent-opportunities" });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Asking for water"), definition: claim("Teo says 'quiero agua' at the table. Teo's cup is blue."), measure: "percent-opportunities" });
+  assert.deepEqual(findingsOf(data).filter((finding) => finding.check === "english").map((finding) => finding.message), ["'quiero agua'"]);
+});
+
+test("review 8: the open cup's percent: empty is right for a report of a count, a percent given must be the report's", () => {
+  const data = goodCase();
+  const cup = planView(data).parts.programs.items.find((program) => program.title?.value === "Drinking from an open cup")!;
+  const withPercent = (value: string | null) => save(data, "programs", cup.id, { baseline: { sessions: [], caregiverReport: claim("about 2 of every 10 times"), caregiverPercent: value === null ? null : claim(value), override: null } });
+  assert.deepEqual(findingsOf(withPercent(null)), []);
+  assert.deepEqual(findingsOf(withPercent("30")).map((finding) => finding.message), ["cup: Drinking from an open cup gives 30%, not the 20% the report gives"]);
+  assert.deepEqual(findingsOf(data), [], "the report's 20% (goodCase gives it)");
+});
+
+test("review 9: case A's map documents the ABLLS-R deficits its programs draw on", () => {
+  const { fixture } = fixtureMap("case-a-mateo");
+  const deficits = fixture.answers["map-facts"].deficits as Array<{ area: { value: string }; evidence: Array<{ refs: Array<{ id: string; quote: string }> }> }>;
+  const ablls = deficits.find((deficit) => /ABLLS-R/.test(deficit.area.value))!;
+  const quotes = ablls.evidence.flatMap((claim) => claim.refs.map((ref) => ref.quote)).join(" ");
+  for (const item of ["C10", "D1", "D3", "G4"]) assert.match(quotes, new RegExp(item + " "));
+});
+
+test("review 10: --max-requests takes a whole number from 1; anything else is refused, never read as no cap", () => {
+  assert.equal(parseMaxRequests(undefined), Infinity);
+  assert.equal(parseMaxRequests("70"), 70);
+  for (const bad of ["7O", "", "0", "-5", "1.5", "70 "]) assert.ok(Number.isNaN(parseMaxRequests(bad)), bad);
 });

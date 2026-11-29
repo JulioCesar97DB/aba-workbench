@@ -252,18 +252,28 @@ export function namedOutsideNegation(value: string, pattern: RegExp): boolean {
 
 /* The checks */
 
-/** Emergency numbers a glossary entry may name ("calls 911"): never read as a parameter's number. */
-const EMERGENCY_NUMBERS: ReadonlySet<string> = new Set(["911", "988"]);
+/** A parameter's unit, as words that may follow its value ("1 to 2 min", "5 seconds"). */
+const UNIT_WORDS: Readonly<Record<string, RegExp>> = {
+  s: /\s*(?:s|secs?|seconds?)\.?$/iu,
+  min: /\s*(?:mins?|minutes?)\.?$/iu,
+  ft: /\s*(?:ft|feet|foot)\.?$/iu,
+};
 
 /**
- * The numbers a parameter's value gives: one plain number ("5"), or each end of a range or a
- * choice ("1 to 2", "1-2", "1 or 2"). PR 2's real check flagged "2 minutes" in an entry whose
- * strategy gives "1 to 2" min, which no plain number reads. Anything else gives none.
+ * The numbers a parameter's value gives: one plain number ("5"), each end of a range or a
+ * choice ("1 to 2", "1-2", "1 or 2"), or a floor ("5 or more", "at least 5"), with the
+ * parameter's own unit allowed after it ("1 to 2 min"). PR 2's real check flagged "2 minutes"
+ * in an entry whose strategy gives "1 to 2" min, which no plain number reads. Anything else gives none.
+ * (An emergency number such as 911 never needs an exemption: the glossary check reads only numbers with a unit.)
  */
-export function parameterNumbers(value: string): number[] {
-  const plain = plainNumber(value);
+export function parameterNumbers(value: string, unit = ""): number[] {
+  let trimmed = value.trim();
+  const unitWords = UNIT_WORDS[unit];
+  if (unitWords) trimmed = trimmed.replace(unitWords, "").trim();
+  const floor = /^(?:at\s+least\s+)?(\d+(?:[.,]\d+)?)(?:\s+or\s+(?:more|longer|above|over))?$/iu.exec(trimmed);
+  if (floor) return [Number(floor[1].replace(",", "."))];
+  const plain = plainNumber(trimmed);
   if (plain !== null) return [plain];
-  const trimmed = value.trim();
   if (!/^\d+(?:[.,]\d+)?(?:\s*(?:to|-|–|or|and|a|o|y)\s*\d+(?:[.,]\d+)?)+$/iu.test(trimmed)) return [];
   return [...trimmed.matchAll(/\d+(?:[.,]\d+)?/gu)].map((match) => Number(match[0].replace(",", ".")));
 }
@@ -404,12 +414,10 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     const body = `${text(entry.definition)} ${text(entry.implementation)}`;
     if (/(?:^|\n|\.\s+)\s*implementation\s*:/iu.test(body)) findings.push({ view: "glossary", function: null, kind: "implementation-label", item, itemName });
     if (entry.writtenFrom !== null && entry.writtenFrom !== strategyFingerprint(strategy)) findings.push({ view: "glossary", function: null, kind: "glossary-stale", item, itemName });
-    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(text(parameter.value)).map((value) => ({ value, unit: parameter.unit })));
+    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(text(parameter.value), parameter.unit).map((value) => ({ value, unit: parameter.unit })));
     for (const pair of thresholdPairs(body)) {
       const unit = pair.unit === "m" ? null : pair.unit;
       if (unit === null) continue;
-      // An emergency number is never a parameter (PR 3, point 2 of PR 2's check).
-      if (EMERGENCY_NUMBERS.has(pair.value)) continue;
       if (!allowed.some((allow) => allow.value === Number(pair.value) && allow.unit === unit)) {
         findings.push({ view: "glossary", function: null, kind: "glossary-number", item, itemName, number: `${pair.value} ${unit}` });
         break;

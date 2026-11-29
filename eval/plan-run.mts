@@ -22,7 +22,11 @@
  *   pnpm eval-plan --rehearse              the same with fakes only: nothing leaves the computer
  *   pnpm eval-plan --cases case-a-mateo    only these cases (comma-separated)
  *   pnpm eval-plan --runs <n>              1, 3 or 5 runs per case (default 3)
- *   pnpm eval-plan --from-run <run folder> resume: keep every finished proposal and judge answer of that run, do what is missing
+ *   pnpm eval-plan --from-run <run folder> resume: keep every finished proposal and judge answer of that run, do what is missing;
+ *                                          a proposal made with other rules, src, model or map fixture is refused, or with
+ *                                          --repropose-stale proposed again
+ *   pnpm eval-plan --from-run <run folder> --offline   rescore that run's stored plans with the current checks and key:
+ *                                          no app, no request; judge answers kept, those of another judge listed as such
  *   pnpm eval-plan --baseline <name>       compare with eval/baselines/plan/<name>/ (default: the newest of the same kind)
  *   pnpm eval-plan --accept <name>         also save this run as eval/baselines/plan/<name>/ (refused if dirty, partial or incomplete)
  *   pnpm eval-plan --max-requests <n>      stop, saved, before this run could make more than n requests (repairs and retries included)
@@ -46,7 +50,7 @@ import { approveMapFromFixture, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KE
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "./plan-rehearsal.ts";
 import { addUsage, RUN_COUNTS, type LaunchCheck, type Usage } from "./results.ts";
 import { fixtureProblems, planStageFindings } from "./plan/checks.ts";
-import { comparePlanRuns, incompletePlanParts, planBaselineCopy, planCaseMedians, planExitCode, planSummaryMarkdown, PLAN_RESULTS_VERSION, scorePlanRun, type PlanCaseResult, type PlanJudgeRecord, type PlanRequestRecord, type PlanRun, type PlanRunResult } from "./plan/results.ts";
+import { comparePlanRuns, incompletePlanParts, parseMaxRequests, planBaselineCopy, planCaseMedians, planExitCode, planSummaryMarkdown, PLAN_RESULTS_VERSION, scorePlanRun, type PlanCaseResult, type PlanJudgeRecord, type PlanRequestRecord, type PlanRun, type PlanRunResult } from "./plan/results.ts";
 import { PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC_VERSION } from "./plan/rubric.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -79,13 +83,20 @@ const { values: args } = parseArgs({
     label: { type: "string" },
     "no-build": { type: "boolean", default: false },
     "max-requests": { type: "string" },
+    offline: { type: "boolean", default: false },
+    "repropose-stale": { type: "boolean", default: false },
   },
 });
 /** A hard cap on this run's requests, repairs and retries included: the run stops, saved, before it could go over (resume with --from-run). */
-const maxRequests = args["max-requests"] === undefined ? Infinity : Number(args["max-requests"]);
-/** What one proposal can cost at most: 4 requests and a repair on each of the first three. */
-const PROPOSAL_MAX = 7;
-const budgetLeft = () => maxRequests - requests.total;
+const maxRequests = parseMaxRequests(args["max-requests"]);
+/**
+ * What one proposal can cost at most (review of PR 3, finding 10): 4 requests, each sent up to 3 times (the
+ * first send, the plain-JSON fallback after a refused schema, the repair).
+ */
+const PROPOSAL_MAX = 12;
+/** Provider requests sent so far by this process, counted where they leave the app (installSendCounter). */
+let sentNow = 0;
+const budgetLeft = () => maxRequests - sentNow;
 
 const rehearse = args.rehearse === true;
 const prior: PlanRunResult | null = args["from-run"] ? (JSON.parse(readFileSync(path.join(path.resolve(args["from-run"]), "results.json"), "utf8")) as PlanRunResult) : null;
@@ -99,6 +110,9 @@ const requests = { plan: 0, repairs: 0, judges: 0, judgeRepairs: 0, total: 0 };
 
 function readOptions() {
   if (!(RUN_COUNTS as readonly number[]).includes(runCount)) fail("--runs takes 1, 3 or 5.");
+  if (Number.isNaN(maxRequests)) fail("--max-requests takes a whole number from 1 (review of PR 3, finding 10: a value that is not one would turn the cap off).");
+  if (args.offline && !prior) fail("--offline rescores a run: give it --from-run.");
+  if (args.offline && args["repropose-stale"]) fail("--offline makes no proposal: it takes no --repropose-stale.");
   if (prior && runCount !== prior.runs) fail("--from-run keeps that run's run count (" + prior.runs + ").");
   if (prior && prior.stage !== "plan") fail("--from-run takes a plan run folder.");
   if (prior && rehearse !== prior.provider.startsWith("rehearsal")) fail("--from-run takes a run of the same kind (real or rehearsal).");
@@ -213,6 +227,36 @@ async function launch(profile: string, home: string) {
     await app.close().catch(() => app.process().kill("SIGKILL"));
   };
   return { app, page, close };
+}
+
+/**
+ * Counts every request to a provider where it leaves the app's main process (its fetch, which the providers'
+ * pinned fetch calls; the map fixture's fake answers its own requests above it, so they are never counted), and
+ * refuses any request past the cap: the cap is hard, whatever path a request takes (a plain-JSON fallback, a
+ * repair, a retry). Development only, through Playwright, as the map fixture's fake.
+ */
+async function installSendCounter(app: ElectronApplication, cap: number): Promise<void> {
+  await app.evaluate((_electron, limit) => {
+    const g = globalThis as unknown as { fetch: typeof fetch; planEvalSends?: number };
+    if (g.planEvalSends !== undefined) return;
+    g.planEvalSends = 0;
+    const previous = g.fetch;
+    g.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
+      const provider = url.startsWith("https://api.openai.com/") || url.startsWith("https://api.anthropic.com/v1/messages");
+      if (provider && method === "POST") {
+        if (limit !== null && g.planEvalSends! >= limit) throw new Error("The evaluation's request cap is reached: nothing more is sent.");
+        g.planEvalSends!++;
+      }
+      return previous(input, init);
+    }) as typeof fetch;
+  }, Number.isFinite(cap) ? cap : null);
+}
+
+async function readSends(app: ElectronApplication): Promise<number> {
+  sentNow = await app.evaluate(() => (globalThis as unknown as { planEvalSends?: number }).planEvalSends ?? 0);
+  return sentNow;
 }
 
 function aba<T>(page: Page, call: (api: AbaApi, input: unknown) => Promise<T>, input?: unknown): Promise<T> {
@@ -345,17 +389,19 @@ function judgeFingerprint(input: PlanJudgeInput, model: string | null): string {
   return createHash("sha256").update(JSON.stringify({ PLAN_JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, model })).digest("hex").slice(0, 32);
 }
 
-async function judgePart(page: Page, caseId: string, key: PlanKey, part: PlanJudgePart, provider: string, model: string | null): Promise<PlanJudgeRecord> {
+async function judgePart(app: ElectronApplication, page: Page, caseId: string, key: PlanKey, part: PlanJudgePart, provider: string, model: string | null): Promise<PlanJudgeRecord> {
   let input = judgeInputFor(key, part, judgeFormat ?? "json-schema");
   const record: PlanJudgeRecord = { part, format: input.format, repaired: false, answer: null, error: null, requests: 0, seconds: 0, usage: null, fingerprint: judgeFingerprint(input, model) };
   const itemIds = input.items.map((item) => item.id);
   const send = async (request: PlanJudgeInput, retried = false): Promise<{ text: string; error: { code: string; message: string } | null }> => {
     if (budgetLeft() < 1) fail("stopped: --max-requests " + maxRequests + " reached. The run is saved; resume with --from-run.");
-    record.requests++;
-    requests.total++;
-    if (request.repair) requests.judgeRepairs++;
-    else requests.judges++;
+    const before = sentNow;
     const outcome = await runInApp(page, { caseId, provider, action: "judge", judge: request, timeoutMs: JUDGE_TIMEOUT_MS });
+    const sent = (await readSends(app)) - before;
+    record.requests += sent;
+    requests.total += sent;
+    if (request.repair) requests.judgeRepairs += sent;
+    else requests.judges += sent;
     record.seconds += outcome.seconds;
     const done = outcome.events.find((event) => event.type === "done") as { usage: Usage; complete: boolean } | undefined;
     if (done) record.usage = addUsage(record.usage, done.usage);
@@ -428,10 +474,118 @@ function rescoredBaseline(baseline: PlanRunResult, cases: readonly LoadedCase[])
 
 /* The run */
 
-async function main(label: string, runDir: string, profile: string, home: string): Promise<number> {
+/** The map fixture's label (its path and a hash of its bytes) at a commit, for a run that did not record it. */
+function fixtureLabelAt(commit: string, file: string): string | null {
+  const relative = path.relative(ROOT, file);
+  try {
+    const bytes = execFileSync("git", ["-C", ROOT, "show", commit + ":" + relative.split(path.sep).join("/")]);
+    return relative + " (" + createHash("sha256").update(bytes).digest("hex").slice(0, 12) + ")";
+  } catch {
+    return null;
+  }
+}
+
+/** The commit a run's proposals were made at, for a run from before PlanRun.madeAt: the first run of the --from-run chain. */
+function originCommit(run: PlanRunResult): string {
+  if (run.fromRun) {
+    const file = path.join(RESULTS_DIR, run.fromRun, "results.json");
+    if (existsSync(file)) return originCommit(JSON.parse(readFileSync(file, "utf8")) as PlanRunResult);
+  }
+  return run.checkout.commit;
+}
+
+/** Files of src/ that never shape a plan request: the screen, and the code checks she sees in "Antes de QA" (which the evaluation runs itself). */
+const NOT_IN_REQUESTS = [":(exclude)src/renderer", ":(exclude)src/shared/plan-checks.ts"];
+
+/**
+ * Why a stored proposal is not what this checkout would propose (review of PR 3, finding 11): rules/ or the src/
+ * that builds the requests changed since it was made, another model, or another map fixture. Empty when it is.
+ */
+function staleReasons(made: NonNullable<PlanRun["madeAt"]>, model: string | null, fixture: string): string[] {
+  const reasons: string[] = [];
+  let changed: boolean;
+  try {
+    execFileSync("git", ["-C", ROOT, "diff", "--quiet", made.commit, "HEAD", "--", "rules", "src", ...NOT_IN_REQUESTS]);
+    changed = false;
+  } catch {
+    changed = true;
+  }
+  if (changed) reasons.push("rules/ or src/ changed since " + made.commit.slice(0, 12));
+  if (made.model && model && made.model !== model) reasons.push("made with " + made.model + ", not " + model);
+  if (made.fixture && made.fixture !== fixture) reasons.push("made from the map fixture " + made.fixture + ", not " + fixture);
+  return reasons;
+}
+
+/** A kept run's provenance: recorded, or for an older run its chain's first commit, the run's model and the fixture at that commit. */
+function madeAtOf(run: PlanRun, from: PlanRunResult, fixtureFile: string): NonNullable<PlanRun["madeAt"]> {
+  if (run.madeAt) return run.madeAt;
+  const commit = originCommit(from);
+  return { commit, model: from.model, fixture: fixtureLabelAt(commit, fixtureFile) };
+}
+
+/** --offline: the stored plans of a run checked and scored again with the current checks and key; no app, no request. */
+function offlineRescore(label: string, runDir: string): number {
+  const from = prior!;
   const cases = selectedCases();
+  const checkout = { commit: git("rev-parse", "HEAD"), branch: git("rev-parse", "--abbrev-ref", "HEAD"), dirty: git("status", "--porcelain", "--untracked-files=all", "--", "rules", "src", "eval", "fixtures") !== "" };
+  const caseResults: PlanCaseResult[] = [];
+  for (const loaded of cases) {
+    const key = loaded.key.plan as PlanKey;
+    const fixtureFile = path.join(loaded.folder, key.map);
+    const fixture = readMapFixture(ROOT, fixtureFile).label;
+    const before = from.cases.find((c) => c.caseId === loaded.key.caseId);
+    if (!before) fail("the run " + from.label + " has no case " + loaded.key.caseId + ".");
+    const runs = before.runs.map((stored): PlanRun => {
+      const run: PlanRun = structuredClone(stored);
+      run.madeAt = madeAtOf(stored, from, fixtureFile);
+      const notes: string[] = [];
+      const stale = staleReasons(run.madeAt, from.model, fixture);
+      if (stale.length > 0) notes.push("The proposal is not what this checkout would propose: " + stale.join("; ") + ". Propose it again to measure it.");
+      if (run.plan && run.map) run.findings = planStageFindings({ plan: run.plan, map: run.map, key, sourceIds: run.sourceIds });
+      const staleJudges = PLAN_JUDGE_PARTS.filter((part) => run.judges[part] && run.judges[part]!.fingerprint !== judgeFingerprint(judgeInputFor(key, part, "json-schema"), from.model));
+      if (staleJudges.length > 0) notes.push("Judged by an earlier judge for: " + staleJudges.join(", ") + " (their answers are kept, and compared only with the same judge).");
+      run.notes = notes;
+      run.scores = scorePlanRun(run);
+      return run;
+    });
+    caseResults.push({ caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, fixture, fixtureProblems: runs[0]?.map ? fixtureProblems(runs[0].map, key) : [], runs, medians: planCaseMedians(runs) });
+  }
+  const result: PlanRunResult = { ...structuredClone(from), label, finishedAt: new Date().toISOString(), rubricVersion: PLAN_RUBRIC_VERSION, judgePromptVersion: PLAN_JUDGE_PROMPT_VERSION, checkout, offline: true, fromRun: from.label, cases: caseResults };
+  delete result.partial;
+  return finish(result, runDir, cases);
+}
+
+/** The comparison, the files, and --accept: the same for a run and an offline rescore. */
+function finish(result: PlanRunResult, runDir: string, cases: readonly LoadedCase[]): number {
   const baseline = findBaseline(args.baseline ?? null);
-  console.log("Plan evaluation " + label + ": " + cases.map((c) => c.key.caseId).join(", ") + "; " + runCount + " run(s) per case; " + (rehearse ? "REHEARSAL with fakes (no request leaves the computer)" : "ChatGPT sign-in of the eval profile") + (prior ? "; resuming " + prior.label : "") + (baseline ? "; baseline " + baseline.name : "") + ".");
+  const compared = baseline ? rescoredBaseline(baseline.run, cases) : null;
+  const comparison = compared ? comparePlanRuns(result, compared) : null;
+  const summary = planSummaryMarkdown(result, comparison, baseline?.name ?? null, compared);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(path.join(runDir, "results.json"), JSON.stringify(result, null, 2));
+  writeFileSync(path.join(runDir, "summary.md"), summary);
+  if (comparison) writeFileSync(path.join(runDir, "comparison.json"), JSON.stringify({ baseline: baseline!.name, ...comparison }, null, 2));
+  if (args.accept) {
+    if (!result.valid) fail("an invalid run is never accepted (" + result.invalidReason + ").");
+    if (result.checkout.dirty) fail("a run from a checkout with uncommitted changes in rules/, src/, eval/ or fixtures/ is never accepted: commit them and run again.");
+    const incomplete = incompletePlanParts(result);
+    if (incomplete.length > 0) fail("a run with a failed proposal, a judge error, an unscored item or a fixture problem is never accepted; fill it with --from-run: " + incomplete.slice(0, 5).join("; "));
+    const target = path.join(BASELINES_DIR, args.accept);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(path.join(target, "results.json"), JSON.stringify(planBaselineCopy(result, { home: homedir(), user: userInfo().username }), null, 2) + "\n");
+    writeFileSync(path.join(target, "summary.md"), summary);
+    console.log("Accepted as the plan baseline eval/baselines/plan/" + args.accept + " (commit it).");
+  }
+  console.log("\n" + summary.split("\n").slice(0, 3).join("\n"));
+  console.log("This invocation sent " + requests.total + " requests (" + requests.plan + " plan, " + requests.repairs + " repairs, " + requests.judges + " judge, " + requests.judgeRepairs + " judge repairs).");
+  console.log("Results: " + path.relative(ROOT, runDir) + "/");
+  return planExitCode(comparison, result);
+}
+
+async function main(label: string, runDir: string, profile: string, home: string): Promise<number> {
+  if (args.offline) return offlineRescore(label, runDir);
+  const cases = selectedCases();
+  console.log("Plan evaluation " + label + ": " + cases.map((c) => c.key.caseId).join(", ") + "; " + runCount + " run(s) per case; " + (rehearse ? "REHEARSAL with fakes (no request leaves the computer)" : "ChatGPT sign-in of the eval profile") + (prior ? "; resuming " + prior.label : "") + (Number.isFinite(maxRequests) ? "; at most " + maxRequests + " requests" : "") + ".");
   if (!args["no-build"]) {
     console.log("Building ...");
     execFileSync("pnpm", ["build"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
@@ -491,20 +645,34 @@ async function main(label: string, runDir: string, profile: string, home: string
       if (check.outcome !== "working") fail("the ChatGPT sign-in does not work just now (" + check.outcome + ").");
       model = (await aba(app.page, (api) => api.getAiPreferences())).models.openai;
     }
+    // Every request from here on is counted where it leaves the app, and none goes past the cap.
+    await installSendCounter(app.app, maxRequests);
     for (const loaded of cases) {
       const key = loaded.key.plan as PlanKey;
+      const fixtureFile = path.join(loaded.folder, key.map);
+      const fixture = readMapFixture(ROOT, fixtureFile).label;
       const before = prior?.cases.find((c) => c.caseId === loaded.key.caseId) ?? null;
-      const side: PlanCaseResult = { caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, fixtureProblems: [], runs: [], medians: {} };
+      const side: PlanCaseResult = { caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, fixture, fixtureProblems: [], runs: [], medians: {} };
       caseResults.push(side);
       console.log("\n" + loaded.key.caseId);
       for (let r = 1; r <= runCount; r++) {
         const earlier = before?.runs.find((run) => run.run === r) ?? null;
         let run: PlanRun;
         let caseId: string;
-        if (earlier?.plan && !earlier.proposal.error) {
+        let keep = Boolean(earlier?.plan && !earlier.proposal.error);
+        if (keep) {
+          const made = madeAtOf(earlier!, prior!, fixtureFile);
+          const stale = staleReasons(made, model, fixture);
+          if (stale.length > 0) {
+            if (!args["repropose-stale"]) fail("run " + r + " of " + loaded.key.caseId + " in " + prior!.label + " is not what this checkout would propose (" + stale.join("; ") + "). Propose it again with --repropose-stale, or rescore it with --offline.");
+            console.log("  run " + r + ": proposed again (" + stale.join("; ") + ")");
+            keep = false;
+          }
+        }
+        if (keep) {
           // Resumed: the proposal is kept; its case is back in the home folder.
-          run = { ...earlier, judges: { ...earlier.judges } };
-          caseId = earlier.caseId;
+          run = { ...earlier!, madeAt: madeAtOf(earlier!, prior!, fixtureFile), judges: { ...earlier!.judges } };
+          caseId = earlier!.caseId;
           const listed = await aba(app.page, (api) => api.listCases());
           if (!listed.cases.some((c) => c.id === caseId)) fail("the resumed case of " + loaded.key.caseId + " run " + r + " is not in the home folder.");
           const opened = (await aba(app.page, (api, id) => api.openCase(id as string), caseId)) as { outcome: string };
@@ -514,27 +682,32 @@ async function main(label: string, runDir: string, profile: string, home: string
           if (existsSync(saved)) cpSync(saved, path.join(runDir, "cases", loaded.key.caseId, "run-" + r), { recursive: true });
           console.log("  run " + r + ": proposal kept from " + prior!.label);
         } else {
+          await readSends(app.app);
           if (budgetLeft() < PROPOSAL_MAX) fail("stopped before run " + r + " of " + loaded.key.caseId + ": a proposal could take " + PROPOSAL_MAX + " requests and " + budgetLeft() + " are left under --max-requests " + maxRequests + ". The run is saved; resume with --from-run.");
           console.log("  run " + r + ": making the case and its approved map ...");
           const made = await makeCase(app.page, app.app, loaded, loaded.key.child.fullName + " (plan evaluation " + label.slice(5, 24) + ", run " + r + ")");
           caseId = made.caseId;
+          const sentBefore = await readSends(app.app);
           process.stdout.write("  run " + r + ": proposing the plan ... ");
           let outcome = await runInApp(app.page, { caseId, provider, action: "draft", from: "all", timeoutMs: PROPOSAL_TIMEOUT_MS });
           let error = outcome.events.find((event) => event.type === "error") as { code: string; message: string } | undefined;
           if (error && STOPPING.test(error.code)) fail("stopped: " + error.message);
-          // A failure on the provider's side once the blocks are saved: "Proponer los programas", once, after a pause.
-          if (error && TRANSIENT.test(error.code + " " + error.message) && budgetLeft() >= PROPOSAL_MAX + 4) {
+          await readSends(app.app);
+          // A failure on the provider's side once the blocks are saved: "Proponer los programas", once, after a pause, if a whole proposal still fits.
+          if (error && TRANSIENT.test(error.code + " " + error.message) && budgetLeft() >= PROPOSAL_MAX) {
             const saved = outcome.events.some((event) => event.type === "plan-saved" && (event as { step?: string }).step === "plan-interventions");
             process.stdout.write("(" + error.code + "; once more in " + RETRY_PAUSE_MS / 1000 + " s) ");
             await pause(RETRY_PAUSE_MS);
             outcome = await runInApp(app.page, { caseId, provider, action: "draft", from: saved ? "programs" : "all", timeoutMs: PROPOSAL_TIMEOUT_MS });
             error = outcome.events.find((event) => event.type === "error") as { code: string; message: string } | undefined;
           }
+          const sent = (await readSends(app.app)) - sentBefore;
           const { folder, data } = caseFolderOf(home, caseId);
           const records = requestRecords(data);
-          requests.plan += records.length;
-          requests.repairs += records.filter((record) => record.repaired).length;
-          requests.total += records.length + records.filter((record) => record.repaired).length;
+          const repaired = records.filter((record) => record.repaired).length;
+          requests.plan += sent - repaired;
+          requests.repairs += repaired;
+          requests.total += sent;
           for (const record of data.caseMap?.extractions ?? []) Object.assign(rulesVersions, ((record as unknown as { generation?: { rulesVersions?: Record<string, string> } }).generation?.rulesVersions) ?? {});
           rulesVersions = { ...rulesVersions };
           const plan = planView(data);
@@ -543,7 +716,8 @@ async function main(label: string, runDir: string, profile: string, home: string
           run = {
             run: r,
             caseId,
-            proposal: { start: outcome.start, seconds: outcome.seconds, error: outcome.start !== "started" ? "not started: " + outcome.start : error ? error.code + ": " + error.message : null, steps },
+            madeAt: { commit: checkout.commit + (checkout.dirty ? "+dirty" : ""), model, fixture },
+            proposal: { start: outcome.start, seconds: outcome.seconds, error: outcome.start !== "started" ? "not started: " + outcome.start : error ? error.code + ": " + error.message : null, steps, sent },
             requests: records,
             plan,
             map: map as unknown as PlanRun["map"],
@@ -552,7 +726,7 @@ async function main(label: string, runDir: string, profile: string, home: string
             judges: {},
             scores: {},
           };
-          console.log(outcome.start + ", " + outcome.seconds + " s" + (run.proposal.error ? ", " + run.proposal.error : "") + "; " + plan.parts.programs.items.length + " programs");
+          console.log(outcome.start + ", " + outcome.seconds + " s, " + sent + " requests" + (run.proposal.error ? ", " + run.proposal.error : "") + "; " + plan.parts.programs.items.length + " programs");
           // The case folder, so a resumed run can judge it again.
           cpSync(folder, path.join(runDir, "cases", loaded.key.caseId, "run-" + r), { recursive: true });
         }
@@ -566,7 +740,7 @@ async function main(label: string, runDir: string, profile: string, home: string
             const kept = run.judges[part];
             if (kept?.answer && kept.fingerprint === fingerprint) continue;
             process.stdout.write("  run " + r + ": judge " + part + " ... ");
-            const record = await judgePart(app.page, caseId, key, part, provider, model);
+            const record = await judgePart(app.app, app.page, caseId, key, part, provider, model);
             run.judges[part] = record;
             console.log(record.error ? "FAILED (" + record.error + ")" : record.format + (record.repaired ? ", repaired" : "") + ", " + record.seconds + " s");
             save(true);
@@ -582,30 +756,7 @@ async function main(label: string, runDir: string, profile: string, home: string
   } finally {
     await app.close();
   }
-
-  const result = buildRun(false);
-  const compared = baseline ? rescoredBaseline(baseline.run, cases) : null;
-  const comparison = compared ? comparePlanRuns(result, compared) : null;
-  const summary = planSummaryMarkdown(result, comparison, baseline?.name ?? null, compared);
-  mkdirSync(runDir, { recursive: true });
-  writeFileSync(path.join(runDir, "results.json"), JSON.stringify(result, null, 2));
-  writeFileSync(path.join(runDir, "summary.md"), summary);
-  if (comparison) writeFileSync(path.join(runDir, "comparison.json"), JSON.stringify({ baseline: baseline!.name, ...comparison }, null, 2));
-  if (args.accept) {
-    if (!result.valid) fail("an invalid run is never accepted (" + result.invalidReason + ").");
-    if (result.checkout.dirty) fail("a run from a checkout with uncommitted changes in rules/, src/, eval/ or fixtures/ is never accepted: commit them and run again.");
-    const incomplete = incompletePlanParts(result);
-    if (incomplete.length > 0) fail("a run with a failed proposal, a judge error, an unscored item or a fixture problem is never accepted; fill it with --from-run: " + incomplete.slice(0, 5).join("; "));
-    const target = path.join(BASELINES_DIR, args.accept);
-    mkdirSync(target, { recursive: true });
-    writeFileSync(path.join(target, "results.json"), JSON.stringify(planBaselineCopy(result, { home: homedir(), user: userInfo().username }), null, 2) + "\n");
-    writeFileSync(path.join(target, "summary.md"), summary);
-    console.log("Accepted as the plan baseline eval/baselines/plan/" + args.accept + " (commit it).");
-  }
-  console.log("\n" + summary.split("\n").slice(0, 3).join("\n"));
-  console.log("This run made " + requests.total + " requests (" + requests.plan + " plan, " + requests.repairs + " repairs, " + requests.judges + " judge, " + requests.judgeRepairs + " judge repairs).");
-  console.log("Results: " + path.relative(ROOT, runDir) + "/");
-  return planExitCode(comparison, result);
+  return finish(buildRun(false), runDir, cases);
 }
 
 let code = 1;

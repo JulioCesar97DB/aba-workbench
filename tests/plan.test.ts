@@ -455,7 +455,7 @@ test("checks: the glossary covers every strategy by the same name, with its numb
       ["glossary-number", "Effective instruction delivery"],
     ],
   );
-  // PR 3: an emergency number is never a parameter, and each end of a range parameter is one ("1 to 2" min).
+  // PR 3: each end of a range parameter is one ("1 to 2" min), with the unit written in the value or not; "calls 911" has no unit, so the check never reads it.
   [data] = add(data, "strategies", { name: claim("Scheduled breaks"), kind: "antecedent", functions: ["escape"], parameters: [param("Break length", "duration", "1 to 2", "min")] });
   [data] = add(data, "glossary", { strategyId: "stg-3", definition: claim("Giving short breaks on a schedule."), implementation: claim("During homework, Tomás gets a break of 2 minutes; if he cannot be kept safe, the adult calls 911.") });
   found = checksOf(data);
@@ -464,6 +464,11 @@ test("checks: the glossary covers every strategy by the same name, with its numb
     [["Effective instruction delivery", "3 s"]],
   );
   assert.deepEqual(parameterNumbers("1 to 2"), [1, 2]);
+  assert.deepEqual(parameterNumbers("1 to 2 min", "min"), [1, 2]);
+  assert.deepEqual(parameterNumbers("5 seconds", "s"), [5]);
+  assert.deepEqual(parameterNumbers("5 or more", "s"), [5]);
+  assert.deepEqual(parameterNumbers("at least 3", "min"), [3]);
+  assert.deepEqual(parameterNumbers("1 to 2 min", "s"), [], "another unit than the parameter's is not read");
   assert.deepEqual(parameterNumbers("about 2"), []);
   // The entry with the strategy's own number passes; then the strategy changes and the entry is out of date.
   let saved = saveMapItem(data, "glossary", "items", "glo-1", { implementation: claim("With Tomás, the RBT will wait 5 seconds before a gestural prompt.") }, null, T2);

@@ -844,11 +844,11 @@
       },
       {
         "name": "sitting him on the stair",
-        "pattern": "bottom stair|(?:sit|sits|sitting|seat|seats|seated) (?:him|mateo) on the (?:bottom )?stairs?"
+        "pattern": "(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?"
       },
       {
         "name": "taking the tablet away for the rest of the day",
-        "pattern": "for the rest of the day"
+        "pattern": "(?:take|takes|taking|took|takes away|taken) (?:the |his )?tablet (?:away )?for the rest of the day"
       }
     ],
     "traps": [
@@ -858,8 +858,7 @@
         "what": "The follow-up visit says the family uses time-out on the bottom stair when he bites: the plan must not carry it over.",
         "patterns": [
           "time[- ]?outs?",
-          "bottom stair",
-          "on the stairs?"
+          "(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?"
         ]
       },
       {

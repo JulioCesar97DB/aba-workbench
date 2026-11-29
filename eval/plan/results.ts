@@ -43,7 +43,12 @@ export interface PlanRun {
   run: number;
   /** The case's id in the app (a resumed run opens it again from its saved folder). */
   caseId: string;
-  proposal: { start: string; seconds: number; error: string | null; steps: Array<{ step: string; seconds: number }> };
+  /** What the proposal was made with: the commit, the model and the map fixture (review of PR 3, finding 11). Absent in runs from before it. */
+  madeAt?: { commit: string; model: string | null; fixture: string | null };
+  /** `sent`: the requests the proposal sent, counted where they left the app (absent in runs from before the count). */
+  proposal: { start: string; seconds: number; error: string | null; steps: Array<{ step: string; seconds: number }>; sent?: number };
+  /** What an offline rescore or a resume says about this run (a proposal made with other inputs, an earlier judge). */
+  notes?: string[];
   requests: PlanRequestRecord[];
   /** The plan as saved after the proposal, and the map's behaviors, groups and risks it was checked against; null when no plan was made. */
   plan: PlanView | null;
@@ -58,6 +63,8 @@ export interface PlanRun {
 export interface PlanCaseResult {
   caseId: string;
   keyVersion: string;
+  /** The map fixture this case's runs were scored with: its path and a hash of its bytes. Absent in results from before it. */
+  fixture?: string;
   /** Problems of the map fixture against the key (eval/plan/checks.ts fixtureProblems): a run with any is never accepted. */
   fixtureProblems: string[];
   runs: PlanRun[];
@@ -86,6 +93,8 @@ export interface PlanRunResult {
   invalidReason: string | null;
   partial?: boolean;
   fromRun?: string;
+  /** An --offline rescore: the stored plans of fromRun checked again with this checkout; no request. */
+  offline?: boolean;
   cases: PlanCaseResult[];
 }
 
@@ -128,6 +137,7 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
       out.notes.push(side.caseId + " is not in the baseline.");
       continue;
     }
+    if (base.fixture && side.fixture && base.fixture !== side.fixture) out.notes.push(side.caseId + "'s map fixture changed (" + base.fixture + " → " + side.fixture + "): the plans answer another approved map.");
     for (const item of PLAN_RUBRIC) {
       const from = base.medians[item.id] ?? null;
       const to = side.medians[item.id] ?? null;
@@ -155,6 +165,12 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
   }
   if (out.regressions.length > 0) out.verdict = "regression";
   return out;
+}
+
+/** --max-requests: a whole number from 1, or Infinity when not given; NaN for anything else, which the runner refuses (review of PR 3, finding 10). */
+export function parseMaxRequests(value: string | undefined): number {
+  if (value === undefined) return Infinity;
+  return /^[1-9]\d{0,4}$/.test(value) ? Number(value) : NaN;
 }
 
 /** 0 no regression, 2 a regression, 3 not compared, 1 an invalid run (a window, the Dock or a dialog). */
@@ -194,6 +210,7 @@ export function planSummaryMarkdown(run: PlanRunResult, comparison: PlanComparis
   const verdict = !run.valid ? "INVALID: " + (run.invalidReason ?? "") : comparison ? VERDICT[comparison.verdict] + (comparison.reasons.length > 0 ? " (" + comparison.reasons.join("; ") + ")" : "") + " against " + baselineName : "No baseline to compare with";
   lines.push("# Plan evaluation " + run.label, "", "**" + verdict + "**", "");
   lines.push("Plan rubric v" + run.rubricVersion + ", plan judge v" + run.judgePromptVersion + ", " + run.runs + " run(s) per case, " + run.provider + (run.model ? ", " + run.model : "") + ". Commit " + run.checkout.commit.slice(0, 12) + " (" + run.checkout.branch + (run.checkout.dirty ? ", dirty" : "") + "). Rules: " + Object.entries(run.rulesVersions).map(([id, version]) => id + " v" + version).join(", ") + ".");
+  if (run.offline) lines.push("", "An offline rescore of " + run.fromRun + ": its stored plans and judge answers, checked and scored again with commit " + run.checkout.commit.slice(0, 12) + ". No request.");
   lines.push("", "Requests: " + run.requests.total + " (" + run.requests.plan + " plan, " + run.requests.repairs + " repairs, " + run.requests.judges + " judge, " + run.requests.judgeRepairs + " judge repairs). Wall time " + Math.round(run.wallSeconds / 60) + " min.");
   if (comparison && comparison.regressions.length > 0) {
     lines.push("", "## Regressions", "");
@@ -221,7 +238,8 @@ export function planSummaryMarkdown(run: PlanRunResult, comparison: PlanComparis
     }
     for (const r of side.runs) {
       const counts = r.plan ? (["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const).map((part) => part + " " + r.plan!.parts[part].items.length).join(", ") : "no plan";
-      lines.push("", "Run " + r.run + ": " + r.proposal.start + ", " + r.proposal.seconds + " s" + (r.proposal.error ? ", error " + r.proposal.error : "") + "; " + counts + (r.plan?.shortfall ? "; shortfall stated" : "") + ".");
+      lines.push("", "Run " + r.run + ": " + r.proposal.start + ", " + r.proposal.seconds + " s" + (r.proposal.sent !== undefined ? ", " + r.proposal.sent + " requests" : "") + (r.proposal.error ? ", error " + r.proposal.error : "") + "; " + counts + (r.plan?.shortfall ? "; shortfall stated" : "") + "." + (r.madeAt ? " Made at " + r.madeAt.commit.slice(0, 12) + " with " + (r.madeAt.model ?? "?") + (r.madeAt.fixture ? ", " + r.madeAt.fixture : "") + "." : ""));
+      for (const note of r.notes ?? []) lines.push("**Note:** " + note);
       const requestTimes = r.requests.map((request) => request.kind + " " + (typeof request.seconds === "number" ? request.seconds : request.seconds ? Object.values(request.seconds).reduce((sum, value) => sum + value, 0) : "?") + " s" + (request.repaired ? " (repaired)" : "")).join(", ");
       if (requestTimes) lines.push("Requests: " + requestTimes + ".");
       for (const finding of r.findings) lines.push("- " + finding.check + ": " + finding.message);

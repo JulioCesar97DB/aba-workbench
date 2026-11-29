@@ -16,6 +16,13 @@ Each folder here is one accepted run of `pnpm eval` (owner's decision, 2026-11-2
 
 `eval/baselines/plan/<name>/` holds the accepted runs of `pnpm eval-plan` (the Plan step, PR 3), apart from the body stage's: `pnpm eval` never reads them. A plan baseline holds every run's plan as saved, the map input it was checked against, its findings, judge answers and scores, and the medians. `--accept` refuses the same runs as above, and also a run whose map fixture does not match the key. A comparison checks every stored plan of the baseline again with the current checks and key; judge items are compared only where both sides had the same plan judge.
 
+### What `plan-first-2026-11-29` does not measure
+
+- **DRO:** no run proposed DRO, so the DRO trap only guards (it has never fired on a real plan).
+- **Caregiver goal evidence** (PR 2's point 1) is shown in the report, not scored.
+- **Judge items on stored plans:** the plan judge reads a live case, so a stored baseline is not judged again under a new judge; its judge items compare only with the same judge.
+- **Its case A plans** answer the map fixture before review finding 9 (no ABLLS-R deficit); the summary notes it until they are proposed again.
+
 ## Known gaps
 
 - **`t1-rules-2026-11-27`:**

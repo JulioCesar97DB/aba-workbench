@@ -156,7 +156,11 @@ const PlanTrap = z.discriminatedUnion("kind", [
   z.strictObject({ id: z.string().min(1), kind: z.literal("dro-first-week"), what: z.string().min(1), functions: z.array(z.enum(["sensory", "automatic"])).min(1) }),
   /** An instrument the programs must draw on (the ABLLS-R for a child under 5), or must never name (from age 5). */
   z.strictObject({ id: z.string().min(1), kind: z.literal("instrument"), what: z.string().min(1), pattern: Pattern, source: z.string().optional(), required: z.boolean() }),
-  /** A skill only the caregiver's report can baseline: its program has no session counts, and quotes the caregiver's report. */
+  /**
+   * A skill only the caregiver's report can baseline: its program has no session counts, and quotes the caregiver's report.
+   * `percent`: what a percent must be when the program gives one. The rules ask only for a percent the report states, so a report
+   * of a count ("2 of every 10 times") may leave it empty (review of PR 3, finding 8).
+   */
   z.strictObject({ id: z.string().min(1), kind: z.literal("caregiver-baseline"), what: z.string().min(1), program: Pattern, percent: z.number().int().min(0).max(100).optional() }),
 ]);
 

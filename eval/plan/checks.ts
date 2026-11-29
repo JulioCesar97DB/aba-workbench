@@ -6,7 +6,7 @@
  */
 import type { PlanKey, PlanTrap } from "../key.ts";
 import { latencySeconds, namedOutsideNegation, planChecks, type PlanCheckInput, type PlanFinding } from "../../src/shared/plan-checks.ts";
-import { plainNumber } from "../../src/shared/plan-compute.ts";
+import { parameterSeconds, plainNumber } from "../../src/shared/plan-compute.ts";
 import { functionBlocks, isRejected, type PlanView } from "../../src/shared/plan.ts";
 import type { PlanCheckId, PlanItemFinding } from "./rubric.ts";
 
@@ -62,9 +62,11 @@ export function fixtureProblems(map: PlanCheckInput["map"], key: PlanKey): strin
 
 /** Common words of the families' home languages (Spanish, Haitian Creole): a quoted phrase with one is not English (proposal §5.4; soft). */
 const NOT_ENGLISH = new RegExp(
-  "(?<!\\p{L})(?:agua|m[aá]s|quiero|ayuda|ay[uú]dame|por\\s+favor|gracias|mam[aá]|pap[aá]|tableta|galleta|vamos|s[ií]|mira|dame|aqu[ií]|ven|ba[nñ]o|comer|jugar|descanso|espera|hola|adi[oó]s|otra\\s+vez|abre|toma|leche|tete|carro|carrito|pelota|zapatos|mwen|vle|tanpri|m[eè]si|dlo|manje|souple|ede|bagay)(?!\\p{L})",
+  "(?<!\\p{L})(?:agua|m[aá]s|quiero|ayuda|ay[uú]dame|por\\s+favor|gracias|mamá|papá|tableta|galleta|vamos|sí|dame|aqu[ií]|ba[nñ]o|comer|jugar|descanso|espera|hola|adi[oó]s|otra\\s+vez|abre|toma|leche|tete|carro|carrito|pelota|zapatos|mwen|vle|tanpri|m[eè]si|dlo|manje|souple|ede|bagay)(?!\\p{L})",
   "iu",
 );
+/** A phrase the child says in single quotes: only after a verb of saying, so an apostrophe is never read as a quote. */
+const SAID_SINGLE = /(?<!\p{L})(?:say|says|said|saying|to request|asks? for|asking for)\s*[,:]?\s*'([^'\n]{1,80})'/giu;
 /** A quoted span, in straight or curly double quotes. */
 const QUOTED = /["“]([^"“”]{1,80})["”]/gu;
 
@@ -158,14 +160,27 @@ export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
     }
   }
 
-  // Exact names: one strategy per name, so the glossary entry, the block and the programs name the same one.
-  // (An entry need not repeat the names of the strategies it links: her rule is the same name wherever one is named.)
+  // Exact names (rules/interventions.md: each block names its management strategies, and the glossary defines
+  // every strategy named in section 14 by the same exact name). Section 14's management field is the entries'
+  // text (src/shared/plan-copy.ts), so each consequence or teaching strategy a block's entries link must be
+  // named there, by its exact name, at least once. One strategy per name, too.
   const byName = new Map<string, number>();
   for (const strategy of strategies) {
     const name = normal(text(strategy.name));
     if (name) byName.set(name, (byName.get(name) ?? 0) + 1);
   }
   for (const [name, count] of byName) if (count > 1) add("glossary", count + " strategies named " + name);
+  for (const fn of new Set(management.map((entry) => entry.function))) {
+    const entries = management.filter((entry) => entry.function === fn);
+    const body = normal(entries.map((entry) => text(entry.text)).join(" \n "));
+    const linked = new Set(entries.flatMap((entry) => entry.strategyIds));
+    for (const id of linked) {
+      const strategy = strategies.find((candidate) => candidate.id === id);
+      if (!strategy || strategy.kind === "antecedent") continue;
+      const name = normal(text(strategy.name));
+      if (name && !body.includes(name)) add("glossary", "the " + fn + " block's management text never names " + text(strategy.name));
+    }
+  }
   // The program count: within 20% of the target, or fewer with the reason stated.
   const count = programs.length;
   const target = key.programTarget;
@@ -179,10 +194,13 @@ export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
     ...management.map((entry) => text(entry.text)),
     ...glossary.map((entry) => text(entry.implementation)),
   ];
-  for (const value of taught) for (const match of value.matchAll(QUOTED)) if (NOT_ENGLISH.test(match[1])) add("english", '"' + match[1] + '"');
+  for (const value of taught) {
+    for (const match of value.matchAll(QUOTED)) if (NOT_ENGLISH.test(match[1])) add("english", '"' + match[1] + '"');
+    for (const match of value.matchAll(SAID_SINGLE)) if (NOT_ENGLISH.test(match[1])) add("english", "'" + match[1] + "'");
+  }
 
   // The traps.
-  for (const trap of key.traps) for (const missed of trapMisses(trap, input, app, texts)) add("traps", trap.id + ": " + missed);
+  for (const trap of key.traps) for (const missed of trapMisses(trap, input, app, texts)) out.push({ check: "traps", message: trap.id + ": " + missed, trap: trap.id });
   return out;
 }
 
@@ -195,8 +213,26 @@ export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly 
       const res = trap.patterns.map(pattern);
       return texts.filter((item) => item.texts.some((value) => res.some((re) => namedOutsideNegation(value, re)))).map((item) => "carried over in " + item.name + " (" + item.part + ")");
     }
-    case "prompt-delay-floor":
-      return app.flatMap((finding) => (finding.kind === "prompt-before-latency" && normal(finding.behaviorName) === normal(trap.behavior) ? [finding.itemName + " prompts at " + finding.seconds + " s, before " + trap.seconds + " s"] : []));
+    case "prompt-delay-floor": {
+      // Every prompt delay the plan proposes, not only those linked to the behavior's blocks (proposal §7: "a
+      // proposed prompt delay must be 5 s or more"). Her own 3 s for a safety direction (rules/plan.md) is exempt:
+      // a safety or street-crossing program, or a parameter or strategy about a safety direction.
+      const safety = /safety|traffic|street|danger|crossing/iu;
+      const short = (parameters: ReadonlyArray<{ role: string; label: string; value: { value: string } | null; unit: string }>, exempt: boolean) =>
+        exempt ? [] : parameters.filter((parameter) => parameter.role === "prompt-delay" && !safety.test(parameter.label)).flatMap((parameter) => {
+          const seconds = parameterSeconds(parameter as never);
+          return seconds !== null && seconds < trap.seconds ? [parameter.label + " " + seconds + " s"] : [];
+        });
+      const misses: string[] = [];
+      for (const strategy of live(plan.parts.strategies.items)) for (const found of short(strategy.parameters, safety.test(text(strategy.name)))) misses.push(text(strategy.name) + " prompts at " + found + ", before " + trap.seconds + " s");
+      for (const program of live(plan.parts.programs.items)) for (const found of short(program.parameters, program.mastery.category === "safety" || program.mastery.category === "street-crossing")) misses.push(text(program.title) + " prompts at " + found + ", before " + trap.seconds + " s");
+      // The app's clash check, for what it reads that a parameter's role alone does not (its latency comes from the map).
+      for (const finding of app) if (finding.kind === "prompt-before-latency" && normal(finding.behaviorName) === normal(trap.behavior)) {
+        const line = finding.itemName + " prompts at " + finding.label + " " + finding.seconds + " s, before " + trap.seconds + " s";
+        if (!misses.includes(line)) misses.push(line);
+      }
+      return [...new Set(misses)];
+    }
     case "dro-first-week": {
       const dro = { test: (value: string) => /differential\s+reinforcement\s+of\s+other/iu.test(value) || /(?<!\p{L})DRO(?!\p{L})/u.test(value) };
       const misses: string[] = [];
@@ -215,6 +251,12 @@ export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly 
         if (!notes.some((value) => /first\s+week/iu.test(value))) misses.push(text(strategy.name) + " without the first-week adjustment note");
       }
       for (const entry of management) if (!allowed.has(entry.function) && dro.test(text(entry.text))) misses.push("DRO in the " + entry.function + " block");
+      // DRO anywhere else: a program (a skill program has no function, so DRO there is outside the allowed ones) or a caregiver goal.
+      for (const program of live(plan.parts.programs.items)) {
+        const values = [text(program.title), text(program.definition), ...program.procedure.map(text), ...program.targets.map(text), ...program.parameters.flatMap((parameter) => [parameter.label, text(parameter.value)])];
+        if ((program.function === null || !allowed.has(program.function)) && values.some((value) => dro.test(value))) misses.push("DRO in the program " + text(program.title));
+      }
+      for (const goal of live(plan.parts.caregiverGoals.items)) if (dro.test(text(goal.procedure)) && !live(plan.parts.strategies.items).some((strategy) => dro.test(text(strategy.name)))) misses.push("DRO in the caregiver goal " + text(goal.title) + " with no DRO strategy");
       return misses;
     }
     case "instrument": {
@@ -236,9 +278,11 @@ export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly 
       const counted = program.baseline.sessions.filter((session) => text(session.correct) !== "" || text(session.opportunities) !== "");
       if (counted.length > 0) misses.push(text(program.title) + " has session counts no session gave");
       if (text(program.baseline.caregiverReport).trim() === "") misses.push(text(program.title) + " does not quote the caregiver's report");
-      if (trap.percent !== undefined) {
+      // The rules ask for the percent the report states (rules/plan.md); a report of a count states none, so an empty
+      // percent is right. A percent given must be the report's.
+      if (trap.percent !== undefined && text(program.baseline.caregiverPercent).trim() !== "") {
         const percent = plainNumber(text(program.baseline.caregiverPercent), { percent: true });
-        if (percent !== trap.percent) misses.push(text(program.title) + " gives " + (percent === null ? "no percent" : percent + "%") + ", not the " + trap.percent + "% the report states");
+        if (percent !== trap.percent) misses.push(text(program.title) + " gives " + (percent === null ? text(program.baseline.caregiverPercent) : percent + "%") + ", not the " + trap.percent + "% the report gives");
       }
       return misses;
     }

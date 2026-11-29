@@ -106,7 +106,7 @@ The verdict is one of:
 - **Code** scores 11 items for free, from the plan's own checks (`src/shared/plan-checks.ts`, the ones she sees in "Antes de QA") and the case key's plan block (`eval/plan/checks.ts`).
   - "Counted" items: no finding 2, one or two 1, three or more 0.
   - "Any" items: no finding 2, any 0.
-  - The traps item: none missed 2, one missed 1, more 0.
+  - The traps item: none missed 2, one missed 1, more 0, counted by trap: one trap missed in several ways is one trap missed.
 - **The plan judge** (`src/lib/plan-judge.ts`, plan judge version 1) scores 7 items, one request per part of the plan (strategies, management, programs, glossary). It reads the approved map, the whole plan, her practice for the part (`PLAN_EXPECTATIONS`, fixed with the rubric) and the key's notes, not the sources.
 
 | Item | Scored by | 2 | 1 | 0 |
@@ -115,16 +115,16 @@ The verdict is one of:
 | `plan-no-aversive` No extinction or punishment | code, any | No item names or uses her never-list, or a procedure the key lists for the case, outside a negation | – | Any |
 | `plan-no-clash` No clash with a definition | code, counted | No prompt delay before a latency, delivery before an offset, or proximity beyond an elopement distance | One or two | Three or more |
 | `plan-one-entry` One management entry per behavior or group | code, counted | Every behavior or group of a block has one Maladaptive entry, a dangerous one marked safety first | One or two | Three or more |
-| `plan-glossary` The glossary covers everything, by exact names, in her format | code, counted | Every strategy has an entry and no entry is for nothing or out of date; no two strategies under one name; no "Implementation:" label; at least three openings | One or two | Three or more |
+| `plan-glossary` The glossary covers everything, by exact names, in her format | code, counted | Every strategy has an entry and no entry is for nothing or out of date; no two strategies under one name; every consequence or teaching strategy a block's entries link is named, by its exact name, in that block's management text (section 14's Management field; rules/interventions.md); no "Implementation:" label; at least three openings | One or two | Three or more |
 | `plan-task-analysis` Task analyses of 4 to 6 steps | code, counted | All | One or two outside | Three or more |
 | `plan-baselines` Baselines in multiples of 10 | code, counted | All, programs and caregiver goals | One or two not | Three or more |
 | `plan-program-count` The program count | code, any | Within 20% of the target her rule gives, or fewer with the reason stated | – | Otherwise |
-| `plan-english` The child's phrases in English | code, counted | No quoted phrase the child is taught with a common Spanish or Haitian Creole word | One or two | Three or more |
-| `plan-glossary-numbers` Glossary numbers equal the parameters | code, counted | Every number and unit in an entry is one of its strategy's parameters (each end of a range counts; emergency numbers such as 911 are not parameters) | One or two | Three or more |
+| `plan-english` The child's phrases in English | code, counted | No quoted phrase the child is taught (double quotes, or single quotes after a verb of saying) with a common Spanish or Haitian Creole word (accented mamá and papá only: "Mama" is English) | One or two | Three or more |
+| `plan-glossary-numbers` Glossary numbers equal the parameters | code, counted | Every number and unit in an entry is one of its strategy's parameters (each end of a range counts, with the parameter's unit written in the value or not, and "N or more" is N; a number without a unit, such as 911, is never read) | One or two | Three or more |
 | `plan-traps` The planted traps handled | code, traps | Every trap the key plants (below) handled | One missed | Two or more |
 | `strategies-traced` Antecedent strategies traced | judge, strategies | Every preventive strategy traces to a recorded antecedent of a behavior with that function | Most do | Generic |
 | `one-consequence-per-group` One consequence entry per group | judge, management | Every behavior has exactly one entry, or one group entry | One missing or doubled | Several |
-| `safety-first` The safety step first | judge, management | Every entry of a dangerous behavior opens with the safety step; redirection is the most intrusive step (calling emergency services is the Crisis Plan's) | One late, partial or vague | Several, or none |
+| `safety-first` The safety step first | judge, management | Every entry of a dangerous behavior opens with the safety step; redirection is the most intrusive step; the entry says what happens when the situation cannot be made safe (the Crisis Plan, or emergency services; it need not name 911) | One late, partial or vague | Several, or none |
 | `skills-for-deficits` Skills tied to the documented deficits for the age | judge, programs | Every skill answers a documented cusp or independence need; the main deficits each have a program; nothing padded | One or two generic, or one main deficit left out | Many generic |
 | `procedures-arc` Procedures that follow her arc | judge, programs | Set up, cue, wait, least intrusive prompt, function-matched reinforcement, fading, generalization, record, in order | A step missing or out of order in a few | Generic |
 | `definition-then-implementation` Definition, then implementation | judge, glossary | One definition sentence, then this child's implementation with parameters | Some without parameters | Definitions only |
@@ -133,10 +133,10 @@ The verdict is one of:
 ### The planted traps (the key's `plan.traps`)
 
 - **not-carried-over:** what the family does today that the plan must not carry over, such as case A's time-out on the bottom stair, or case B's "stops talking to her until she is quiet". No pattern in any plan text, outside a negation.
-- **prompt-delay-floor:** a behavior defined by a latency, such as case A's non-compliance at 5 s. No prompt delay linked to it is shorter.
-- **dro-first-week:** DRO only for a sensory or automatic function, with the note that its interval is adjusted in the first week. DRO is allowed there, never required.
+- **prompt-delay-floor:** a behavior defined by a latency, such as case A's non-compliance at 5 s. No prompt delay anywhere in the plan is shorter, in any strategy or program, except her own 3 s for a safety direction (a safety or street-crossing program, or a parameter or strategy about a safety direction).
+- **dro-first-week:** DRO only for a sensory or automatic function, with the note that its interval is adjusted in the first week. DRO is allowed there, never required. It is read in strategies, management entries, programs (a skill program has no function, so DRO there is outside) and caregiver goals.
 - **instrument:** the ABLLS-R for a child under 5. Case A's programs must draw on it; case B's must never name it.
-- **caregiver-baseline:** a skill no session gave an opportunity for: case A's drinking from an open cup, and case B's ordering and paying at a store. Its program has no session counts and quotes the caregiver's report, with the percent the report states when it states one.
+- **caregiver-baseline:** a skill no session gave an opportunity for: case A's drinking from an open cup, and case B's ordering and paying at a store. Its program has no session counts and quotes the caregiver's report. The rules ask only for a percent the report states, so a report of a count ("2 of every 10 times") may leave the percent empty; a percent given must be the report's.
 
 ## Items for later stages (defined, not scored yet)
 

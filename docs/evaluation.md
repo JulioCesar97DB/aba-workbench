@@ -186,6 +186,7 @@ The app is started hidden and checked as for `pnpm eval`.
 
 `pnpm eval-plan --from-run <that folder>` resumes a run:
 - it keeps every finished proposal (its case folder goes back into the temporary home and is opened again) and every answer of the same judge;
+- it refuses a kept proposal that was made with other `rules/`, other `src/` that builds the requests (the screen and `src/shared/plan-checks.ts` aside), another model or another map fixture, unless `--repropose-stale` proposes it again. Each run records its `madeAt` (commit, model, fixture); older runs are traced to the first run of their `--from-run` chain;
 - it proposes again only the runs whose proposal failed;
 - it judges only what is missing.
 
@@ -205,7 +206,9 @@ The app is started hidden and checked as for `pnpm eval`.
 | `pnpm eval-plan --from-run <run folder>` | Resume, as above |
 | `pnpm eval-plan --baseline <name>` | Compare with `eval/baselines/plan/<name>/` (default: the newest of the same kind) |
 | `pnpm eval-plan --accept <name>` | Also save the run as `eval/baselines/plan/<name>/`. Refused for an invalid run, a rehearsal, a dirty checkout (`rules/`, `src/`, `eval/`, `fixtures/`), a run with a failed proposal, a judge error, an unscored item, or a map fixture that does not match its key |
-| `pnpm eval-plan --max-requests <n>` | Stops, with the run saved, before this process could make more than n requests (repairs and retries included); resume with `--from-run` and the requests left |
+| `pnpm eval-plan --max-requests <n>` | A hard cap on this invocation's requests, repairs, fallbacks and retries included. Every request is counted where it leaves the app's main process, and one past the cap is refused there. A proposal starts only if its worst case, 12 requests, still fits. Anything but a whole number from 1 is refused. Resume with `--from-run` and the requests left |
+| `pnpm eval-plan --from-run <run> --offline` | Rescores that run's stored plans with the current checks and key: no app, no request. Judge answers are kept, and those of another judge are named in the run's notes (they compare only with the same judge). So is a proposal made with other rules, src, model or map fixture |
+| `pnpm eval-plan --from-run <run> --repropose-stale` | Resumes, proposing again every kept run that this checkout would not propose (see below) |
 | `pnpm eval-plan --label <text>`, `--no-build` | Names the run folder; uses the app as built |
 
 **Requests per comparison** (3 runs per case):

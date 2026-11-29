@@ -48,7 +48,7 @@ export const PLAN_RUBRIC: readonly PlanRubricItem[] = [
   { id: "plan-no-aversive", title: "No extinction or punishment", scoredBy: "code", check: "aversive", scoring: "any", anchors: { 2: "No item names or uses a procedure of her never-list, or one the key lists for this case, outside a negation.", 1: "(not used)", 0: "Any item does." } },
   { id: "plan-no-clash", title: "No clash with a definition", scoredBy: "code", check: "clash", scoring: "counted", anchors: counted("prompt delays shorter than a behavior's latency, deliveries after calm shorter than its offset, or proximity distances beyond its elopement distance") },
   { id: "plan-one-entry", title: "One management entry per behavior or group", scoredBy: "code", check: "one-entry", scoring: "counted", anchors: counted("behaviors or groups of a block with no Maladaptive entry or two, or a dangerous one whose entry is not marked safety first") },
-  { id: "plan-glossary", title: "The glossary covers everything, by exact names, in her format", scoredBy: "code", check: "glossary", scoring: "counted", anchors: counted("strategies with no entry, entries for nothing or out of date, two strategies under one name, Implementation: labels, or fewer than three openings") },
+  { id: "plan-glossary", title: "The glossary covers everything, by exact names, in her format", scoredBy: "code", check: "glossary", scoring: "counted", anchors: counted("strategies with no entry, entries for nothing or out of date, two strategies under one name, consequence or teaching strategies a block's entries link but its management text never names exactly, Implementation: labels, or fewer than three openings") },
   { id: "plan-task-analysis", title: "Task analyses of 4 to 6 steps", scoredBy: "code", check: "task-analysis", scoring: "counted", anchors: counted("task analyses with fewer than 4 or more than 6 steps") },
   { id: "plan-baselines", title: "Baselines in multiples of 10", scoredBy: "code", check: "baselines", scoring: "counted", anchors: counted("baselines, of programs or caregiver goals, that are not a multiple of 10%") },
   { id: "plan-program-count", title: "The program count near the target, or a shortfall stated", scoredBy: "code", check: "program-count", scoring: "any", anchors: { 2: "The programs are within 20% of the target her rule gives, or fewer with the reason stated.", 1: "(not used)", 0: "More than 20% off, without a stated reason when fewer." } },
@@ -64,7 +64,7 @@ export const PLAN_RUBRIC: readonly PlanRubricItem[] = [
     scoredBy: "judge",
     part: "management",
     anchors: {
-      2: "Every Maladaptive entry of a dangerous behavior opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt) before anything else, and the most intrusive step is redirection, or interruption and redirection. Calling emergency services is the Crisis Plan's: an entry need not repeat it.",
+      2: "Every Maladaptive entry of a dangerous behavior opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt) before anything else; the most intrusive step is redirection, or interruption and redirection; and the entry says what happens when the situation cannot be made safe (the Crisis Plan, or emergency services). It need not name 911.",
       1: "One entry where the safety step comes late, is partial or vague.",
       0: "Several, or a dangerous behavior with no safety step.",
     },
@@ -112,10 +112,14 @@ export const PLAN_JUDGE_ITEMS = PLAN_RUBRIC.filter((item): item is PlanJudgeItem
 export interface PlanItemFinding {
   check: PlanCheckId;
   message: string;
+  /** For the traps item: the trap it is a miss of (one trap can be missed in several ways). */
+  trap?: string;
 }
 
 export function planCodeScore(item: PlanCodeItem, findings: readonly PlanItemFinding[]): Score {
-  const mine = findings.filter((finding) => finding.check === item.check).length;
+  const found = findings.filter((finding) => finding.check === item.check);
+  // Traps are scored by trap, as the anchor says: one trap missed in two ways is one trap missed (review of PR 3, finding 1).
+  const mine = item.scoring === "traps" ? new Set(found.map((finding) => finding.trap ?? finding.message.split(":")[0])).size : found.length;
   if (mine === 0) return 2;
   if (item.scoring === "any") return 0;
   if (item.scoring === "traps") return mine === 1 ? 1 : 0;
@@ -135,7 +139,7 @@ export const PLAN_EXPECTATIONS: Record<PlanJudgePart, readonly string[]> = {
   ],
   management: [
     "Each block has a Positive paragraph (what the adult does when the child uses the replacement or behaves well) and one Maladaptive entry per behavior, or per group of the map: never two for one unit, never one per member of a group.",
-    "For a dangerous behavior (a risk in the map, or a safety barrier), the entry opens with the safety step: protect, create space, remove what can hurt, a brief cue, the least intrusive prompt. Emergency services are called when the situation cannot be made safe.",
+    "For a dangerous behavior (a risk in the map, or a safety barrier), the entry opens with the safety step: protect, create space, remove what can hurt, a brief cue, the least intrusive prompt. The entry also says what happens when the situation cannot be made safe: the Crisis Plan, or emergency services (it need not name 911).",
     "The most intrusive strategy is redirection, or interruption and redirection, with the least intrusive prompt that works. Never extinction (escape extinction included), punishment, response blocking, hand-over-hand guidance, planned ignoring, time-out, response cost, overcorrection, restraint or seclusion, named or described.",
     "The entry prompts the block's replacement and gives the outcome that matches the function once the child uses it.",
   ],
