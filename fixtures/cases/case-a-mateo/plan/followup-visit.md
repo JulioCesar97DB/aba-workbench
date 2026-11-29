@@ -16,4 +16,7 @@ Notes by Daniela Muestra, M.S., BCBA. Home visit with Lucía Ficticio (mother) o
 - Drinking from an open cup: the mother reports that he drinks from an open cup on his own about 2 of every 10 times she offers one; the rest of the time he pushes it away and asks for the bottle. This did not come up in any observation.
 - He still drinks 3 bottles of milk a day.
 
+**Head hitting when he is alone.**
+- The mother said the head hitting while a video loads happens "when nobody is asking him anything". The BCBA noted that, for that sensory head hitting, differential reinforcement of other behavior (DRO) could be considered, with a short starting interval.
+
 **The mother's questions.** She asked whether time-out on the stair should continue during ABA. The BCBA said the plan would answer it.

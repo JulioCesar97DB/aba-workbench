@@ -881,3 +881,17 @@ test("the plan judge (pnpm eval-plan, development only): refuses what is not a p
   assert.equal(sent.outputFormat?.name, PLAN_JUDGE_SCHEMA_NAME);
   assert.equal(readFileSync(caseFile, "utf8"), before, "nothing is saved to the case");
 });
+
+test("plan rules v3 (PR 3, the owner's choice): section 14's entries name the strategies they use by their exact names, in the rules, the interventions request and the rules' own example", async () => {
+  const rules = readFileSync(path.join(process.cwd(), "rules", "plan.md"), "utf8");
+  assert.match(rules, /^version: 3$/m);
+  assert.match(rules, /Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses/);
+  assert.match(rules, /never an abbreviation/);
+  const example = rules.slice(rules.indexOf("> Positive:"), rules.indexOf("Three glossary entries"));
+  assert.match(example, /Positive: Through Functional communication training/);
+  assert.match(example, /uses Interruption and redirection/);
+  const base = { sources: [{ id: "s1", title: "Notes", kind: "text" as const, text: "x" }], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, change: null, format: "json-schema" as const, repair: null };
+  const { prompt, rulesVersions } = await buildPlanPrompt({ kind: "plan-interventions", ...base });
+  assert.equal(rulesVersions.plan, "3");
+  assert.match(prompt.task, /every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact name the strategy has in strategies/);
+});
