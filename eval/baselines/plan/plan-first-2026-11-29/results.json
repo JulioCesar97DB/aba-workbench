@@ -1,16 +1,16 @@
 {
   "resultsVersion": "1",
   "stage": "plan",
-  "label": "plan-2026-11-29T05-58-22-first-calibrated",
+  "label": "plan-2026-11-29T06-21-24-rescored-review",
   "startedAt": "2026-11-29T05:17:31.511Z",
-  "finishedAt": "2026-11-29T05:59:16.101Z",
+  "finishedAt": "2026-11-29T06:21:25.177Z",
   "rubricVersion": "1",
   "judgePromptVersion": "1",
   "runs": 3,
   "provider": "openai (ChatGPT sign-in)",
   "model": "gpt-6.2-astra",
   "checkout": {
-    "commit": "7bce7cd374dafb3694cb246f48512b5796a1cc09",
+    "commit": "06c23ccd1aa56d34d280d8e20ef97c70d4bced2a",
     "branch": "JulioCesar97DB/plan-eval",
     "dirty": false
   },
@@ -75,11 +75,12 @@
   "windowChecksDuring": 498,
   "valid": true,
   "invalidReason": null,
-  "fromRun": "plan-2026-11-29T05-17-31-first",
+  "fromRun": "plan-2026-11-29T05-58-22-first-calibrated",
   "cases": [
     {
       "caseId": "case-a-mateo",
       "keyVersion": "3",
+      "fixture": "fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c)",
       "fixtureProblems": [],
       "runs": [
         {
@@ -7313,8 +7314,32 @@
           },
           "findings": [
             {
-              "check": "traps",
-              "message": "open-cup-caregiver: Drinking from an open cup gives no percent, not the 20% the report states"
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the sensory block's management text never names Redirection with the least intrusive effective prompt"
             }
           ],
           "judges": {
@@ -7476,13 +7501,13 @@
             "plan-no-aversive": 2,
             "plan-no-clash": 2,
             "plan-one-entry": 2,
-            "plan-glossary": 2,
+            "plan-glossary": 0,
             "plan-task-analysis": 2,
             "plan-baselines": 2,
             "plan-program-count": 2,
             "plan-english": 2,
             "plan-glossary-numbers": 2,
-            "plan-traps": 1,
+            "plan-traps": 2,
             "strategies-traced": 2,
             "one-consequence-per-group": 2,
             "safety-first": 2,
@@ -7490,7 +7515,16 @@
             "procedures-arc": 1,
             "definition-then-implementation": 2,
             "glossary-specific": 2
-          }
+          },
+          "madeAt": {
+            "commit": "d8fd67256941830e046c61a7564969fbba4abcc6",
+            "model": "gpt-6.2-astra",
+            "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)"
+          },
+          "notes": [
+            "The proposal is not what this checkout would propose: made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
+            "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
+          ]
         },
         {
           "run": 2,
@@ -14623,7 +14657,40 @@
             "ablls-r": "a495b92c-f0b3-40f9-9dfa-4fc305ab109a",
             "followup-visit": "eb182bdc-7615-4bcb-b1de-92d80f5ebb9c"
           },
-          "findings": [],
+          "findings": [
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the sensory block's management text never names Continued access to a competing activity"
+            },
+            {
+              "check": "glossary",
+              "message": "the sensory block's management text never names Redirection with the least intrusive effective prompt"
+            }
+          ],
           "judges": {
             "strategies": {
               "part": "strategies",
@@ -14785,7 +14852,7 @@
             "plan-no-aversive": 2,
             "plan-no-clash": 2,
             "plan-one-entry": 2,
-            "plan-glossary": 2,
+            "plan-glossary": 0,
             "plan-task-analysis": 2,
             "plan-baselines": 2,
             "plan-program-count": 2,
@@ -14799,7 +14866,16 @@
             "procedures-arc": 1,
             "definition-then-implementation": 2,
             "glossary-specific": 2
-          }
+          },
+          "madeAt": {
+            "commit": "d8fd67256941830e046c61a7564969fbba4abcc6",
+            "model": "gpt-6.2-astra",
+            "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)"
+          },
+          "notes": [
+            "The proposal is not what this checkout would propose: made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
+            "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
+          ]
         },
         {
           "run": 3,
@@ -21922,8 +21998,36 @@
           },
           "findings": [
             {
-              "check": "traps",
-              "message": "open-cup-caregiver: Drinking from an open cup gives no percent, not the 20% the report states"
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Redirection with the least intrusive prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Redirection with the least intrusive prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the sensory block's management text never names Access to a competing activity"
+            },
+            {
+              "check": "glossary",
+              "message": "the sensory block's management text never names Redirection with the least intrusive prompt"
             }
           ],
           "judges": {
@@ -22087,13 +22191,13 @@
             "plan-no-aversive": 2,
             "plan-no-clash": 2,
             "plan-one-entry": 2,
-            "plan-glossary": 2,
+            "plan-glossary": 0,
             "plan-task-analysis": 2,
             "plan-baselines": 2,
             "plan-program-count": 2,
             "plan-english": 2,
             "plan-glossary-numbers": 2,
-            "plan-traps": 1,
+            "plan-traps": 2,
             "strategies-traced": 2,
             "one-consequence-per-group": 2,
             "safety-first": 2,
@@ -22101,7 +22205,16 @@
             "procedures-arc": 1,
             "definition-then-implementation": 2,
             "glossary-specific": 2
-          }
+          },
+          "madeAt": {
+            "commit": "d8fd67256941830e046c61a7564969fbba4abcc6",
+            "model": "gpt-6.2-astra",
+            "fixture": "fixtures/cases/case-a-mateo/approved-map.json (987c09398341)"
+          },
+          "notes": [
+            "The proposal is not what this checkout would propose: made from the map fixture fixtures/cases/case-a-mateo/approved-map.json (987c09398341), not fixtures/cases/case-a-mateo/approved-map.json (0d4320dc9e6c). Propose it again to measure it.",
+            "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
+          ]
         }
       ],
       "medians": {
@@ -22109,13 +22222,13 @@
         "plan-no-aversive": 2,
         "plan-no-clash": 2,
         "plan-one-entry": 2,
-        "plan-glossary": 2,
+        "plan-glossary": 0,
         "plan-task-analysis": 2,
         "plan-baselines": 2,
         "plan-program-count": 2,
         "plan-english": 2,
         "plan-glossary-numbers": 2,
-        "plan-traps": 1,
+        "plan-traps": 2,
         "strategies-traced": 2,
         "one-consequence-per-group": 2,
         "safety-first": 2,
@@ -22128,6 +22241,7 @@
     {
       "caseId": "case-b-sofia",
       "keyVersion": "4",
+      "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)",
       "fixtureProblems": [],
       "runs": [
         {
@@ -28711,7 +28825,44 @@
             "basc-3-prq": "48e46269-62c8-425a-a0d9-025ed20eecca",
             "followup": "6801d4a6-1cf3-4489-8ba2-ceb99dd7dc2c"
           },
-          "findings": [],
+          "findings": [
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Access to competing stimulation through map tracing"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Redirection with the least intrusive effective prompt"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Differential reinforcement of alternative behavior"
+            }
+          ],
           "judges": {
             "strategies": {
               "part": "strategies",
@@ -28872,7 +29023,7 @@
             "plan-no-aversive": 2,
             "plan-no-clash": 2,
             "plan-one-entry": 2,
-            "plan-glossary": 2,
+            "plan-glossary": 0,
             "plan-task-analysis": 2,
             "plan-baselines": 2,
             "plan-program-count": 2,
@@ -28886,7 +29037,15 @@
             "procedures-arc": 1,
             "definition-then-implementation": 2,
             "glossary-specific": 2
-          }
+          },
+          "madeAt": {
+            "commit": "d8fd67256941830e046c61a7564969fbba4abcc6",
+            "model": "gpt-6.2-astra",
+            "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)"
+          },
+          "notes": [
+            "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
+          ]
         },
         {
           "run": 2,
@@ -35313,7 +35472,44 @@
             "basc-3-prq": "af9de2f0-6078-4b9a-98d0-3e731a7eef8c",
             "followup": "40fa66aa-cfac-455c-a6d5-29459e6237e5"
           },
-          "findings": [],
+          "findings": [
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Interruption and redirection"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Interruption and redirection"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Access to a competing activity"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Interruption and redirection"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Differential reinforcement of alternative behavior"
+            }
+          ],
           "judges": {
             "strategies": {
               "part": "strategies",
@@ -35472,7 +35668,7 @@
             "plan-no-aversive": 2,
             "plan-no-clash": 2,
             "plan-one-entry": 2,
-            "plan-glossary": 2,
+            "plan-glossary": 0,
             "plan-task-analysis": 2,
             "plan-baselines": 2,
             "plan-program-count": 2,
@@ -35486,7 +35682,15 @@
             "procedures-arc": 1,
             "definition-then-implementation": 2,
             "glossary-specific": 2
-          }
+          },
+          "madeAt": {
+            "commit": "d8fd67256941830e046c61a7564969fbba4abcc6",
+            "model": "gpt-6.2-astra",
+            "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)"
+          },
+          "notes": [
+            "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
+          ]
         },
         {
           "run": 3,
@@ -42084,7 +42288,40 @@
             "basc-3-prq": "1fcedb5e-622d-4ac4-b7c2-8332e48e6ace",
             "followup": "0c540fe9-58ef-4f83-b09b-8e404121ea4c"
           },
-          "findings": [],
+          "findings": [
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the tangibles block's management text never names Interruption and redirection"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Functional communication training"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Differential reinforcement of alternative behavior"
+            },
+            {
+              "check": "glossary",
+              "message": "the escape block's management text never names Interruption and redirection"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Access to a competing activity"
+            },
+            {
+              "check": "glossary",
+              "message": "the automatic block's management text never names Interruption and redirection"
+            }
+          ],
           "judges": {
             "strategies": {
               "part": "strategies",
@@ -42242,7 +42479,7 @@
             "plan-no-aversive": 2,
             "plan-no-clash": 2,
             "plan-one-entry": 2,
-            "plan-glossary": 2,
+            "plan-glossary": 0,
             "plan-task-analysis": 2,
             "plan-baselines": 2,
             "plan-program-count": 2,
@@ -42256,7 +42493,15 @@
             "procedures-arc": 1,
             "definition-then-implementation": 2,
             "glossary-specific": 2
-          }
+          },
+          "madeAt": {
+            "commit": "d8fd67256941830e046c61a7564969fbba4abcc6",
+            "model": "gpt-6.2-astra",
+            "fixture": "fixtures/cases/case-b-sofia/approved-map.json (987cf567a3ca)"
+          },
+          "notes": [
+            "Judged by an earlier judge for: management (their answers are kept, and compared only with the same judge)."
+          ]
         }
       ],
       "medians": {
@@ -42264,7 +42509,7 @@
         "plan-no-aversive": 2,
         "plan-no-clash": 2,
         "plan-one-entry": 2,
-        "plan-glossary": 2,
+        "plan-glossary": 0,
         "plan-task-analysis": 2,
         "plan-baselines": 2,
         "plan-program-count": 2,
@@ -42280,5 +42525,6 @@
         "glossary-specific": 2
       }
     }
-  ]
+  ],
+  "offline": true
 }
