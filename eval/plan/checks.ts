@@ -201,7 +201,7 @@ export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly 
     case "prompt-delay-floor":
       return app.flatMap((finding) => (finding.kind === "prompt-before-latency" && normal(finding.behaviorName) === normal(trap.behavior) ? [finding.itemName + " prompts at " + finding.seconds + " s, before " + trap.seconds + " s"] : []));
     case "dro-first-week": {
-      const dro = /differential\s+reinforcement\s+of\s+other|(?<!\p{L})DRO(?!\p{L})/u;
+      const dro = { test: (value: string) => /differential\s+reinforcement\s+of\s+other/iu.test(value) || /(?<!\p{L})DRO(?!\p{L})/u.test(value) };
       const misses: string[] = [];
       const allowed = new Set<string>(trap.functions);
       const glossary = live(plan.parts.glossary.items);
