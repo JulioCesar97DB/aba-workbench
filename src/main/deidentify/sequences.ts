@@ -67,24 +67,40 @@ interface Skeleton {
   gap: string[];
   /** The gap held a PDF page marker. */
   marker: boolean[];
+  /** The gap held a JSON key between two parts of a value. */
+  key: boolean[];
   /** The kept character is a real digit (not an OCR stand-in). */
   real: boolean[];
 }
 
-/** Folded positions inside PDF page markers: skipped, as if the page break were a line break. */
+/**
+ * Between two values of one JSON object, the next key when it names a part of a phone, an ID or an address:
+ * {"area":"305","prefix":"555","line":"0142"} is one phone (review round 9, M4). The key's letters are skipped,
+ * and what stands between the two values counts as one separator.
+ */
+const JSON_KEY_GAP = /"?[ \t]*,[ \t]*"([\p{L}_-]{1,24})"[ \t]*:[ \t]*"?/gu;
+const VALUE_PART_KEY = /phone|tel|cel|mobile|movil|area|prefix|exchange|line|subscriber|number|num|ext|id|medicaid|member|mrn|zip|postal|house|street|unit|apt/u;
+
+/** Folded positions inside PDF page markers (1), skipped as if the page break were a line break, and inside JSON keys between parts of a value (2). */
 function markerMask(text: string): Uint8Array {
   const mask = new Uint8Array(text.length);
   for (const m of text.matchAll(PAGE_MARKER)) mask.fill(1, m.index + 1, m.index + m[0].length - 1);
+  for (const m of text.matchAll(JSON_KEY_GAP)) if (VALUE_PART_KEY.test(m[1])) mask.fill(2, m.index, m.index + m[0].length);
   return mask;
 }
 
 /** The letters and digits (or, with `ocr`, the digits and their OCR stand-ins), each with what stood before it. */
 function skeleton(folded: Folded, original: string, mask: Uint8Array, ocr: boolean): Skeleton {
   const text = folded.text;
-  const sk: Skeleton = { chars: "", pos: [], gap: [], marker: [], real: [] };
+  const sk: Skeleton = { chars: "", pos: [], gap: [], marker: [], key: [], real: [] };
   let lastEnd = -1;
   let sawMarker = false;
+  let sawKey = false;
   for (let i = 0; i < text.length; i++) {
+    if (mask[i] === 2) {
+      sawKey = true;
+      continue;
+    }
     if (mask[i]) {
       sawMarker = true;
       continue;
@@ -99,8 +115,10 @@ function skeleton(folded: Folded, original: string, mask: Uint8Array, ocr: boole
     sk.pos.push(i);
     sk.gap.push(between);
     sk.marker.push(sawMarker);
+    sk.key.push(sawKey);
     sk.real.push(isDigitChar || !ocr);
     sawMarker = false;
+    sawKey = false;
     lastEnd = folded.to[i];
   }
   return sk;
@@ -146,7 +164,9 @@ function search(sk: Skeleton, value: SequenceValue, original: string, folded: Fo
     const apartBefore = idx === 0 || sk.gap[idx] !== "" || sk.marker[idx] || isDigit(before) !== isDigit(v[0]);
     const apartAfter = last + 1 >= sk.chars.length || sk.gap[last + 1] !== "" || sk.marker[last + 1] || isDigit(after) !== isDigit(v[v.length - 1]);
     if (!apartBefore || !apartAfter) continue;
-    const inner = sk.gap.slice(idx + 1, last + 1);
+    const keys = sk.key.slice(idx + 1, last + 1);
+    // A JSON key between two parts reads as one table bar: a separator, never a sentence end or a comma.
+    const inner = sk.gap.slice(idx + 1, last + 1).map((g, k) => (keys[k] ? " | " : g));
     const markers = sk.marker.slice(idx + 1, last + 1);
     if (!gapsAllowed(inner, markers)) continue;
     const gaps = inner.filter((g, k) => g !== "" || markers[k]);

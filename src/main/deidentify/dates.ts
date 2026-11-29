@@ -136,6 +136,64 @@ function fullYear(text: string, thisYear: number): number {
   return 2000 + yy <= thisYear + 1 ? 2000 + yy : 1900 + yy;
 }
 
+/** A word label of a date's part, then its value: "month: 03", "birth year 2019", "dia 23", "month of birth | 08", "birth_day":23. */
+const FIELD_WORD = /(?<![\p{L}\p{N}])(month|mes|day|dia|year|ano)(?:[ \t]+(?:of[ \t]+birth|de[ \t]+nacimiento))?["']?[ \t]*[:=|-]?[ \t]*["']?[ \t]*(\d{1,4}|\p{L}{3,})(?![\p{L}\p{N}])/dgu;
+/** A short JSON key of a date's part, in quotes: "m":"08", "dd":23, "yyyy":"2019". */
+const FIELD_KEY = /"(m|mm|d|dd|y|yy|yyyy)"[ \t]*:[ \t]*"?(\d{1,4})(?![\p{N}])/dgu;
+const FIELD_PART: Record<string, "month" | "day" | "year"> = { month: "month", mes: "month", m: "month", mm: "month", day: "day", dia: "day", d: "day", dd: "day", year: "year", ano: "year", y: "year", yy: "year", yyyy: "year" };
+
+interface Field {
+  part: "month" | "day" | "year";
+  value: string;
+  start: number;
+  end: number;
+  /** Where the label starts, to measure the gap to the field before. */
+  from: number;
+}
+
+/**
+ * The month, day and year of one date written as labelled fields: at most 60 characters between two fields and no blank line,
+ * each part once. A value of the wrong shape (a year of one digit, a day of three) is no field.
+ */
+function labelledFields(text: string): Array<Record<"month" | "day" | "year", Field>> {
+  const all: Field[] = [];
+  for (const regex of [FIELD_WORD, FIELD_KEY]) {
+    for (const m of text.matchAll(regex)) {
+      const part = FIELD_PART[m[1]];
+      const value = m[2];
+      const [start, end] = m.indices![2];
+      const numeric = /^\d+$/u.test(value);
+      if (part === "day" && !(numeric && value.length <= 2)) continue;
+      if (part === "year" && !(numeric && (value.length === 4 || value.length === 2))) continue;
+      if (part === "month" && numeric ? value.length > 2 : part === "month" && !(value in MONTHS)) continue;
+      all.push({ part, value, start, end, from: m.index });
+    }
+  }
+  all.sort((a, b) => a.from - b.from);
+  const out: Array<Record<"month" | "day" | "year", Field>> = [];
+  let group: Field[] = [];
+  const flush = () => {
+    const parts = Object.fromEntries(group.map((f) => [f.part, f])) as Record<"month" | "day" | "year", Field>;
+    if (group.length === 3 && parts.month && parts.day && parts.year) out.push(parts);
+  };
+  for (const field of all) {
+    const last = group.at(-1);
+    const near = last && field.from - last.end <= 60 && !/\n[ \t]*\n/u.test(text.slice(last.end, field.from));
+    if (!near || group.some((f) => f.part === field.part)) {
+      flush();
+      group = near ? group.filter((f) => f.part !== field.part).slice(-1) : [];
+      if (near && group.length && group[0].from > field.from) group = [];
+    }
+    group.push(field);
+    if (group.length === 3) {
+      flush();
+      group = [];
+    }
+  }
+  flush();
+  return out;
+}
+
 export function findDates(folded: Folded, today: Date): DateMatch[] {
   const thisYear = today.getUTCFullYear();
   const t = tokenize(folded.text);
@@ -219,6 +277,11 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
         if (year && freeAfter(year.last) && !(is(year.last + 1, "num") && t[year.last + 1].gap)) {
           push(i, year.last, [{ year: year.year, month: +tok.text, day: +t[b].text }, { year: year.year, month: +t[b].text, day: +tok.text }], "full", { loose: true, labelled: labelledAt(i) });
         }
+      }
+      // A roman month between spaces, after a date label: "DOB 23 VIII 2019" (review round 9, M2).
+      if (b !== -1 && c !== -1 && is(b, "word") && t[b].text in ROMAN && (labelledAt(i) || /(?:dob|d\.o\.b\.?|birth\p{L}*|nacimiento|nac\.?)[ \t:|]*$/u.test(folded.text.slice(Math.max(0, tok.start - 25), tok.start)))) {
+        const year = yearAt(c, false);
+        if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[t[b].text], day: +tok.text }], "full", { loose: true, labelled: true });
       }
     }
     // A day in words first: "catorce/03/2020".
@@ -315,14 +378,23 @@ export function findDates(folded: Folded, today: Date): DateMatch[] {
     }
   }
 
-  // Labelled fields on one line: "Month: 03 Day: 14 Year: 2020", "Birth month: March; birth day: 14; birth year: 2020".
-  const fields = /\b(?:month|mes)\b[ \t]*[:=|-]?[ \t]*(\d{1,2}|\p{L}+)\b[^\n]{0,40}?\b(?:day|dia)\b[ \t]*[:=|-]?[ \t]*(\d{1,2})\b[^\n]{0,40}?\b(?:year|ano)\b[ \t]*[:=|-]?[ \t]*(\d{4}|\d{2})\b/dgu;
-  for (const m of folded.text.matchAll(fields)) {
-    const month = /^\d+$/u.test(m[1]) ? Number(m[1]) : MONTHS[m[1]];
-    if (!month || !m.indices) continue;
-    const reading = { year: fullYear(m[3], thisYear), month, day: Number(m[2]) };
-    const [mi, di, yi] = [m.indices[1], m.indices[2], m.indices[3]];
-    if (valid(reading)) found.push({ start: m.index, end: m.index + m[0].length, readings: [reading], precision: "full", labelled: true, fields: { month: [mi[0], mi[1]], day: [di[0], di[1]], year: [yi[0], yi[1]] } });
+  // Labelled fields, in any order, on one line or in one JSON object: "Month: 03 Day: 14 Year: 2020", "Birth year 2019, month 8,
+  // day 23", "Nacimiento: día 23, mes 08, año 2019", "Month of birth | 08 | Day | 23 | Year | 2019", {"birth_month":"March",
+  // "birth_day":14,"birth_year":2020}, {"dob":{"m":"03","d":"14","y":"2020"}} (review round 9, M2).
+  for (const cluster of labelledFields(folded.text)) {
+    const month = /^\d+$/u.test(cluster.month.value) ? Number(cluster.month.value) : MONTHS[cluster.month.value];
+    if (!month) continue;
+    const reading = { year: fullYear(cluster.year.value, thisYear), month, day: Number(cluster.day.value) };
+    if (!valid(reading)) continue;
+    const parts = [cluster.month, cluster.day, cluster.year];
+    found.push({
+      start: Math.min(...parts.map((p) => p.start)),
+      end: Math.max(...parts.map((p) => p.end)),
+      readings: [reading],
+      precision: "full",
+      labelled: true,
+      fields: { month: [cluster.month.start, cluster.month.end], day: [cluster.day.start, cluster.day.end], year: [cluster.year.start, cluster.year.end] },
+    });
   }
 
   // The longest reading of any stretch wins; equal ones prefer full dates.

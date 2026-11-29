@@ -144,6 +144,7 @@ const HYPOCORISTICS: Record<string, string[]> = {
   miguel: ["mike", "mickey"], andrea: ["andy", "andre"], patricia: ["patty", "pati", "tricia"], elena: ["ellie", "lena", "nena"],
   victoria: ["vicky", "tori"], catalina: ["cata", "cathy", "kate"], camila: ["cami", "milly"], valentina: ["vale", "valen", "tina"],
   ximena: ["xime"], jimena: ["jime"], lucas: ["luke"], diego: ["dieguito"], josefina: ["pepa", "fina", "josie"], margarita: ["maggie", "marga", "rita"],
+  joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
   ana: ["anita", "annie"], carmen: ["carmencita", "mencha"], beatriz: ["bea", "betty"], cristina: ["cris", "tina"], ricardo: ["ricky", "rick"],
   // English long forms, so a sheet short form finds them too ("Joe" for "Joseph").
   joseph: ["joe", "joey"], josephine: ["josie", "jo"], michael: ["mike", "mikey", "mick"], william: ["will", "bill", "billy", "liam", "willy"],
@@ -186,7 +187,10 @@ function wordsOf(folded: string): Word[] {
 /** What may stand between two words of one name. */
 const JOIN = /^(?:[ \t]*(?:\r?\n)?[ \t]*|[ \t]*-[ \t]*(?:\r?\n)?[ \t]*)$/u;
 const JOIN_AFTER_INITIAL = /^\.[ \t]*(?:\r?\n)?[ \t]*$/u;
-const HYPHEN_BREAK = /^-[ \t]*\r?\n[ \t]*$/u;
+// A blank line may stand in the break too ("Fic-⏎⏎ticio"; review round 9, M6).
+const HYPHEN_BREAK = /^-[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*$/u;
+/** A hyphen at a page's end, the extractor's page marker, and the rest of the word on the next page (review round 9, M6). */
+const HYPHEN_PAGE_BREAK = /^-[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*-{3}[ \t]*page[ \t]+\d+[ \t]+of[ \t]+\d+[ \t]*-{3}[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*/u;
 const COMMA = /^,[ \t]*(?:\r?\n)?[ \t]*$/u;
 
 /** The most words one name can have. */
@@ -210,6 +214,13 @@ function pieceAt(text: string, words: Word[], i: number, person: Person): Piece 
     const role = bestRole(person.roles.get(joined));
     if (role) return { last: i + 1, start: word.start, end: next.end, role, word: joined };
   }
+  const page = text[word.end] === "-" ? HYPHEN_PAGE_BREAK.exec(text.slice(word.end, word.end + 80)) : null;
+  if (page) {
+    const k = words.findIndex((w, at) => at > i && w.start === word.end + page[0].length);
+    const joined = k === -1 ? "" : word.text + words[k].text;
+    const role = joined ? bestRole(person.roles.get(joined)) : null;
+    if (role) return { last: k, start: word.start, end: words[k].end, role, word: joined };
+  }
   let base = word.text;
   let end = word.end;
   if (base.endsWith("'s") && !person.roles.has(base)) {
@@ -225,6 +236,14 @@ function pieceAt(text: string, words: Word[], i: number, person: Person): Piece 
   if (base.length > 3 && base.endsWith("s")) {
     const plural = bestRole(person.roles.get(base.slice(0, -1)));
     if (plural && plural !== "particle") return { last: i, start: word.start, end: end - 1, role: plural, word: base.slice(0, -1) };
+  }
+  // A plural in "-es": "the Villaloboses" (as "the Joneses"), "los Joaquines", "los Ruices" for Ruiz, "the Quinteroes" (review round 9, M5).
+  if (base.length > 5 && base.endsWith("es")) {
+    const stem = base.slice(0, -2);
+    for (const candidate of stem.endsWith("c") ? [stem, `${stem.slice(0, -1)}z`] : [stem]) {
+      const plural = bestRole(person.roles.get(candidate));
+      if (plural && plural !== "particle") return { last: i, start: word.start, end: end - 2, role: plural, word: candidate };
+    }
   }
   if (base.length === 1 && text[word.end] === ".") {
     if (person.givenInitials.has(base)) return { last: i, start: word.start, end: word.end + 1, role: "given-initial", word: base };

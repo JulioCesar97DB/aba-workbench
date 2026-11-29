@@ -45,6 +45,8 @@ export interface MapEntry {
   /** What the placeholder is restored as. */
   value: string;
   kind: FoundKind;
+  /** It was a bare JSON number, sent in quotes ("[ADDRESS 2]"): restored without the quotes. */
+  unquote?: boolean;
 }
 
 /** What reidentify needs. Stays on the clinician's computer. */
@@ -67,7 +69,8 @@ export interface Finding {
  * Something for the review screen to show:
  * - left as it is but may identify: a sheet name that is also a common word, in lowercase
  *   ("common-word-name"); a sheet name inside a longer word ("name-inside-word", "Luciana");
- *   a distinctive word of the school alone ("school-word", "Martí"); a word that could be
+ *   a distinctive word of the school alone ("school-word", "Martí"); a distinctive word of an "other" value in lowercase
+ *   ("other-word", "delfines" for Club Delfines); a word that could be
  *   a shortened sheet name ("possible-nickname", "Vale" for Valeria);
  * - hidden, but she should check who it is: a name two people on the sheet share
  *   ("shared-name"), or a sheet name split by a space next to a short word that may be two
@@ -80,7 +83,7 @@ export interface Possible {
   text: string;
   start: number;
   end: number;
-  reason: "common-word-name" | "name-inside-word" | "school-word" | "possible-nickname" | "shared-name" | "split-name" | "possible-sheet-value";
+  reason: "common-word-name" | "name-inside-word" | "school-word" | "other-word" | "possible-nickname" | "shared-name" | "split-name" | "possible-sheet-value";
   /** The placeholder it has (hidden) or would get if she chooses to hide it. */
   placeholder: string;
   kind: FoundKind;
@@ -132,6 +135,8 @@ interface Slot {
   placeholder: string;
   value: string;
   kind: FoundKind;
+  /** Sent in quotes for a bare JSON number: restored without them. */
+  unquote?: boolean;
 }
 
 const SCHOOL_GENERIC = new Set(
@@ -151,6 +156,9 @@ for (const [word, canonical] of Object.entries(ADDRESS_WORDS)) {
 const DIRECTIONS = new Set(["n", "s", "e", "w", "ne", "nw", "se", "sw"]);
 const STREET_TYPES = new Set(["st", "ave", "rd", "blvd", "dr", "ln", "ct", "pl", "ter", "cir", "hwy", "pkwy", "trl", "plz", "sq", "way", "loop", "path", "row", "pike", "cl", "camino"]);
 const TYPE_FIRST = new Set(["cl", "ave", "camino", "carrera", "paseo"]);
+/** A street direction in Spanish, folded: "NO" or "noroeste" for NW. */
+const SPANISH_DIRECTIONS_LONG: Record<string, string> = { n: "norte", s: "sur", e: "este", w: "oeste", ne: "(?:noreste|nordeste)", nw: "noroeste", se: "(?:sureste|sudeste)", sw: "(?:suroeste|sudoeste)" };
+const SPANISH_DIRECTIONS: Record<string, string> = { n: "norte", s: "sur", e: "este", w: "(?:oeste|o)", ne: "(?:ne|noreste|nordeste)", nw: "(?:no|noroeste)", se: "(?:se|sureste|sudeste)", sw: "(?:so|suroeste|sudoeste)" };
 const UNIT_WORD = "(?:apt|apartment|apto|apartamento|unit|suite|ste|no|#)\\.?";
 /** City names that are also ordinary words: hidden only when capitalized. */
 const COMMON_PLACE_WORDS = new Set(["sunrise", "plantation", "homestead", "sweetwater", "weston", "davie", "bay", "beach", "lakes", "gardens", "springs", "point", "park", "city", "village", "island", "key", "keys", "palm", "palms", "lake", "west", "north", "south", "east", "coral", "pines", "hollywood", "victoria", "paradise"]);
@@ -275,7 +283,19 @@ function parseAddress(address: string): SheetAddress {
       // With its number, the type may be left out ("4471 SW 12th"); without it, the type must be there ("SW 12th Terrace").
       // The number ends before the street ("201 5th", never "2015").
       if (number) regexes.push(new RegExp(`${NUMBER_START}${escape(number)}(?![\\p{N}])${ADDRESS_SEPARATOR}${dirPart}${nameBody}${typePart}?${tail}${E}`, "gu"));
-      if (type) regexes.push(new RegExp(`${B}${dirPart}${nameBody}${typePart}${tail}${E}`, "gu"));
+      // Without its number before it, the number may come after ("NW 47th Street 2287", "NW 47th St #2287"; review round 9, M3).
+      const numberAfter = number ? `(?:${ADDRESS_SEPARATOR}(?:#|no\\.?|num\\.?|numero)?${ADDRESS_SEPARATOR}${escape(number)}(?![\\p{N}]))?` : "";
+      if (type) regexes.push(new RegExp(`${B}${dirPart}${nameBody}${typePart}${numberAfter}${tail}${E}`, "gu"));
+      // A numbered street in Spanish word order, its direction in Spanish or English: "Calle 47 NO", "calle 47 del noroeste",
+      // "la 47 NW", "C/ 47 SW #2287", "2287 de la calle 47 del noroeste" (review round 9, M3).
+      if (dir && name.length === 1 && /^\d+$/u.test(name[0])) {
+        // After "la" alone, only a direction that is no ordinary word ("la 47 NW", "la 47 del noroeste"; "la 47 no fue" is Spanish for "was not").
+        const esDir = (short: boolean) => `(?:del${ADDRESS_SEPARATOR})?(?:${short ? SPANISH_DIRECTIONS[dir] : SPANISH_DIRECTIONS_LONG[dir]}|${streetWord(dir)})`;
+        const number47 = `${name[0]}(?:st|nd|rd|th|a|o)?`;
+        const body = `(?:(?:calle|c/|cll\\.?|cl\\.?)${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(true)}|la${ADDRESS_SEPARATOR}${number47}${ADDRESS_SEPARATOR}${esDir(false)})`;
+        const before = number ? `(?:${escape(number)}${ADDRESS_SEPARATOR}(?:de${ADDRESS_SEPARATOR}la${ADDRESS_SEPARATOR}(?=calle|c/|cll|cl))?)?` : "";
+        regexes.push(new RegExp(`${B}${before}${body}${numberAfter}${tail}${E}`, "gu"));
+      }
     }
   }
   return { regexes, places };
@@ -361,7 +381,9 @@ function numbersListContext(text: string, start: number, end: number, original: 
 }
 
 /** A house-number word right before a number ("dirección 4471", "house number 4471", "lives at # 4471"). */
-const HOUSE_BEFORE = /(?<![\p{L}])(?:address|addr\.?|direcci[oó]n|domicilio|house(?:[ \t]+(?:number|no\.?|#))?|casa|lives[ \t]+at|vive[ \t]+en(?:[ \t]+el)?|street[ \t]+number|n[uú]mero(?:[ \t]+de[ \t]+casa)?|calle)[ \t]*(?:[:#|]|no\.?|n[º°]\.?)?[ \t]*#?[ \t]*$/iu;
+// A JSON key counts too ("house":"4471", "address_number": 4471, "number":"4471"; review round 9, M4).
+const HOUSE_BEFORE =
+  /(?:(?<![\p{L}])(?:address|addr\.?|direcci[oó]n|domicilio|house(?:[ \t]+(?:number|no\.?|#))?|casa|lives[ \t]+at|vive[ \t]+en(?:[ \t]+el)?|street[ \t]+number|n[uú]mero(?:[ \t]+de[ \t]+casa)?|calle)|"[\p{L}_-]*(?:house|address|addr|street|casa|direcci[oó]n|domicilio)[\p{L}_-]*"|"(?:number|num|no|nro|n[uú]mero)")[ \t]*"?[ \t]*(?:[:#|]|no\.?|n[º°]\.?)?[ \t]*"?[ \t]*#?[ \t]*$/iu;
 /** A count noun right after a number: "102 trials", "102 correct responses", "102 ensayos". */
 const COUNT_AFTER = /^[ \t]*(?:%|x\b|trials?|responses?|correct|incorrect|ensayos?|times|minutes?|mins?|sessions?|items?|points?|opportunit\p{L}*|prompts?|units?|targets?|veces|respuestas|aciertos)/iu;
 /** A street direction or a street after a number: "4471 SW 12th", "102 NW 5th St", "4471 Main Street". */
@@ -393,6 +415,22 @@ const KNOWN_HYPHENATED = new Set(
 
 /** A unit word right before a number, or a "#" standing alone before it: "Unit 1405", "Apt. 1405", "suite #1405", "#1405". For the sheet's unit number only ("clinic suite 102" is not the house number 102). */
 const UNIT_BEFORE = /(?:(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite|ste)\.?[ \t]*(?:#|no\.?|n[º°]\.?)?|(?:^|[\s(,;])#)[ \t]*$/iu;
+
+/**
+ * Right before the sheet's unit, in folded text: a unit word ("Apt.", "unidad", "her apartment is"), a JSON key naming a unit
+ * ("unit":"12B", "apt_no": "12B"), or a lone "#", with an optional colon, "#" or "no." between.
+ */
+function unitContext(homeOnly: boolean): string {
+  const words = homeOnly ? "apt|apartment|apto|apartamento|depto|departamento" : "apt|apartment|apto|apartamento|unit|suite|ste|unidad|depto|departamento";
+  const keys = homeOnly ? "apt|apartment|apto" : "unit|apt|apartment|suite|unidad|apto";
+  return `(?<=(?:(?<![\\p{L}])(?:${words})\\.?(?:[ \\t]+(?:is|es|number|no\\.?|num\\.?))?|"[\\p{L}_\\-]*(?:${keys})[\\p{L}_\\-]*")[ \\t]*"?[ \\t]*:?[ \\t]*"?[ \\t]*(?:#|no\\.?|n[oº°]\\.?)?[ \\t]*|(?:^|[\\s(,;|"])#[ \\t]*)`;
+}
+
+/** The words of an "other" sheet value that are not its own: what kind of place it is, articles. */
+const OTHER_GENERIC = new Set(
+  `club church iglesia team equipo clinic clinica center centre centro academy academia gym gimnasio liga league school escuela program programa
+  camp campamento group grupo the of de del la las los el and y san santa saint`.split(/\s+/u),
+);
 
 /** A counting word right before a number: "Room 33135" is a room. */
 const COUNT_BEFORE = /(?<![\p{L}])(?:room|page|pages|total|code|item|items|score|scores|raw|trials?|session|cpt|claim|invoice|units?\s+of|count|n)[ \t]*[:=#]?[ \t]*$/iu;
@@ -544,7 +582,13 @@ export class Deidentifier {
       sequence(line, "address", 3);
       // The ZIP code: whole anywhere ("33135", "FL,33135", "33135-0000"); with separators, in context only.
       const zips: string[] = address.match(/\b\d{5}\b/gu) ?? [];
-      for (const m of address.matchAll(/(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite|ste)\.?[ \t]*#?[ \t]*(\d{3,})|#[ \t]*(\d{3,})/giu)) this.#unitNumbers.add(m[1] ?? m[2]);
+      for (const m of address.matchAll(/(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite|ste|unidad|depto|departamento)\.?[ \t]*#?[ \t]*(\p{N}[\p{L}\p{N}-]*)|#[ \t]*(\p{N}[\p{L}\p{N}-]*)/giu)) {
+        const unit = foldString(m[1] ?? m[2]).replace(/[^\p{L}\p{N}]/gu, "");
+        if (/^\d{3,}$/u.test(unit)) this.#unitNumbers.add(unit);
+        // The unit, letters and short ones included ("12B", "12-B", "12 B", "3"), after a unit word, a JSON unit key or a lone "#" (review round 9, M1).
+        // A unit of one or two characters only after a home word or "#": "Unit 3" and "Suite 2" are as often a curriculum unit or a clinic's suite.
+        if (unit) literal(new RegExp(`${unitContext(unit.length < 3)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])`, "gu"), "address");
+      }
       for (const zip of zips) sequence(zip, "zip", 0, false, { short: true });
       // The house number: with separators and in context only ("4 4 7 1 SW…").
       for (const n of address.match(/\b\d{3,}\b/gu) ?? []) {
@@ -629,6 +673,12 @@ export class Deidentifier {
     });
     (sheet.other ?? []).forEach((other) => {
       literal(phraseRegex(tokensOf(other).map((t) => [t]), true), "other");
+      // Its distinctive words, as a school's (review round 9, M7): capitalized, alone or beside a generic word ("Club Delfines",
+      // "los Delfines", "the Delfines club"), hidden; in lowercase, where they are as often ordinary words ("delfines"), reported.
+      for (const word of tokensOf(other).filter((t) => t.length >= 4 && !OTHER_GENERIC.has(t) && !/^\d+$/u.test(t))) {
+        literal(new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), "other", true);
+        this.#literals.push({ regex: new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), kind: "other", capitalizedOnly: false, possible: "other-word" });
+      }
     });
   }
 
@@ -639,7 +689,7 @@ export class Deidentifier {
     for (const slot of this.#slots.values()) {
       if (seen.has(slot.placeholder)) continue;
       seen.add(slot.placeholder);
-      entries.push({ placeholder: slot.placeholder, value: slot.value, kind: slot.kind });
+      entries.push({ placeholder: slot.placeholder, value: slot.value, kind: slot.kind, ...(slot.unquote ? { unquote: true } : {}) });
     }
     return { entries };
   }
@@ -700,6 +750,22 @@ export class Deidentifier {
     const value = original;
     const key = asWritten ? `person:${person.priority}:${form}:w:${original}` : `person:${person.priority}:${form}:v:${original}`;
     return { start, end, key, kind: person.group, source: "sheet", rank: 0, create: () => this.#variantSlot(person, form, key, value) };
+  }
+
+  /** The same value written inside square brackets, or as a bare JSON number: its own written form, restored exactly as written. */
+  #writtenSlot(prefix: string, key: string, kind: FoundKind, written: string, unquote: boolean): Slot {
+    const bracketed = `${prefix}:${key}:${written}`;
+    if (!this.#slots.has(bracketed)) {
+      const person = /^person:([^:]+):(first|full|last|initials|nickname)/u.exec(key);
+      const dob = /^dob:([a-z-]+):/u.exec(key);
+      const owner = person ? this.#people.find((p) => String(p.priority) === person[1]) : undefined;
+      if (owner) this.#variantSlot(owner, person![2] === "nickname" ? "first" : (person![2] as NameForm), bracketed, written);
+      else if (dob) this.#birthSlot(bracketed, dob[1] as BirthDateForm, written);
+      else this.#numberedSlot(bracketed, isPerson(kind) ? "unlisted-name" : kind === "dob" ? "date" : (kind as NumberedKind), written);
+    }
+    const slot = this.#slots.get(bracketed)!;
+    if (unquote) slot.unquote = true;
+    return slot;
   }
 
   #numberedSlot(key: string, kind: NumberedKind, original: string): void {
@@ -920,21 +986,46 @@ export class Deidentifier {
         dropped.push({ text: original, start: span.start, end: span.end, reason: "age-days" });
         continue;
       }
+      // A value written inside its own square brackets ("[Mateo]", "[2020,3,14]" in a JSON array): the brackets go
+      // inside the placeholder, as a written form of their own, so "[[CLIENT]]" is never read back as a doubled
+      // bracket and the brackets come back with the value (review round 9, R2).
+      let [start, end] = [span.start, span.end];
+      while (start - 1 >= at && text[start - 1] === "[" && text[end] === "]") [start, end] = [start - 1, end + 1];
+      const bracketed = start !== span.start;
+      // A hidden JSON value that is not a whole string ("house":4471, "dob":[2020,3,14], or a phone from a number to a string:
+      // "area":305,"prefix":555,"line":"0142"): sent as one string, so the JSON stays JSON, and restored without the quotes it was
+      // sent in (review round 9, N1). A lone quote at one end goes inside it.
+      let bareJson = false;
+      if (/"[ \t]*:[ \t]*"?$/u.test(text.slice(Math.max(0, start - 20), start))) {
+        const [open, close] = [text[start - 1] === '"', text[end] === '"'];
+        const ends = /^[ \t\r\n]*[,}\]]/u.test(text.slice(end + (close ? 1 : 0), end + 12));
+        if (ends && !open && !close && /^(?:-?\d[\d.]*|\[[\d \t,.-]*\])$/u.test(text.slice(start, end))) bareJson = true;
+        else if (ends && open !== close) {
+          if (open) start--;
+          else end++;
+          bareJson = true;
+        }
+      }
+      // A value ending in a period right before another one ("N.W.."): the second goes with it, so the text keeps its two periods
+      // where "[ADDRESS 1]." would be read back as one.
+      if (!bracketed && !bareJson && text[end - 1] === "." && text[end] === ".") end++;
+      const dotted = end !== span.end && !bracketed && !bareJson;
+      const own = bracketed || bareJson || dotted;
       if (span.piece) {
         // A piece is restored as itself, under a placeholder of its own.
         const kind: NumberedKind = span.kind === "dob" ? "date" : isPerson(span.kind) ? "unlisted-name" : (span.kind as NumberedKind);
         span.key = `piece:${kind}:${original}`;
-        this.#numberedSlot(span.key, kind, original);
+        if (!own) this.#numberedSlot(span.key, kind, original);
       } else {
-        span.create();
+        if (!own) span.create();
         if (span.source === "sheet") this.#sheetKeys.add(span.key);
         // Once a person is mentioned, the model may use any form of their name: all of them restore.
         const person = this.#people.find((p) => span.key.startsWith(`person:${p.priority}:`));
         if (person) for (const form of NAME_FORMS) if (form !== "initials" || person.initials) this.#baseSlot(person, form);
       }
-      const slot = this.#slots.get(span.key)!;
-      out += text.slice(at, span.start) + slot.placeholder;
-      at = span.end;
+      const slot = own ? this.#writtenSlot(bareJson ? "json" : dotted ? "dotted" : "bracketed", span.key, span.kind, text.slice(start, end), bareJson) : this.#slots.get(span.key)!;
+      out += text.slice(at, start) + (bareJson ? `"${slot.placeholder}"` : slot.placeholder);
+      at = end;
       const finding = found.get(slot.placeholder) ?? { placeholder: slot.placeholder, kind: slot.kind, source: span.source, count: 0, originals: [] };
       finding.count++;
       if (!finding.originals.includes(original)) finding.originals.push(original);
@@ -1038,6 +1129,9 @@ export class Deidentifier {
       }
       // Labelled fields: only the values are hidden, the labels stay ("Birth month: [DOB MONTH]; birth day: [DOB DAY]; birth year: 2020").
       if (date.fields) {
+        // Another date in labelled fields follows the rule for every date: hidden on the birthday or when older than 12 months.
+        const r = date.readings[0];
+        if (!isBirthDate && !((dob !== null && r.month === dob.month && r.day === dob.day) || this.#dates === "all" || ymdKey(r) < cutoff)) continue;
         const parts: Array<[[number, number], BirthDateForm]> = [[date.fields.month, "month"], [date.fields.day, "day"]];
         for (const [[a, b], form] of parts) {
           const [s, e] = originalRange(folded, a, b);

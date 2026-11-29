@@ -173,3 +173,15 @@ test("plan wording: items, blocks and her Cambio hide the sheet; an answer in pl
     preventive: [{ key: "pre-1", text: "Gerardo gives Tomasito a 5-minute warning in Spanish; Marisela uses the visual timer at home in Hialeah. [CHECK: the same timer at school?]" }],
   });
 });
+
+test("JSON field names that are placeholder words stay field names, and the JSON stays valid both ways (review round 9, R1)", () => {
+  const engine = new Deidentifier(SHEET, { today: TODAY });
+  for (const text of ['Tomasito, DOB 03/14/2020. {"fields":["DOB"],"who":["CLIENT"]}', '{"x":["CLIENT NICKNAME"]}', '{"k":["ID 1"]}', '{"tag":["CAREGIVER 1"],"name":"Tomi"}']) {
+    const sent = engine.deidentify(text).text;
+    const back = reidentify(sent, engine.map);
+    assert.equal(back.text, text, sent);
+    assert.deepEqual(back.unrestored, []);
+    const json = text.slice(text.indexOf("{"));
+    assert.doesNotThrow(() => JSON.parse(back.text.slice(back.text.indexOf("{"))), json);
+  }
+});

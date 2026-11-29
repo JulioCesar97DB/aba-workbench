@@ -60,6 +60,15 @@ interface Replacement {
   exact: boolean;
 }
 
+/** Whether a bare label is the whole of a string in quotes, with only label words around it: "CLIENT", "CLIENT NICKNAME". */
+function quotedLabel(input: string, start: number, end: number): boolean {
+  let a = start;
+  let b = end;
+  while (a > 0 && /[\p{Lu}\p{N} _-]/u.test(input[a - 1])) a--;
+  while (b < input.length && /[\p{Lu}\p{N} _-]/u.test(input[b])) b++;
+  return input[a - 1] === '"' && input[b] === '"';
+}
+
 export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
   const byKey = new Map(map.entries.map((e) => [labelKey(e.placeholder.slice(1, -1)), e]));
   /** Everything already decided: restored, or reported. Later passes never touch it. */
@@ -90,7 +99,13 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
     const possessive = POSSESSIVE.exec(inner);
     const label = possessive ? inner.slice(0, possessive.index) : inner;
     const entry = byKey.get(labelKey(label));
-    if (entry && (!possessive || PERSON_KINDS.has(entry.kind))) {
+    // Only a label is a placeholder: a word in quotes ("[\"DOB\"]", a JSON array of field names) is the text's own (review round 9, R1).
+    if (entry && isLabelLike(label) && (!possessive || PERSON_KINDS.has(entry.kind))) {
+      // A bare JSON number was sent in quotes: they go with it ("house":"[ADDRESS 2]" comes back as "house":4471).
+      if (entry.unquote && input[start - 1] === '"' && input[end] === '"' && !possessive) {
+        restore(start - 1, end + 1, entry.value, entry.placeholder, input.slice(start, end) === entry.placeholder);
+        continue;
+      }
       restore(start, end, entry.value + (possessive ? possessive[0].trim().toLowerCase() : ""), entry.placeholder, input.slice(start, end) === entry.placeholder);
       continue;
     }
@@ -122,6 +137,8 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       const end = start + m[0].length;
       const key = labelKey(m[0]);
       // "CLIENT LAST" of "CLIENT LAST NAME" is not another placeholder: only one that no known label begins with.
+      // In quotes it is a JSON string of the text's own ("who":["CLIENT NICKNAME"]; review round 9, R1).
+      if (quotedLabel(input, start, end)) continue;
       if (free(start, end) && !byKey.has(key) && !entries.some((k) => k.startsWith(`${key} `))) report(start, end, "unknown-placeholder");
     }
     // 3. No brackets, or parentheses, capitals only: reported, never restored ("CAREGIVER 1", "(CLIENT)"). Ordinary text can hold
@@ -130,6 +147,8 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       const start = m.index;
       const end = start + m[0].length;
       if (!free(start, end) || labelKey(m[1]) === "DOB") continue;
+      // A label in quotes ("who":["CLIENT"]) is a JSON string of the text's own, not a placeholder with its brackets lost (review round 9, R1).
+      if (quotedLabel(input, start, end)) continue;
       report(start, end, "no-brackets");
     }
   }
