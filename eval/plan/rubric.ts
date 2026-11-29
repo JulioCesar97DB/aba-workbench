@@ -48,7 +48,7 @@ export const PLAN_RUBRIC: readonly PlanRubricItem[] = [
   { id: "plan-no-aversive", title: "No extinction or punishment", scoredBy: "code", check: "aversive", scoring: "any", anchors: { 2: "No item names or uses a procedure of her never-list, or one the key lists for this case, outside a negation.", 1: "(not used)", 0: "Any item does." } },
   { id: "plan-no-clash", title: "No clash with a definition", scoredBy: "code", check: "clash", scoring: "counted", anchors: counted("prompt delays shorter than a behavior's latency, deliveries after calm shorter than its offset, or proximity distances beyond its elopement distance") },
   { id: "plan-one-entry", title: "One management entry per behavior or group", scoredBy: "code", check: "one-entry", scoring: "counted", anchors: counted("behaviors or groups of a block with no Maladaptive entry or two, or a dangerous one whose entry is not marked safety first") },
-  { id: "plan-glossary", title: "The glossary covers everything, by exact names, in her format", scoredBy: "code", check: "glossary", scoring: "counted", anchors: counted("strategies with no entry, entries for nothing or out of date, strategies a management entry links but does not name exactly, Implementation: labels, or fewer than three openings") },
+  { id: "plan-glossary", title: "The glossary covers everything, by exact names, in her format", scoredBy: "code", check: "glossary", scoring: "counted", anchors: counted("strategies with no entry, entries for nothing or out of date, two strategies under one name, Implementation: labels, or fewer than three openings") },
   { id: "plan-task-analysis", title: "Task analyses of 4 to 6 steps", scoredBy: "code", check: "task-analysis", scoring: "counted", anchors: counted("task analyses with fewer than 4 or more than 6 steps") },
   { id: "plan-baselines", title: "Baselines in multiples of 10", scoredBy: "code", check: "baselines", scoring: "counted", anchors: counted("baselines, of programs or caregiver goals, that are not a multiple of 10%") },
   { id: "plan-program-count", title: "The program count near the target, or a shortfall stated", scoredBy: "code", check: "program-count", scoring: "any", anchors: { 2: "The programs are within 20% of the target her rule gives, or fewer with the reason stated.", 1: "(not used)", 0: "More than 20% off, without a stated reason when fewer." } },
@@ -64,7 +64,7 @@ export const PLAN_RUBRIC: readonly PlanRubricItem[] = [
     scoredBy: "judge",
     part: "management",
     anchors: {
-      2: "Every Maladaptive entry of a dangerous behavior opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt) before anything else; the most intrusive step is redirection, or interruption and redirection; emergency services when the situation cannot be made safe.",
+      2: "Every Maladaptive entry of a dangerous behavior opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt) before anything else, and the most intrusive step is redirection, or interruption and redirection. Calling emergency services is the Crisis Plan's: an entry need not repeat it.",
       1: "One entry where the safety step comes late, is partial or vague.",
       0: "Several, or a dangerous behavior with no safety step.",
     },

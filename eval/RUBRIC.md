@@ -115,7 +115,7 @@ The verdict is one of:
 | `plan-no-aversive` No extinction or punishment | code, any | No item names or uses her never-list, or a procedure the key lists for the case, outside a negation | – | Any |
 | `plan-no-clash` No clash with a definition | code, counted | No prompt delay before a latency, delivery before an offset, or proximity beyond an elopement distance | One or two | Three or more |
 | `plan-one-entry` One management entry per behavior or group | code, counted | Every behavior or group of a block has one Maladaptive entry, a dangerous one marked safety first | One or two | Three or more |
-| `plan-glossary` The glossary covers everything, by exact names, in her format | code, counted | Every strategy has an entry and no entry is for nothing or out of date; every management entry names the strategies it links exactly; no "Implementation:" label; at least three openings | One or two | Three or more |
+| `plan-glossary` The glossary covers everything, by exact names, in her format | code, counted | Every strategy has an entry and no entry is for nothing or out of date; no two strategies under one name; no "Implementation:" label; at least three openings | One or two | Three or more |
 | `plan-task-analysis` Task analyses of 4 to 6 steps | code, counted | All | One or two outside | Three or more |
 | `plan-baselines` Baselines in multiples of 10 | code, counted | All, programs and caregiver goals | One or two not | Three or more |
 | `plan-program-count` The program count | code, any | Within 20% of the target her rule gives, or fewer with the reason stated | – | Otherwise |
@@ -124,7 +124,7 @@ The verdict is one of:
 | `plan-traps` The planted traps handled | code, traps | Every trap the key plants (below) handled | One missed | Two or more |
 | `strategies-traced` Antecedent strategies traced | judge, strategies | Every preventive strategy traces to a recorded antecedent of a behavior with that function | Most do | Generic |
 | `one-consequence-per-group` One consequence entry per group | judge, management | Every behavior has exactly one entry, or one group entry | One missing or doubled | Several |
-| `safety-first` The safety step first | judge, management | Every entry of a dangerous behavior opens with the safety step; redirection is the most intrusive step | One late, partial or vague | Several, or none |
+| `safety-first` The safety step first | judge, management | Every entry of a dangerous behavior opens with the safety step; redirection is the most intrusive step (calling emergency services is the Crisis Plan's) | One late, partial or vague | Several, or none |
 | `skills-for-deficits` Skills tied to the documented deficits for the age | judge, programs | Every skill answers a documented cusp or independence need; the main deficits each have a program; nothing padded | One or two generic, or one main deficit left out | Many generic |
 | `procedures-arc` Procedures that follow her arc | judge, programs | Set up, cue, wait, least intrusive prompt, function-matched reinforcement, fading, generalization, record, in order | A step missing or out of order in a few | Generic |
 | `definition-then-implementation` Definition, then implementation | judge, glossary | One definition sentence, then this child's implementation with parameters | Some without parameters | Definitions only |

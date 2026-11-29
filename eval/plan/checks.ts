@@ -76,7 +76,6 @@ export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
   const app = planChecks({ plan, map });
   const live = <T extends { decision: string }>(items: readonly T[]) => items.filter((item) => !isRejected(item));
   const strategies = live(plan.parts.strategies.items);
-  const strategyName = (id: string) => text(strategies.find((strategy) => strategy.id === id)?.name) || id;
   const programs = live(plan.parts.programs.items);
   const management = live(plan.parts.interventions.items);
   const glossary = live(plan.parts.glossary.items);
@@ -159,16 +158,14 @@ export function planStageFindings(input: PlanStageInput): PlanItemFinding[] {
     }
   }
 
-  // Exact names: a management entry names every strategy it links by the strategy's own name.
-  for (const entry of management) {
-    const body = normal(text(entry.text));
-    for (const id of entry.strategyIds) {
-      if (!strategies.some((strategy) => strategy.id === id)) continue;
-      const name = normal(strategyName(id));
-      if (name && !body.includes(name)) add("glossary", entry.kind + " " + entry.function + " entry links " + strategyName(id) + " but does not name it");
-    }
+  // Exact names: one strategy per name, so the glossary entry, the block and the programs name the same one.
+  // (An entry need not repeat the names of the strategies it links: her rule is the same name wherever one is named.)
+  const byName = new Map<string, number>();
+  for (const strategy of strategies) {
+    const name = normal(text(strategy.name));
+    if (name) byName.set(name, (byName.get(name) ?? 0) + 1);
   }
-
+  for (const [name, count] of byName) if (count > 1) add("glossary", count + " strategies named " + name);
   // The program count: within 20% of the target, or fewer with the reason stated.
   const count = programs.length;
   const target = key.programTarget;

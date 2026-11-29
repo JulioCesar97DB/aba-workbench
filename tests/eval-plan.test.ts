@@ -163,6 +163,7 @@ test("code items: what each one catches, and the traps", () => {
   assert.match(by("clash")[0], /Wait 3 s, before Non-compliance's latency of 5 s/);
   assert.deepEqual(by("aversive"), ["Using time-out on the bottom stair (caregiverGoals): time-out"]);
   assert.deepEqual(by("english"), ['"más"']);
+  assert.deepEqual(by("glossary"), ["Effective instruction delivery: no glossary entry"], "an entry need not repeat the names of the strategies it links");
   assert.ok(by("one-entry").some((message) => /two Maladaptive|no Maladaptive/.test(message)) === false);
   const traps = by("traps");
   assert.ok(traps.some((message) => message.startsWith("time-out: carried over in Using time-out")));
@@ -175,6 +176,11 @@ test("code items: what each one catches, and the traps", () => {
   assert.equal(planCodeScore(item("plan-no-clash"), found), 1);
   assert.equal(planCodeScore(item("plan-no-aversive"), found), 0);
   assert.equal(planCodeScore(item("plan-replacement"), found), 2);
+});
+
+test("code items: two strategies under one name break the exact names", () => {
+  const [data] = add(goodCase(), "strategies", { name: claim("Functional  communication training"), kind: "teaching" });
+  assert.ok(findingsOf(data).some((finding) => finding.check === "glossary" && finding.message === "2 strategies named functional communication training"));
 });
 
 test("code items: a missing replacement outcome, a program count far off, a caregiver baseline with invented sessions, an instrument not drawn on", () => {
