@@ -66,7 +66,8 @@ export async function installMapFixtureProvider(app: ElectronApplication, fixtur
         return headers.get("x-api-key") ?? (headers.get("authorization") ?? "").replace(/^Bearer /, "");
       };
       const answerFor = (texts: string[], task: string): string | null => {
-        if (task.includes("Review request:")) return JSON.stringify({ deadMan: [], overlaps: [] });
+        // The definitions review only: the plan's review also opens with "Review request:" and is not the map's.
+        if (task.includes("Review request: read every definition")) return JSON.stringify({ deadMan: [], overlaps: [] });
         const kind = task.includes("Map request: case facts") ? "map-facts" : task.includes("Map request: behaviors") ? "map-behaviors" : null;
         if (!kind) return null;
         // The case's ids, by the titles the sources are sent under.
