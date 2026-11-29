@@ -12,7 +12,7 @@
  * on macOS it shows no dock icon and never takes focus.
  */
 import { app } from "electron";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
@@ -23,7 +23,28 @@ import { CHILD_MEMORY_LIMIT_MB, extractPdfTextIsolated } from "../src/main/pdf-t
 
 // pnpm runs the check from the repository's root.
 const root = process.cwd();
-const child = path.join(root, "out", "main", "pdf-text-child.js");
+
+/**
+ * --packaged: the same checks on the entries inside the packaged app's archive (pnpm package
+ * first; ABA_PACKAGED_RESOURCES names its resources folder when dist/ holds more than one), so the installers are known to carry the PDF reading process and the
+ * de-identification thread, and to start them from app.asar. Electron reads the archive as a
+ * folder.
+ */
+function packagedMain(): string {
+  // The release workflow names the app it built (the universal Mac app sits beside its two halves).
+  const named = process.env.ABA_PACKAGED_RESOURCES;
+  if (named) return path.join(path.resolve(root, named), "app.asar", "out", "main");
+  const dist = path.join(root, "dist");
+  const resources = readdirSync(dist)
+    .flatMap((name) => [path.join(dist, name, "ABA Workbench.app", "Contents", "Resources"), path.join(dist, name, "resources")])
+    .filter((folder) => existsSync(path.join(folder, "app.asar")));
+  if (resources.length !== 1) throw new Error(`expected one packaged app in dist/, found ${resources.length}: run pnpm package first`);
+  return path.join(resources[0], "app.asar", "out", "main");
+}
+
+const packaged = process.argv.includes("--packaged");
+const built = packaged ? packagedMain() : path.join(root, "out", "main");
+const child = path.join(built, "pdf-text-child.js");
 const failures: string[] = [];
 
 function check(name: string, ok: boolean, detail: unknown): void {
@@ -94,6 +115,7 @@ process.on("unhandledRejection", (error) => {
 });
 
 app.whenReady().then(async () => {
+  check(packaged ? "the packaged app's archive carries both entries" : "the build carries both entries", existsSync(child) && existsSync(path.join(built, "deidentify-worker.js")), { built: path.relative(root, built) });
   const fixture = await read(new Uint8Array(readFileSync(path.join(root, "fixtures", "cases", "case-a-mateo", "vineland-3.pdf"))));
   check("reads a fixture", fixture.status === "text" && fixture.text.split("\n").includes("Communication | 23 | 62 | 57–67 | 1 | Low"), { status: fixture.status, ms: fixture.ms });
 
@@ -136,7 +158,7 @@ app.whenReady().then(async () => {
   const thread = new DeidentifyThread(
     { client: { firstName: "Mateo", lastName: "Ficticio Gómez", dateOfBirth: "2020-03-14" }, phones: ["(305) 555-0142"] },
     { today: new Date("2026-11-22T12:00:00Z") },
-    path.join(root, "out", "main", "deidentify-worker.js"),
+    path.join(built, "deidentify-worker.js"),
   );
   try {
     const line = "Mateo Ficticio Gómez (DOB 03/14/2020) called (305) 555-0142 about Communication | 23 | 62 | Low.\n";

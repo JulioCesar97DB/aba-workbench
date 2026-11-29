@@ -121,6 +121,13 @@ jobs:
           ls -l dist
           test -f "dist/$INSTALLER"
 
+      # The PDF reading process and the de-identification thread from the app the installer
+      # holds (dist/win-unpacked, the same files), started from its archive, no window.
+      - name: Check the PDF reading process in the packaged app
+        env:
+          ABA_PACKAGED_RESOURCES: dist/win-unpacked/resources
+        run: pnpm check:pdf-reader:packaged
+
       # As on a laptop where OneDrive backs up Documents and Desktop, before the install.
       - name: Move Documents and Desktop into OneDrive (as OneDrive's folder backup does)
         shell: powershell
@@ -268,6 +275,13 @@ jobs:
           pnpm package:mac
           ls -l dist
           test -f "dist/$DMG"
+
+      # The PDF reading process and the de-identification thread from the universal app the
+      # disk image holds, started from its archive; no window, no dock icon.
+      - name: Check the PDF reading process in the packaged app
+        env:
+          ABA_PACKAGED_RESOURCES: dist/mac-universal/ABA Workbench.app/Contents/Resources
+        run: pnpm check:pdf-reader:packaged
 
       # Hidden from Finder; checks the volume's name, the app and the Applications shortcut,
       # then copies the app out, as she drags it, into a folder of the check's own in
