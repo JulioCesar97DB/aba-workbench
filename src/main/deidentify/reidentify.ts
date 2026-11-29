@@ -19,7 +19,7 @@
  * bracket missing. "DOB" and "(DOB)" alone are left as they are: it is how forms label a date of birth.
  */
 import type { RestoreMap } from "./deidentify.ts";
-import { BRACKETED, labelKey, PLACEHOLDER_WORDS } from "./placeholders.ts";
+import { BRACKETED, isAppMarker, isLabelLike, labelKey, PLACEHOLDER_WORDS } from "./placeholders.ts";
 import { Spans } from "./spans.ts";
 
 export interface Restored {
@@ -83,7 +83,9 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
     // "[[PHONE 1]" is a bracket of the text before a placeholder, not a doubled bracket: only "[[...]]" and "{{...}}" are doubled.
     const unpaired = (/^\[\[/u.test(m[0]) && !m[0].endsWith("]]")) || (/^\{\{/u.test(m[0]) && !m[0].endsWith("}}"));
     const start = m.index + (unpaired ? 1 : 0);
-    const end = m.index + m[0].length;
+    // "[CHECK: is [CLIENT]]": a single bracket before and two after; the last one closes the text around it.
+    const unpairedClose = /^\\?\[(?!\[)/u.test(m[0]) && /\]\]$/u.test(m[0]);
+    const end = m.index + m[0].length - (unpairedClose ? 1 : 0);
     const inner = m[1].trim();
     const possessive = POSSESSIVE.exec(inner);
     const label = possessive ? inner.slice(0, possessive.index) : inner;
@@ -92,10 +94,12 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       restore(start, end, entry.value + (possessive ? possessive[0].trim().toLowerCase() : ""), entry.placeholder, input.slice(start, end) === entry.placeholder);
       continue;
     }
+    // The app's own markers ([MISSING], [MISSING: …], [CHECK], [CHECK: …]) are text for her, not placeholders: never reported.
+    if (isAppMarker(inner)) continue;
     const markdownLink = input[end] === "(" && m[0].startsWith("[");
     const firstWord = labelKey(inner).split(" ")[0];
     const allCaps = /\p{Lu}{2}/u.test(inner) && inner === inner.toUpperCase();
-    if (!markdownLink && (allCaps || PLACEHOLDER_WORDS.includes(firstWord))) report(start, end, "unknown-placeholder");
+    if (!markdownLink && isLabelLike(inner) && (allCaps || PLACEHOLDER_WORDS.includes(firstWord))) report(start, end, "unknown-placeholder");
   }
 
   if (byKey.size) {

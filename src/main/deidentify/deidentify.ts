@@ -899,7 +899,8 @@ export class Deidentifier {
     // so the model never sees, and never echoes, a placeholder that was not issued.
     for (const m of text.matchAll(BRACKETED)) {
       if (!looksLikePlaceholder(m[1])) continue;
-      const original = m[0];
+      // "[CHECK: is [CLIENT]]": the last bracket closes the marker around it, not a doubled bracket of this one.
+      const original = /^\[(?!\[)/u.test(m[0]) && m[0].endsWith("]]") ? m[0].slice(0, -1) : m[0];
       const key = `bracket:${original}`;
       candidates.push({ start: m.index, end: m.index + original.length, key, kind: "other", source: "pattern", rank: -2, create: () => this.#numberedSlot(key, "other", original) });
     }

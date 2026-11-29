@@ -56,6 +56,15 @@ export function nicknamePlaceholder(group: PersonGroup, index: number, nickname:
 /** Every word a placeholder can start with: reidentify reports an unknown placeholder that starts with one. */
 export const PLACEHOLDER_WORDS: readonly string[] = [...Object.values(GROUP_LABELS), ...Object.values(KIND_LABELS), "DOB"];
 
+/**
+ * The app's own markers, which the rules ask the model to write and her sections carry back
+ * as context: [MISSING], [MISSING: …], [CHECK] and [CHECK: …] (rules/style.md). They are text
+ * for her, never placeholders: sent as written and never reported when they come back.
+ */
+export function isAppMarker(inner: string): boolean {
+  return /^(?:MISSING|CHECK)(?:[ \t]*:|$)/u.test(inner.trim());
+}
+
 /** "Caregiver_1", "caregiver-1" and "CAREGIVER1" all read "CAREGIVER 1". */
 export function labelKey(label: string): string {
   return label
@@ -73,12 +82,23 @@ const CLOSE = "(?:\\\\?\\]){1,2}|\\}{1,2}|>|\u{3011}|\u{00BB}";
 export const BRACKETED = new RegExp(`(?:${OPEN})([^\\[\\]{}<>\\n\\u{3010}\\u{3011}\\u{00AB}\\u{00BB}]{1,60}?)(?:${CLOSE})`, "gu");
 
 /**
+ * Whether bracketed text reads as a label: words, numbers and the separators a label is
+ * written with ("CAREGIVER_1", "Client's name", "DOB #2"). A quote mark, a colon or a comma
+ * is never in one, so a short JSON object ({"id":"set-1","kind":"home"}, as the case map's
+ * compact text holds them) or a marker is not a placeholder.
+ */
+export function isLabelLike(inner: string): boolean {
+  return /^[\p{L}\p{N}][\p{L}\p{N} \t_\-#.'\u{2019}]*$/u.test(inner.trim());
+}
+
+/**
  * Whether bracketed text in a source would be read back as a placeholder ("[DOB]", "[Client]",
  * "{Date}", "[CAREGIVER 1]"): its first word is a placeholder word. The de-identifier sends such
  * text under a placeholder of its own ([OTHER n]), so the only placeholders in what the model
  * sees, and so in what it writes, are the ones issued.
  */
 export function looksLikePlaceholder(inner: string): boolean {
+  if (!isLabelLike(inner)) return false;
   const key = labelKey(inner.replace(/[ \t]*['\u{2019}][sS]$/u, ""));
   return key !== "" && PLACEHOLDER_WORDS.includes(key.split(" ")[0]);
 }
