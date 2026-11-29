@@ -1363,14 +1363,32 @@ export function isUndecidedAi(item: Record<string, unknown>): boolean {
   return (item.decision === undefined || item.decision === "proposed") && item.by !== "her" && typeof item.editedAt !== "string";
 }
 
-/** One part of a plan answer: its items with their keys, which of the part's undecided AI items this write replaces, and ids it may write over though she decided them (a "Cambio"). */
+/**
+ * One part of a plan answer: its items with their keys, which of the part's undecided AI items
+ * this write replaces (`owns`), ids it may write over though she decided them (an item
+ * "Cambio" on an item unchanged since it started), and whether an incoming item named as an
+ * undecided item of the AI that stays takes its place and id (`matchUndecided`: a block
+ * "Cambio", which changes only what it returns).
+ */
 export interface PlanAnswerPart {
   items: AnswerItem[];
   owns?: (item: StoredItem) => boolean;
   overwrite?: ReadonlySet<string>;
+  matchUndecided?: boolean;
 }
 
-const nameOfPlanItem = (part: PlanPartId, item: Record<string, unknown>): string => {
+/**
+ * What names a plan item for matching: a strategy's name, a program's or goal's title, and a
+ * management entry's place: its block and unit (its behaviors, or its group), or its block's
+ * Positive paragraph. A block has one entry per unit (review of PR 2, finding 3).
+ */
+export const nameOfPlanItem = (part: PlanPartId, item: Record<string, unknown>): string => {
+  if (part === "interventions") {
+    if (typeof item.function !== "string") return "";
+    if (item.kind === "positive") return item.function + "|positive";
+    const unit = typeof item.groupId === "string" ? "group:" + item.groupId : Array.isArray(item.behaviorIds) ? [...(item.behaviorIds as string[])].sort().join(",") : "";
+    return unit === "" ? "" : item.function + "|" + unit;
+  }
   const field = part === "strategies" ? item.name : part === "programs" || part === "caregiverGoals" ? item.title : null;
   return typeof field === "object" && field !== null && typeof (field as { value?: unknown }).value === "string" ? normalizeName((field as { value: string }).value) : "";
 };
@@ -1420,8 +1438,11 @@ export function applyPlanAnswer<D extends WithCaseMap>(
     const overwrite = answer.overwrite ?? new Set<string>();
     const items: StoredItem[] = content.items.filter((item) => !(isUndecidedAi(item) && owns(item)));
     const keptNames = new Map(items.filter((item) => !isUndecidedAi(item) && item.decision !== "rejected").map((item) => [nameOfPlanItem(part, item), item.id]));
-    const rejectedNames = new Set(content.items.filter((item) => item.decision === "rejected").map((item) => nameOfPlanItem(part, item)));
+    const undecidedNames = new Map(answer.matchUndecided ? items.filter((item) => isUndecidedAi(item)).map((item) => [nameOfPlanItem(part, item), item.id]) : []);
+    // A management entry she rejected is no name to leave out: its unit still needs an entry (its words go as "do not propose again").
+    const rejectedNames = new Set(part === "interventions" ? [] : content.items.filter((item) => item.decision === "rejected").map((item) => nameOfPlanItem(part, item)));
     keptNames.delete("");
+    undecidedNames.delete("");
     rejectedNames.delete("");
     const strategies = part === "glossary" ? currentContent(storedPart(next, "strategies")).items : [];
     for (const raw of answer.items) {
@@ -1434,17 +1455,21 @@ export function applyPlanAnswer<D extends WithCaseMap>(
         const strategy = strategies.find((candidate) => candidate.id === item.strategyId);
         item.writtenFrom = strategy ? strategyFingerprint(strategy as Parameters<typeof strategyFingerprint>[0]) : null;
       }
-      const at = items.findIndex((candidate) => candidate.id === key);
-      const original = content.items.find((candidate) => candidate.id === key);
-      if (original && (isUndecidedAi(original) || overwrite.has(key))) {
+      const incomingName = nameOfPlanItem(part, item);
+      // A block "Cambio": an item it returns under a new key, named as an undecided item of the AI, is that item.
+      const target = content.items.some((candidate) => candidate.id === key) ? String(key) : (undecidedNames.get(incomingName) ?? String(key));
+      if (target !== key) undecidedNames.delete(incomingName);
+      const at = items.findIndex((candidate) => candidate.id === target);
+      const original = content.items.find((candidate) => candidate.id === target);
+      if (original && (isUndecidedAi(original) || overwrite.has(target))) {
         // The item it replaces, in place (a stub filled, a change she asked for).
-        const replaced = { id: key, ...item } as StoredItem;
+        const replaced = { id: target, ...item } as StoredItem;
         if (at >= 0) items[at] = replaced;
         else items.push(replaced);
-        ids.set(part + ":" + key, key);
+        ids.set(part + ":" + key, target);
         continue;
       }
-      const name = nameOfPlanItem(part, item);
+      const name = incomingName;
       if (original || (name !== "" && keptNames.has(name))) {
         // Hers already (accepted, edited, added): the proposal is that item; nothing is written over.
         ids.set(part + ":" + key, original?.id ?? keptNames.get(name)!);

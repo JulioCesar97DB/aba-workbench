@@ -193,21 +193,20 @@ const PROMPT_TAGS = [
   "her-map",
   "map-facts",
   "previous-answer",
-  "case-map",
-  "plan-blocks",
-  "plan-so-far",
-  "do-not-propose",
-  "plan-target",
-  "her-change",
-  "changed-item",
-  "behaviors",
-  "plan",
 ];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
+/** The tags only the plan's requests use: guarded in those requests only, so the requests that existed before do not change (D26; review of PR 2, nit 9). */
+const PLAN_PROMPT_TAGS = ["case-map", "plan-blocks", "plan-so-far", "do-not-propose", "plan-target", "her-change", "changed-item", "behaviors", "plan"];
+const PLAN_TAG_PATTERN = new RegExp(`<(/?)(${[...PROMPT_TAGS, ...PLAN_PROMPT_TAGS].join("|")})\\b`, "giu");
 
 /** Text typed or pasted by her, made unable to break out of the tag it is put in. */
 export function quoteForPrompt(text: string): string {
   return text.replace(TAG_PATTERN, (_whole, slash: string, name: string) => `‹${slash}${name}`).trim();
+}
+
+/** The same for a plan request or the plan's review, with their own tags too. */
+export function quoteForPlanPrompt(text: string): string {
+  return text.replace(PLAN_TAG_PATTERN, (_whole, slash: string, name: string) => `‹${slash}${name}`).trim();
 }
 
 function currentTextBlock(text: string, markedIndex: number | null): string {
@@ -438,6 +437,7 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
     "- the consequence strategies (and any teaching procedure) its management entries name, each once for the whole plan;",
     '- its Positive paragraph (kind positive, unit "") and one Maladaptive entry for each of its units, by the unit\'s key; the safety step first (safetyFirst true) for a unit marked dangerous;',
     "- at least one replacement stub for its function (title, function, outcome), with an outcome functionally equivalent to what the behaviors get.",
+    "A unit marked hers, a block marked positiveHers or replacementHers already has her own entry, Positive or replacement in <plan-so-far>: return nothing new for it.",
   ].join("\n"),
   "plan-programs": [
     "Plan request: programs and caregiver goals. Return:",
@@ -468,26 +468,26 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
   const system = systemFiles.map((f) => f.body).join("\n\n---\n\n");
   const parts: string[] = [planFiles.map((f) => f.body).join("\n\n---\n\n"), "---"];
   if (input.herSections.length > 0) {
-    const blocks = input.herSections.map((section) => '<section id="' + section.id + '" title="' + section.title + '">\n' + quoteForPrompt(section.text) + "\n</section>");
+    const blocks = input.herSections.map((section) => '<section id="' + section.id + '" title="' + section.title + '">\n' + quoteForPlanPrompt(section.text) + "\n</section>");
     parts.push("<her-sections>\n" + blocks.join("\n\n") + "\n</her-sections>");
   }
-  parts.push("<case-map>\n" + quoteForPrompt(input.caseMap) + "\n</case-map>");
-  parts.push("<plan-blocks>\n" + quoteForPrompt(input.blocks) + "\n</plan-blocks>");
-  if (input.planSoFar) parts.push("<plan-so-far>\n" + quoteForPrompt(input.planSoFar) + "\n</plan-so-far>");
-  if (input.doNotPropose) parts.push("<do-not-propose>\n" + quoteForPrompt(input.doNotPropose) + "\n</do-not-propose>");
+  parts.push("<case-map>\n" + quoteForPlanPrompt(input.caseMap) + "\n</case-map>");
+  parts.push("<plan-blocks>\n" + quoteForPlanPrompt(input.blocks) + "\n</plan-blocks>");
+  if (input.planSoFar) parts.push("<plan-so-far>\n" + quoteForPlanPrompt(input.planSoFar) + "\n</plan-so-far>");
+  if (input.doNotPropose) parts.push("<do-not-propose>\n" + quoteForPlanPrompt(input.doNotPropose) + "\n</do-not-propose>");
   const instructions = input.instructions?.trim();
-  if (instructions) parts.push("<standing-instructions>\n" + quoteForPrompt(instructions) + "\n</standing-instructions>");
+  if (instructions) parts.push("<standing-instructions>\n" + quoteForPlanPrompt(instructions) + "\n</standing-instructions>");
   const notes = input.notes?.trim();
-  if (notes) parts.push("<session-notes>\n" + quoteForPrompt(notes) + "\n</session-notes>");
-  if (input.target && input.kind === "plan-programs") parts.push("<plan-target>\n" + quoteForPrompt(input.target) + "\n</plan-target>");
+  if (notes) parts.push("<session-notes>\n" + quoteForPlanPrompt(notes) + "\n</session-notes>");
+  if (input.target && input.kind === "plan-programs") parts.push("<plan-target>\n" + quoteForPlanPrompt(input.target) + "\n</plan-target>");
   const ask: string[] = [];
   if (input.change) {
-    if (input.change.item) parts.push("<changed-item>\n" + quoteForPrompt(input.change.item) + "\n</changed-item>");
-    parts.push("<her-change>\n" + quoteForPrompt(input.change.request) + "\n</her-change>");
+    if (input.change.item) parts.push("<changed-item>\n" + quoteForPlanPrompt(input.change.item) + "\n</changed-item>");
+    parts.push("<her-change>\n" + quoteForPlanPrompt(input.change.request) + "\n</her-change>");
     ask.push(
       input.change.item
         ? "Change request for one item. Rewrite the item in <changed-item> as she asks in <her-change>, within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty. Keep what she did not ask to change."
-        : "Change request for the " + input.change.function + " block. Propose that block again as she asks in <her-change>, within the plan's rules: its preventive strategies, its Positive paragraph, one Maladaptive entry per unit and its replacement stubs, and nothing of any other block. Items of <plan-so-far> she accepted or wrote stay as they are and are not returned; an item of the block still proposed that you rewrite keeps its id as its key.",
+        : "Change request for the " + input.change.function + " block. Change that block as she asks in <her-change>, within the plan's rules, and return only the items of the block you change or add: its preventive strategies, its Positive paragraph, its Maladaptive entries (one per unit) and its replacement stubs, and nothing of any other block. An item of <plan-so-far> you rewrite keeps its id as its key; a new item gets a new key. What you leave out stays as it is. Items she accepted, edited or wrote are not returned.",
     );
   } else ask.push(PLAN_REQUESTS[input.kind]);
   ask.push(
@@ -499,7 +499,7 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
     parts.push(
       [
         "<previous-answer>",
-        quoteForPrompt(input.repair.previousAnswer),
+        quoteForPlanPrompt(input.repair.previousAnswer),
         "</previous-answer>",
         input.repair.whole ? "Your previous answer could not be used as it is:" : "These values of your previous answer could not be used as they are. <previous-answer> shows only them, each under its item's key:",
         ...input.repair.problems.map((problem) => "- " + problem),

@@ -270,7 +270,8 @@ export class CaseMapService {
     caseId: unknown,
     providerId: unknown,
   ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
-    const ready = await this.planAi(caseId, providerId, false);
+    // Gated like every plan request (review of PR 2, nit 10): it sends the behaviors' definitions.
+    const ready = await this.planAi(caseId, providerId, true);
     if (ready.outcome !== "ready") return ready;
     return { outcome: "ready", run: (signal) => runPlanReview({ ...ready.base, signal }) };
   }

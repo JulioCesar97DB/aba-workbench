@@ -282,15 +282,19 @@ export interface PlanCheckContext {
   behaviors: ReadonlyMap<string, { name: string; antecedents: readonly string[] }>;
   /** Strategies a management entry may name besides the answer's own: the plan's, not rejected. */
   strategyIds: ReadonlySet<string>;
-  /** Replacement programs the programs request may fill, by id (the stubs). */
-  replacementIds: ReadonlySet<string>;
-  /** Ids an item of the answer may keep as its key (an item change, an update). */
-  knownIds: ReadonlySet<string>;
+  /** The replacement stubs the programs request must fill, by id: the AI's, with no definition yet. */
+  stubIds: ReadonlySet<string>;
+  /**
+   * A whole request (not a "Cambio"): the answer must be complete. What she already has needs
+   * nothing new: "<function>:positive", "<function>:<unit key>" and "<function>:replacement"
+   * for an entry or a replacement she accepted, edited or wrote.
+   */
+  complete: { covered: ReadonlySet<string> } | null;
 }
 
 export type QuoteCheck = "found" | "not-found" | "not-checked";
 
-export type PlanProblemCause = "quote-too-short" | "quote-not-found" | "unknown-ref" | "number-not-quoted" | "unknown-link" | "not-in-list" | "empty" | "label" | "duplicate-key" | "unreadable";
+export type PlanProblemCause = "quote-too-short" | "quote-not-found" | "unknown-ref" | "number-not-quoted" | "unknown-link" | "not-in-list" | "empty" | "missing" | "duplicate-key" | "unreadable";
 
 /** One item that failed, and the fields of it that failed: what the repair quotes. */
 export interface FailedItem {
@@ -307,7 +311,7 @@ export interface PlanCheckResult {
   /** Quoted values with a number in none of their found quotes. */
   numbers: Set<QuotedValue>;
   failed: FailedItem[];
-  /** A problem of the whole answer (a key used twice): the repair asks for it again in full. */
+  /** A problem of the whole answer (a key used twice, an item missing): the repair asks for it again in full. */
   whole: boolean;
   causes: Record<string, number>;
 }
@@ -326,9 +330,6 @@ export function containsQuote(place: string, quote: string): boolean {
   const wanted = normal(quote);
   return wanted !== "" && normal(place).includes(wanted);
 }
-
-/** The label she never writes before a glossary entry's second part. */
-const IMPLEMENTATION_LABEL = /(?<!\p{L})implementation\s*:/iu;
 
 export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, context: PlanCheckContext): PlanCheckResult {
   const result: PlanCheckResult = { problems: [], quotes: new Map(), numbers: new Set(), failed: [], whole: false, causes: {} };
@@ -398,6 +399,12 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
     keysSeen.add(key);
   };
   const blockOf = (fn: string) => context.blocks.find((block) => block.function === fn);
+  /** An item a complete answer must hold and this one does not: not a value, so the repair asks for the whole answer. */
+  const missing = (message: string) => {
+    result.whole = true;
+    result.problems.push(message);
+    result.causes.missing = (result.causes.missing ?? 0) + 1;
+  };
   const required = (text: string, list: string, index: number, key: string, field: string) => {
     if (text === "") fail(list, index, key, field, "empty", "this text is required.");
   };
@@ -411,8 +418,8 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       if (strategy.kind === "antecedent" && !strategy.functions.some((fn) => blockOf(fn))) fail("strategies", index, strategy.key, "functions", "not-in-list", "an antecedent strategy names at least one function block of <plan-blocks>.");
       strategy.tracesTo.forEach((trace) => {
         const behavior = context.behaviors.get(trace.behavior);
-        if (!behavior) return fail("strategies", index, strategy.key, "tracesTo", "unknown-link", 'tracesTo names "' + cutText(trace.behavior, 60) + '", which is not a behavior id of <case-map>.');
-        if (!behavior.antecedents.some((antecedent) => containsQuote(antecedent, trace.antecedent))) fail("strategies", index, strategy.key, "tracesTo", "quote-not-found", 'the antecedent "' + cutText(trace.antecedent, 80) + '" is not word for word one of ' + behavior.name + "'s antecedents in <case-map>.");
+        if (!behavior) fail("strategies", index, strategy.key, "tracesTo", "unknown-link", 'tracesTo names "' + cutText(trace.behavior, 60) + '", which is not a behavior id of <case-map>.');
+        // An antecedent not copied word for word is a soft check: it is kept, marked for her (TRACE_CHECK), and never repaired.
       });
     });
     const units = new Set<string>();
@@ -436,8 +443,24 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       required(replacement.title, "replacements", index, replacement.key, "title");
       if (!blockOf(replacement.function)) fail("replacements", index, replacement.key, "function", "not-in-list", "the function " + replacement.function + " has no block in <plan-blocks>.");
     });
+    if (context.complete) {
+      const covered = context.complete.covered;
+      for (const block of context.blocks) {
+        const fn = block.function;
+        if (!covered.has(fn + ":positive") && !units.has(fn + ":positive")) missing("The " + fn + " block has no Positive paragraph: every block has one.");
+        for (const unit of block.units) {
+          if (!covered.has(fn + ":" + unit.key) && !units.has(fn + ":" + unit.key)) missing("The unit " + unit.key + " (" + cutText(unit.name, 60) + ") of the " + fn + " block has no Maladaptive entry: every unit has one.");
+        }
+        if (!covered.has(fn + ":replacement") && !found.replacements.some((replacement) => replacement.function === fn)) missing("The " + fn + " block has no replacement stub: every block has at least one.");
+      }
+    }
   } else if (kind === "plan-programs") {
     const found = answer as ProgramsAnswer;
+    if (context.complete) {
+      for (const id of context.stubIds) {
+        if (!found.programs.some((program) => program.key === id && program.kind === "replacement")) missing("The replacement stub " + id + " of <plan-so-far> is not filled: return its program with " + id + " as its key.");
+      }
+    }
     found.programs.forEach((program, index) => {
       uniqueKey(program.key);
       required(program.title, "programs", index, program.key, "title");
@@ -475,7 +498,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       seen.add(entry.strategy);
       required(entry.definition, "entries", index, entry.strategy, "definition");
       required(entry.implementation, "entries", index, entry.strategy, "implementation");
-      if (IMPLEMENTATION_LABEL.test(entry.definition + " " + entry.implementation)) fail("entries", index, entry.strategy, "implementation", "label", 'no "Implementation:" label: the second part opens with words of its own.');
+      // The "Implementation:" label is a soft check: the plan's checks show it to her (implementation-label), it is never repaired.
     });
   }
   result.failed = [...byItem.values()];

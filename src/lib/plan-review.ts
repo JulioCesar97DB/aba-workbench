@@ -4,7 +4,7 @@ import type { PlanReviewFinding } from "../shared/plan-review.ts";
 import { cutText } from "./case-map-extraction.ts";
 import { jsonText } from "./plan-extraction.ts";
 import type { PromptParts } from "./providers/types.ts";
-import { quoteForPrompt } from "./rules.ts";
+import { quoteForPlanPrompt } from "./rules.ts";
 
 /*
  * The AI review of the plan (D19): its schema, prompt and reading. Its rules are the whole
@@ -45,10 +45,10 @@ export const PlanReviewAnswerSchema = z.strictObject({
 
 /**
  * The review's answer as findings. A finding that names a behavior or an item the review was
- * not sent, or has an empty reason, is left out and counted in dropped; an item list is kept to
- * the ids it was sent.
+ * not sent, or a function with no block (when the blocks are given), or has an empty reason, is
+ * left out and counted in dropped; an item list is kept to the ids it was sent.
  */
-export function parsePlanReviewAnswer(text: string, ids: { behaviors: ReadonlySet<string>; items: ReadonlySet<string> }): { ok: true; findings: PlanReviewFinding[]; dropped: number } | { ok: false; problems: string[] } {
+export function parsePlanReviewAnswer(text: string, ids: { behaviors: ReadonlySet<string>; items: ReadonlySet<string>; functions?: ReadonlySet<string> }): { ok: true; findings: PlanReviewFinding[]; dropped: number } | { ok: false; problems: string[] } {
   let json: unknown;
   try {
     json = JSON.parse(jsonText(text));
@@ -66,7 +66,7 @@ export function parsePlanReviewAnswer(text: string, ids: { behaviors: ReadonlySe
     else findings.push({ kind: "clash", behaviorId: entry.behavior, itemIds, why: entry.why });
   }
   for (const entry of parsed.data.notEquivalent) {
-    if (entry.why === "") dropped++;
+    if (entry.why === "" || (ids.functions && !ids.functions.has(entry.function))) dropped++;
     else findings.push({ kind: "not-equivalent", function: entry.function, itemIds: known(entry.programs), why: entry.why });
   }
   for (const entry of parsed.data.aversive) {
@@ -85,8 +85,8 @@ export type PlanReviewFormat = "json-schema" | "plain-json";
 /** The review's prompt: its rules as the system text, no sources, the behaviors and the plan as JSON in the task. */
 export function buildPlanReviewPrompt(rules: string, input: { behaviors: unknown; plan: unknown }, format: PlanReviewFormat): PromptParts {
   const task = [
-    "<behaviors>\n" + quoteForPrompt(JSON.stringify(input.behaviors, null, 1)) + "\n</behaviors>",
-    "<plan>\n" + quoteForPrompt(JSON.stringify(input.plan, null, 1)) + "\n</plan>",
+    "<behaviors>\n" + quoteForPlanPrompt(JSON.stringify(input.behaviors, null, 1)) + "\n</behaviors>",
+    "<plan>\n" + quoteForPlanPrompt(JSON.stringify(input.plan, null, 1)) + "\n</plan>",
     [
       "Review request: read the plan in <plan> together with the behaviors' definitions in <behaviors>.",
       "Return in clashes each behavior whose definition a strategy, a management entry or a program's procedure contradicts; in notEquivalent each function whose replacements do not get the child the outcome the behavior gets; in aversive each item that names or describes extinction, punishment or a procedure of her never-list; in safetyMissing each dangerous behavior whose management entry does not start with the safety step. Name behaviors and items by their ids from <behaviors> and <plan>; in your texts, call them by their names. Return empty lists when nothing fails.",

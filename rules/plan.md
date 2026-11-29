@@ -83,7 +83,7 @@ One entry per strategy of `<plan-so-far>` that has none, by its id. One sentence
 
 ## A change she asks for
 
-When the request carries `<her-change>`, she asks for a change to one item (`<changed-item>`) or to one block. Do what she asks, within these rules, and return only what the request names, under the same ids. What she did not ask to change stays as it was.
+When the request carries `<her-change>`, she asks for a change to one item (`<changed-item>`) or to one block. Do what she asks, within these rules, and return only what the request names, under the same ids. What she did not ask to change stays as it was. For a block, return only the items you change or add: an item you leave out stays exactly as it is, and an item she accepted, edited or wrote is never returned.
 
 ## An example
 

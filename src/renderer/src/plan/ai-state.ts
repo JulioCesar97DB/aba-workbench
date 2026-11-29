@@ -1,5 +1,5 @@
 import type { DraftingProvider, GenerationUpdateEvent, MapSaveResult, PlanStep } from "../../../shared/api.ts";
-import type { PlanPartId } from "../../../shared/plan.ts";
+import type { PlanPartId, PlanView } from "../../../shared/plan.ts";
 
 /*
  * Where one of the plan's AI runs is (the Plan step, PR 2): the proposal (three requests,
@@ -111,7 +111,22 @@ export function reducePlanRun(run: PlanAiRun, event: GenerationUpdateEvent, now:
   }
 }
 
-/** Whether a finished proposal saved the blocks but not the programs: "Proponer los programas" is offered. */
-export function programsMissing(run: Pick<PlanAiRun, "kind" | "phase" | "saved">): boolean {
-  return run.kind === "draft" && run.phase === "done" && run.saved.includes("plan-interventions") && !run.saved.includes("plan-programs");
+/** The request "Actualizar la entrada" sends (D14), as a "Cambio" on the entry: the AI's requests are in English. */
+export const UPDATE_ENTRY_REQUEST = "Bring this entry in line with its strategy's current name and parameters, and keep the rest as it is.";
+
+/**
+ * The AI's replacement stubs still waiting for their programs: proposed, untouched, with no
+ * definition and no procedure. Read from the plan, not from a run, so "Proponer los programas"
+ * stays offered after "Entendido", a restart, a failed retry or a block "Cambio" (review of
+ * PR 2, finding 6).
+ */
+export function stubsWaiting(plan: Pick<PlanView, "parts">): number {
+  return plan.parts.programs.items.filter(
+    (item) => item.kind === "replacement" && item.decision === "proposed" && item.by !== "her" && typeof item.editedAt !== "string" && item.definition === null && item.procedure.length === 0,
+  ).length;
+}
+
+/** Whether "Proponer los programas" is offered: stubs wait, and no run of the plan's AI is running. */
+export function programsMissing(run: Pick<PlanAiRun, "phase"> | null, plan: Pick<PlanView, "parts">): boolean {
+  return (run === null || run.phase === "done") && stubsWaiting(plan) > 0;
 }

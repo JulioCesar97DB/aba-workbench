@@ -7,9 +7,9 @@ import { checkPlanAnswer, countUnions, mergePlanRepair, parsePlanAnswer, planAns
 import { parsePlanReviewAnswer, planReviewSchema } from "../src/lib/plan-review.ts";
 import { CHATGPT_PLAN_REVIEW_TASK_PREAMBLE, CHATGPT_PLAN_TASK_PREAMBLE, responsesRequest } from "../src/lib/providers/openai.ts";
 import { ProviderError, type GenerateEvent, type GenerateOptions, type Provider } from "../src/lib/providers/types.ts";
-import { buildPlanPrompt, buildSectionPrompt } from "../src/lib/rules.ts";
+import { buildPlanPrompt, buildSectionPrompt, quoteForPlanPrompt, quoteForPrompt } from "../src/lib/rules.ts";
 import { CASE_FILE_NAME, type CaseData } from "../src/main/case-file.ts";
-import { addMapItem, approveMapPart, caseMapView, decidePlanItems, planView } from "../src/main/case-map.ts";
+import { addMapItem, approveMapPart, caseMapView, decidePlanItems, planView, saveMapItem } from "../src/main/case-map.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
 import { resetPlanFormats, resetPlanReviewFormats } from "../src/main/plan-draft.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
@@ -78,6 +78,10 @@ function interventionsAnswer(overrides: Answer = {}): Answer {
       { key: "new-5", function: "escape", kind: "positive", unit: "", text: "When Tomás asks for a break, the RBT gives it at once with praise.", strategyKeys: [], safetyFirst: false },
       { key: "new-6", function: "escape", kind: "maladaptive", unit: "beh-1", text: "The RBT redirects Tomás to ask for a break with the least intrusive prompt.", strategyKeys: ["new-2"], safetyFirst: false },
       { key: "new-7", function: "escape", kind: "maladaptive", unit: "beh-2", text: "The RBT first creates space and protects the people nearby, then redirects.", strategyKeys: ["new-2"], safetyFirst: true },
+      { key: "new-21", function: "attention", kind: "positive", unit: "", text: "When Tomás taps his mother's arm, she turns to him at once.", strategyKeys: [], safetyFirst: false },
+      { key: "new-22", function: "attention", kind: "maladaptive", unit: "beh-2", text: "The RBT first protects his sister, then prompts a tap on the arm.", strategyKeys: ["new-2"], safetyFirst: true },
+      { key: "new-23", function: "sensory", kind: "positive", unit: "", text: "During rides, a preferred chewy snack is in reach.", strategyKeys: [], safetyFirst: false },
+      { key: "new-24", function: "sensory", kind: "maladaptive", unit: "beh-3", text: "The RBT offers the snack in place of the object.", strategyKeys: [], safetyFirst: false },
     ],
     replacements: [
       { key: "new-8", function: "escape", outcome: "break", title: "Requesting a break" },
@@ -133,7 +137,7 @@ function programsAnswer(ids: { obs: string; interview: string }, stubId: string,
 const glossaryAnswer = (strategyIds: string[]): Answer => ({ entries: strategyIds.map((id) => ({ strategy: id, definition: "A procedure.", implementation: "For Tomás, it is done this way." })) });
 const reviewAnswer = (overrides: Answer = {}): Answer => ({ clashes: [], notEquivalent: [], aversive: [], safetyMissing: [], ...overrides });
 
-type Turn = { answer?: unknown; error?: Error };
+type Turn = { answer?: unknown; error?: Error; before?: () => Promise<void> };
 interface Script {
   interventions?: Turn[];
   programs?: Turn[] | ((plan: PlanView) => Turn[]);
@@ -146,6 +150,7 @@ interface Script {
 function scripted(script: Script, read: () => Promise<PlanView>) {
   const sent: GenerateOptions[] = [];
   const queues: Record<string, Turn[] | undefined> = {};
+  const counts: Record<string, number> = {};
   const provider: Provider = {
     id: "anthropic",
     async listModels() {
@@ -158,12 +163,13 @@ function scripted(script: Script, read: () => Promise<PlanView>) {
       sent.push(options);
       const task = options.prompt.task;
       const which = task.includes("Review request:") ? "review" : task.includes("Change request") ? "change" : task.includes("Plan request: interventions") ? "interventions" : task.includes("Plan request: programs") ? "programs" : "glossary";
-      if (queues[which] === undefined) {
-        const entry = script[which as keyof Script];
-        queues[which] = typeof entry === "function" ? entry(await read()) : [...(entry ?? [])];
-      }
-      const turn = queues[which]!.shift();
+      // A list is taken turn by turn; a function is read again on each turn, from the plan as saved then.
+      const entry = script[which as keyof Script];
+      const count = (counts[which] = (counts[which] ?? 0) + 1);
+      if (typeof entry !== "function" && queues[which] === undefined) queues[which] = [...(entry ?? [])];
+      const turn = typeof entry === "function" ? entry(await read())[count - 1] : queues[which]!.shift();
       if (!turn) throw new ProviderError("internal_error", "no scripted turn for " + which);
+      if (turn.before) await turn.before();
       if (turn.error) throw turn.error;
       const text = typeof turn.answer === "string" ? turn.answer : JSON.stringify(turn.answer);
       for (const piece of text.match(/.{1,300}/gsu) ?? []) yield { type: "text", delta: piece };
@@ -217,10 +223,22 @@ async function drain(ready: Awaited<ReturnType<CaseMapService["preparePlanDraft"
   return events;
 }
 
+/** The same answer on every turn, read from the plan as saved then. */
+const every = (answer: (plan: PlanView) => unknown) => (plan: PlanView): Turn[] => Array.from({ length: 9 }, () => ({ answer: answer(plan) }));
+
+/** The programs answer for the plan as saved: every stub filled under its id (the escape one as programsAnswer writes it). */
+function programsFor(ids: { obs: string; interview: string }, plan: PlanView, overrides: Answer = {}): Answer {
+  const stubs = plan.parts.programs.items.filter((item) => item.kind === "replacement" && item.definition === null && item.decision !== "rejected");
+  const escape = stubs.find((item) => item.function === "escape") ?? plan.parts.programs.items.find((item) => item.function === "escape")!;
+  const answer = programsAnswer(ids, escape.id, overrides) as { programs: Answer[] } & Answer;
+  const others = stubs.filter((item) => item.id !== escape.id).map((item) => ({ ...answer.programs[0], key: item.id, title: item.title?.value ?? "Replacement", function: item.function, outcome: item.outcome }));
+  return { ...answer, programs: [answer.programs[0], ...others, ...answer.programs.slice(1)] };
+}
+
 const full = (ids: { obs: string; interview: string }): Script => ({
   interventions: [{ answer: interventionsAnswer() }],
-  programs: (plan) => [{ answer: programsAnswer(ids, plan.parts.programs.items.find((item) => item.kind === "replacement" && item.function === "escape")!.id) }],
-  glossary: (plan) => [{ answer: glossaryAnswer(plan.parts.strategies.items.map((item) => item.id)) }],
+  programs: every((plan) => programsFor(ids, plan)),
+  glossary: every((plan) => glossaryAnswer(plan.parts.strategies.items.map((item) => item.id))),
   review: [{ answer: reviewAnswer() }],
 });
 
@@ -274,12 +292,12 @@ function checkContext(): PlanCheckContext {
       (map.parts.behaviors.items as unknown as Array<{ id: string; name: { value: string }; antecedents: Array<{ value: string }> }>).map((behavior) => [behavior.id, { name: behavior.name.value, antecedents: behavior.antecedents.map((item) => item.value) }]),
     ),
     strategyIds: new Set(["stg-1"]),
-    replacementIds: new Set(),
-    knownIds: new Set(),
+    stubIds: new Set(),
+    complete: null,
   };
 }
 
-test("the checks: an antecedent the map does not hold, a unit no block has, a strategy named nowhere, two entries for one unit", () => {
+test("the checks: a unit no block has, a strategy named nowhere, two entries for one unit; an antecedent the map does not hold is a soft check only", () => {
   const answer = interventionsAnswer({
     strategies: [{ key: "new-1", name: "First/Then", kind: "antecedent", functions: ["escape"], parameters: [], tracesTo: [{ behavior: "beh-1", antecedent: "when the bus is late" }] }],
     management: [
@@ -294,9 +312,9 @@ test("the checks: an antecedent the map does not hold, a unit no block has, a st
   assert.equal(checks.whole, false);
   assert.deepEqual(
     checks.failed.map((item) => item.list + ":" + item.key + ":" + [...item.fields].join(",")),
-    ["strategies:new-1:tracesTo", "management:new-5:unit", "management:new-6:strategyKeys", "management:new-7:unit"],
+    ["management:new-5:unit", "management:new-6:strategyKeys", "management:new-7:unit"],
   );
-  assert.equal(checks.causes["quote-not-found"], 1);
+  assert.equal(checks.causes["quote-not-found"], undefined, "the trace is kept and marked for her, never repaired (nit 14)");
 });
 
 test("the checks: a quote not word for word, a count not in its quote, a PDF's quote not checked, a goal above 0% with no evidence, and the Implementation label", () => {
@@ -316,28 +334,28 @@ test("the checks: a quote not word for word, a count not in its quote, a PDF's q
   const glossary = parsePlanAnswer("plan-glossary", JSON.stringify({ entries: [{ strategy: "stg-1", definition: "A procedure.", implementation: "Implementation: the RBT does it." }, { strategy: "stg-9", definition: "x", implementation: "y" }] }));
   assert.ok(glossary.ok);
   const glossaryChecks = checkPlanAnswer("plan-glossary", glossary.answer, checkContext());
-  assert.deepEqual(Object.keys(glossaryChecks.causes).sort(), ["label", "unknown-link"]);
+  assert.deepEqual(Object.keys(glossaryChecks.causes).sort(), ["unknown-link"], "the Implementation label is the plan's soft check, not a repair (nit 14)");
 });
 
 test("the repair quotes only the values that failed, under their keys, and merges back field by field; a key used twice asks for the whole answer", () => {
-  const raw = interventionsAnswer({
-    strategies: [{ key: "new-1", name: "First/Then", kind: "antecedent", functions: ["escape"], parameters: [], tracesTo: [{ behavior: "beh-1", antecedent: "when the bus is late" }] }, ...(interventionsAnswer().strategies as Answer[]).slice(1)],
-  });
+  const base = interventionsAnswer() as { management: Answer[] } & Answer;
+  const raw = { ...base, management: base.management.map((entry) => (entry.key === "new-6" ? { ...entry, strategyKeys: ["new-77"] } : entry)) };
   const parsed = parsePlanAnswer("plan-interventions", JSON.stringify(raw));
   assert.ok(parsed.ok);
   const checks = checkPlanAnswer("plan-interventions", parsed.answer, checkContext());
   const input = planRepairInput("plan-interventions", parsed.raw, checks);
   assert.equal(input.scope, "values");
-  // Strategy new-1's traces only; none of the other items, none of its other fields.
-  assert.deepEqual(input.previousAnswer, { strategies: [{ key: "new-1", tracesTo: [{ behavior: "beh-1", antecedent: "when the bus is late" }] }], management: [], replacements: [] });
+  // Entry new-6's strategy keys only; none of the other items, none of its other fields.
+  assert.deepEqual(input.previousAnswer, { strategies: [], management: [{ key: "new-6", strategyKeys: ["new-77"] }], replacements: [] });
   assert.equal(input.values, 1);
-  const fix = parsePlanAnswer("plan-interventions", JSON.stringify({ strategies: [{ key: "new-1", name: "", kind: "antecedent", functions: [], parameters: [], tracesTo: [{ behavior: "beh-1", antecedent: "his mother set out the math worksheet" }] }], management: [], replacements: [] }));
+  const fix = parsePlanAnswer("plan-interventions", JSON.stringify({ strategies: [], management: [{ key: "new-6", function: "escape", kind: "maladaptive", unit: "", text: "", strategyKeys: ["new-2"], safetyFirst: false }], replacements: [] }));
   assert.ok(fix.ok);
-  const merged = mergePlanRepair("plan-interventions", parsed.answer, fix.answer, checks) as { strategies: Array<{ name: string; functions: string[]; tracesTo: unknown[] }>; management: unknown[] };
-  assert.equal(merged.strategies[0].name, "First/Then", "a field that did not fail is kept");
-  assert.deepEqual(merged.strategies[0].functions, ["escape"]);
-  assert.deepEqual(merged.strategies[0].tracesTo, [{ behavior: "beh-1", antecedent: "his mother set out the math worksheet" }]);
-  assert.equal(merged.management.length, 3, "the other items stay");
+  const merged = mergePlanRepair("plan-interventions", parsed.answer, fix.answer, checks) as { management: Array<{ key: string; text: string; unit: string; strategyKeys: string[] }> };
+  const entry = merged.management.find((candidate) => candidate.key === "new-6")!;
+  assert.equal(entry.text, "The RBT redirects Tomás to ask for a break with the least intrusive prompt.", "a field that did not fail is kept");
+  assert.equal(entry.unit, "beh-1");
+  assert.deepEqual(entry.strategyKeys, ["new-2"]);
+  assert.equal(merged.management.length, 7, "the other items stay");
   assert.equal(checkPlanAnswer("plan-interventions", merged as never, checkContext()).problems.length, 0);
   const twice = parsePlanAnswer("plan-interventions", JSON.stringify(interventionsAnswer({ replacements: [{ key: "new-1", function: "escape", outcome: "break", title: "Requesting a break" }] })));
   assert.ok(twice.ok);
@@ -452,26 +470,28 @@ test("a value that fails gets one repair about those values only; the merged ans
   const { service, caseId, model, read } = await setup((found) => ({
     ...full(found),
     interventions: [
-      { answer: interventionsAnswer({ strategies: [{ ...(interventionsAnswer().strategies as Answer[])[0], tracesTo: [{ behavior: "beh-1", antecedent: "when the bus is late" }] }, ...(interventionsAnswer().strategies as Answer[]).slice(1)] }) },
-      { answer: { strategies: [{ key: "new-1", name: "", kind: "antecedent", functions: [], parameters: [], tracesTo: [{ behavior: "beh-1", antecedent: "his mother set out the math worksheet" }] }], management: [], replacements: [] } },
+      { answer: interventionsAnswer({ management: (interventionsAnswer().management as Answer[]).map((entry) => (entry.key === "new-6" ? { ...entry, strategyKeys: ["new-77"] } : entry)) }) },
+      { answer: { strategies: [], management: [{ key: "new-6", function: "escape", kind: "maladaptive", unit: "", text: "", strategyKeys: ["new-2"], safetyFirst: false }], replacements: [] } },
     ],
   }));
   const events = await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
   assert.equal(model.sent.filter((options) => /Plan request: interventions/.test(options.prompt.task)).length, 2);
   const repair = model.sent[1].prompt.task;
-  assert.match(repair, /<previous-answer>\n\{"strategies":\[\{"key":"new-1","tracesTo"/);
+  assert.match(repair, /<previous-answer>\n\{"strategies":\[\],"management":\[\{"key":"new-6","strategyKeys":\["new-77"\]\}\]/);
   assert.doesNotMatch(repair.slice(repair.indexOf("<previous-answer>")), /Requesting a break/);
   assert.ok(events.some((event) => event.type === "plan-progress" && event.phase === "repairing" && event.values === 1));
   const plan = await read();
-  assert.equal(plan.parts.strategies.items[0].name?.value, "First/Then");
-  assert.equal(plan.parts.strategies.items[0].tracesTo[0].antecedent?.value, "When his mother set out the math worksheet");
+  const redirection = plan.parts.strategies.items.find((item) => item.name?.value === "Redirection to an alternative response")!;
+  const entry = plan.parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds[0] === "beh-1")!;
+  assert.deepEqual(entry.strategyIds, [redirection.id]);
+  assert.equal(entry.text?.value, "The RBT redirects Tomás to ask for a break with the least intrusive prompt.");
 });
 
 test("a programs request that fails keeps the blocks saved; 'Proponer los programas' runs it and what follows", async () => {
   const { service, caseId, model, read, ids } = await setup((found) => ({
     ...full(found),
     // The first programs request fails; the second, "Proponer los programas", answers.
-    programs: (plan) => [{ error: new ProviderError("connection_failed", "The connection dropped.") }, { answer: programsAnswer(found, plan.parts.programs.items.find((item) => item.function === "escape")!.id) }],
+    programs: (plan) => [{ error: new ProviderError("connection_failed", "The connection dropped.") }, { answer: programsFor(found, plan) }],
   }));
   void ids;
   const first = await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
@@ -482,13 +502,14 @@ test("a programs request that fails keeps the blocks saved; 'Proponer los progra
   assert.deepEqual(model.sent.map((options) => /Plan request: (\w+)/.exec(options.prompt.task)?.[1] ?? "review"), ["programs", "glossary", "review"]);
   assert.ok(again.some((event) => event.type === "plan-saved" && event.step === "plan-programs"));
   const plan = await read();
-  assert.equal(plan.parts.programs.items.filter((item) => item.kind === "replacement").length, 3, "the stubs kept and one filled");
+  assert.equal(plan.parts.programs.items.filter((item) => item.kind === "replacement").length, 3, "the stubs kept and filled");
+  assert.ok(plan.parts.programs.items.every((item) => item.definition !== null));
 });
 
 test("an update keeps what she accepted and rejected, sends her rejections as 'do not propose again', replaces the AI's undecided items, and leaves out a rejected item proposed again (D4)", async () => {
   const { service, caseId, cases, model, read } = await setup((found) => ({
     interventions: [{ answer: interventionsAnswer() }, { answer: interventionsAnswer({ strategies: [...(interventionsAnswer().strategies as Answer[]), { key: "new-11", name: "Planned ignoring", kind: "consequence", functions: [], parameters: [], tracesTo: [] }] }) }],
-    programs: (plan) => [{ answer: programsAnswer(found, plan.parts.programs.items.find((item) => item.function === "escape")!.id) }, { answer: programsAnswer(found, plan.parts.programs.items.find((item) => item.function === "escape")!.id) }],
+    programs: every((plan) => programsFor(found, plan)),
     glossary: [{ answer: { entries: [] } }, { answer: { entries: [] } }],
     review: [{ answer: reviewAnswer() }, { answer: reviewAnswer() }],
   }));
@@ -519,17 +540,14 @@ test("an update keeps what she accepted and rejected, sends her rejections as 'd
   assert.equal(plan.parts.strategies.versions.at(-1)!.kind, "update");
 });
 
-test("Cambio on one item (D18): one small request, the item back under its own id as a new proposed version; on a block, the AI's undecided items of that block are replaced", async () => {
+test("Cambio on one item (D18): one small request with the whole plan as it stands, the item back under its own id as a new proposed version", async () => {
   const { service, caseId, model, read, cases } = await setup((found) => ({
     ...full(found),
-    change: [
-      { answer: { strategies: [], management: [{ key: "hbi-2", function: "escape", kind: "maladaptive", unit: "beh-1", text: "Shorter: the RBT prompts a break request.", strategyKeys: [], safetyFirst: false }], replacements: [] } },
-      { answer: interventionsAnswer({ management: [{ key: "new-1", function: "escape", kind: "positive", unit: "", text: "A new Positive.", strategyKeys: [], safetyFirst: false }], replacements: [] }) },
-    ],
+    change: [{ answer: { strategies: [], management: [{ key: "hbi-2", function: "escape", kind: "maladaptive", unit: "beh-1", text: "Shorter: the RBT prompts a break request.", strategyKeys: [], safetyFirst: false }], replacements: [] } }],
   }));
   await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
   let plan = await read();
-  const entry = plan.parts.interventions.items.find((item) => item.behaviorIds[0] === "beh-1")!;
+  const entry = plan.parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds[0] === "beh-1")!;
   assert.equal(entry.id, "hbi-2");
   // She accepts it first: a Cambio still brings it back as a proposal.
   await cases.changeCase(caseId, (data, _folder, now) => {
@@ -537,27 +555,214 @@ test("Cambio on one item (D18): one small request, the item back under its own i
     assert.ok(result && result !== "item-not-found");
     return { save: result.data, value: null };
   });
-  const before = (await read()).parts.interventions.versions.length;
+  const before = (await read()).parts.interventions;
   model.sent.length = 0;
   const events = await drain(await service.preparePlanChange(caseId, "anthropic", { part: "interventions", itemId: entry.id }, "Make it shorter."));
   assert.equal(model.sent.length, 1);
-  assert.match(model.sent[0].prompt.task, /<changed-item>\n\{"part":"interventions","id":"hbi-2"/);
-  assert.match(model.sent[0].prompt.task, /<her-change>\nMake it shorter\./);
+  const task = model.sent[0].prompt.task;
+  assert.match(task, /<changed-item>\n\{"part":"interventions","id":"hbi-2"/);
+  assert.match(task, /<her-change>\nMake it shorter\./);
+  // The plan so far holds the block's own strategies, the other entries and the replacement it prompts; not the item itself (finding 5).
+  const soFar = task.slice(task.indexOf("<plan-so-far>"), task.indexOf("</plan-so-far>"));
+  for (const name of ["First/Then", "Redirection to an alternative response", "Requesting a break", "The RBT first creates space"]) assert.ok(soFar.includes(name), "the plan so far sends " + name);
+  assert.ok(!soFar.includes('"id":"hbi-2"'), "the changed item goes in <changed-item> only");
   assert.ok(events.some((event) => event.type === "plan-saved" && event.step === "plan-change"));
   plan = await read();
   const changed = plan.parts.interventions.items.find((item) => item.id === entry.id)!;
   assert.equal(changed.text?.value, "Shorter: the RBT prompts a break request.");
   assert.equal(changed.decision, "proposed");
   assert.deepEqual(changed.behaviorIds, ["beh-1"]);
-  assert.equal(plan.parts.interventions.versions.length, before + 1);
-  assert.equal(plan.parts.interventions.items.length, (await read()).parts.interventions.items.length);
-  // The whole block: its Positive replaced; the attention and sensory blocks untouched.
-  const others = plan.parts.interventions.items.filter((item) => item.function !== "escape").map((item) => item.id);
-  await drain(await service.preparePlanChange(caseId, "anthropic", { function: "escape" }, "Simpler."));
+  assert.equal(plan.parts.interventions.versions.length, before.versions.length + 1);
+  assert.equal(plan.parts.interventions.items.length, before.items.length);
+});
+
+test("an edit she makes while a Cambio runs wins: nothing is replaced, and she is told (finding 1)", async () => {
+  let edit: () => Promise<void> = async () => undefined;
+  const { service, caseId, read, cases } = await setup((found) => ({
+    ...full(found),
+    change: [
+      { before: () => edit(), answer: { strategies: [], management: [{ key: "hbi-2", function: "escape", kind: "maladaptive", unit: "beh-1", text: "AI shorter.", strategyKeys: [], safetyFirst: false }], replacements: [] } },
+      { before: () => edit(), answer: { strategies: [], management: [{ key: "hbi-2", function: "escape", kind: "maladaptive", unit: "beh-1", text: "AI shorter again.", strategyKeys: [], safetyFirst: false }], replacements: [] } },
+    ],
+  }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  // While the request runs, she opens Editar on the same card and saves her own sentence.
+  edit = async () => {
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      const saved = saveMapItem(data, "interventions", "items", "hbi-2", { text: claim("Her own sentence.") }, null, now);
+      assert.ok(saved && saved !== "item-not-found");
+      return { save: saved.data, value: null };
+    });
+  };
+  const events = await drain(await service.preparePlanChange(caseId, "anthropic", { part: "interventions", itemId: "hbi-2" }, "Make it shorter."));
+  assert.ok(events.some((event) => event.type === "error" && event.code === "item_changed"));
+  assert.ok(!events.some((event) => event.type === "plan-saved"));
+  let item = (await read()).parts.interventions.items.find((candidate) => candidate.id === "hbi-2")!;
+  assert.equal(item.text?.value, "Her own sentence.");
+  assert.equal(typeof item.editedAt, "string", "still corrected by her");
+  // A decision made meanwhile wins too.
+  edit = async () => {
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      const result = decidePlanItems(data, [{ part: "interventions", itemId: "hbi-2", decision: "rejected" }], {}, now);
+      assert.ok(result && result !== "item-not-found");
+      return { save: result.data, value: null };
+    });
+  };
+  const again = await drain(await service.preparePlanChange(caseId, "anthropic", { part: "interventions", itemId: "hbi-2" }, "Shorter."));
+  assert.ok(again.some((event) => event.type === "error" && event.code === "item_changed"));
+  item = (await read()).parts.interventions.items.find((candidate) => candidate.id === "hbi-2")!;
+  assert.equal(item.decision, "rejected");
+  assert.equal(item.text?.value, "Her own sentence.");
+});
+
+test("a block Cambio changes only what it returns, by id: filled programs keep their content, left-out entries stay, shared strategies keep their ids, hers is never written over (finding 2)", async () => {
+  const blockAnswer = (plan: PlanView): Answer => {
+    const positive = plan.parts.interventions.items.find((item) => item.function === "escape" && item.kind === "positive")!;
+    void positive;
+    return {
+      strategies: [
+        // A shared strategy under a new key: it is the plan's, by its name.
+        { key: "new-1", name: "Redirection to an alternative response", kind: "consequence", functions: [], parameters: [param("Wait", "prompt-delay", "3", "s")], tracesTo: [] },
+      ],
+      management: [
+        // The Positive under a new key: the AI's undecided Positive of the block, replaced in place.
+        { key: "new-2", function: "escape", kind: "positive", unit: "", text: "A new Positive.", strategyKeys: ["new-1"], safetyFirst: false },
+        // Her accepted entry, returned with new words: hers stays.
+        { key: "hbi-2", function: "escape", kind: "maladaptive", unit: "beh-1", text: "The AI's rewrite of hers.", strategyKeys: [], safetyFirst: false },
+      ],
+      replacements: [
+        // The filled escape program under a new key and a new title's case: it keeps its definition and steps.
+        { key: "new-3", function: "escape", outcome: "break", title: "Requesting a break" },
+        { key: "new-4", function: "escape", outcome: "help", title: "Requesting help" },
+      ],
+    };
+  };
+  const { service, caseId, read, cases } = await setup((found) => ({ ...full(found), change: (plan: PlanView) => [{ answer: blockAnswer(plan) }] }) as unknown as Script);
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const result = decidePlanItems(data, [{ part: "interventions", itemId: "hbi-2", decision: "accepted" }], {}, now);
+    assert.ok(result && result !== "item-not-found");
+    return { save: result.data, value: null };
+  });
+  const before = await read();
+  const filled = before.parts.programs.items.find((item) => item.kind === "replacement" && item.function === "escape")!;
+  assert.ok(filled.definition !== null && filled.procedure.length === 5);
+  const positive = before.parts.interventions.items.find((item) => item.function === "escape" && item.kind === "positive")!;
+  const unsafe = before.parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds[0] === "beh-2")!;
+  const redirection = before.parts.strategies.items.find((item) => item.name?.value === "Redirection to an alternative response")!;
+  const events = await drain(await service.preparePlanChange(caseId, "anthropic", { function: "escape" }, "Simpler."));
+  assert.ok(events.some((event) => event.type === "plan-saved" && event.step === "plan-change"));
+  const plan = await read();
+  // The Positive replaced in place, under its id.
+  const nextPositive = plan.parts.interventions.items.find((item) => item.id === positive.id)!;
+  assert.equal(nextPositive.text?.value, "A new Positive.");
+  assert.deepEqual(nextPositive.strategyIds, [redirection.id], "the shared strategy named by its id");
+  assert.equal(plan.parts.interventions.items.filter((item) => item.function === "escape" && item.kind === "positive").length, 1);
+  // The entry the answer left out stays as it was; hers is not written over.
+  assert.deepEqual(plan.parts.interventions.items.find((item) => item.id === unsafe.id), unsafe);
+  assert.equal(plan.parts.interventions.items.find((item) => item.id === "hbi-2")!.decision, "accepted");
+  assert.notEqual(plan.parts.interventions.items.find((item) => item.id === "hbi-2")!.text?.value, "The AI's rewrite of hers.");
+  // One "Redirection", under its id, with the block's new parameter; the glossary still names it.
+  const redirections = plan.parts.strategies.items.filter((item) => item.name?.value === "Redirection to an alternative response");
+  assert.equal(redirections.length, 1);
+  assert.equal(redirections[0].id, redirection.id);
+  assert.equal(plan.parts.strategies.items.length, before.parts.strategies.items.length);
+  const strategyIds = new Set(plan.parts.strategies.items.map((item) => item.id));
+  assert.ok(plan.parts.glossary.items.every((entry) => strategyIds.has(entry.strategyId)), "no entry names a strategy that is gone");
+  // The filled program keeps its content; a new stub is added and "Proponer los programas" is offered.
+  const program = plan.parts.programs.items.find((item) => item.id === filled.id)!;
+  assert.deepEqual(program.definition, filled.definition);
+  assert.equal(program.procedure.length, 5);
+  assert.ok(plan.parts.programs.items.some((item) => item.kind === "replacement" && item.title?.value === "Requesting help" && item.definition === null));
+  const { programsMissing } = await import("../src/renderer/src/plan/ai-state.ts");
+  assert.equal(programsMissing(null, plan), true);
+  // The attention and sensory blocks untouched.
+  const others = (view: PlanView) => JSON.stringify(view.parts.interventions.items.filter((item) => item.function !== "escape"));
+  assert.equal(others(plan), others(before));
+});
+
+test("an update proposes nothing new for a unit or a Positive she decided, and the blocks say which are hers (finding 3)", async () => {
+  const { service, caseId, model, read, cases } = await setup((found) => ({ ...full(found), interventions: [{ answer: interventionsAnswer() }, { answer: interventionsAnswer() }], review: [{ answer: reviewAnswer() }, { answer: reviewAnswer() }] }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  let plan = await read();
+  const positive = plan.parts.interventions.items.find((item) => item.function === "escape" && item.kind === "positive")!;
+  const entry = plan.parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds[0] === "beh-1")!;
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const result = decidePlanItems(data, [{ part: "interventions", itemId: positive.id, decision: "accepted" }, { part: "interventions", itemId: entry.id, decision: "accepted" }], {}, now);
+    assert.ok(result && result !== "item-not-found");
+    return { save: result.data, value: null };
+  });
+  model.sent.length = 0;
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const blocks = JSON.parse(/<plan-blocks>\n([\s\S]*?)\n<\/plan-blocks>/.exec(model.sent[0].prompt.task)![1]) as Array<{ function: string; positiveHers?: boolean; units: Array<{ key: string; hers?: boolean }> }>;
+  const escape = blocks.find((block) => block.function === "escape")!;
+  assert.equal(escape.positiveHers, true);
+  assert.deepEqual(escape.units.map((unit) => [unit.key, unit.hers ?? false]), [["beh-1", true], ["beh-2", false]]);
   plan = await read();
-  assert.equal(plan.parts.interventions.items.find((item) => item.function === "escape" && item.kind === "positive")!.text?.value, "A new Positive.");
-  assert.deepEqual(plan.parts.interventions.items.filter((item) => item.function !== "escape").map((item) => item.id), others);
-  assert.ok(!plan.parts.interventions.items.some((item) => item.id === entry.id), "the block's undecided entries were replaced");
+  const escapeEntries = plan.parts.interventions.items.filter((item) => item.function === "escape");
+  assert.equal(escapeEntries.filter((item) => item.kind === "positive").length, 1, "one Positive: hers");
+  assert.equal(escapeEntries.filter((item) => item.behaviorIds[0] === "beh-1").length, 1, "one entry for beh-1: hers");
+  assert.equal(escapeEntries.find((item) => item.kind === "positive")!.decision, "accepted");
+});
+
+test("Cambio on a glossary entry she accepted works; 'Actualizar la entrada' sends its fixed request (findings 4 and 8)", async () => {
+  const { UPDATE_ENTRY_REQUEST } = await import("../src/renderer/src/plan/ai-state.ts");
+  const { service, caseId, model, read, cases } = await setup((found) => ({ ...full(found), change: [{ answer: { entries: [{ strategy: "stg-1", definition: "A newer definition.", implementation: "For Tomás, the newer way." }] } }] }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const entry = (await read()).parts.glossary.items.find((item) => item.strategyId === "stg-1")!;
+  const strategyId = entry.strategyId;
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const result = decidePlanItems(data, [{ part: "glossary", itemId: entry.id, decision: "accepted" }], {}, now);
+    assert.ok(result && result !== "item-not-found");
+    return { save: result.data, value: null };
+  });
+  model.sent.length = 0;
+  const events = await drain(await service.preparePlanChange(caseId, "anthropic", { part: "glossary", itemId: entry.id }, UPDATE_ENTRY_REQUEST));
+  assert.ok(events.some((event) => event.type === "plan-saved" && event.step === "plan-change"), JSON.stringify(events.filter((event) => event.type === "error")));
+  assert.match(model.sent[0].prompt.task, /<her-change>\nBring this entry in line with its strategy/);
+  const changed = (await read()).parts.glossary.items.find((item) => item.id === entry.id)!;
+  assert.equal(changed.strategyId, strategyId);
+  assert.equal(changed.definition?.value, "A newer definition.");
+  assert.equal(changed.decision, "proposed");
+});
+
+test("the completeness checks: a unit, a Positive or a replacement left out, a stub not filled; what is hers needs nothing new (finding 7)", () => {
+  const context = { ...checkContext(), complete: { covered: new Set<string>() } };
+  const base = interventionsAnswer() as { management: Answer[]; replacements: Answer[] } & Answer;
+  const ok = parsePlanAnswer("plan-interventions", JSON.stringify(base));
+  assert.ok(ok.ok);
+  assert.deepEqual(checkPlanAnswer("plan-interventions", ok.answer, context).problems, []);
+  const short = parsePlanAnswer("plan-interventions", JSON.stringify({ ...base, management: base.management.filter((entry) => entry.function !== "sensory"), replacements: base.replacements.filter((entry) => entry.function !== "attention") }));
+  assert.ok(short.ok);
+  const checks = checkPlanAnswer("plan-interventions", short.answer, context);
+  assert.equal(checks.whole, true, "a missing item is not a value: the repair asks for the whole answer");
+  assert.equal(checks.causes.missing, 3);
+  assert.match(checks.problems.join("\n"), /sensory block has no Positive/);
+  assert.match(checks.problems.join("\n"), /unit beh-3 \(Mouthing\) of the sensory block has no Maladaptive entry/);
+  assert.match(checks.problems.join("\n"), /attention block has no replacement stub/);
+  assert.equal(planRepairInput("plan-interventions", short.raw, checks).scope, "whole");
+  const covered = checkPlanAnswer("plan-interventions", short.answer, { ...context, complete: { covered: new Set(["sensory:positive", "sensory:beh-3", "attention:replacement"]) } });
+  assert.deepEqual(covered.problems, [], "what she has needs nothing new");
+  assert.deepEqual(checkPlanAnswer("plan-interventions", short.answer, checkContext()).problems, [], "a Cambio returns only what it changes");
+  const programs = parsePlanAnswer("plan-programs", JSON.stringify(programsAnswer({ obs: "o", interview: "i" }, "prg-1")));
+  assert.ok(programs.ok);
+  const stubs = checkPlanAnswer("plan-programs", programs.answer, { ...context, stubIds: new Set(["prg-1", "prg-2"]) });
+  assert.deepEqual(stubs.problems, ["The replacement stub prg-2 of <plan-so-far> is not filled: return its program with prg-2 as its key."]);
+});
+
+test("nits: the plan's tags guarded in plan requests only; the review gated; an empty plan has nothing to review; a not-equivalent finding for a function with no block left out", async () => {
+  assert.equal(quoteForPrompt("<plan-so-far> and <behaviors>"), "<plan-so-far> and <behaviors>", "the requests that existed before do not change (nit 9)");
+  assert.equal(quoteForPlanPrompt("<plan-so-far> and </her-request>"), "‹plan-so-far> and ‹/her-request>");
+  const gated = await setup({}, { approve: false });
+  assert.equal((await gated.service.preparePlanReview(gated.caseId, "anthropic")).outcome, "map-not-approved", "nit 10");
+  const empty = await setup({});
+  const events = await drain(await empty.service.preparePlanReview(empty.caseId, "anthropic"));
+  assert.deepEqual(events.map((event) => event.type + ":" + ("code" in event ? event.code : "")), ["error:nothing_to_review"], "nit 11");
+  assert.equal(empty.model.sent.length, 0);
+  const parsed = parsePlanReviewAnswer(JSON.stringify(reviewAnswer({ notEquivalent: [{ function: "tangibles", programs: [], why: "No tangibles replacement." }, { function: "escape", programs: [], why: "Breaks are not escape." }] })), { behaviors: new Set(), items: new Set(), functions: new Set(["escape"]) });
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.findings.map((finding) => finding.kind === "not-equivalent" && finding.function), ["escape"], "nit 15");
+  assert.equal(parsed.dropped, 1);
 });
 
 test("the review (D19): findings by id, a finding about an unknown id left out, a failed review recorded, a finding on an item changed since marked", async () => {
@@ -622,7 +827,11 @@ test("the screen's run: steps, items shown as they arrive and dropped when their
   step({ type: "error", code: "connection_failed", message: "dropped", status: null });
   step({ type: "finished", cancelled: false });
   assert.deepEqual(run.outcome, { kind: "partial", code: "connection_failed", message: "dropped" });
-  assert.equal(programsMissing(run), true, "the blocks saved, the programs not: Proponer los programas");
+  const stubPlan = { parts: { programs: { items: [{ kind: "replacement", decision: "proposed", by: "ai", editedAt: null, definition: null, procedure: [] }] } } } as unknown as PlanView;
+  assert.equal(programsMissing(run, stubPlan), true, "a stub waits: Proponer los programas, read from the plan");
+  assert.equal(programsMissing({ phase: "running" }, stubPlan), false, "not while a run runs");
+  assert.equal(programsMissing(null, stubPlan), true, "after Entendido or a restart, still offered");
+  assert.equal(programsMissing(null, { parts: { programs: { items: [] } } } as unknown as PlanView), false);
   run = freshPlanRun("r2", "c", "openai", "review", null, 0);
   assert.equal(run.reviewing, true);
   step({ type: "plan-review-saved", result: { outcome: "not-saved" }, status: "done", findings: 3 });

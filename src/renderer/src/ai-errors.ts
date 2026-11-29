@@ -46,6 +46,9 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   case_unavailable: "caseFiles",
   // A "Cambio" on a plan item that is no longer in the plan (another version is shown).
   item_not_found: "caseFiles",
+  // A "Cambio" on an item she edited or decided while it ran (her edit wins), and a review of an empty plan: the plan screen says these in its own words.
+  item_changed: "other",
+  nothing_to_review: "other",
   // The app's own writing rules could not be loaded.
   rules_error: "appFiles",
   // Anything else: try again in a moment. The case map's draft: an answer cut short, or one it could not read even after asking again.

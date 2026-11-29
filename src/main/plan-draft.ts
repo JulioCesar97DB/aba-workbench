@@ -47,6 +47,7 @@ import {
   planView,
   type AnswerItem,
   type MapExtractionRecord,
+  nameOfPlanItem,
   type PlanAnswerPart,
 } from "./case-map.ts";
 import { herSectionsOf } from "./case-map-draft.ts";
@@ -168,6 +169,46 @@ interface RequestContext {
   plan: PlanView;
 }
 
+/** What a "Cambio" sends as the plan so far: every item not rejected, but the item it changes (review of PR 2, finding 5). */
+function planSoFarForChange(plan: PlanView, except: string | null): string | null {
+  const out: Record<string, unknown[]> = {};
+  for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {
+    const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && item.id !== except);
+    if (items.length > 0) out[part] = planItemsForPrompt(items);
+  }
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
+/** The key of the block's unit a management entry is for: its group, or its behaviors. */
+export function unitKeyOf(blocks: readonly FunctionBlock[], entry: { function?: unknown; groupId?: unknown; behaviorIds?: unknown }): string | null {
+  const block = blocks.find((candidate) => candidate.function === entry.function);
+  if (!block) return null;
+  const behaviors = Array.isArray(entry.behaviorIds) ? [...(entry.behaviorIds as string[])].sort().join(",") : "";
+  const unit = block.units.find((candidate) => (typeof entry.groupId === "string" ? candidate.groupId === entry.groupId : [...candidate.behaviorIds].sort().join(",") === behaviors));
+  return unit?.key ?? null;
+}
+
+/** What she already has in each block: "<function>:positive", "<function>:<unit key>", "<function>:replacement" (review of PR 2, finding 3). */
+function coveredOf(plan: PlanView, blocks: readonly FunctionBlock[]): Set<string> {
+  const covered = new Set<string>();
+  const hers = (item: Item) => !isUndecidedAi(item) && !isRejected(item as { decision: string });
+  for (const entry of plan.parts.interventions.items as unknown as Item[]) {
+    if (!hers(entry)) continue;
+    if (entry.kind === "positive") covered.add(entry.function + ":positive");
+    else {
+      const unit = unitKeyOf(blocks, entry);
+      if (unit) covered.add(entry.function + ":" + unit);
+    }
+  }
+  for (const program of plan.parts.programs.items as unknown as Item[]) {
+    if (hers(program) && program.kind === "replacement" && typeof program.function === "string") covered.add(program.function + ":replacement");
+  }
+  return covered;
+}
+
+/** A replacement stub: no definition and no procedure yet. */
+const isStub = (program: Item) => program.kind === "replacement" && program.definition === null && Array.isArray(program.procedure) && program.procedure.length === 0;
+
 /** The plan's items a request sends as the plan so far: every item not rejected, except the AI's undecided ones it is about to replace (unless this run wrote them). */
 function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>): string | null {
   const out: Record<string, unknown[]> = {};
@@ -192,7 +233,7 @@ export function doNotProposeOf(plan: PlanView): string | null {
   return out.length > 0 ? JSON.stringify(out) : null;
 }
 
-function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>): RequestContext {
+function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>, mode: "full" | "change" = "full"): RequestContext {
   const map = caseMapView(data);
   const plan = planView(data);
   const mapInput = planMapInputOf(map);
@@ -205,6 +246,7 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
   const client = map.parts.client.items[0] as unknown as ClientItem | undefined;
   const inputs = plan.parts.planInputs.items[0];
   const target = programTarget({ ageYears: ageInYears(client?.age?.value, data.clientAge ?? null), hoursText: inputs?.weeklyHours?.value, overrideText: inputs?.targetOverride?.value });
+  const covered = mode === "full" ? coveredOf(plan, blocks) : new Set<string>();
   return {
     blocks,
     plan,
@@ -219,8 +261,9 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
       blocks,
       behaviors: new Map(behaviors.map((behavior) => [behavior.id, { name: behavior.name?.value ?? behavior.id, antecedents: (behavior.antecedents ?? []).map((claim) => claim.value) }])),
       strategyIds: new Set(live(plan.parts.strategies.items).map((item) => item.id)),
-      replacementIds: new Set(live(plan.parts.programs.items).filter((item) => item.kind === "replacement").map((item) => item.id)),
-      knownIds: new Set([...plan.parts.strategies.items, ...plan.parts.interventions.items, ...plan.parts.programs.items, ...plan.parts.glossary.items, ...plan.parts.caregiverGoals.items].map((item) => item.id)),
+      stubIds: new Set((plan.parts.programs.items as unknown as Item[]).filter((item) => isUndecidedAi(item) && isStub(item)).map((item) => String(item.id))),
+      // A whole request is complete; a "Cambio" returns only what it changes.
+      complete: mode === "full" ? { covered } : null,
     },
     prompt: {
       herSections: herSections.map(({ id, title, text }) => ({ id, title, text })),
@@ -229,10 +272,12 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
         blocks.map((block) => ({
           function: block.function,
           behaviors: block.behaviors.map((behavior) => ({ id: behavior.id, name: behavior.name, dangerous: behavior.dangerous })),
-          units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous })),
+          units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous, ...(covered.has(block.function + ":" + unit.key) ? { hers: true } : {}) })),
+          ...(covered.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          ...(covered.has(block.function + ":replacement") ? { replacementHers: true } : {}),
         })),
       ),
-      planSoFar: planSoFarOf(plan, kind, writtenThisRun),
+      planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun) : null,
       doNotPropose: doNotProposeOf(plan),
       notes,
       target:
@@ -577,8 +622,8 @@ export function programsParts(answer: ProgramsAnswer, checks: PlanCheckResult, c
   return { programs, strategies: procedures, caregiverGoals: goals };
 }
 
-/** The glossary answer as the plan's part: an entry for a strategy that has an undecided entry of the AI takes its id. */
-export function glossaryParts(answer: GlossaryAnswer, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+/** The glossary answer as the plan's part: an entry for a strategy that has an undecided entry of the AI takes its id. `forChange`: a "Cambio" on an entry she decided keeps it (review of PR 2, finding 4). */
+export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, forChange = false): Partial<Record<PlanPartId, AnswerItem[]>> {
   const existing = context.plan.parts.glossary.items;
   const entries = answer.entries
     .filter((entry) => context.check.strategyIds.has(entry.strategy))
@@ -587,7 +632,7 @@ export function glossaryParts(answer: GlossaryAnswer, context: RequestContext): 
       return { key: previous?.id ?? "new-g" + (index + 1), strategyId: entry.strategy, definition: proposedClaim(entry.definition, T.text), implementation: proposedClaim(entry.implementation, T.definition) };
     })
     // An entry for a strategy that already has one she decided or wrote is left out: hers stays.
-    .filter((entry) => !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
+    .filter((entry) => forChange || !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
   return { glossary: entries };
 }
 
@@ -612,10 +657,17 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
     if (!outcome || options.signal.aborted) return;
     const items = partsOf(kind, outcome.answer, outcome.checks, context);
     const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
+    // An answer that still leaves a unit (or a block's replacement) out after its repair keeps that unit's earlier proposal (review of PR 2, finding 7).
+    const incoming = new Set((items.interventions ?? []).map((entry) => nameOfPlanItem("interventions", entry)));
+    const replaced = new Set((items.programs ?? []).filter((program) => program.kind === "replacement").map((program) => String(program.function)));
+    const kept = (part: PlanPartId, item: Item) =>
+      kind === "plan-interventions" &&
+      ((part === "interventions" && unitKeyOf(context.blocks, item) !== null && !incoming.has(nameOfPlanItem("interventions", item))) ||
+        (part === "programs" && context.blocks.some((block) => block.function === item.function) && !replaced.has(String(item.function))));
     for (const [part, list] of Object.entries(items) as Array<[PlanPartId, AnswerItem[]]>) {
       const owns = OWNS[kind][part];
       // A part written earlier in this run is joined, never replaced (the programs fill the interventions' stubs).
-      parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) };
+      parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item) };
     }
     const shortfall = kind === "plan-programs" ? (outcome.answer as ProgramsAnswer).shortfall : "";
     const record: MapExtractionRecord = { id: randomUUID(), kind, at: "", run, ...outcome.record, ...(shortfall ? { shortfall: cutText(shortfall, T.text) } : {}) };
@@ -647,11 +699,41 @@ const KIND_OF_PART: Record<string, PlanRequestKind> = { strategies: "plan-interv
 /** The list of the answer an item of a part comes back in. */
 const LIST_OF_PART: Record<string, string> = { strategies: "strategies", interventions: "management", programs: "programs", caregiverGoals: "caregiverGoals", glossary: "entries" };
 
+/** The fields of a stored item a new proposal of it does not carry. */
+const DECISION_FIELDS = new Set(["id", "decision", "decidedAt", "by", "editedAt"]);
+function withoutDecision(item: Item): Item {
+  return Object.fromEntries(Object.entries(item).filter(([field]) => !DECISION_FIELDS.has(field)));
+}
+
 /**
- * "Cambio" (D18): one small request. For an item, it is sent with its block's context and her
- * words, and only that item is taken from the answer, under its own id, as a new proposed
- * version (a strategy's teaching kind comes back in "procedures"). For a block, the block is
- * proposed again: the AI's undecided items of that block are replaced, hers stay.
+ * A replacement a block "Cambio" returns, as it is saved: a program of the plan it names (by
+ * its id, or by its title among the AI's undecided ones) that the programs request already
+ * filled keeps its definition, procedure and baseline, and takes only the new title, function
+ * and outcome (review of PR 2, finding 2). A stub stays a stub.
+ */
+function replacementForChange(answer: AnswerItem, plan: PlanView): AnswerItem {
+  const programs = plan.parts.programs.items as unknown as Item[];
+  const name = nameOfPlanItem("programs", answer);
+  const existing =
+    programs.find((program) => program.id === answer.key) ??
+    programs.find((program) => isUndecidedAi(program) && program.kind === "replacement" && program.function === answer.function && name !== "" && nameOfPlanItem("programs", program) === name);
+  if (!existing) return answer;
+  if (!isUndecidedAi(existing) || isStub(existing)) return { ...answer, key: String(existing.id) };
+  return { ...withoutDecision(existing), key: String(existing.id), title: answer.title, function: answer.function, outcome: answer.outcome } as AnswerItem;
+}
+
+/**
+ * "Cambio" (D18): one small request, with her words and the whole plan as it stands (every
+ * item not rejected).
+ * - For an item: only that item is taken from the answer, under its own id, as a new proposed
+ *   version (a strategy's teaching kind comes back in "procedures"), and only if the item is
+ *   as it was when the Cambio started: an edit or a decision she makes while it runs wins, and
+ *   nothing is replaced ("item_changed").
+ * - For a block: it changes only what it returns, by id. An item of the AI still undecided
+ *   that it returns (by its id, or by its name or its unit) is replaced in place; anything it
+ *   leaves out stays as it was; what she accepted, edited or wrote is never written over; a
+ *   replacement program already filled keeps its content. New stubs are then offered
+ *   "Proponer los programas".
  */
 export async function* runPlanChange(options: PlanRunOptions & { target: PlanChangeTarget; request: string }): AsyncGenerator<RunEvent> {
   const current = await readCase(options);
@@ -659,27 +741,31 @@ export async function* runPlanChange(options: PlanRunOptions & { target: PlanCha
   const target = options.target;
   const plan = planView(current.data);
   const kind: PlanRequestKind = "function" in target ? "plan-interventions" : KIND_OF_PART[target.part];
-  const context = contextOf(current.data, current.folder, kind, new Set());
+  const context = contextOf(current.data, current.folder, kind, new Set(), "change");
   let change: PlanChangeInput;
   let item: Item | undefined;
-  if ("function" in target) change = { request: options.request, item: null, function: target.function };
-  else {
+  let snapshot: string | null = null;
+  if ("function" in target) {
+    change = { request: options.request, item: null, function: target.function };
+    context.prompt.planSoFar = planSoFarForChange(plan, null);
+  } else {
     item = (plan.parts[target.part].items as unknown as Item[]).find((candidate) => candidate.id === target.itemId);
     if (!item) return void (yield { type: "error", code: "item_not_found", message: "The item is no longer in the plan.", status: null });
+    snapshot = JSON.stringify(item);
     change = { request: options.request, item: JSON.stringify({ part: target.part, ...(planItemsForPrompt([item])[0] as Item) }), function: null };
     // The item itself is not "plan so far": it is the one to rewrite.
-    context.prompt.planSoFar = planSoFarOf({ ...plan, parts: { ...plan.parts, [target.part]: { ...plan.parts[target.part], items: plan.parts[target.part].items.filter((candidate) => candidate.id !== target.itemId) } } } as PlanView, kind, new Set());
+    context.prompt.planSoFar = planSoFarForChange(plan, target.itemId);
   }
   const outcome: RequestOutcome | null = yield* request(options, kind, context, "plan-change", change, options.caseId);
   if (!outcome || options.signal.aborted) return;
-  const all = partsOf(kind, outcome.answer, outcome.checks, context);
+  const all = kind === "plan-glossary" ? glossaryParts(outcome.answer as GlossaryAnswer, context, true) : partsOf(kind, outcome.answer, outcome.checks, context);
   const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
   if ("function" in target) {
     const fn = target.function;
-    const strategies = (all.strategies ?? []).filter((strategy) => strategy.kind !== "antecedent" || (strategy.functions as string[]).includes(fn));
-    parts.strategies = { items: strategies, owns: (stored) => stored.kind === "antecedent" && Array.isArray(stored.functions) && stored.functions.length === 1 && stored.functions[0] === fn };
-    parts.interventions = { items: (all.interventions ?? []).filter((entry) => entry.function === fn), owns: (stored) => stored.function === fn };
-    parts.programs = { items: (all.programs ?? []).filter((program) => program.function === fn), owns: (stored) => stored.kind === "replacement" && stored.function === fn };
+    // Nothing is owned: what the answer leaves out stays. Shared strategies match by name and keep their ids.
+    parts.strategies = { items: (all.strategies ?? []).filter((strategy) => strategy.kind !== "antecedent" || (strategy.functions as string[]).includes(fn)), matchUndecided: true };
+    parts.interventions = { items: (all.interventions ?? []).filter((entry) => entry.function === fn), matchUndecided: true };
+    parts.programs = { items: (all.programs ?? []).filter((program) => program.function === fn).map((program) => replacementForChange(program, plan)), matchUndecided: true };
   } else {
     const part = target.part;
     const list = LIST_OF_PART[part];
@@ -695,13 +781,23 @@ export async function* runPlanChange(options: PlanRunOptions & { target: PlanCha
   const record: MapExtractionRecord = { id: randomUUID(), kind: "plan-change", at: "", run: randomUUID(), ...outcome.record };
   let writtenParts: PlanPartId[] = [];
   let problems = 0;
+  let changedMeanwhile = false;
   const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
+    if (snapshot !== null && !("function" in target)) {
+      // Her edit wins (review of PR 2, finding 1): the item must be as it was when the Cambio started.
+      const stored = (planView(data).parts[target.part].items as unknown as Item[]).find((candidate) => candidate.id === target.itemId);
+      if (!stored || JSON.stringify(stored) !== snapshot) {
+        changedMeanwhile = true;
+        return { save: null, value: null };
+      }
+    }
     const applied = applyPlanAnswer(data, parts, { ...record, at: now }, now);
     writtenParts = applied.written;
     problems = applied.problems.length;
     return { save: applied.data, value: null };
   });
   if (saved.kind === "unavailable") return void (yield unavailable);
+  if (changedMeanwhile) return void (yield { type: "error", code: "item_changed", message: "The item changed while the AI worked on it, so nothing was replaced.", status: null });
   yield { type: "plan-saved", step: "plan-change", result: savedResult(saved), written: writtenParts, problems };
 }
 
@@ -735,6 +831,7 @@ export function reviewInputOf(data: CaseData) {
     },
     ids: {
       behaviors: new Set(behaviors.map((behavior) => behavior.id)),
+      functions: new Set<string>(blocks.map((block) => block.function)),
       items: new Set((["strategies", "interventions", "programs", "glossary"] as const).flatMap((part) => plan.parts[part].items.filter((item) => !isRejected(item)).map((item) => item.id))),
     },
     fingerprints: reviewFingerprints(plan),
@@ -746,7 +843,7 @@ export async function* runPlanReview(options: Omit<PlanRunOptions, "instructions
   const current = await readCase(options);
   if (!current) return void (yield unavailable);
   const input = reviewInputOf(current.data);
-  if (input.ids.items.size === 0) return;
+  if (input.ids.items.size === 0) return void (yield { type: "error", code: "nothing_to_review", message: "The plan has no items to review yet.", status: null });
   let format: PlanReviewFormat = reviewFormats.get(options.providerId) ?? "json-schema";
   let usage = zeroUsage;
   let cost: number | null = 0;
