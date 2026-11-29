@@ -550,6 +550,8 @@ function offlineRescore(label: string, runDir: string): number {
     });
     caseResults.push({ caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, fixture, fixtureProblems: runs[0]?.map ? fixtureProblems(runs[0].map, key) : [], runs, medians: planCaseMedians(runs) });
   }
+  // The stored case folders come along, so this rescore can be resumed in turn (to judge again, or propose again).
+  if (priorDir && existsSync(path.join(priorDir, "cases"))) cpSync(path.join(priorDir, "cases"), path.join(runDir, "cases"), { recursive: true });
   const result: PlanRunResult = { ...structuredClone(from), label, finishedAt: new Date().toISOString(), rubricVersion: PLAN_RUBRIC_VERSION, judgePromptVersion: PLAN_JUDGE_PROMPT_VERSION, checkout, offline: true, fromRun: from.label, cases: caseResults };
   delete result.partial;
   return finish(result, runDir, cases);
