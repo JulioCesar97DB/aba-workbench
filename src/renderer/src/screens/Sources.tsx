@@ -809,7 +809,7 @@ function RemovedSources({ sources, onRestore }: { sources: SourceSummary[]; onRe
  * list). With a document: "Siguiente paso" to the case map first, as the screen's primary
  * (P5: from the first document); then what the step has (the CDE, interview and
  * observations; the scores; the IEP, optional) with the soft hint while any of the first
- * three is missing; then whether the PDFs fit what the AI reads at once. Empty: what the
+ * three is missing. Empty: what the
  * step is, the hint, and "Siguiente paso" waiting for the first document.
  */
 function DocumentsRail({ active }: { active: SourceSummary[] }) {
