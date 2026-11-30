@@ -78,7 +78,7 @@ test("New case: how she starts decides where she lands, and nothing about it is 
   for (const label of ["Scratch case", "Parts case"]) {
     const data = caseData(home, label).read();
     // No age given in the form, so no clientAge key either.
-    expect(Object.keys(data).sort()).toEqual(["createdAt", "files", "id", "label", "schemaVersion", "sections", "sources", "updatedAt"]);
+    expect(Object.keys(data).sort()).toEqual(["clientSheet", "createdAt", "files", "id", "label", "schemaVersion", "sections", "sources", "updatedAt"]);
     expect(data.sections).toEqual({});
   }
   await app.close();
