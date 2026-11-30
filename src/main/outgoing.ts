@@ -337,6 +337,18 @@ export class StreamRestorer {
   }
 }
 
+/**
+ * A repair as sent: its previous answer and its problems are in placeholder form already (the answer was never restored
+ * before its checks passed), and are de-identified again around the placeholders issued, so nothing the model echoed or
+ * guessed goes back as it is.
+ */
+async function repairSent<R extends { previousAnswer: string; problems: string[] }>(privacy: OutgoingPrivacy, repair: R | null): Promise<R | null> {
+  if (!repair) return null;
+  const problems: string[] = [];
+  for (const problem of repair.problems) problems.push(await privacy.again(problem, "A repair's problems"));
+  return { ...repair, previousAnswer: await privacy.againJson(repair.previousAnswer, "A repair's previous answer"), problems };
+}
+
 /** What a case map request sent besides its sources: the texts its checks read, in placeholder form. */
 export interface MapSent {
   sources: SourceDocument[];
@@ -349,7 +361,7 @@ export interface MapSent {
  * A case map request (step 1, pull request 2): the sources first, then her sections, her map,
  * her instructions, her notes and the facts already saved, each de-identified. A repair's
  * previous answer and problems are already in placeholder form (the answer was never
- * restored before its checks passed), and are sent as they are.
+ * restored before its checks passed): they are de-identified again around its placeholders.
  */
 export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<MapSent>> {
   const { privacy } = input;
@@ -359,7 +371,8 @@ export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> &
   const instructions = await privacy.optional(input.instructions, "Her standing instructions for the map");
   const notes = await privacy.optional(input.notes, "Her session notes");
   const mapFacts = await privacy.optionalJson(input.mapFacts, "The case map's facts");
-  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, format: input.format, repair: input.repair }, input.rulesDir);
+  const repair = await repairSent(privacy, input.repair);
+  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, format: input.format, repair }, input.rulesDir);
   return preparedOf(privacy, {
     prompt,
     rulesVersions,
@@ -381,7 +394,7 @@ export interface PlanSent {
  * A plan request (the Plan step, PR 2): the sources first, then her sections, the map, the
  * blocks, the plan so far, what she rejected, her plan instructions, her notes, the target and
  * her words for a change (with its item), each de-identified. A repair is already in
- * placeholder form, and is sent as it is.
+ * placeholder form: it is de-identified again around its placeholders.
  */
 export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {
   const { privacy } = input;
@@ -397,8 +410,9 @@ export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources">
   const change = input.change
     ? { request: await privacy.text(input.change.request, "Her words for the change"), item: await privacy.optionalJson(input.change.item, "The item she changes"), function: input.change.function }
     : null;
+  const repair = await repairSent(privacy, input.repair);
   const { prompt, rulesVersions } = await buildPlanPrompt(
-    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, change, format: input.format, repair: input.repair },
+    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, change, format: input.format, repair },
     input.rulesDir,
   );
   return preparedOf(privacy, {

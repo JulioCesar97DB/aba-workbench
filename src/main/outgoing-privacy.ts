@@ -82,6 +82,7 @@ export class OutgoingPrivacy {
   #failure: PrivacyFailure | null = null;
   #sources = false;
   #listed = 0;
+  readonly #possible: string[] = [];
 
   private constructor(engine: DeidentifyEngine) {
     this.#engine = engine;
@@ -117,6 +118,11 @@ export class OutgoingPrivacy {
     return this.#listed;
   }
 
+  /** The texts listed for her review and sent as they are (each once): what PR 5's screen will show. */
+  get listedTexts(): readonly string[] {
+    return this.#possible;
+  }
+
   /** One text, de-identified. `where` names it in the reason, never its content. */
   text(text: string, where = "a text of the case"): Promise<string> {
     if (this.#failure) return Promise.reject(this.#failure);
@@ -128,7 +134,11 @@ export class OutgoingPrivacy {
         (result) => {
           this.#map = mergeMaps(this.#map, result.map);
           this.#decoded = { entries: this.#map.entries.map((e) => (e.decoded !== undefined ? { ...e, value: e.decoded } : e)) };
-          this.#listed += result.possible.filter((p) => !p.hidden).length;
+          for (const p of result.possible) {
+            if (p.hidden) continue;
+            this.#listed++;
+            if (!this.#possible.includes(p.text)) this.#possible.push(p.text);
+          }
           return result.text;
         },
         (error: unknown) => {
@@ -186,6 +196,50 @@ export class OutgoingPrivacy {
   /** The same for a JSON text that may be absent. */
   async optionalJson(text: string | null, where?: string): Promise<string | null> {
     return text === null ? null : (await this.json(text, where)).text;
+  }
+
+  /**
+   * A text already in placeholder form (what the model wrote, and the problems the checks found in it), de-identified again
+   * around the placeholders this request issued, which stay as they are: a value the model echoes or guesses, or one listed
+   * for her review, is hidden like any other before a repair sends it back. Without the issued placeholders kept apart, the
+   * engine would send each one as a bracketed text of its own ([OTHER n]).
+   */
+  async again(text: string, where = "A repair"): Promise<string> {
+    const issued = this.#map.entries.map((entry) => entry.placeholder).sort((a, b) => b.length - a.length);
+    if (issued.length === 0) return this.text(text, where);
+    const pattern = new RegExp(issued.map((p) => p.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|"), "gu");
+    let out = "";
+    let at = 0;
+    for (const m of text.matchAll(pattern)) {
+      out += (await this.text(text.slice(at, m.index), where)) + m[0];
+      at = m.index + m[0].length;
+    }
+    return out + (await this.text(text.slice(at), where));
+  }
+
+  /** A repair's previous answer: JSON value by value (ids kept), or, when it could not be read as JSON, the whole text. */
+  async againJson(text: string, where = "A repair"): Promise<string> {
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return this.again(text, where);
+    }
+    const walk = async (v: unknown): Promise<unknown> => {
+      if (typeof v === "string") return this.again(v, where);
+      if (Array.isArray(v)) {
+        const out: unknown[] = [];
+        for (const item of v) out.push(await walk(item));
+        return out;
+      }
+      if (v !== null && typeof v === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [key, entry] of Object.entries(v)) out[key] = await walk(entry);
+        return out;
+      }
+      return v;
+    };
+    return JSON.stringify(await walk(value));
   }
 
   /** What the model wrote, with the placeholders put back. */
