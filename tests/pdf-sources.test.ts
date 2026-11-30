@@ -232,6 +232,29 @@ test("review round 1 of PR 3 (S4, N4, N5, N6): one reading per PDF, two at once;
   }
 });
 
+test("review round 2 of PR 3 (R2-S1): when the case's file would be too large, only the largest texts are kept as too-large, the others as read", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "aba-pdf-text-"));
+  try {
+    const reads = { count: 0 };
+    // 25 PDFs of 1.96 million characters and one of 2 million: 51 MB together, over the case file's 50 MB.
+    const cases = library(folder, reads, PDF_TEXT_EXTRACTOR, async (bytes) => {
+      const big = new TextDecoder().decode(bytes).includes("big");
+      return { status: "text", text: (big ? "y" : "x").repeat(big ? 2_000_000 : 1_960_000), pageCount: 1, pagesWithoutText: [], pagesNeedingReview: [] };
+    });
+    const created = await cases.create({ label: "Invented full case" });
+    assert.ok(created.outcome === "created");
+    const caseId = created.case.id;
+    const pdf = (label: string) => new TextEncoder().encode("%PDF-1.4\n% Invented " + label + "\n%%EOF\n");
+    for (let i = 0; i < 25; i++) assert.ok((await cases.addDroppedPdf(caseId, { name: "report-" + i + ".pdf", data: pdf("report " + i) })).outcome === "done");
+    assert.ok((await cases.addDroppedPdf(caseId, { name: "big.pdf", data: pdf("big") })).outcome === "done");
+    const states = pdfs(await cases.readPdfTexts(caseId)).map((s) => [s.fileName, s.text.state === "unreadable" ? s.text.reason : s.text.state]);
+    assert.deepEqual(states.filter(([, state]) => state !== "text"), [["big.pdf", "too-large"]]);
+    assert.equal(states.filter(([, state]) => state === "text").length, 25);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("schema 8: a version 7 case reads with its PDFs not read yet; an older app (version 7) refuses a version 8 file", async () => {
   const { MIGRATIONS, migrateCaseData, serializeCaseFile } = await import("../src/main/case-file.ts");
   const data = newCaseData({ id: "00000000-0000-4000-8000-000000000001", label: "Invented case", clientAge: null, now: new Date(NOW) });

@@ -677,21 +677,28 @@ export class CaseLibrary {
     await Promise.all(Array.from({ length: Math.min(MAX_READERS, queue.length) }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) await readOne(next);
     }));
-    const save = (tooLarge: boolean) =>
+    // When the case's file would be too large, the largest texts are kept as "too-large" one by one until it fits, so one huge
+    // PDF never takes its siblings' texts with it (review round 2 of PR 3, R2-S1).
+    const save = (tooLarge: ReadonlySet<string>) =>
       this.withCase(id, async (data) => {
         let changed = false;
         const sources = data.sources.map((source) => {
           const r = results.get(source.id);
           if (!r || source.kind !== "pdf" || source.file !== r.file || source.bytes !== r.bytes || source.removedAt) return source;
-          const record = tooLarge && r.record.status === "text" ? pdfTextRecord({ status: "unreadable", reason: "too-large" }, extractor, r.record.extractedAt, { bytes: r.record.fileBytes, modifiedAt: r.record.fileModifiedAt }) : r.record;
+          const record = tooLarge.has(source.id) && r.record.status === "text" ? pdfTextRecord({ status: "unreadable", reason: "too-large" }, extractor, r.record.extractedAt, { bytes: r.record.fileBytes, modifiedAt: r.record.fileModifiedAt }) : r.record;
           if (source.pdfText && sameRecord(source.pdfText, record)) return source;
           changed = true;
           return { ...source, pdfText: record };
         });
         return { save: changed ? { ...data, sources } : null, value: null };
       });
-    let saved = await save(false);
-    if (saved.kind === "failed" && saved.outcome === "case-full") saved = await save(true);
+    const bySize = [...results].filter(([, r]) => r.record.status === "text").sort(([, a], [, b]) => (b.record.text?.length ?? 0) - (a.record.text?.length ?? 0)).map(([sourceId]) => sourceId);
+    const tooLarge = new Set<string>();
+    let saved = await save(tooLarge);
+    while (saved.kind === "failed" && saved.outcome === "case-full" && tooLarge.size < bySize.length) {
+      tooLarge.add(bySize[tooLarge.size]);
+      saved = await save(tooLarge);
+    }
     return saved.kind === "unavailable" ? null : saved.sources;
   }
 
