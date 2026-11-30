@@ -9,8 +9,10 @@
  * one is counted for PR 5's review screen, and pinned so that count can only fall. A text the input boundary refuses (raw or encoded) counts as
  * refused, not leaked. The rounds' score lines must come back unchanged (over-hiding); their other lines that should not
  * change (clinical words, calendar words) are counted, not asserted, as the rounds reported them. It prints the counts per family
- * and per path. Run it with "pnpm test:fixed-set" (with the de-identification tests already on dev, the rest of the bar).
+ * and per path. Run it with "pnpm test:fixed-set": it is not in "pnpm test" (its name is not *.test.ts), and CI runs it in a job
+ * of its own, on Linux (review round 1 of PR 3, M2). The de-identification tests already on dev are the rest of the bar.
  */
+import "./deidentify-fixed-set/quiet-pdfjs.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";

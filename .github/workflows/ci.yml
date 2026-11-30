@@ -1,7 +1,8 @@
 # Runs the same checks every pull request has passed by hand, on Linux, Windows
 # and macOS: install, lint, typecheck, unit tests, the Electron app's build, the
 # Phase 0 run on the mock provider, the window tests (Playwright driving the
-# Electron app), packaging the unpacked app, and the window tests again on it. It uses no secrets and no API keys, and nothing in it calls a
+# Electron app), packaging the unpacked app, and the window tests again on it; and, in a job of its own on Linux, the fixed
+# de-identification test set (pnpm test:fixed-set). It uses no secrets and no API keys, and nothing in it calls a
 # real provider: the only provider the window can reach is the mock.
 name: CI
 
@@ -25,6 +26,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The fixed de-identification test set (T9; the owner's bar of 2026-11-30): 34,570 attempts, each as pasted text and as PDF
+  # text, several minutes of CPU. It runs here, on Linux only, not in the matrix's `pnpm test` (review round 1 of PR 3, M2).
+  fixed-set:
+    name: Fixed de-identification set
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js, install dependencies
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          require-lockfile: true
+          cache: true
+          save-cache: false
+
+      - name: Fixed de-identification set
+        run: pnpm test:fixed-set
+
   checks:
     name: Checks (${{ matrix.os }})
     strategy:

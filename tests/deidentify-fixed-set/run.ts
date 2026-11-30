@@ -1,6 +1,6 @@
 /*
  * Runs a slice of a round's attempts through the core twice, as pasted text and as PDF text, and checks each sent
- * text with the round's own checker. Used by tests/deidentify-fixed-set.test.ts, in worker threads.
+ * text with the round's own checker. Used by tests/deidentify-fixed-set.bar.ts, in worker threads.
  */
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";

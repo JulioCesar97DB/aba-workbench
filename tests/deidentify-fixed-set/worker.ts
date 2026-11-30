@@ -1,6 +1,7 @@
 /*
  * A worker thread of the fixed set: runs the slices it is sent and posts their outcomes back.
  */
+import "./quiet-pdfjs.ts";
 import { parentPort } from "node:worker_threads";
 import { runSlice } from "./run.ts";
 
