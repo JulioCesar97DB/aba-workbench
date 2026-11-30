@@ -155,6 +155,9 @@ test("the client sheet: a date of birth with a 2-digit year is said under the fi
   await page.getByTestId("sheet-client-first-name").fill("Mateo");
   // What the native field gives for "03/14/19".
   await dob.fill("0019-03-14");
+  // Not while she types: once she leaves the field.
+  await expect(page.getByTestId("sheet-client-dob-problem")).toHaveCount(0);
+  await dob.blur();
   await expect(page.getByTestId("sheet-client-dob-problem")).toContainText("el año va con 4 dígitos");
   await expect(dob).toHaveAttribute("aria-invalid", "true");
   await page.getByTestId("sheet-phones").fill("(305) 555-0142");

@@ -208,6 +208,7 @@ function Field({
   placeholder?: string;
   inputRef?: (element: HTMLInputElement | null) => void;
   autoComplete?: string;
+  onBlur?: () => void;
   /** What is wrong with the value, said under the field (the field is marked invalid). */
   problem?: string | null;
   min?: string;
@@ -286,6 +287,8 @@ function LinesField({ label, hint, value, onChange, testId }: { label: string; h
 function ClientFields({ form, setForm }: { form: SheetForm; setForm: SetForm }) {
   const { t } = useTranslation();
   const client = form.client;
+  // Said once she leaves the field, not while she types: a year typed digit by digit passes through "0002", "0020", "0201" (review round 2).
+  const [dobLeft, setDobLeft] = useState(true);
   const set = (key: keyof SheetForm["client"]) => (value: string) => setForm((f) => ({ ...f, client: { ...f.client, [key]: value } }));
   // The order to type the date in, as the source dates say it (owner's decision T20): the native field follows the computer's region.
   const order = dateFieldOrder(navigator.language)
@@ -308,8 +311,12 @@ function ClientFields({ form, setForm }: { form: SheetForm; setForm: SetForm }) 
           min="1900-01-01"
           max="2100-12-31"
           value={client.dateOfBirth}
-          onChange={(value) => setForm((f) => setDateOfBirth(f, value))}
-          problem={dateOfBirthProblem(client.dateOfBirth) ? t("clientSheet.dateOfBirthProblem") : null}
+          onChange={(value) => {
+            setDobLeft(false);
+            setForm((f) => setDateOfBirth(f, value));
+          }}
+          onBlur={() => setDobLeft(true)}
+          problem={dobLeft && dateOfBirthProblem(client.dateOfBirth) ? t("clientSheet.dateOfBirthProblem") : null}
           testId="sheet-client-dob"
         />
       </div>
