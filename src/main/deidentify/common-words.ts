@@ -45,22 +45,9 @@ herrero pinto bueno malo parra rubi oliva olivo naranjo manzano cano chico
 export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(`${ENGLISH} ${SPANISH}`.split(/\s+/).filter(Boolean));
 
 /** True for a folded name part that is also an everyday word, or is too short to be safe. */
-/**
- * The Spanish diminutives of the sheets' surnames ("Janvierita"; the fixed set): as likely an everyday word ("hermanito" from a
- * surname Herman, "burrito", "carrito"), so read as common-word names: hidden when capitalized, listed in lowercase (review round 1
- * of PR 3, S1). A form once registered stays one for the process: it only ever moves a word from hidden to listed in lowercase.
- */
-const SURNAME_DIMINUTIVES = new Set<string>();
-export function addSurnameDiminutive(folded: string): void {
-  SURNAME_DIMINUTIVES.add(folded);
-}
-export function isSurnameDiminutive(folded: string): boolean {
-  return SURNAME_DIMINUTIVES.has(folded);
-}
-
 export function isCommonWordName(folded: string): boolean {
   // A weekday or a month is one too: "Abril llegó" is hidden, "en abril de 2026" listed (review round 14, S3).
-  return folded.length <= 2 || COMMON_WORD_NAMES.has(folded) || isCalendarWord(folded) || SURNAME_DIMINUTIVES.has(folded);
+  return folded.length <= 2 || COMMON_WORD_NAMES.has(folded) || isCalendarWord(folded);
 }
 
 /**

@@ -8,7 +8,7 @@
  * wins; when two people share it (a surname alone shared by the client and a
  * caregiver), the one listed first wins: client, caregivers, family, professionals.
  */
-import { addSurnameDiminutive, isCommonWordName, isEverydayWord, isSurnameDiminutive } from "./common-words.ts";
+import { isCommonWordName, isEverydayWord } from "./common-words.ts";
 import { foldString, type Folded } from "./fold.ts";
 import type { ClientSheet, PersonGroup, SheetPerson } from "./sheet.ts";
 
@@ -34,6 +34,13 @@ export interface Person {
   roles: Map<string, Set<Role>>;
   /** The forms made from the sheet's (diminutives): read whole only. */
   derived: Set<string>;
+  /**
+   * Its surname's Spanish diminutives ("Janvierita"), read as common-word names for this sheet only: hidden when capitalized,
+   * listed in lowercase, since one may be an everyday word ("hermanito" for Herman). Never one of the sheet's given names or
+   * nicknames ("Carlito" stays a name when a caregiver's surname is Carl). Kept per sheet, never for the process (review round 2
+   * of PR 3, R2-M2).
+   */
+  diminutiveForms: Set<string>;
   givenInitials: Set<string>;
   surnameInitials: Set<string>;
   /** "m.f." style initials, folded with no spaces. */
@@ -87,6 +94,7 @@ export function peopleOf(sheet: ClientSheet): Person[] {
   for (const [group, list] of groups) {
     list.forEach((sheetPerson, index) => {
       const roles = new Map<string, Set<Role>>();
+      const diminutiveForms = new Set<string>();
       const given = [...parts(sheetPerson.firstName), ...(sheetPerson.nicknames ?? []).flatMap(parts), ...parts(sheetPerson.preferredName)];
       const surnames = parts(sheetPerson.lastName);
       for (const word of given) if (!PARTICLES.has(word)) addRole(roles, word, "given");
@@ -121,9 +129,9 @@ export function peopleOf(sheet: ClientSheet): Person[] {
         if (PARTICLES.has(word) || word.length < 4) continue;
         for (const suffix of ["ito", "ita", "cito", "cita"]) {
           const form = word + suffix;
-          if (roles.has(form) || (isCommonWordName(form) && !isSurnameDiminutive(form))) continue;
+          if (roles.has(form) || isCommonWordName(form)) continue;
           addRole(roles, form, "surname");
-          addSurnameDiminutive(form);
+          diminutiveForms.add(form);
         }
       }
       // A name word with an apostrophe, as forms and EMR exports write it without one: "O'Neill" as "ONEILL", "Oneill"; "D'Angelo" as "DANGELO".
@@ -153,13 +161,25 @@ export function peopleOf(sheet: ClientSheet): Person[] {
         surnameSequence: ` ${surnames.join(" ")} `,
         surnames: surnames.filter((w) => !PARTICLES.has(w)),
         derived,
+        diminutiveForms,
         longWords: [...roles.entries()].flatMap(([word, set]) =>
           word.length >= 3 && !set.has("particle") ? [{ word, role: set.has("given") ? ("given" as const) : ("surname" as const) }] : [],
         ),
       });
     });
   }
+  // A diminutive form that is a given name or a nickname of anyone on the sheet is that name, never a common word.
+  const givenWords = new Set(people.flatMap((p) => [...p.roles].filter(([, set]) => set.has("given")).map(([word]) => word)));
+  for (const person of people) for (const form of person.diminutiveForms) if (givenWords.has(form)) person.diminutiveForms.delete(form);
   return people;
+}
+
+/**
+ * A sheet name word read as a common-word name: hidden when capitalized, listed in lowercase. The fixed lists (common-words.ts),
+ * and this sheet's own surname diminutives, never another sheet's (review round 2 of PR 3, R2-M2).
+ */
+export function isCommonName(word: string, people: readonly Person[]): boolean {
+  return isCommonWordName(word) || people.some((p) => p.diminutiveForms.has(word));
 }
 
 /** Usual short forms of Spanish given names, in English and Spanish, folded. */
@@ -623,7 +643,7 @@ export function findNames(folded: Folded, people: Person[]): NameMatch[] {
     }
     const { pieces } = best;
     const full = pieces.filter((p) => p.role === "given" || p.role === "surname");
-    const ambiguous = full.length === 1 && isCommonWordName(full[0].word);
+    const ambiguous = full.length === 1 && isCommonName(full[0].word, people);
     // A lone initial before or after an ambiguous word does not make it a name.
     const kept = ambiguous ? full : pieces;
     const surnameWords = kept.filter((p) => p.role === "surname" || p.role === "particle").map((p) => p.word).join(" ");
@@ -726,10 +746,10 @@ export function findJoinedNames(folded: Folded, original: string, people: Person
           const withName = handle && people.some((p) => p.longWords.some((w) => w.word !== word && (runWords.has(w.word) || token.includes(w.word))));
           // The whole word, or the word with a plural s, is found by findNames (which leaves a lowercase common-word name: taken here in a link).
           const whole = k === 0 && (e === at + token.length || (e === at + token.length - 1 && token.endsWith("s")));
-          if (whole && !(handle && withName && isCommonWordName(word))) continue;
+          if (whole && !(handle && withName && isCommonName(word, people))) continue;
           const leftEdge = k === 0 || /[\p{N}_]/u.test(text[s - 1]) || (upper(s) && lower(s - 1));
           const rightEdge = e === at + token.length || /[\p{N}_]/u.test(text[e]) || (upper(e) && lower(e - 1));
-          const common = isCommonWordName(word);
+          const common = isCommonName(word, people);
           const joined = handle || (leftEdge && rightEdge);
           if (common && !(joined && (upper(s) || withName))) continue;
           // A common-word name at a CamelCase boundary of an identifier ("mustMarkIn", "PlanCopiedMark"): listed, not hidden, unless
@@ -771,7 +791,7 @@ export function findBrokenNames(folded: Folded, original: string, people: Person
       const regex = new RegExp(`(?<![\\p{L}\\p{N}])${[...word].map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(gap)}(?='?s(?![\\p{L}\\p{N}])|(?![\\p{L}\\p{N}]))`, "gu");
       for (const m of folded.text.matchAll(regex)) {
         if (m[0].length === word.length) continue;
-        if (isCommonWordName(word) && !/\p{Lu}/u.test(original[folded.from[m.index]] ?? "")) continue;
+        if (isCommonName(word, people) && !/\p{Lu}/u.test(original[folded.from[m.index]] ?? "")) continue;
         // Split by spaces only into everyday words ("a dam", "no el", "to mas"): maybe ordinary text, maybe the name. Reported, not hidden.
         // A piece that is not a word ("AN DRES", "M ateo") makes it the name: hidden.
         const pieces = m[0].split(/[ \t]+/u);
@@ -840,7 +860,7 @@ function findSplitShortNames(folded: Folded, original: string, people: Person[])
           const start = m.index;
           const end = start + m[0].length;
           const capital = /\p{Lu}/u.test(original[folded.from[start]] ?? "");
-          if (isCommonWordName(word) && !capital) continue;
+          if (isCommonName(word, people) && !capital) continue;
           // The last piece starts a hyphenated word ("A na-⏎tural", "T eo-⏎retical"): ordinary text.
           if (/^-[ \t]*(?:\r?\n[ \t]*)?\p{L}/u.test(text.slice(end, end + 6))) continue;
           const next = /^[ \t]*,?[ \t]*(\p{L}+(?:'\p{L}+)*)/u.exec(text.slice(end, end + 40))?.[1];
@@ -964,7 +984,7 @@ export function findOcrNames(folded: Folded, people: Person[]): PartMatch[] {
   const skeletons = new Map<string, { person: Person; word: string; role: "given" | "surname" }>();
   for (const person of people) {
     for (const { word, role } of person.longWords) {
-      if (word.length < 5 || isCommonWordName(word)) continue;
+      if (word.length < 5 || isCommonName(word, people)) continue;
       const key = ocrSkeleton(word);
       if (!skeletons.has(key)) skeletons.set(key, { person, word, role });
     }

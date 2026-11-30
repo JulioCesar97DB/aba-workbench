@@ -17,7 +17,7 @@
 import { isCommonWordName, isEverydayWord } from "./common-words.ts";
 import { findDates, monthWords, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
-import { COMPOUND_PARTICLES, findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
+import { COMPOUND_PARTICLES, findBrokenNames, findJoinedNames, findNames, findOcrNames, isCommonName, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
 import { looksRawOrEncoded, RawInputError } from "./raw-input.ts";
 import { isCalendarWord, isKnownPlace, isProtectedTerm } from "./protected-words.ts";
@@ -1376,7 +1376,7 @@ export class Deidentifier {
         if (person.roles.has(word)) continue;
         // The longest name word the rest of which is a word: "santitokens" is "santi" + "tokens", not "santito" + "kens".
         const name = [...person.roles.keys()]
-          .filter((w) => w.length >= 4 && word.startsWith(w) && !isCommonWordName(w))
+          .filter((w) => w.length >= 4 && word.startsWith(w) && !isCommonName(w, this.#people))
           .sort((a, b) => b.length - a.length)
           .find((w) => word.length - w.length >= 3 && (COINED_TAILS.has(word.slice(w.length)) || isEverydayWord(word.slice(w.length))));
         if (!name) continue;
@@ -1816,7 +1816,7 @@ export class Deidentifier {
         // common-word sheet name ("Patience") has its sound key too, gated: a word with it is that name only beside another name
         // of the person, a title or a relation ("Abril Pasyans Janvye"), and listed alone (review round 19, M3).
         if (word.length < 5) continue;
-        if (isCommonWordName(word) && !isCalendarWord(word)) {
+        if (isCommonName(word, this.#people) && !isCalendarWord(word)) {
           if (!gatedKeys.has(soundKey(word))) gatedKeys.set(soundKey(word), { person, role });
           continue;
         }
@@ -1847,7 +1847,7 @@ export class Deidentifier {
       // A three-letter word is read only beside another name of its person ("Fabyola Bem" for Boehm; review round 18, M6).
       if (word.length === 3) {
         const [s3, e3] = originalRange(folded, m.index, m.index + 3);
-        if (!/^\p{Lu}/u.test(text.slice(s3, e3)) || this.#people.some((p) => p.roles.has(word)) || isEverydayWord(word) || isCommonWordName(word)) continue;
+        if (!/^\p{Lu}/u.test(text.slice(s3, e3)) || this.#people.some((p) => p.roles.has(word)) || isEverydayWord(word) || isCommonName(word, this.#people)) continue;
         const k3 = looseKey(word);
         const hit = loose.find((l) => l.key === k3 && this.#besideOwnName(folded, m.index, m.index + 3, l.near.person));
         if (hit) candidates.push(this.#nameCandidate(hit.near.person, hit.near.role === "given" ? "first" : "last", s3, e3, text.slice(s3, e3), [word], true));
@@ -1862,7 +1862,7 @@ export class Deidentifier {
       if (!/^\p{Lu}/u.test(text.slice(start, end)) || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "")) continue;
       // The gate: an everyday word never matches a sheet name alone. Capitalized beside another name of the person it sounds like,
       // a title or a relation, it is that name ("Estè Achenbach" for Esther; review round 19, M3).
-      if ((isCommonWordName(word) || isEverydayWord(word)) && !isCalendarWord(word)) {
+      if ((isCommonName(word, this.#people) || isEverydayWord(word)) && !isCalendarWord(word)) {
         const sk = soundKey(word);
         const lk0 = looseKey(word);
         const mine = word.length >= 4 ? loose.find((l) => (l.key === lk0 || soundKey(l.word) === sk) && this.#besideOwnName(folded, m.index, m.index + word.length, l.near.person)) : undefined;

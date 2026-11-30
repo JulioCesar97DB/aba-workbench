@@ -126,6 +126,32 @@ test("fixed set, review round 1 of PR 3 (S1): a surname's diminutive is hidden c
   assert.match(sent("Hermanito llegó.", sheetWith("Herman", "Carr")).text, /^\[CAREGIVER 1 LAST NAME 1\] llegó\.$/);
 });
 
+test("review round 2 of PR 3 (R2-M2): each sheet reads only its own surname diminutives, whatever sheets ran before, in either order", () => {
+  const A: ClientSheet = { client: { firstName: "Carlito", lastName: "Mendez" }, caregivers: [{ firstName: "Juanita", lastName: "Mendez", relation: "mother" }] };
+  const B: ClientSheet = { client: { firstName: "Ana", lastName: "Delmas" }, caregivers: [{ firstName: "Rosa", lastName: "Carl", relation: "mother" }, { firstName: "Luis", lastName: "Juan", relation: "father" }] };
+  const texts = ["Hoy carlito llegó tarde y juanita lo trajo.", "Carlito juega con Juanita.", "La carlita de la mesa.", "Su hermanito y Carlito."];
+  const run = (sheet: ClientSheet) => texts.map((text) => {
+    const r = sent(text, sheet);
+    return JSON.stringify([r.text, r.possible.map((p) => p.reason + ":" + p.text)]);
+  });
+  const aFirst = run(A);
+  const bFirst = run(B);
+  // A, B, A and B, A, B: each sheet's output is the same every time.
+  assert.deepEqual(run(A), aFirst);
+  assert.deepEqual(run(B), bFirst);
+  assert.deepEqual(run(A), aFirst);
+  // Sheet A's own given names are hidden lowercase too: B's caregiver surnames Carl and Juan do not make them common words.
+  assert.equal(sent(texts[0], A).text, "Hoy [CLIENT FIRST NAME 1] llegó tarde y [CAREGIVER 1 FIRST NAME 1] lo trajo.");
+  // On B, its own diminutives are common-word names: listed in lowercase, hidden capitalized.
+  const onB = sent(texts[0], B);
+  assert.equal(onB.text, texts[0]);
+  assert.ok(onB.possible.some((p) => p.reason === "common-word-name" && p.text === "carlito"));
+  assert.match(sent("Carlito llegó.", B).text, /^\[CAREGIVER 1 LAST NAME 1\] llegó\.$/);
+  // One sheet with both: the given name wins, never read as a common word.
+  const both: ClientSheet = { ...A, caregivers: [...(A.caregivers ?? []), { firstName: "Rosa", lastName: "Carl", relation: "aunt" }] };
+  assert.doesNotMatch(sent("Hoy carlito llegó.", both).text, /carlito/u);
+});
+
 test("fixed set, review round 1 of PR 3 (S5): a sheet house number touching its street, or on one labelled line with it, is hidden; elsewhere it stays listed", () => {
   const cases: Array<[string, string]> = [
     ["1045 NW 9th Ave, Apt 3D, Miami, FL 33125", "1045-3D NW 9th Ave"],
