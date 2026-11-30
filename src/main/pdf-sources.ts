@@ -17,14 +17,22 @@ export const PDF_TEXT_EXTRACTOR = "pdfjs-dist 6.5.438; layout 1";
 /** Reads one PDF's text: in the app, in its own utility process. */
 export type ReadPdfText = (bytes: Uint8Array) => Promise<PdfTextResult>;
 
-const REASONS: ReadonlySet<string> = new Set<PdfUnreadableReason>(["not-a-pdf", "password", "damaged", "too-many-pages", "too-large", "timed-out", "crashed", "missing"]);
+const REASONS: ReadonlySet<string> = new Set<PdfUnreadableReason>(["not-a-pdf", "password", "damaged", "too-many-pages", "too-large", "timed-out", "crashed", "missing", "cannot-read"]);
+
+/** The file a reading read: its size and time in the case's folder, so a file replaced under the same name is read again. */
+export interface ReadFile {
+  bytes?: number;
+  modifiedAt?: string;
+}
 
 /** What is stored for a reading. */
-export function pdfTextRecord(result: PdfTextResult | { status: "unreadable"; reason: PdfUnreadableReason }, extractor: string, now: string): StoredPdfText {
+export function pdfTextRecord(result: PdfTextResult | { status: "unreadable"; reason: PdfUnreadableReason }, extractor: string, now: string, file: ReadFile = {}): StoredPdfText {
+  const read = { ...(file.bytes === undefined ? {} : { fileBytes: file.bytes }), ...(file.modifiedAt === undefined ? {} : { fileModifiedAt: file.modifiedAt }) };
   if (result.status === "text") {
     return {
       extractor,
       extractedAt: now,
+      ...read,
       status: "text",
       text: result.text.slice(0, MAX_PDF_TEXT_LENGTH),
       pageCount: result.pageCount,
@@ -32,13 +40,29 @@ export function pdfTextRecord(result: PdfTextResult | { status: "unreadable"; re
       pagesNeedingReview: result.pagesNeedingReview,
     };
   }
-  if (result.status === "no-text") return { extractor, extractedAt: now, status: "no-text", pageCount: result.pageCount };
-  return { extractor, extractedAt: now, status: "unreadable", reason: result.reason };
+  if (result.status === "no-text") return { extractor, extractedAt: now, ...read, status: "no-text", pageCount: result.pageCount };
+  return { extractor, extractedAt: now, ...read, status: "unreadable", reason: result.reason };
 }
 
-/** Whether the source's text was read by this reader. A missing file is read again each time: it may be back. */
-export function hasCurrentText(source: StoredPdfSource, extractor: string): boolean {
-  return source.pdfText !== undefined && source.pdfText.extractor === extractor && source.pdfText.reason !== "missing";
+/** Two records the same but for when they were made: saving the second would change nothing she can see. */
+export function sameRecord(a: StoredPdfText, b: StoredPdfText): boolean {
+  const { extractedAt: _a, ...restA } = a;
+  const { extractedAt: _b, ...restB } = b;
+  void _a;
+  void _b;
+  return JSON.stringify(restA) === JSON.stringify(restB);
+}
+
+/**
+ * Whether the source's text was read by this reader, from the file as it is now ("file": its entry in the case's folder; a
+ * size or time that differs means the file was replaced, review round 1 of PR 3, N4). A missing file, or one that could not be
+ * opened, is read again each time: it may be back.
+ */
+export function hasCurrentText(source: StoredPdfSource, extractor: string, file?: { bytes: number; modifiedAt: string }): boolean {
+  const record = source.pdfText;
+  if (record === undefined || record.extractor !== extractor || record.reason === "missing" || record.reason === "cannot-read") return false;
+  if (file && record.fileBytes !== undefined && (record.fileBytes !== file.bytes || record.fileModifiedAt !== file.modifiedAt)) return false;
+  return true;
 }
 
 /** The source's text as the interface shows it. */

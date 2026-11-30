@@ -15,7 +15,7 @@ import {
   type SourceType,
 } from "../shared/sources.ts";
 import type { CaseData, StoredPdfSource, StoredSource } from "./case-file.ts";
-import { PDF_TEXT_EXTRACTOR, pdfTextState } from "./pdf-sources.ts";
+import { PDF_TEXT_EXTRACTOR, hasCurrentText, pdfTextState } from "./pdf-sources.ts";
 
 /*
  * A case's sources, inside its data file (src/main/case-file.ts, version 2): what the
@@ -169,7 +169,6 @@ export function textPreview(text: string, length = 160): string {
 
 /** The sources as the interface sees them, with the PDFs found in the folder and each PDF's text as read by `extractor`. */
 export function caseSources(data: CaseData, folderFiles: readonly CaseFile[], extractor: string = PDF_TEXT_EXTRACTOR): CaseSources {
-  const present = new Set(folderFiles.map((file) => file.name));
   const sources = data.sources.map((source): SourceSummary => {
     const base = {
       id: source.id,
@@ -181,7 +180,11 @@ export function caseSources(data: CaseData, folderFiles: readonly CaseFile[], ex
       removedAt: source.removedAt ?? null,
     } as const;
     if (source.kind === "text") return { ...base, kind: "text", characters: source.text.length, preview: textPreview(source.text) };
-    return { ...base, kind: "pdf", fileName: source.file, bytes: source.bytes, present: present.has(source.file), text: pdfTextState(source, extractor) };
+    // A file back in the folder after it was missing, or replaced under the same name (its size or time differ), is read again:
+    // shown as "reading", which the Documents step reads at once (review round 1 of PR 3, N4 and N6).
+    const entry = folderFiles.find((file) => file.name === source.file);
+    const stale = entry !== undefined && source.pdfText?.reason !== "cannot-read" && !hasCurrentText(source, extractor, entry);
+    return { ...base, kind: "pdf", fileName: source.file, bytes: source.bytes, present: entry !== undefined, text: stale ? { state: "reading" } : pdfTextState(source, extractor) };
   });
   return {
     sources,

@@ -96,8 +96,11 @@ export function normalizeSourceText(raw: string): string {
   return raw.replace(/\r\n?/g, "\n");
 }
 
-/** Why a PDF's text could not be read: the reader's reasons, and "missing" when the file is no longer in the case's folder. */
-export type PdfUnreadableReason = "not-a-pdf" | "password" | "damaged" | "too-many-pages" | "too-large" | "timed-out" | "crashed" | "missing";
+/**
+ * Why a PDF's text could not be read: the reader's reasons, "missing" when the file is no longer in the case's folder, and
+ * "cannot-read" when it is there but cannot be opened (no permission, say).
+ */
+export type PdfUnreadableReason = "not-a-pdf" | "password" | "damaged" | "too-many-pages" | "too-large" | "timed-out" | "crashed" | "missing" | "cannot-read";
 
 /**
  * What the app has of a PDF's text (T9, PR 3; decisions 4 and 5 of item 62):

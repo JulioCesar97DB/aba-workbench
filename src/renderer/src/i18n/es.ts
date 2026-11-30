@@ -849,6 +849,7 @@ export const es: Messages = {
       "timed-out": "Leer este PDF tardó demasiado y se detuvo: no se envía. Prueba «Volver a leer el PDF», o pega el texto.",
       "crashed": "La lectura de este PDF falló: no se envía. Prueba «Volver a leer el PDF», o pega el texto.",
       "missing": "No se envía mientras no esté en la carpeta del caso.",
+      "cannot-read": "No se pudo abrir el archivo (¿permisos?). No se envía; se vuelve a intentar al abrir Documentos.",
     },
     removedHeading: "Documentos quitados ({{count}})",
     removedBody: "No se redacta nada a partir de estos. Su texto y sus archivos se conservan: restaura uno para volver a usarlo.",

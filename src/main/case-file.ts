@@ -137,6 +137,9 @@ const StoredPdfTextSchema = z.looseObject({
   pagesWithoutText: PageListSchema.optional(),
   pagesNeedingReview: PageListSchema.optional(),
   reason: z.string().regex(/^[a-z][a-z-]{0,31}$/).optional(),
+  /** The file it read: its size and time in the case's folder (a file replaced under the same name is read again). */
+  fileBytes: z.int().min(0).optional(),
+  fileModifiedAt: TimestampSchema.optional(),
 });
 export type StoredPdfText = z.infer<typeof StoredPdfTextSchema>;
 

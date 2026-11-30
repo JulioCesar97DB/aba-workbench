@@ -100,8 +100,12 @@ export function SourcesScreen() {
 
   const active = sources.sources.filter((source) => !source.removedAt);
   const removed = sources.sources.filter((source) => source.removedAt);
-  // A PDF this version of the app has not read yet (a case from before T9's PR 3, or a newer reader): read now, once per set.
-  const unread = active.filter((source) => source.kind === "pdf" && source.text.state === "reading").map((source) => source.id).join(",");
+  // A PDF this version of the app has not read yet (a case from before T9's PR 3, a newer reader, one just added, one back in the
+  // folder or replaced), or one whose file could not be opened: read now, once per set (review round 1 of PR 3, N6 and N7).
+  const unread = active
+    .filter((source) => source.kind === "pdf" && (source.text.state === "reading" || (source.present && source.text.state === "unreadable" && source.text.reason === "cannot-read")))
+    .map((source) => source.id)
+    .join(",");
   useEffect(() => {
     if (!unread) return;
     let current = true;
@@ -869,6 +873,7 @@ const UNREADABLE_KEYS = {
   "timed-out": "sources.pdfUnreadable.timed-out",
   crashed: "sources.pdfUnreadable.crashed",
   missing: "sources.pdfUnreadable.missing",
+  "cannot-read": "sources.pdfUnreadable.cannot-read",
 } as const;
 
 /**

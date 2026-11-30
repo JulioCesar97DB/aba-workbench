@@ -860,6 +860,7 @@ export const en = {
       "timed-out": "Reading this PDF took too long and was stopped: it is not sent. Try “Read the PDF again”, or paste the text.",
       "crashed": "Reading this PDF failed: it is not sent. Try “Read the PDF again”, or paste the text.",
       "missing": "It is not sent while it is not in the case's folder.",
+      "cannot-read": "The file could not be opened (permissions?). It is not sent; it is tried again when Documents opens.",
     },
     removedHeading: "Removed documents ({{count}})",
     removedBody: "Nothing is drafted from these. Their text and files are kept: restore one to use it again.",

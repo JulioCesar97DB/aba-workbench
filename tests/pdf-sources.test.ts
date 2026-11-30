@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -64,8 +64,11 @@ test("extraction: a PDF's text is read once, when it is added, kept in the case 
     const caseId = created.case.id;
     const added = await cases.addDroppedPdf(caseId, { name: "vineland-3.pdf", data: fixture("cases/case-a-mateo/vineland-3.pdf") });
     assert.ok(added.outcome === "done");
+    // Adding answers once the PDF is copied: its text is "reading", which the Documents step reads at once (review round 1, N7).
+    assert.equal(reads.count, 0);
+    assert.equal(pdfs(added.sources)[0].text.state, "reading");
+    const [pdf] = pdfs(await cases.readPdfTexts(caseId));
     assert.equal(reads.count, 1);
-    const [pdf] = pdfs(added.sources);
     assert.equal(pdf.text.state, "text");
     // Kept in the case's own file, beside its source, with the reader's version; the same text as the reader's fixture.
     const caseFile = path.join(folder, "Invented PDF case", CASE_FILE_NAME);
@@ -116,7 +119,7 @@ test("scans and unreadable PDFs: a scan and an unreadable PDF are never sent; a 
     // A damaged PDF (cut short): its own reason.
     const damaged = await cases.addDroppedPdf(caseId, { name: "damaged.pdf", data: fixture("cases/case-a-mateo/vineland-3.pdf").subarray(0, 3000) });
     assert.ok(damaged.outcome === "done");
-    const states = Object.fromEntries(pdfs(damaged.sources).map((s) => [s.fileName, s.text]));
+    const states = Object.fromEntries(pdfs(await cases.readPdfTexts(caseId)).map((s) => [s.fileName, s.text]));
     assert.deepEqual(states["scan.pdf"], { state: "scan", pageCount: 1 });
     assert.equal(states["mixed.pdf"].state, "text");
     assert.deepEqual(states["mixed.pdf"].state === "text" ? states["mixed.pdf"].pagesWithoutText : null, [2]);
@@ -150,7 +153,7 @@ test("reading: a reader that times out or crashes leaves its reason, the PDF is 
     assert.ok(created.outcome === "created");
     const added = await cases.addDroppedPdf(created.case.id, { name: "slow.pdf", data: fixture("cases/case-a-mateo/vineland-3.pdf") });
     assert.ok(added.outcome === "done");
-    assert.deepEqual(pdfs(added.sources)[0].text, { state: "unreadable", reason: "timed-out" });
+    assert.deepEqual(pdfs(await cases.readPdfTexts(created.case.id))[0].text, { state: "unreadable", reason: "timed-out" });
     answer = { status: "unreadable", reason: "crashed" };
     const crashed = await cases.readPdfTexts(created.case.id, { sourceIds: [added.added[0]], force: true });
     assert.deepEqual(pdfs(crashed)[0].text, { state: "unreadable", reason: "crashed" });
@@ -160,6 +163,70 @@ test("reading: a reader that times out or crashes leaves its reason, the PDF is 
     answer = { status: "text", text: "--- Page 1 of 1 ---\nInvented scores", pageCount: 1, pagesWithoutText: [], pagesNeedingReview: [] };
     const fixed = await cases.readPdfTexts(created.case.id, { sourceIds: [added.added[0]], force: true });
     assert.equal(pdfs(fixed)[0].text.state, "text");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("review round 1 of PR 3 (S4, N4, N5, N6): one reading per PDF, two at once; a missing file never rewrites the case; a file back or replaced is read again; one that cannot be opened says so", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "aba-pdf-text-"));
+  try {
+    const reads = { count: 0 };
+    let running = 0;
+    let most = 0;
+    const cases = library(folder, reads, PDF_TEXT_EXTRACTOR, async (bytes) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      running--;
+      return extractPdfText(bytes, pdfjsReader);
+    });
+    const created = await cases.create({ label: "Invented reading case" });
+    assert.ok(created.outcome === "created");
+    const caseId = created.case.id;
+    const names = ["a.pdf", "b.pdf", "c.pdf", "d.pdf"];
+    const sources = [fixture("cases/case-a-mateo/vineland-3.pdf"), fixture("cases/case-a-mateo/basc-3-prq.pdf"), fixture("cases/case-b-sofia/vineland-3.pdf"), fixture("cases/case-b-sofia/basc-3-prq.pdf")];
+    for (const [i, name] of names.entries()) assert.ok((await cases.addDroppedPdf(caseId, { name, data: sources[i] })).outcome === "done");
+    // Three callers at once (the Documents step, a request, "read again"): each PDF is read once, at most two at a time.
+    await Promise.all([cases.readPdfTexts(caseId), cases.readPdfTexts(caseId), cases.readPdfTexts(caseId)]);
+    assert.equal(reads.count, 4);
+    assert.equal(most, 2);
+
+    const caseFolder = path.join(folder, "Invented reading case");
+    const caseFile = path.join(caseFolder, CASE_FILE_NAME);
+    const all = pdfs(await cases.readPdfTexts(caseId, { sourceIds: [] }));
+    const a = all.find((s) => s.fileName === "a.pdf")!;
+    // A missing file: "missing", saved once; reading it again while it is still gone does not rewrite the case.
+    const bytesA = readFileSync(path.join(caseFolder, "a.pdf"));
+    unlinkSync(path.join(caseFolder, "a.pdf"));
+    assert.deepEqual(pdfs(await cases.readPdfTexts(caseId, { sourceIds: [a.id], force: true })).find((s) => s.id === a.id)?.text, { state: "unreadable", reason: "missing" });
+    const before = readFileSync(caseFile, "utf8");
+    await cases.readPdfTexts(caseId);
+    await cases.readPdfTexts(caseId);
+    assert.equal(readFileSync(caseFile, "utf8"), before);
+    // Back in the folder: shown as not read, and read again (N6).
+    writeFileSync(path.join(caseFolder, "a.pdf"), bytesA);
+    assert.equal(pdfs(await cases.readPdfTexts(caseId, { sourceIds: [] })).find((s) => s.id === a.id)?.text.state, "reading");
+    assert.equal(pdfs(await cases.readPdfTexts(caseId)).find((s) => s.id === a.id)?.text.state, "text");
+    // Replaced under the same name (another size and time): read again, its new text (N4).
+    const count = reads.count;
+    writeFileSync(path.join(caseFolder, "a.pdf"), fixture("pdf-text/scan.pdf"));
+    utimesSync(path.join(caseFolder, "a.pdf"), new Date("2026-12-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z"));
+    assert.equal(pdfs(await cases.readPdfTexts(caseId, { sourceIds: [] })).find((s) => s.id === a.id)?.text.state, "reading");
+    const replaced = pdfs(await cases.readPdfTexts(caseId)).find((s) => s.id === a.id);
+    assert.equal(reads.count, count + 1);
+    assert.deepEqual(replaced?.text, { state: "scan", pageCount: 1 });
+    // A file there that cannot be opened (no permission): its own reason, not "missing" (N5). Not on Windows, nor as root.
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      const b = all.find((s) => s.fileName === "b.pdf")!;
+      chmodSync(path.join(caseFolder, "b.pdf"), 0o000);
+      try {
+        assert.deepEqual(pdfs(await cases.readPdfTexts(caseId, { sourceIds: [b.id], force: true })).find((s) => s.id === b.id)?.text, { state: "unreadable", reason: "cannot-read" });
+      } finally {
+        chmodSync(path.join(caseFolder, "b.pdf"), 0o644);
+      }
+      assert.equal(pdfs(await cases.readPdfTexts(caseId)).find((s) => s.id === b.id)?.text.state, "text");
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
