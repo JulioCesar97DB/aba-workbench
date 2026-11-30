@@ -212,7 +212,8 @@ function joinWrapped(parts: string[]): string {
  * is read column by column: the left column top to bottom, then the right one, so a value is never cut from its label or the
  * rest of its line by the other column's text. Both columns must be prose: a table (three or more cells in a row), a label and
  * its value (a short left cell), and a two-cell table whose right cells are scores or short words ("Hyperactivity | 72") never
- * read as two columns (review round 1 of PR 3, M1).
+ * read as two columns (review round 1 of PR 3, M1), nor a two-cell table whose cells are both short sentences: its rows start
+ * afresh where prose goes on (review round 2 of PR 3, R2-M1).
  */
 function columnSplit(lines: Line[]): number | null {
   const pairs = lines.filter((l) => l.cells.length === 2);
@@ -235,6 +236,19 @@ function columnSplit(lines: Line[]): number | null {
     return text.trim().split(/\s+/u).length >= 3 && letters >= 0.6 * text.replace(/\s/gu, "").length && l.cells[1].x1 - l.cells[1].x0 >= 0.5 * right;
   });
   if (prose.length < 0.6 * aligned.length) return null;
+  // Prose continues; table rows start afresh (review round 2 of PR 3, R2-M1). In a table whose cells are both short sentences
+  // (behavior | operational definition, goal | status, domain | descriptor), each row starts with a capital in both cells on the
+  // same line, and a right cell often starts with a capital after a right cell that ended without a full stop (the row above).
+  // In two columns of prose most lines go on with a lowercase word, and a capital follows a sentence's end.
+  const opens = (text: string) => /^[\p{Lu}\p{N}"“¿¡(]/u.test(text.trim());
+  const rowStarts = aligned.filter((l) => opens(l.cells[0].text) && opens(l.cells[1].text));
+  if (rowStarts.length >= 0.4 * aligned.length) return null;
+  const rightCells = lines
+    .flatMap((l) => l.cells.filter((c) => Math.abs(c.x0 - gutter) <= 6))
+    .sort((a, b) => b.y - a.y)
+    .map((c) => c.text.trim());
+  const fresh = rightCells.filter((text, i) => i > 0 && opens(text) && !/[.!?:;]["”)]?$/u.test(rightCells[i - 1]));
+  if (rightCells.length > 1 && fresh.length >= 0.3 * (rightCells.length - 1)) return null;
   // Nothing of the left column crosses the gutter.
   if (lines.some((l) => l.cells.some((c) => c.x0 < gutter - 6 && c.x1 > gutter + 1))) return null;
   return gutter - 1;

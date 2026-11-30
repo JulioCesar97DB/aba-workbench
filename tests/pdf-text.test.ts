@@ -127,6 +127,55 @@ test("layout: a page in two columns of prose is read column by column; a label a
   assert.equal(pageText(table), "Communication | 62 | 1\nSocialization | 64 | 2\nMotor Skills | 82 | 12");
 });
 
+test("layout: a two-cell table with prose in both cells (behavior and definition, goal and status, domain and descriptor, antecedent and behavior) keeps its rows (review round 2 of PR 3, R2-M1)", () => {
+  // Each row: the left cell, and the right cell's lines (a definition may wrap). Lines 12 points apart, rows too: the hardest case.
+  const table = (rows: Array<[string, string[]]>, rightX = 330, leftX = 58) => {
+    const pieces: TextPiece[] = [];
+    let y = 700;
+    for (const [label, right] of rows) {
+      pieces.push(at(label, leftX, y));
+      right.forEach((line, i) => pieces.push(at(line, rightX, y - 12 * i)));
+      y -= 12 * right.length;
+    }
+    return pieces;
+  };
+  const cases: Array<Array<[string, string[]]>> = [
+    [
+      ["Physical aggression toward peers", ["Hitting, kicking or pushing another person", "with any part of the body"]],
+      ["Elopement from the classroom", ["Leaving the assigned area without permission", "for more than five seconds"]],
+      ["Property destruction during work", ["Throwing, tearing or breaking materials", "that belong to the school or to others"]],
+      ["Verbal protest when asked to work", ["Screaming or saying no more than twice", "within one minute of an instruction"]],
+    ],
+    [
+      ["Requests items with two-word phrases", ["Mastered in three consecutive sessions"]],
+      ["Follows two-step instructions at home", ["Emerging with partial physical prompts"]],
+      ["Waits for a preferred item for one minute", ["Not yet introduced in the current plan"]],
+      ["Greets peers when entering the classroom", ["Maintained at follow-up after two weeks"]],
+    ],
+    [
+      ["Pide objetos con frases de dos palabras", ["Dominado en tres sesiones consecutivas"]],
+      ["Sigue instrucciones de dos pasos en casa", ["En progreso con ayuda física parcial"]],
+      ["Espera un objeto preferido durante un minuto", ["Todavía no se introduce en el plan actual"]],
+    ],
+    [
+      ["Communication domain of the scale", ["Moderately low adaptive level for age"]],
+      ["Daily Living Skills domain of the scale", ["Low adaptive level for his age group"]],
+      ["Socialization domain of the scale", ["Moderately low adaptive level for age"]],
+    ],
+    [
+      ["Antecedent", ["Behavior"]],
+      ["Asked to put the tablet away for dinner", ["Cries and drops to the floor for minutes"]],
+      ["Told to wait while the parent is on the phone", ["Pulls the parent's arm and screams loudly"]],
+      ["Given a math worksheet with ten problems", ["Tears the worksheet and pushes the desk"]],
+    ],
+  ];
+  for (const rows of cases) {
+    const text = pageText(table(rows));
+    assert.doesNotMatch(text, /\n\n/u, rows[0][0]);
+    for (const [label, right] of rows) assert.ok(text.includes(label + " | " + right[0]), rows[0][0] + ": " + label + " in " + JSON.stringify(text));
+  }
+});
+
 test("layout: a two-cell score table (scale and T-score, item and score, domain and standard score) is never read as two columns (review round 1 of PR 3, M1)", () => {
   const table = (rows: Array<[string, string]>, scoreX = 340) => rows.flatMap(([label, score], i) => [at(label, 58, 700 - 14 * i), at(score, scoreX, 700 - 14 * i)]);
   const cases: Array<Array<[string, string]>> = [
