@@ -745,6 +745,8 @@ export class Deidentifier {
   #addressAnchors: string[] = [];
   /** The sheet streets' names ("112th"), to tell an address block. */
   #streetAnchors: RegExp[] = [];
+  /** Each sheet address's house number, with its street and unit: a house number beside them is that address's (review round 1 of PR 3, S5). */
+  #houseStreets: Array<{ house: string; streets: RegExp[]; unit: string | null }> = [];
 
   constructor(sheet: ClientSheet, options: DeidentifyOptions = {}) {
     this.#sheet = sheet;
@@ -942,6 +944,9 @@ export class Deidentifier {
       for (const regex of parsed.regexes) literal(regex, "address");
       if (parsed.numbered) this.#laStreets.push(parsed.numbered);
       this.#streetAnchors.push(...parsed.regexes.map((r) => new RegExp(r.source, "u")));
+      const house = /^\s*(\d{3,})\b/u.exec(address)?.[1];
+      const unit = /(?:apt|apto|apartment|apartamento|unit|unidad|suite|ste|#)\.?[ \t]*#?[ \t]*([0-9a-z][0-9a-z-]{0,5})\b/iu.exec(address)?.[1] ?? null;
+      if (house && parsed.regexes.length) this.#houseStreets.push({ house, streets: parsed.regexes.map((r) => new RegExp(r.source, "u")), unit: unit ? foldString(unit) : null });
       literal(phraseRegex(tokensOf(address).map((t) => [...(ADDRESS_SPELLINGS.get(canonicalAddressWord(t)) ?? [t]), t])), "address");
       for (const place of parsed.places) if (!places.has(foldString(place))) places.set(foldString(place), place);
     });
@@ -1504,7 +1509,7 @@ export class Deidentifier {
       const counted = (match.tag === "zip" || match.tag === "house") && match.whole && !plus4 && COUNT_BEFORE.test(text.slice(Math.max(0, start - 20), start));
       const house = match.tag === "house" || (match.tag === "address" && match.short);
       const listed = match.tag === "dob" && !match.dateLike && numbersListContext(text, start, end, original, this.#dob);
-      const inContext = house ? houseInContext(text, start, end, this.#unitNumbers.has(original.replace(/\D/gu, ""))) || this.#houseLabelInBlock(text, start, end) : shortInContext(text, start, end, { dateLike: match.tag === "dob" && match.dateLike }, this.#clientNames);
+      const inContext = house ? houseInContext(text, start, end, this.#unitNumbers.has(original.replace(/\D/gu, ""))) || this.#houseLabelInBlock(text, start, end) || this.#houseBesideStreet(text, start, end, original) : shortInContext(text, start, end, { dateLike: match.tag === "dob" && match.dateLike }, this.#clientNames);
       if (counted || ((needsContext(match) || listed) && !inContext)) {
         if (reportedValue.subarray(start, end).some((v) => v === 1)) continue;
         reportedValue.fill(1, start, end);
@@ -1921,6 +1926,31 @@ export class Deidentifier {
       }
       if (near) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(near.person.group, near.person.index, near.role === "given" ? "first" : "last"), kind: near.person.group, hidden: false });
     }
+  }
+
+  /**
+   * A sheet house number beside its own street: touching it, through its unit or a hyphen ("1045-3D NW 9th Ave"), or on one
+   * labelled line with it ("Home: SW 22nd Street (7731), Apt 4", "Street: Coral Way No.: 9135 Apt: 2B"); the street is hidden
+   * there, so the number is the same address's (review round 1 of PR 3, S5). A number elsewhere stays listed ("Score 9135").
+   */
+  #houseBesideStreet(text: string, start: number, end: number, original: string): boolean {
+    const digits = original.replace(/\D/gu, "");
+    const own = this.#houseStreets.filter((h) => h.house === digits);
+    if (own.length === 0) return false;
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const lineEndAt = text.indexOf("\n", end);
+    const lineEnd = lineEndAt === -1 ? text.length : lineEndAt;
+    const line = foldString(text.slice(lineStart, lineEnd));
+    const after = foldString(text.slice(end, lineEnd));
+    const labelled = /^[ \t]*[\p{L}][\p{L} .]{0,30}:/u.test(line);
+    return own.some((h) => {
+      const unit = h.unit ? `(?:${[...h.unit].map(escape).join("[ \\t.\\-]?")}[ \\t]*,?[ \\t]*)?` : "";
+      return h.streets.some((street) => {
+        if (labelled && street.test(line)) return true;
+        const touching = new RegExp(`^[ \\t]*[-\\u{2013},]?[ \\t]*${unit}(?:${street.source})`, "u");
+        return touching.test(after);
+      });
+    });
   }
 
   /** A house number after a "No.:", "Number:" or "#" field label, in a block of a few lines that also holds the sheet's street (review round 10, M14). */

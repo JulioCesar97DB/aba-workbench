@@ -126,6 +126,25 @@ test("fixed set, review round 1 of PR 3 (S1): a surname's diminutive is hidden c
   assert.match(sent("Hermanito llegó.", sheetWith("Herman", "Carr")).text, /^\[CAREGIVER 1 LAST NAME 1\] llegó\.$/);
 });
 
+test("fixed set, review round 1 of PR 3 (S5): a sheet house number touching its street, or on one labelled line with it, is hidden; elsewhere it stays listed", () => {
+  const cases: Array<[string, string]> = [
+    ["1045 NW 9th Ave, Apt 3D, Miami, FL 33125", "1045-3D NW 9th Ave"],
+    ["1045 NW 9th Ave, Apt 3D, Miami, FL 33125", "Lives at 1045 - NW 9th Ave"],
+    ["7731 SW 22nd Street, Apt 4, Hialeah, FL 33010", "Home: SW 22nd Street (7731), Apt 4"],
+    ["9135 Coral Way, Apt 2B, Miami, FL 33165", "Street: Coral Way No.: 9135 Apt: 2B"],
+    ["9135 Coral Way, Apt 2B, Miami, FL 33165", "Dirección: Coral Way, número 9135, apto 2B"],
+  ];
+  for (const [address, text] of cases) {
+    const house = address.split(" ")[0];
+    const r = sent(text, { ...SHEET, addresses: [address] });
+    assert.doesNotMatch(r.text, new RegExp(house), text + " -> " + r.text);
+  }
+  for (const [address, text] of [["9135 Coral Way, Apt 2B, Miami, FL 33165", "Score 9135 on the scale"], ["1045 NW 9th Ave, Apt 3D, Miami, FL 33125", "Item 1045: 2 | Ave. score 1"]] as const) {
+    const r = sent(text, { ...SHEET, addresses: [address] });
+    assert.equal(r.text, text);
+  }
+});
+
 test("fixed set: a tag split by a line break inside a word is refused (fail closed)", () => {
   for (const text of ["Jan<\n>vier", "Jan< \n >vier", "Ab<\r\n/>ril"]) assert.throws(() => new Deidentifier(SHEET, { today: TODAY }).deidentify(text), RawInputError, text);
   assert.equal(sent("x < y\nand y > z").text, "x < y\nand y > z");
