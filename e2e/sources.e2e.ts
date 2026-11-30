@@ -133,7 +133,7 @@ test("paste a text: saved as it is typed, no Save button, and there after a rest
 
   // On disk: version 2, one source, the text exactly as typed.
   let data = caseData(casesFolder);
-  expect(data.schemaVersion).toBe(7);
+  expect(data.schemaVersion).toBe(8);
   expect(data.sources).toEqual([
     {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -310,7 +310,8 @@ test("removing asks first, keeps the text and the file, and Undo or Restore brin
 
   // Remove is in the row's "⋯" menu, with Name and date.
   await row.getByRole("button", { name: "More actions: “vineland-3.pdf”" }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Name and date", "Remove"]);
+  // A PDF in the folder also offers "Read the PDF again" (T9, PR 3).
+  await expect(page.getByRole("menuitem")).toHaveText(["Name and date", "Read the PDF again", "Remove"]);
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Remove “vineland-3.pdf” from this case?" });
   await expect(confirm).toContainText("The PDF stays in the case's folder.");
