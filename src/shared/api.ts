@@ -49,6 +49,12 @@ export interface Settings {
 export type CasesFolderState = "ready" | "not-created-yet" | CasesFolderProblem;
 export type CasesFolderProblem = "missing" | "not-a-folder" | "not-allowed" | "not-writable" | "inside-app";
 
+/**
+ * A cloud service that syncs the cases folder (src/main/synced-folder.ts). "other": a
+ * provider in macOS's ~/Library/CloudStorage that is none of these.
+ */
+export type SyncService = "OneDrive" | "Google Drive" | "Dropbox" | "iCloud Drive" | "Box" | "other";
+
 export interface CasesFolderInfo {
   /**
    * The folder's full path, to show the user where their cases are (owner's decision,
@@ -58,6 +64,11 @@ export interface CasesFolderInfo {
   /** ABA Workbench in the home folder, not a folder chosen in Settings. */
   isDefault: boolean;
   state: CasesFolderState;
+  /**
+   * The cloud service that syncs this folder, read from its path, or null: Settings warns
+   * beside the folder for as long as it is synced (owner's decision 8 of the T9 plan).
+   */
+  syncedWith: SyncService | null;
 }
 
 /** The outcome of choosing the cases folder in the system's dialog. */
@@ -538,6 +549,11 @@ export interface AbaApi {
   chooseCasesFolder(): Promise<ChooseCasesFolderResult>;
   /** Opens the cases folder in Finder or Explorer. False when it cannot be opened (missing, say). */
   showCasesFolder(): Promise<boolean>;
+  /**
+   * The service that syncs the cases folder, when Home has not yet shown its notice for this
+   * folder, and remembers it as shown; null otherwise. Home shows the notice once.
+   */
+  takeSyncedFolderNotice(): Promise<SyncService | null>;
   /** The cases in the cases folder, and the folders in it that cannot be opened. */
   listCases(): Promise<CaseList>;
   /** Makes the case's folder and data file. A label the checks refuse (checkCaseLabel) is refused. */
@@ -742,6 +758,7 @@ export const IPC_CHANNELS = {
   getCasesFolder: "cases-folder:get",
   chooseCasesFolder: "cases-folder:choose",
   showCasesFolder: "cases-folder:show",
+  takeSyncedFolderNotice: "cases-folder:take-sync-notice",
   listCases: "cases:list",
   createCase: "cases:create",
   openCase: "cases:open",

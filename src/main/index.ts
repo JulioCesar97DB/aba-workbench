@@ -19,6 +19,7 @@ import { CaseMapService } from "./case-map-service.ts";
 import { IPC_CHANNELS } from "../shared/api.ts";
 import { defaultCasesFolder, installFolder, isInsideOnDisk } from "./cases-folder.ts";
 import { registerIpc } from "./ipc.ts";
+import { syncServiceOnDisk } from "./synced-folder.ts";
 import { APP_ID, resolveHiddenMode, resolveHomeFolder, resolveJudgeEnabled, resolveRulesDir } from "./paths.ts";
 import { APP_ORIGIN, registerAppScheme, serveRenderer } from "./protocol.ts";
 import { denyAllPermissions, hardenWebContents } from "./security.ts";
@@ -105,6 +106,8 @@ async function insideApp(folder: string): Promise<boolean> {
 // The cases, in the folder chosen in Settings or in <home>/ABA Workbench.
 const cases = new CaseLibrary({
   insideApp,
+  // A cases folder that a cloud service syncs is warned about, never refused (owner's decision 8 of the T9 plan).
+  syncedWith: (folder) => syncServiceOnDisk(folder, { platform: process.platform, home: homeFolder(), env: process.env }),
   location: async () => {
     const fallback = defaultCasesFolder(homeFolder());
     const chosen = (await settings.get()).casesFolder;
