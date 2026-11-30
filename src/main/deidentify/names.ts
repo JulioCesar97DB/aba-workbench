@@ -8,7 +8,7 @@
  * wins; when two people share it (a surname alone shared by the client and a
  * caregiver), the one listed first wins: client, caregivers, family, professionals.
  */
-import { isCommonWordName, isEverydayWord } from "./common-words.ts";
+import { addSurnameDiminutive, isCommonWordName, isEverydayWord, isSurnameDiminutive } from "./common-words.ts";
 import { foldString, type Folded } from "./fold.ts";
 import type { ClientSheet, PersonGroup, SheetPerson } from "./sheet.ts";
 
@@ -115,10 +115,16 @@ export function peopleOf(sheet: ClientSheet): Person[] {
       // And of each usual short form of a given name: "Rafa" gives "Rafinha", "Rafita" (review round 12, M3).
       for (const word of given) for (const short of HYPOCORISTICS[word] ?? []) if (short.length >= 3) for (const d of diminutives(short)) addDerived(d);
       for (const word of surnames) addRole(roles, word, PARTICLES.has(word) ? "particle" : "surname");
-      // A surname with a Spanish diminutive ending, as a family nickname ("Janvierita"; the fixed set, 2026-11-30).
+      // A surname with a Spanish diminutive ending, as a family nickname ("Janvierita"; the fixed set, 2026-11-30): a common-word
+      // name, hidden when capitalized and listed in lowercase, since it may be an everyday word ("hermanito"; review round 1 of PR 3, S1).
       for (const word of surnames) {
         if (PARTICLES.has(word) || word.length < 4) continue;
-        for (const suffix of ["ito", "ita", "cito", "cita"]) if (!roles.has(word + suffix) && !isCommonWordName(word + suffix)) addRole(roles, word + suffix, "surname");
+        for (const suffix of ["ito", "ita", "cito", "cita"]) {
+          const form = word + suffix;
+          if (roles.has(form) || (isCommonWordName(form) && !isSurnameDiminutive(form))) continue;
+          addRole(roles, form, "surname");
+          addSurnameDiminutive(form);
+        }
       }
       // A name word with an apostrophe, as forms and EMR exports write it without one: "O'Neill" as "ONEILL", "Oneill"; "D'Angelo" as "DANGELO".
       // (Spaced or hyphenated, "O Neill", "D-Angelo", it is found as a broken name word.)

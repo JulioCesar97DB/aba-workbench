@@ -109,6 +109,23 @@ test("fixed set: a surname with a Spanish diminutive ending never survives", (t)
   assert.deepEqual(failed, []);
 });
 
+test("fixed set, review round 1 of PR 3 (S1): a surname's diminutive is hidden capitalized and listed in lowercase, so everyday words stay", () => {
+  const sheetWith = (a: string, b: string): ClientSheet => ({ client: { firstName: "Ana", lastName: "Janvier" }, caregivers: [{ firstName: "Rosa", lastName: a, relation: "mother" }, { firstName: "Luis", lastName: b, relation: "father" }] });
+  const kept: Array<[ClientSheet, string, string]> = [
+    [sheetWith("Herman", "Carr"), "Su hermanito juega con él.", "hermanito"],
+    [sheetWith("Herman", "Carr"), "La hermanita mayor ayuda.", "hermanita"],
+    [sheetWith("Burr", "Carr"), "He ate a burrito at lunch.", "burrito"],
+    [sheetWith("Burr", "Carr"), "She pushed the carrito.", "carrito"],
+    [sheetWith("Gall", "Poll"), "el gallito y el pollito", "gallito"],
+  ];
+  for (const [sheet, text, word] of kept) {
+    const r = sent(text, sheet);
+    assert.equal(r.text, text, text);
+    assert.ok(r.possible.some((p) => p.text.toLowerCase() === word && p.reason === "common-word-name"), text);
+  }
+  assert.match(sent("Hermanito llegó.", sheetWith("Herman", "Carr")).text, /^\[CAREGIVER 1 LAST NAME 1\] llegó\.$/);
+});
+
 test("fixed set: a tag split by a line break inside a word is refused (fail closed)", () => {
   for (const text of ["Jan<\n>vier", "Jan< \n >vier", "Ab<\r\n/>ril"]) assert.throws(() => new Deidentifier(SHEET, { today: TODAY }).deidentify(text), RawInputError, text);
   assert.equal(sent("x < y\nand y > z").text, "x < y\nand y > z");
