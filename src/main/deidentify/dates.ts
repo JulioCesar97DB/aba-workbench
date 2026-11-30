@@ -39,6 +39,8 @@ export interface DateMatch {
   loose?: boolean;
   /** A date label ("DOB", "date of birth", "fecha", "born") stands just before it. */
   labelled?: boolean;
+  /** A Roman month between the day and the year ("27 VIII 20"): no score row reads so, so the birth date is hidden even with two digits. */
+  roman?: boolean;
   /** Labelled fields ("Month: 03 Day: 14 Year: 2020"): where each value is, so only the values are hidden, never the labels. */
   fields?: { month: [number, number]; day: [number, number]; year: [number, number] };
 }
@@ -251,6 +253,13 @@ const YEAR_WORDS = new Map<string, number>();
   }
 }
 
+/** Every month word (English, Spanish, French, Kreyòl, Portuguese, folded) for a month number. */
+export function monthWords(month: number): string[] {
+  return Object.entries(MONTHS)
+    .filter(([, m]) => m === month)
+    .map(([word]) => word);
+}
+
 export function findDates(folded: Folded, today: Date, original?: string): DateMatch[] {
   const thisYear = today.getUTCFullYear();
   const t = tokenize(folded.text);
@@ -389,8 +398,11 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
       // a four-digit year, which makes it a date ("27 VIII 2020"; the pronoun "i" aside; review round 14, M3).
       if (b !== -1 && c !== -1 && is(b, "word") && t[b].text in ROMAN) {
         const labelled = labelledAt(i) || /(?:dob|d\.o\.b\.?|birth\p{L}*|nacimiento|nac\.?)[ \t:|]*$/u.test(folded.text.slice(Math.max(0, tok.start - 25), tok.start));
-        const year = labelled || (t[b].text.length >= 2 && is(c, "num") && t[c].text.length === 4) ? yearAt(c, false) : null;
-        if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[t[b].text], day: +tok.text }], "full", { loose: true, labelled: true });
+        const fourDigits = t[b].text.length >= 2 && is(c, "num") && t[c].text.length === 4;
+        // With two digits and no label, only when it is the date of birth ("27 VIII 20"; fixed set, 2026-11-30): a loose date.
+        const twoDigits = t[b].text.length >= 2 && is(c, "num") && t[c].text.length === 2;
+        const year = labelled || fourDigits ? yearAt(c, false) : twoDigits ? yearAt(c, true) : null;
+        if (year && freeAfter(year.last)) push(i, year.last, [{ year: year.year, month: ROMAN[t[b].text], day: +tok.text }], "full", { loose: true, labelled: labelled || fourDigits, roman: true });
       }
     }
     // A Roman month first: after a date label, "DOB: V-8-2020", "V/8/2020", "V.8.2020" (review round 12, M7); anywhere, with any
@@ -495,6 +507,11 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
       start = before.first;
       // "5 Jan 24", "14-mar-20", "14MAR20": a two-digit year after a day and a month.
       shortYear = true;
+    }
+    // A day word before the month and a day after it, with no year: the day after is read too ("Reading set" on the line
+    // before "January 9": the Kreyòl "set" is also a day word; fixed set, 2026-11-30).
+    if (before && after && !afterIsYear && start === before.first && !yearAfter(end, shortYear) && !yearAfter(after.last, true) && !(is(after.last + 1, "word") && COUNT_NOUN.test(t[after.last + 1].text))) {
+      push(start, after.last, [{ year: 2000, month: month.month, day: before.day }, { year: 2000, month: month.month, day: after.day }], "month-day");
     }
     // The year: [,] [of|de|del] [ano] YEAR
     const year = yearAfter(end, shortYear);

@@ -7,7 +7,7 @@ import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
 import { reviewFingerprint, type DefinitionReviewFinding } from "../shared/definition-checks.ts";
 import type { CaseData } from "./case-file.ts";
 import { appendMapExtraction, caseMapSummary, caseMapView, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { prepareDefinitionReviewRequest } from "./outgoing.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
@@ -38,7 +38,7 @@ export function resetReviewFormats(): void {
 }
 
 export interface DefinitionReviewOptions {
-  cases: Pick<CaseLibrary, "changeCase">;
+  cases: CaseReader;
   caseId: string;
   rulesDir: string;
   providerId: DraftingProvider;

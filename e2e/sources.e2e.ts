@@ -133,7 +133,7 @@ test("paste a text: saved as it is typed, no Save button, and there after a rest
 
   // On disk: version 2, one source, the text exactly as typed.
   let data = caseData(casesFolder);
-  expect(data.schemaVersion).toBe(7);
+  expect(data.schemaVersion).toBe(8);
   expect(data.sources).toEqual([
     {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -268,18 +268,38 @@ test("PDFs from the dialog and dropped onto the window are copied as they are; t
   }
 });
 
-test("a PDF over the providers' limits is flagged as soon as it is added", async ({ launch, home }) => {
-  const { app, page } = await openSources(launch, home);
-  const originals = tempFolder();
-  try {
-    const large = path.join(originals, "large scan.pdf");
-    writeFileSync(large, inventedPdf("large", 40_000_000));
-    await stubFileDialog(app, [large]);
-    await addPdf(page).click();
-    await expect(page.getByText("40 MB: too large for ChatGPT to read (it takes PDFs up to about 37.5 MB). Claude can read it. To use ChatGPT, paste the report's text instead.")).toBeVisible();
-  } finally {
-    rmSync(originals, { recursive: true, force: true });
-  }
+test("a PDF's text in Spanish: a scan says so and 'Pegar el texto' opens the paste flow for its type, a partly scanned one names its pages, and 'Volver a leer el PDF' reads one again (review round 1 of PR 3, S6)", async ({ launch, home }) => {
+  const { page, casesFolder } = await openSources(launch, home, "es");
+  const fixture = (name: string) => readFileSync(path.join("fixtures", name));
+  // A scan: never sent, said in Spanish, with "Pegar el texto".
+  await dropFiles(page, [{ name: "basc-3 escaneado.pdf", bytes: fixture("pdf-text/scan.pdf") }]);
+  const scan = sourceRow(page, "basc-3 escaneado.pdf");
+  await expect(scan.getByTestId("pdf-text-state")).toHaveAttribute("data-state", "scan");
+  await expect(scan).toContainText("Este PDF es una imagen escaneada: la app no puede leer su texto, así que no se envía.");
+  await screenshot(page, "sources-pdf-scan-es");
+  // "Pegar el texto" opens the paste flow for the same type (BASC-3).
+  await scan.getByRole("link", { name: "Pegar el texto" }).click();
+  await expect.poll(() => page.url()).toContain(`/cases/${SAMPLE_CASE.id}/sources/new/basc-3`);
+  await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
+
+  // A partly scanned PDF: its text is sent, and the pages without text are named.
+  await dropFiles(page, [{ name: "mixto.pdf", bytes: fixture("pdf-text/mixed.pdf") }]);
+  const mixed = sourceRow(page, "mixto.pdf");
+  await expect(mixed.getByTestId("pdf-text-state")).toHaveAttribute("data-state", "partial");
+  await expect(mixed).toContainText("No se pudo leer el texto de la página 2: parece escaneada y no se envía.");
+  await expect(mixed.getByRole("link", { name: "Pegar el texto" })).toBeVisible();
+
+  // A PDF with text: read on her computer; "Volver a leer el PDF" reads it again and it stays read.
+  await dropFiles(page, [{ name: "vineland-3.pdf", bytes: fixture("cases/case-a-mateo/vineland-3.pdf") }]);
+  const read = sourceRow(page, "vineland-3.pdf");
+  await expect(read.getByTestId("pdf-text-state")).toHaveAttribute("data-state", "text");
+  await expect(read).toContainText("Se envía su texto, leído en tu computadora; el PDF nunca se envía.");
+  await rowAction(page, "vineland-3.pdf", "Volver a leer el PDF");
+  await expect(read.getByTestId("pdf-text-state")).toHaveAttribute("data-state", "text");
+  await expect(page.getByText("No se pudo volver a leer el PDF.")).toHaveCount(0);
+  const stored = caseData(casesFolder).sources.find((source: { file?: string }) => source.file === "vineland-3.pdf");
+  expect(stored.pdfText.status).toBe("text");
+  expect(stored.pdfText.text).toContain("--- Page 1 of");
 });
 
 test("removing asks first, keeps the text and the file, and Undo or Restore brings it back", async ({ launch, home }) => {
@@ -290,7 +310,8 @@ test("removing asks first, keeps the text and the file, and Undo or Restore brin
 
   // Remove is in the row's "⋯" menu, with Name and date.
   await row.getByRole("button", { name: "More actions: “vineland-3.pdf”" }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Name and date", "Remove"]);
+  // A PDF in the folder also offers "Read the PDF again" (T9, PR 3).
+  await expect(page.getByRole("menuitem")).toHaveText(["Name and date", "Read the PDF again", "Remove"]);
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Remove “vineland-3.pdf” from this case?" });
   await expect(confirm).toContainText("The PDF stays in the case's folder.");
@@ -387,8 +408,8 @@ test("Add PDF from a checklist row gives the PDF that row's type unless its name
     await expect(sourceRow(page, "basc-3-prq.pdf")).toContainText("BASC-3");
     await expect.poll(() => caseData(casesFolder).sources.map((source: { type: string }) => source.type)).toEqual(["vineland-3", "basc-3"]);
     await expect(checklistRow(page, "CDE")).toBeVisible();
-    // Only the PDFs' sizes are checked, and the rail says no more than that (review S1).
-    await expect(page.getByRole("complementary", { name: "This step" })).toContainText("No PDF is too large for ChatGPT or Claude.");
+    // A PDF is sent as its text (T9, PR 3): the rail says nothing about PDF sizes.
+    await expect(page.getByRole("complementary", { name: "This step" })).not.toContainText("too large");
 
     const other = path.join(originals, "school notes.pdf");
     writeFileSync(other, inventedPdf("school notes"));

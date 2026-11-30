@@ -150,7 +150,7 @@ export interface MapRef {
   version?: number;
   session?: string;
   quote?: string;
-  /** How the app checked the quote: "found", "not-found", or "not-checked" for a PDF (D4, D32). */
+  /** How the app checked the quote: "found", "not-found", or "not-checked" for a source with no text (D4; a PDF's text is checked since T9's PR 3). */
   checked?: string;
 }
 

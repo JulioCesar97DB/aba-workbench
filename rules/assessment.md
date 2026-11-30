@@ -1,7 +1,7 @@
 ---
 id: assessment
-version: 10
-updated: 2026-11-27
+version: 11
+updated: 2026-11-30
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (who reads it, attribution, quotes, dates, payers, privacy); the four kinds of content are the owner's decision of 2026-11-23
 ---
 
@@ -75,6 +75,6 @@ Even when the sources give them: the child's full name (the first name only), an
 
 ## The sources
 
-The case's documents arrive inside <source> tags, each with an id and a title; a PDF is attached right after its tag. They usually include the BCBA's list of target behaviors with baselines and hypothesized functions, her direct observation notes, FBA questionnaires (FAST, MAS, caregiver interview), the Vineland-3 score report, the BASC-3 PRQ score report, notes from the Comprehensive Diagnostic Evaluation (CDE), parent interview notes, and sometimes an IEP.
+The case's documents arrive inside <source> tags, each with an id and a title. A PDF arrives as its text, read on her computer (format="pdf-text"): each table row on one line with its cells joined by " | ", page breaks marked "--- Page 2 of 3 ---", charts and pictures left out, and a scanned page marked as not included. They usually include the BCBA's list of target behaviors with baselines and hypothesized functions, her direct observation notes, FBA questionnaires (FAST, MAS, caregiver interview), the Vineland-3 score report, the BASC-3 PRQ score report, notes from the Comprehensive Diagnostic Evaluation (CDE), parent interview notes, and sometimes an IEP.
 
 Score reports are authoritative for scores. If another source restates a score differently, use the score report and mark the discrepancy with [CHECK: ...].

@@ -391,7 +391,10 @@ function notesOfEmptyValues(answer: Record<string, unknown>): string[] {
 
 /* The code checks (D4) */
 
-/** What the quotes are checked against. A PDF's text cannot be read yet (D32): its quotes are "not checked". */
+/**
+ * What the quotes are checked against: every source's text, a PDF's included (T9, PR 3 lifts D32: a PDF's text is read on her
+ * computer, so its quotes are checked like any other). A source with no text (null) still gives "not checked".
+ */
 export interface CheckContext {
   sources: ReadonlyArray<{ id: string; title: string; text: string | null }>;
   /** Her sections sent, by id. */
@@ -674,7 +677,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     } else if (claim.value.length > limitOf(claim)) problem(`${where}.value`, longMessage(claim.value.length, limitOf(claim)), "too-long");
     if (claim.check !== null && claim.check.length > TEXT_LIMITS.check) problem(`${where}.check`, longMessage(claim.check.length, TEXT_LIMITS.check), "too-long");
     if ((claim.origin === "extracted" || claim.origin === "her") && claim.refs.length === 0) problem(where, "a value a source or her text states needs a ref with its quote.", "no-ref");
-    // Only PDFs cited: their text cannot be read yet, so nothing can be checked (D32).
+    // Only sources with no text cited: nothing can be checked (D32 before PR 3; every source has text since).
     if (claim.refs.length > 0 && claim.refs.every((ref) => quotes.get(ref) === "not-checked")) return;
     const quotedIn = (state: QuoteCheck, strip: (quote: string) => string = (quote) => quote) => claim.refs.filter((ref) => quotes.get(ref) === state).flatMap((ref) => numbersIn(strip(ref.quote)));
     /** The numbers of a text that no found quote gives, and of those the ones no PDF's quote gives either. */

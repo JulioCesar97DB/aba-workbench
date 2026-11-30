@@ -1,10 +1,9 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { providerTooLargeMessage } from "../limits.ts";
+import { isContextOverflow, providerTooLargeMessage } from "../limits.ts";
 import { OPENAI_BASE_URL, pinnedFetch, removeEnvHeaders } from "./endpoints.ts";
 import {
   ProviderError,
-  sourceHeader,
   textSourceBlock,
   type GenerateEvent,
   type GenerateOptions,
@@ -61,20 +60,9 @@ function buildInput(options: GenerateOptions, includeTask: boolean): OpenAI.Resp
   const { prompt } = options;
   const chatgpt = options.credential.kind === "chatgpt";
   const mark = chatgpt ? {} : { prompt_cache_breakpoint: breakpoint };
-  const sourceParts: OpenAI.Responses.ResponseInputContent[] = [];
-  for (const source of prompt.sources) {
-    if (source.kind === "pdf") {
-      sourceParts.push({ type: "input_text", text: sourceHeader(source) });
-      sourceParts.push({
-        type: "input_file",
-        filename: source.filename,
-        file_data: `data:application/pdf;base64,${source.base64}`,
-      });
-    } else {
-      sourceParts.push({ type: "input_text", text: textSourceBlock(source) });
-    }
-  }
-  // Breakpoint on a closing text block rather than on a file part.
+  // Every source is text: a PDF's text is read on her computer, never sent as a file (T9, PR 3).
+  const sourceParts: OpenAI.Responses.ResponseInputContent[] = prompt.sources.map((source) => ({ type: "input_text", text: textSourceBlock(source) }));
+  // The breakpoint on a closing text block after the sources.
   sourceParts.push({ type: "input_text", text: "</sources>", ...mark });
 
   const input: OpenAI.Responses.ResponseInput = [
@@ -192,6 +180,10 @@ export function toProviderError(error: unknown, credential: ProviderCredential["
   }
   // A body over the limit: the size check before sending should prevent it (limits.ts).
   if (status === 413) {
+    return new ProviderError("request_too_large", providerTooLargeMessage("openai"), status);
+  }
+  // A prompt longer than the model reads: a 400 that names the context, not a 413 (review round 1 of PR 3, S7).
+  if (error instanceof OpenAI.BadRequestError && isContextOverflow(error.message)) {
     return new ProviderError("request_too_large", providerTooLargeMessage("openai"), status);
   }
   if (error instanceof OpenAI.BadRequestError) {

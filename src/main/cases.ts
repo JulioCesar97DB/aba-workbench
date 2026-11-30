@@ -20,8 +20,10 @@ import {
 } from "../shared/api.ts";
 import { errorCode as syncErrorCode } from "./synced-folder.ts";
 import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
-import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData } from "./case-file.ts";
+import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData, type StoredPdfSource, type StoredPdfText } from "./case-file.ts";
 import { checkDroppedPdf, copyPdfIntoFolder, findSamePdf, isPdfFile, readChosenPdf, type LoadedPdf } from "./case-pdfs.ts";
+import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, sameRecord, type ReadPdfText } from "./pdf-sources.ts";
+import { MAX_READERS } from "./pdf-text/isolated.ts";
 import {
   addPdfSource,
   addTextSource,
@@ -87,6 +89,13 @@ export interface CaseLibraryOptions {
   insideApp?: (folder: string) => Promise<boolean>;
   /** How a data file is saved; tests replace it to make a save fail. */
   writeFile?: (file: string, text: string) => Promise<void>;
+  /**
+   * Reads a PDF's text (T9, PR 3): in the app, in its own utility process (extractPdfTextIsolated). Without it, a PDF's text
+   * is never read, and nothing of the PDF is sent.
+   */
+  readPdfText?: ReadPdfText | null;
+  /** The reader's version, kept with each PDF's text (PDF_TEXT_EXTRACTOR; tests change it to check a new reader reads again). */
+  pdfExtractor?: string;
   /** The cloud service that syncs a folder (src/main/synced-folder.ts, syncServiceOnDisk); none by default. */
   syncedWith?: (folder: string) => Promise<SyncService | null>;
 }
@@ -275,6 +284,12 @@ function pdfsOutcome(result: CaseWork<null>, added: string[], problems: Array<{ 
   }
 }
 
+/**
+ * What a service that reads a case and drafts from it needs: its changes, and the PDFs' texts read before a request is prepared
+ * (optional, so tests can give a bare changeCase).
+ */
+export type CaseReader = Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
+
 export class CaseLibrary {
   /** Each case's folder, by id, as last listed, and the cases folder that listing read. */
   private folders = new Map<string, string>();
@@ -287,6 +302,8 @@ export class CaseLibrary {
   private caseCalls = new Map<string, Promise<unknown>>();
   /** Case work under way or waiting: saves, changes to sources, PDFs being copied. */
   private active = 0;
+  /** PDF readings under way, by case, source, file and reader: a second caller waits for the same one (review round 1 of PR 3, S4). */
+  private pdfReads = new Map<string, Promise<StoredPdfText>>();
   /** Each case's label, as last read: what a change that could not be saved is shown under. */
   private labels = new Map<string, string>();
 
@@ -320,6 +337,8 @@ export class CaseLibrary {
       platform: process.platform,
       insideApp: async () => false,
       writeFile: writeFileDurably,
+      readPdfText: null,
+      pdfExtractor: PDF_TEXT_EXTRACTOR,
       syncedWith: async () => null,
       ...options,
     };
@@ -534,7 +553,7 @@ export class CaseLibrary {
       const detail: CaseDetail = {
         ...caseSummary(data),
         files: data.files.map(({ name, bytes, modifiedAt }) => ({ name, bytes, modifiedAt })),
-        sources: caseSources(data, files),
+        sources: caseSources(data, files, this.options.pdfExtractor),
         sections: sectionSummaries(data),
         notes: sessionNotes(data),
         caseMap: caseMapSummary(data),
@@ -614,7 +633,85 @@ export class CaseLibrary {
    * bytes are already in the folder is not copied again: it becomes a source if no source
    * uses that file, and is reported as already added (or removed) otherwise.
    */
+  /**
+   * Adds PDFs (addPdfsNow) and answers as soon as they are copied: each new source's text is "reading", and the Documents step
+   * reads it at once (readPdfTexts), as does any request before it is prepared (review round 1 of PR 3, N7).
+   */
   async addPdfs(caseId: unknown, pdfs: ReadonlyArray<{ name: string; load: () => Promise<LoadedPdf> }>): Promise<AddPdfsResult> {
+    return this.addPdfsNow(caseId, pdfs);
+  }
+
+  /**
+   * Reads the text of the case's PDF sources that have none from this reader (T9, PR 3), or whose file changed since (its size or
+   * time), or of "sourceIds" again when "force". It runs outside the case's save queue: each PDF in its own process, up to its 30 s
+   * limit, two at once, one reading per PDF however many callers ask (review round 1 of PR 3, S4). Each text is then saved with its
+   * source, unless the source changed meanwhile, and only when it differs from what the case holds apart from its time, so a
+   * missing file read again never rewrites the case. A file no longer in the folder is "missing", one there that cannot be opened
+   * "cannot-read"; both are read again next time. Text that would make the case's file too large is kept as "too-large" instead.
+   * Answers with the case's sources, or null when the case cannot be used.
+   */
+  async readPdfTexts(caseId: unknown, options: { sourceIds?: readonly string[]; force?: boolean } = {}): Promise<CaseSources | null> {
+    const id = checkCaseId(caseId);
+    const extractor = this.options.pdfExtractor;
+    const targets = await this.withCase(id, async (data, folder, files) => {
+      const fileOf = (name: string) => files.find((f) => f.name === name);
+      const wanted = (source: StoredPdfSource) =>
+        !source.removedAt && (options.sourceIds ? options.sourceIds.includes(source.id) : true) && (options.force === true || !hasCurrentText(source, extractor, fileOf(source.file)));
+      return { save: null, value: { folder, files, sources: data.sources.filter((s): s is StoredPdfSource => s.kind === "pdf" && wanted(s)) } };
+    });
+    if (targets.kind !== "unchanged") return null;
+    const read = this.options.readPdfText;
+    if (read === null || targets.value.sources.length === 0) return targets.sources;
+    const { folder, files } = targets.value;
+    const results = new Map<string, { file: string; bytes: number; record: StoredPdfText }>();
+    const now = this.options.now().toISOString();
+    const readOne = async (source: StoredPdfSource) => {
+      const entry = files.find((f) => f.name === source.file);
+      const key = id + "/" + source.id + "/" + source.file + "/" + (entry?.bytes ?? -1) + "/" + (entry?.modifiedAt ?? "") + "/" + extractor;
+      let pending = this.pdfReads.get(key);
+      if (!pending) {
+        pending = (async () => {
+          const file = path.join(folder, source.file);
+          if (!entry || path.dirname(file) !== folder) return pdfTextRecord({ status: "unreadable", reason: "missing" }, extractor, now);
+          const loaded = await readChosenPdf(file);
+          const result = loaded.ok ? await read(new Uint8Array(loaded.bytes)) : ({ status: "unreadable", reason: loaded.problem === "too-large" ? "too-large" : loaded.problem === "not-a-pdf" ? "not-a-pdf" : "cannot-read" } as const);
+          return pdfTextRecord(result, extractor, now, { bytes: entry.bytes, modifiedAt: entry.modifiedAt });
+        })().finally(() => this.pdfReads.delete(key));
+        this.pdfReads.set(key, pending);
+      }
+      results.set(source.id, { file: source.file, bytes: source.bytes, record: await pending });
+    };
+    // Up to MAX_READERS at once, as the reading processes allow (isolated.ts).
+    const queue = [...targets.value.sources];
+    await Promise.all(Array.from({ length: Math.min(MAX_READERS, queue.length) }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await readOne(next);
+    }));
+    // When the case's file would be too large, the largest texts are kept as "too-large" one by one until it fits, so one huge
+    // PDF never takes its siblings' texts with it (review round 2 of PR 3, R2-S1).
+    const save = (tooLarge: ReadonlySet<string>) =>
+      this.withCase(id, async (data) => {
+        let changed = false;
+        const sources = data.sources.map((source) => {
+          const r = results.get(source.id);
+          if (!r || source.kind !== "pdf" || source.file !== r.file || source.bytes !== r.bytes || source.removedAt) return source;
+          const record = tooLarge.has(source.id) && r.record.status === "text" ? pdfTextRecord({ status: "unreadable", reason: "too-large" }, extractor, r.record.extractedAt, { bytes: r.record.fileBytes, modifiedAt: r.record.fileModifiedAt }) : r.record;
+          if (source.pdfText && sameRecord(source.pdfText, record)) return source;
+          changed = true;
+          return { ...source, pdfText: record };
+        });
+        return { save: changed ? { ...data, sources } : null, value: null };
+      });
+    const bySize = [...results].filter(([, r]) => r.record.status === "text").sort(([, a], [, b]) => (b.record.text?.length ?? 0) - (a.record.text?.length ?? 0)).map(([sourceId]) => sourceId);
+    const tooLarge = new Set<string>();
+    let saved = await save(tooLarge);
+    while (saved.kind === "failed" && saved.outcome === "case-full" && tooLarge.size < bySize.length) {
+      tooLarge.add(bySize[tooLarge.size]);
+      saved = await save(tooLarge);
+    }
+    return saved.kind === "unavailable" ? null : saved.sources;
+  }
+
+  private async addPdfsNow(caseId: unknown, pdfs: ReadonlyArray<{ name: string; load: () => Promise<LoadedPdf> }>): Promise<AddPdfsResult> {
     const id = checkCaseId(caseId);
     const added: string[] = [];
     const copied: string[] = [];
@@ -678,6 +775,10 @@ export class CaseLibrary {
 
   /** A PDF already at the top of the case's folder (put there in Finder or Explorer), added as a source as it is. */
   async addFolderPdf(caseId: unknown, fileName: unknown): Promise<AddPdfsResult> {
+    return this.addFolderPdfNow(caseId, fileName);
+  }
+
+  private async addFolderPdfNow(caseId: unknown, fileName: unknown): Promise<AddPdfsResult> {
     const id = checkCaseId(caseId);
     const parsed = FolderPdfNameSchema.safeParse(fileName);
     if (!parsed.success) throw new Error("Refused: not a file name.");
@@ -787,7 +888,7 @@ export class CaseLibrary {
           if (error instanceof SourceInputError || error instanceof SectionInputError) throw new Error(error.message, { cause: error });
           throw error;
         }
-        if (done.save === null) return { kind: "unchanged", value: done.value, sources: caseSources(read.data, before), data: read.data };
+        if (done.save === null) return { kind: "unchanged", value: done.value, sources: caseSources(read.data, before, this.options.pdfExtractor), data: read.data };
         // A PDF the work copied in is in the folder now.
         const files = await scan(before);
         const byName = new Map(done.save.files.map((file) => [file.name, file]));
@@ -800,16 +901,16 @@ export class CaseLibrary {
         if (text === null) {
           // Never write what would make the case unreadable (review B1): refuse the save, keep the file as it is.
           this.options.log("A case was not saved: the change would not read back whole.");
-          return { kind: "failed", outcome: "not-saved", sources: caseSources(read.data, files) };
+          return { kind: "failed", outcome: "not-saved", sources: caseSources(read.data, files, this.options.pdfExtractor) };
         }
-        if (Buffer.byteLength(text, "utf8") > MAX_CASE_FILE_BYTES) return { kind: "failed", outcome: "case-full", sources: caseSources(read.data, files) };
+        if (Buffer.byteLength(text, "utf8") > MAX_CASE_FILE_BYTES) return { kind: "failed", outcome: "case-full", sources: caseSources(read.data, files, this.options.pdfExtractor) };
         try {
           await this.options.writeFile(path.join(folder, CASE_FILE_NAME), text);
         } catch (error) {
           this.options.log(`A case could not be saved (${(error as Error).message}).`);
-          return { kind: "failed", outcome: "not-saved", sources: caseSources(read.data, files) };
+          return { kind: "failed", outcome: "not-saved", sources: caseSources(read.data, files, this.options.pdfExtractor) };
         }
-        return { kind: "saved", sources: caseSources(next, files), data: next, value: done.value };
+        return { kind: "saved", sources: caseSources(next, files, this.options.pdfExtractor), data: next, value: done.value };
       });
       if (outcome !== "moved") return outcome;
     }

@@ -9,7 +9,7 @@ import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
 import { applyMapAnswer, caseMapSummary, caseMapView, herMapForPrompt, mapFactsForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
 import { finalVersion, sessionNotes } from "./case-sections.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { outgoingSourcesOf, prepareMapRequest, type OutgoingSource } from "./outgoing.ts";
 import { runDefinitionReview } from "./definition-review.ts";
@@ -50,7 +50,7 @@ export function resetMapFormats(): void {
 }
 
 export interface MapDraftOptions {
-  cases: Pick<CaseLibrary, "changeCase">;
+  cases: CaseReader;
   caseId: string;
   rulesDir: string;
   providerId: DraftingProvider;
@@ -99,6 +99,8 @@ export function herSectionsOf(data: CaseData) {
 }
 
 async function readCase(options: MapDraftOptions): Promise<{ data: CaseData; folder: string } | null> {
+  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+  await options.cases.readPdfTexts?.(options.caseId);
   const read = await options.cases.changeCase(options.caseId, () => ({ save: null, value: null }));
   return read.kind === "saved" || read.kind === "unchanged" ? { data: read.data, folder: read.folder } : null;
 }
@@ -120,7 +122,7 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
       yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
       return;
     }
-    const outcome: RequestOutcome | null = yield* request(options, kind, current.data, current.folder);
+    const outcome: RequestOutcome | null = yield* request(options, kind, current.data);
     if (!outcome || options.signal.aborted) return;
     const notesSession = current.data.sessionNotes?.startedAt ?? null;
     const sectionVersions = new Map(herSectionsOf(current.data).map((section) => [section.id, section.version]));
@@ -166,14 +168,14 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
 }
 
 /** One request of the draft, with its plain-JSON resend and its one repair. Null when it failed (the error is reported). */
-async function* request(options: MapDraftOptions, kind: MapRequestKind, data: CaseData, folder: string): AsyncGenerator<RunEvent, RequestOutcome | null> {
+async function* request(options: MapDraftOptions, kind: MapRequestKind, data: CaseData): AsyncGenerator<RunEvent, RequestOutcome | null> {
   const herSections = herSectionsOf(data);
-  const sources: OutgoingSource[] = outgoingSourcesOf(data, folder);
+  const sources: OutgoingSource[] = outgoingSourcesOf(data);
   const facts = kind === "map-behaviors" ? mapFactsForPrompt(data) : null;
   const herMap = herMapForPrompt(data, PARTS_OF_REQUEST[kind]);
   const notes = sessionNotes(data);
   const context: CheckContext & { behaviorIds: ReadonlySet<string> } = {
-    sources: sources.map((source) => ({ id: source.id, title: source.title, text: source.kind === "text" ? source.text : null })),
+    sources: sources.map((source) => ({ id: source.id, title: source.title, text: source.text })),
     sections: herSections,
     notes,
     settingIds: facts?.settingIds ?? new Set<string>(),

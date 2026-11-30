@@ -13,7 +13,9 @@ test("case B's approved map fixture passes the app's own checks, every quote fou
   const caseJson = JSON.parse(readFileSync(path.join(DIR, "case.json"), "utf8")) as { sources: Array<{ id: string; title: string; file: string }> };
   const key = JSON.parse(readFileSync(path.join(DIR, "key.json"), "utf8")) as { extraSources: Array<{ id: string; title: string; file: string }>; inputs: { notes?: string }; behaviors: Array<{ name: string }> };
   const all = [...caseJson.sources, ...key.extraSources];
-  const sources = all.map((source) => ({ id: source.id, title: source.title, text: source.file.endsWith(".pdf") ? null : readFileSync(path.join(DIR, source.file), "utf8") }));
+  // A PDF's text as the app reads it (T9, PR 3): its quotes are checked like any other.
+  const pdfText = (file: string) => readFileSync(path.join("fixtures", "pdf-text", "expected", "case-b-sofia-" + path.basename(file, ".pdf") + ".txt"), "utf8");
+  const sources = all.map((source) => ({ id: source.id, title: source.title, text: source.file.endsWith(".pdf") ? pdfText(source.file) : readFileSync(path.join(DIR, source.file), "utf8") }));
   const facts = parseMapAnswer("map-facts", JSON.stringify(fixture.answers["map-facts"]));
   assert.ok(facts.ok);
   assert.deepEqual(checkMapAnswer("map-facts", facts.answer, { sources, sections: [], notes: key.inputs.notes ?? "", settingIds: new Set() }).problems, []);

@@ -12,9 +12,11 @@ export type ProviderId = "anthropic" | "openai" | "mock";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
-export type SourceDocument =
-  | { id: string; title: string; kind: "text"; text: string }
-  | { id: string; title: string; kind: "pdf"; filename: string; base64: string };
+/**
+ * A source as a provider receives it: always text (T9, PR 3: a PDF is never sent as a file; its text, read on the clinician's
+ * computer, is sent instead, marked "fromPdf").
+ */
+export type SourceDocument = { id: string; title: string; kind: "text"; text: string; fromPdf?: true };
 
 export interface PromptParts {
   system: string;
@@ -146,12 +148,12 @@ export class ProviderError extends Error {
   }
 }
 
-/** How a text source is shown to the model. PDFs get the same header, then the file. */
+/** How a source is shown to the model. The text of a PDF says so, and how its tables read. */
 export function sourceHeader(source: SourceDocument): string {
-  const format = source.kind === "pdf" ? ' format="pdf" note="the PDF file follows this line"' : "";
+  const format = source.fromPdf ? ' format="pdf-text" note="text read from a PDF: each table row on one line with its cells joined by |; charts and pictures are not included"' : "";
   return `<source id="${source.id}" title="${source.title}"${format}>`;
 }
 
-export function textSourceBlock(source: Extract<SourceDocument, { kind: "text" }>): string {
+export function textSourceBlock(source: SourceDocument): string {
   return `${sourceHeader(source)}\n${source.text.trim()}\n</source>`;
 }

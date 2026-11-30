@@ -43,7 +43,7 @@ import {
   VersionSchema,
   versionText,
 } from "./case-sections.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import type { InstructionsStore } from "./instructions.ts";
 import { outgoingSourcesOf, prepareJudgeRequest, prepareOutgoingRequest, type PreparedRequest } from "./outgoing.ts";
 import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/judge.ts";
@@ -71,7 +71,7 @@ const EFFORT: Effort = "high";
 const MAX_OUTPUT_TOKENS = 32_000;
 
 export interface SectionServiceOptions {
-  cases: Pick<CaseLibrary, "changeCase">;
+  cases: CaseReader;
   instructions: Pick<InstructionsStore, "get" | "save">;
   rulesDir: string;
   /** The provider by id; tests pass the mock. */
@@ -239,6 +239,8 @@ export class SectionService {
     const request = parse(SectionRequestSchema, input, "not a section request.") as SectionRequestInput;
     const credential = await this.options.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
+    // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+    if (typeof caseId === "string") await this.options.cases.readPdfTexts?.(caseId).catch(() => null);
     const read = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "unchanged" && read.kind !== "saved") return { outcome: "case-unavailable" };
     const data = read.data;
@@ -266,6 +268,8 @@ export class SectionService {
     const number = parse(VersionSchema, version, "not a version.");
     const credential = await this.options.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
+    // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+    if (typeof caseId === "string") await this.options.cases.readPdfTexts?.(caseId).catch(() => null);
     const read = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "unchanged" && read.kind !== "saved") return { outcome: "case-unavailable" };
     if (versionText(read.data, id, number) === null) return { outcome: "version-not-found" };
@@ -293,6 +297,8 @@ export class SectionService {
     const judge = parse(JudgeInputSchema, input, "not a judge request.");
     const credential = await this.options.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
+    // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+    if (typeof caseId === "string") await this.options.cases.readPdfTexts?.(caseId).catch(() => null);
     const read = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "unchanged" && read.kind !== "saved") return { outcome: "case-unavailable" };
     const data = read.data;
@@ -303,12 +309,11 @@ export class SectionService {
     });
     if (!sections.some((section) => section.id === id)) return { outcome: "version-not-found" };
     const model = (await this.options.chosenModel(providerId)) ?? defaultModel(providerId);
-    const folder = read.folder;
     const run = async function* (this: SectionService, signal: AbortSignal): AsyncGenerator<Exclude<GenerationUpdateEvent, { type: "finished" }>> {
       let prepared: PreparedRequest;
       try {
         const instructions = await this.options.instructions.get(id);
-        prepared = await prepareJudgeRequest({ section: id, judge, sections, sources: outgoingSourcesOf(data, folder), notes: sessionNotes(data), instructions });
+        prepared = await prepareJudgeRequest({ section: id, judge, sections, sources: outgoingSourcesOf(data), notes: sessionNotes(data), instructions });
       } catch (error) {
         this.log(`A judge request could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
         yield { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
@@ -352,7 +357,7 @@ export class SectionService {
     const prepared = await prepareOutgoingRequest({
       section: id,
       request,
-      sources: outgoingSourcesOf(data, folder),
+      sources: outgoingSourcesOf(data),
       herSections: context.map(({ title, text }) => ({ title, text })),
       instructions,
       notes: sessionNotes(data),

@@ -26,7 +26,7 @@ import {
   type MapSaveResult,
   isGenerationId,
 } from "../shared/api.ts";
-import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult } from "../shared/sources.ts";
+import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
 import type { CaseLibrary } from "./cases.ts";
 import type { FailedSaves, SaveResult } from "./failed-saves.ts";
 import type { ConnectionService } from "./connections.ts";
@@ -375,6 +375,12 @@ export function registerIpc(options: {
   ipcMain.handle(IPC_CHANNELS.addFolderPdf, (event, caseId: unknown, fileName: unknown): Promise<AddPdfsResult> => {
     assertTrusted(event);
     return sourceCall(() => options.cases.addFolderPdf(caseId, fileName), "The PDF could not be added.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.readPdfTexts, (event, caseId: unknown, sourceId: unknown): Promise<CaseSources | null> => {
+    assertTrusted(event);
+    if (sourceId !== undefined && (typeof sourceId !== "string" || sourceId.length > 64)) throw new Error("Refused: not a source id.");
+    return sourceCall(() => options.cases.readPdfTexts(caseId, sourceId === undefined ? {} : { sourceIds: [sourceId], force: true }), "The PDF could not be read.");
   });
 
   ipcMain.handle(IPC_CHANNELS.openSourcePdf, async (event, caseId: unknown, sourceId: unknown): Promise<boolean> => {

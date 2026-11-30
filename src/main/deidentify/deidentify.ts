@@ -15,9 +15,9 @@
  * give the date of birth (owner's decision, 2026-11-22). It is listed in `dropped`.
  */
 import { isCommonWordName, isEverydayWord } from "./common-words.ts";
-import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
+import { findDates, monthWords, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
-import { COMPOUND_PARTICLES, findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
+import { COMPOUND_PARTICLES, findBrokenNames, findJoinedNames, findNames, findOcrNames, isCommonName, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
 import { looksRawOrEncoded, RawInputError } from "./raw-input.ts";
 import { isCalendarWord, isKnownPlace, isProtectedTerm } from "./protected-words.ts";
@@ -594,6 +594,8 @@ const CITY_WORD_FORMS: Record<string, string[]> = {
   gardens: ["gdns\\.?"],
   lakes: ["lks\\.?"],
   lake: ["lk\\.?"],
+  // A state's name inside a city's ("Florida City" as "Fla. City"; the fixed set, 2026-11-30); so the state alone is not hidden as the city.
+  florida: ["fla\\.?"],
   point: ["pt\\.?", "pte\\.?"],
   village: ["vlg\\.?", "vil\\.?"],
   island: ["is\\.?", "isl\\.?"],
@@ -743,6 +745,8 @@ export class Deidentifier {
   #addressAnchors: string[] = [];
   /** The sheet streets' names ("112th"), to tell an address block. */
   #streetAnchors: RegExp[] = [];
+  /** Each sheet address's house number, with its street and unit: a house number beside them is that address's (review round 1 of PR 3, S5). */
+  #houseStreets: Array<{ house: string; streets: RegExp[]; unit: string | null }> = [];
 
   constructor(sheet: ClientSheet, options: DeidentifyOptions = {}) {
     this.#sheet = sheet;
@@ -940,6 +944,10 @@ export class Deidentifier {
       for (const regex of parsed.regexes) literal(regex, "address");
       if (parsed.numbered) this.#laStreets.push(parsed.numbered);
       this.#streetAnchors.push(...parsed.regexes.map((r) => new RegExp(r.source, "u")));
+      const house = /^\s*(\d{3,})\b/u.exec(address)?.[1];
+      // The unit after its own word, never "ste" of "Westerly" or "unit" of "Community" (review round 2 of PR 3, N-d).
+      const unit = /(?:(?<![\p{L}\p{N}])(?:apt|apto|apartment|apartamento|unit|unidad|suite|ste)\.?|#)[ \t]*#?[ \t]*([0-9a-z][0-9a-z-]{0,5})\b/iu.exec(address)?.[1] ?? null;
+      if (house && parsed.regexes.length) this.#houseStreets.push({ house, streets: parsed.regexes.map((r) => new RegExp(r.source, "u")), unit: unit ? foldString(unit) : null });
       literal(phraseRegex(tokensOf(address).map((t) => [...(ADDRESS_SPELLINGS.get(canonicalAddressWord(t)) ?? [t]), t])), "address");
       for (const place of parsed.places) if (!places.has(foldString(place))) places.set(foldString(place), place);
     });
@@ -965,7 +973,10 @@ export class Deidentifier {
         // Its distinctive words alone (not a direction, a common place word or a place of their own, as "Miami" of "Miami Beach"):
         // hidden when capitalized, listed in lowercase; with up to four letters joined ("Cutler", "Cutler B.", "Cutlerbey"; the
         // owner's decision of 2026-11-22, review round 13, M3). And read by sound for review ("Kotlè Be", "Kutler").
-        for (const t of tokens.filter((w) => w.length >= 4 && !COMMON_PLACE_WORDS.has(w) && !CITY_WORD_FORMS[w] && !isKnownPlace(w) && !isCommonWordName(w))) {
+        // A place of its own counts when the city's other word is only a common place word: "Hialeah" of "Hialeah Gardens", "Miami" of
+        // "Miami Beach" (the fixed set, 2026-11-30: an over-hide of the other city, never a leak of hers).
+        const ownPlaceOk = (w: string) => tokens.length === 2 && tokens.every((x) => x === w || COMMON_PLACE_WORDS.has(x));
+        for (const t of tokens.filter((w) => w.length >= 4 && !COMMON_PLACE_WORDS.has(w) && !CITY_WORD_FORMS[w] && (!isKnownPlace(w) || ownPlaceOk(w)) && !isCommonWordName(w))) {
           // Joined to the start of the city's next word only ("Cutlerbey"), so an ordinary longer word stays ("Cutlery").
           const next = tokens[tokens.indexOf(t) + 1];
           literal(new RegExp(`${B}${brokenWord(t)}${next ? `(?:${escape(next[0])}\\p{L}{0,3})?` : ""}${E}`, "gu"), "city", true);
@@ -1252,8 +1263,13 @@ export class Deidentifier {
    * The DOB as a spreadsheet serial in a table's column under a birth-date header ("Name,DOB⏎A. D.,44081"; review round 16, M11):
    * comma, semicolon, tab or bar separated, within 50 rows of the header.
    */
-  #serialColumnCandidates(text: string, candidates: Candidate[]): void {
+  #serialColumnCandidates(text: string, candidates: Candidate[], possible: Possible[]): void {
     if (this.#dobSerials.length === 0 || !this.#dobSerials.some((s) => text.includes(s))) return;
+    // The serial as a whole number elsewhere ("44205", "| 44205 |"): listed for her review, not hidden, as "Total 44081" is as often a
+    // count (the fixed set, 2026-11-30). Hidden only under a birth-date header or after a birth label, below.
+    for (const serial of this.#dobSerials) {
+      for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}.,])${serial}(?![\\p{L}\\p{N}]|[.,]\\p{N})`, "gu"))) possible.push({ text: serial, start: m.index, end: m.index + serial.length, reason: "possible-sheet-value", placeholder: "[DOB]", kind: "dob", hidden: false });
+    }
     const lines = text.split("\n");
     let offset = 0;
     let header: { column: number; separator: RegExp; until: number } | null = null;
@@ -1361,7 +1377,7 @@ export class Deidentifier {
         if (person.roles.has(word)) continue;
         // The longest name word the rest of which is a word: "santitokens" is "santi" + "tokens", not "santito" + "kens".
         const name = [...person.roles.keys()]
-          .filter((w) => w.length >= 4 && word.startsWith(w) && !isCommonWordName(w))
+          .filter((w) => w.length >= 4 && word.startsWith(w) && !isCommonName(w, this.#people))
           .sort((a, b) => b.length - a.length)
           .find((w) => word.length - w.length >= 3 && (COINED_TAILS.has(word.slice(w.length)) || isEverydayWord(word.slice(w.length))));
         if (!name) continue;
@@ -1494,7 +1510,7 @@ export class Deidentifier {
       const counted = (match.tag === "zip" || match.tag === "house") && match.whole && !plus4 && COUNT_BEFORE.test(text.slice(Math.max(0, start - 20), start));
       const house = match.tag === "house" || (match.tag === "address" && match.short);
       const listed = match.tag === "dob" && !match.dateLike && numbersListContext(text, start, end, original, this.#dob);
-      const inContext = house ? houseInContext(text, start, end, this.#unitNumbers.has(original.replace(/\D/gu, ""))) || this.#houseLabelInBlock(text, start, end) : shortInContext(text, start, end, { dateLike: match.tag === "dob" && match.dateLike }, this.#clientNames);
+      const inContext = house ? houseInContext(text, start, end, this.#unitNumbers.has(original.replace(/\D/gu, ""))) || this.#houseLabelInBlock(text, start, end) || this.#houseBesideStreet(text, start, end, original) : shortInContext(text, start, end, { dateLike: match.tag === "dob" && match.dateLike }, this.#clientNames);
       if (counted || ((needsContext(match) || listed) && !inContext)) {
         if (reportedValue.subarray(start, end).some((v) => v === 1)) continue;
         reportedValue.fill(1, start, end);
@@ -1510,10 +1526,11 @@ export class Deidentifier {
       candidates.push({ start, end, key, kind, source: "sheet", rank: 1, create: () => this.#numberedSlot(key, kind, original) });
     }
     this.#columnCandidates(folded, candidates);
-    this.#serialColumnCandidates(text, candidates);
+    this.#serialColumnCandidates(text, candidates, possible);
     this.#dateCandidates(text, folded, candidates, possible);
     this.#maskedCandidates(text, folded, candidates);
-    this.#unitLineCandidates(text, folded, candidates);
+    this.#unitLineCandidates(text, folded, candidates, possible);
+    this.#listedShortValues(text, folded, possible);
     this.#laStreetCandidates(text, candidates, possible);
     this.#schoolAbbreviationCandidates(text, folded, candidates);
     for (const match of findPatterns(text)) candidates.push(this.#patternCandidate(text, match));
@@ -1800,7 +1817,7 @@ export class Deidentifier {
         // common-word sheet name ("Patience") has its sound key too, gated: a word with it is that name only beside another name
         // of the person, a title or a relation ("Abril Pasyans Janvye"), and listed alone (review round 19, M3).
         if (word.length < 5) continue;
-        if (isCommonWordName(word) && !isCalendarWord(word)) {
+        if (isCommonName(word, this.#people) && !isCalendarWord(word)) {
           if (!gatedKeys.has(soundKey(word))) gatedKeys.set(soundKey(word), { person, role });
           continue;
         }
@@ -1831,7 +1848,7 @@ export class Deidentifier {
       // A three-letter word is read only beside another name of its person ("Fabyola Bem" for Boehm; review round 18, M6).
       if (word.length === 3) {
         const [s3, e3] = originalRange(folded, m.index, m.index + 3);
-        if (!/^\p{Lu}/u.test(text.slice(s3, e3)) || this.#people.some((p) => p.roles.has(word)) || isEverydayWord(word) || isCommonWordName(word)) continue;
+        if (!/^\p{Lu}/u.test(text.slice(s3, e3)) || this.#people.some((p) => p.roles.has(word)) || isEverydayWord(word) || isCommonName(word, this.#people)) continue;
         const k3 = looseKey(word);
         const hit = loose.find((l) => l.key === k3 && this.#besideOwnName(folded, m.index, m.index + 3, l.near.person));
         if (hit) candidates.push(this.#nameCandidate(hit.near.person, hit.near.role === "given" ? "first" : "last", s3, e3, text.slice(s3, e3), [word], true));
@@ -1846,7 +1863,7 @@ export class Deidentifier {
       if (!/^\p{Lu}/u.test(text.slice(start, end)) || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "")) continue;
       // The gate: an everyday word never matches a sheet name alone. Capitalized beside another name of the person it sounds like,
       // a title or a relation, it is that name ("Estè Achenbach" for Esther; review round 19, M3).
-      if ((isCommonWordName(word) || isEverydayWord(word)) && !isCalendarWord(word)) {
+      if ((isCommonName(word, this.#people) || isEverydayWord(word)) && !isCalendarWord(word)) {
         const sk = soundKey(word);
         const lk0 = looseKey(word);
         const mine = word.length >= 4 ? loose.find((l) => (l.key === lk0 || soundKey(l.word) === sk) && this.#besideOwnName(folded, m.index, m.index + word.length, l.near.person)) : undefined;
@@ -1912,18 +1929,86 @@ export class Deidentifier {
     }
   }
 
+  /**
+   * A sheet house number beside its own street: touching it, through its unit or a hyphen ("1045-3D NW 9th Ave"), or on one
+   * labelled line with it ("Home: SW 22nd Street (7731), Apt 4", "Street: Coral Way No.: 9135 Apt: 2B"); the street is hidden
+   * there, so the number is the same address's (review round 1 of PR 3, S5). A number elsewhere stays listed ("Score 9135").
+   */
+  #houseBesideStreet(text: string, start: number, end: number, original: string): boolean {
+    const digits = original.replace(/\D/gu, "");
+    const own = this.#houseStreets.filter((h) => h.house === digits);
+    if (own.length === 0) return false;
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const lineEndAt = text.indexOf("\n", end);
+    const lineEnd = lineEndAt === -1 ? text.length : lineEndAt;
+    const line = foldString(text.slice(lineStart, lineEnd));
+    const after = foldString(text.slice(end, lineEnd));
+    // A labelled line of the address only ("Home:", "Street:", "Dirección:"), never a note that names the street and a score
+    // ("Notes: SW 22nd Street is busy; … 7731 points"; review round 2 of PR 3, N-c).
+    const labelled = /^[ \t]*(?:home|address|street|residence|mailing address|home address|direccion|domicilio|calle|residencia)[ \t]*:/u.test(line);
+    return own.some((h) => {
+      const unit = h.unit ? `(?:#?[ \\t]*${[...h.unit].map(escape).join("[ \\t.\\-]?")}[ \\t]*,?[ \\t]*)?` : "";
+      return h.streets.some((street) => {
+        if (labelled && street.test(line)) return true;
+        const touching = new RegExp(`^[ \\t]*[-\\u{2013},]?[ \\t]*${unit}(?:${street.source})`, "u");
+        return touching.test(after);
+      });
+    });
+  }
+
   /** A house number after a "No.:", "Number:" or "#" field label, in a block of a few lines that also holds the sheet's street (review round 10, M14). */
   #houseLabelInBlock(text: string, start: number, end: number): boolean {
     const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-    if (!/^[ \t]*(?:no\.?|nr\.?|number|num\.?|n[º°]\.?|#|n[uú]mero|house)[ \t]*:?[ \t]*$/iu.test(text.slice(lineStart, start))) return false;
+    // After its label, with a colon or in the next cell of a table row ("Number | 1045"; review round 2 of PR 3, N-c).
+    if (!/^[ \t]*(?:no\.?|nr\.?|number|num\.?|n[º°]\.?|#|n[uú]mero|house|house number)[ \t]*[:|]?[ \t]*$/iu.test(text.slice(lineStart, start))) return false;
     if (/[\p{L}\p{N}]/u.test(text[end] ?? "")) return false;
     const block = text.slice(Math.max(0, lineStart - 200), Math.min(text.length, end + 200));
     const folded = foldString(block);
     return this.#streetAnchors.some((anchor) => anchor.test(folded));
   }
 
+  /**
+   * The fixed set's safety net (review e, the owner's decision of 2026-11-30): short sheet values that a PDF's columns or page
+   * breaks can cut from their label or unit word are listed for her review wherever they stand: the sheet's unit with a letter
+   * alone ("3C", "7-C"), the birth day beside a month word that is also an everyday word ("27 out"), a sheet name split by a
+   * soft line break that a PDF's reflow left as "= " ("Jan= vier"), a piece of a sheet ID alone, and a sheet city word cut at a
+   * line or cell end. Listed, never hidden: the text is sent as written.
+   */
+  #listedShortValues(text: string, folded: Folded, possible: Possible[]): void {
+    const add = (start: number, end: number, kind: FoundKind, placeholder: string, reason: Possible["reason"] = "possible-sheet-value") => {
+      const [s, e] = originalRange(folded, start, end);
+      possible.push({ text: text.slice(s, e), start: s, end: e, reason, placeholder, kind, hidden: false });
+    };
+    for (const unit of this.#unitValues) {
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])${[...unit].map(escape).join("[ .\\-]?")}(?![\\p{L}\\p{N}])`, "gu");
+      for (const m of folded.text.matchAll(regex)) add(m.index, m.index + m[0].length, "address", "[ADDRESS]");
+    }
+    const dob = this.#dob;
+    if (dob) {
+      const words = monthWords(dob.month).map(escape).join("|");
+      const day = `0?${dob.day}(?:st|nd|rd|th)?`;
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])(?:${day}[ \\t]*(?:(?:de|of)[ \\t]+)?(?:${words})|(?:${words})\\.?[ \\t]*${day})(?![\\p{L}\\p{N}])`, "gu");
+      for (const m of folded.text.matchAll(regex)) add(m.index, m.index + m[0].length, "dob", "[DOB MONTH AND DAY]");
+    }
+    // A piece of five digits or more of a sheet ID standing alone ("77341" of 9052177341 after a page break), and a sheet city word
+    // cut by a hyphen at the end of a line or a cell ("Opa- | …" of Opa-locka; review round 1 of PR 3's fourth layout).
+    const ids = this.#maskedValues.filter((v) => v.kind === "id" && v.digits.length >= 8).map((v) => v.digits);
+    if (ids.length) {
+      // The start or the end of the ID, as a page break cuts it; never a number from its middle ("Total 31255"; review round 2, N-e).
+      for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])\p{N}{5,12}(?![\p{L}\p{N}])/gu)) if (ids.some((id) => id !== m[0] && (id.startsWith(m[0]) || id.endsWith(m[0])))) add(m.index, m.index + m[0].length, "id", "[ID]");
+    }
+    const cityWords = (this.#sheet.addresses ?? []).flatMap((address) => address.split(",").slice(1).flatMap((part) => tokensOf(part)));
+    for (const word of new Set(cityWords.filter((w) => /^\p{L}{3,}$/u.test(w) && !/^(?:unit|apt|apartment|suite|ste|unidad|apto|floor|piso)$/u.test(w)))) {
+      for (const m of folded.text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(word))}-(?=[ \\t]*(?:\\||\\n|$))`, "gu"))) add(m.index, m.index + m[0].length, "city", "[CITY]");
+    }
+    for (const m of folded.text.matchAll(/(?<!\p{L})(\p{L}{2,40})=[ \t]+(\p{L}{2,40})(?!\p{L})/gu)) {
+      const person = this.#people.find((p) => p.roles.has(m[1] + m[2]));
+      if (person) add(m.index, m.index + m[0].length, person.group, personPlaceholder(person.group, person.index, "full"), "split-name");
+    }
+  }
+
   /** The sheet's unit with a letter alone on its line, next to a line of the same address ("9135 SW 112th Place⏎3C⏎Kendall, FL"; review round 10, M4). */
-  #unitLineCandidates(text: string, folded: Folded, candidates: Candidate[]): void {
+  #unitLineCandidates(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     if (this.#unitValues.length === 0 && this.#shortUnits.length === 0) return;
     const lines = folded.text.split("\n");
     const anchored = (line: string | undefined) => line !== undefined && this.#addressAnchors.some((a) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
@@ -1933,6 +2018,15 @@ export class Deidentifier {
       // table row that holds another piece of the same address: the house number, the city or the ZIP (review round 14, M7).
       // Alone, "Unit 3" stays: it is as often a curriculum unit.
       const placeAnchored = this.#addressAnchors.some((a) => !/^(?:unit|suite|apt|apartment|apto|unidad|apartamento)$/iu.test(a) && new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
+      // Elsewhere it stays as written, and is listed for her review (the fixed set, 2026-11-30).
+      if (this.#shortUnits.length && !placeAnchored) {
+        for (const unit of this.#shortUnits) {
+          for (const m of line.matchAll(new RegExp(`${unitContext(false)}${escape(unit)}(?![\\p{L}\\p{N}])`, "gu"))) {
+            const [start, end] = originalRange(folded, at + m.index, at + m.index + m[0].length);
+            possible.push({ text: text.slice(start, end), start, end, reason: "possible-sheet-value", placeholder: "[ADDRESS]", kind: "address", hidden: false });
+          }
+        }
+      }
       if (this.#shortUnits.length && placeAnchored) {
         for (const unit of this.#shortUnits) {
           for (const m of line.matchAll(new RegExp(`${unitContext(false)}${escape(unit)}(?![\\p{L}\\p{N}])`, "gu"))) {
@@ -2043,7 +2137,7 @@ export class Deidentifier {
       if (date.loose && !isBirthDate && !date.labelled) continue;
       // Three numbers apart only by spaces or bars that read as the date of birth: in a label's context only ("DOB 03 14 2020"), never in a
       // score row ("Raw scores | 21 | 7 | 19 | 3 | 14 | 20"), where it is listed for review.
-      if (date.loose && isBirthDate && (!/\d{4}/u.test(original) || numbersListContext(text, start, end, original, dob)) && !shortInContext(text, start, end, { dateLike: false }, this.#clientNames)) {
+      if (date.loose && isBirthDate && !date.roman && (!/\d{4}/u.test(original) || numbersListContext(text, start, end, original, dob)) && !shortInContext(text, start, end, { dateLike: false }, this.#clientNames)) {
         possible.push({ text: original, start, end, reason: "possible-sheet-value", placeholder: "[DOB]", kind: "dob", hidden: false });
         continue;
       }

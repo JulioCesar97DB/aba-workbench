@@ -80,6 +80,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "openChatGptUsage",
       "openSourcePdf",
       "readClientSheet",
+      "readPdfTexts",
       "readReport",
       "readSourceText",
       "removeClaudeKey",

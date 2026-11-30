@@ -14,8 +14,8 @@ import {
   type SourceSummary,
   type SourceType,
 } from "../shared/sources.ts";
-import { LARGEST_PDF_FOR, pdfSizeWarning } from "../lib/limits.ts";
 import type { CaseData, StoredPdfSource, StoredSource } from "./case-file.ts";
+import { PDF_TEXT_EXTRACTOR, hasCurrentText, pdfTextState } from "./pdf-sources.ts";
 
 /*
  * A case's sources, inside its data file (src/main/case-file.ts, version 2): what the
@@ -167,9 +167,8 @@ export function textPreview(text: string, length = 160): string {
   return `${[...line.slice(0, length + 1)].slice(0, -1).join("").trimEnd()}…`;
 }
 
-/** The sources as the interface sees them, with the PDFs found in the folder. */
-export function caseSources(data: CaseData, folderFiles: readonly CaseFile[]): CaseSources {
-  const present = new Set(folderFiles.map((file) => file.name));
+/** The sources as the interface sees them, with the PDFs found in the folder and each PDF's text as read by `extractor`. */
+export function caseSources(data: CaseData, folderFiles: readonly CaseFile[], extractor: string = PDF_TEXT_EXTRACTOR): CaseSources {
   const sources = data.sources.map((source): SourceSummary => {
     const base = {
       id: source.id,
@@ -181,14 +180,15 @@ export function caseSources(data: CaseData, folderFiles: readonly CaseFile[]): C
       removedAt: source.removedAt ?? null,
     } as const;
     if (source.kind === "text") return { ...base, kind: "text", characters: source.text.length, preview: textPreview(source.text) };
-    return { ...base, kind: "pdf", fileName: source.file, bytes: source.bytes, present: present.has(source.file), sizeWarning: pdfSizeWarning(source.bytes) };
+    // A file back in the folder after it was missing, or replaced under the same name (its size or time differ), is read again:
+    // shown as "reading", which the Documents step reads at once (review round 1 of PR 3, N4 and N6).
+    const entry = folderFiles.find((file) => file.name === source.file);
+    const stale = entry !== undefined && source.pdfText?.reason !== "cannot-read" && !hasCurrentText(source, extractor, entry);
+    return { ...base, kind: "pdf", fileName: source.file, bytes: source.bytes, present: entry !== undefined, text: stale ? { state: "reading" } : pdfTextState(source, extractor) };
   });
-  const totalPdfBytes = data.sources.reduce((sum, source) => (source.kind === "pdf" && !source.removedAt ? sum + source.bytes : sum), 0);
   return {
     sources,
     files: folderFiles.map(({ name, bytes, modifiedAt }) => ({ name, bytes, modifiedAt })),
-    totalPdfWarning: pdfSizeWarning(totalPdfBytes),
-    pdfLimits: { chatgpt: LARGEST_PDF_FOR.openai, claude: LARGEST_PDF_FOR.anthropic },
     updatedAt: data.updatedAt,
   };
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { PDF_TEXT_EXTRACTOR, pdfTextRecord } from "../src/main/pdf-sources.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,9 +70,9 @@ function factsAnswer(ids: { obs: string; interview: string; pdf: string }, overr
     deficits: [
       {
         key: "new-5",
-        area: claim("Communication", [ref(ids.pdf, "Communication")]),
+        area: claim("Communication", [ref(ids.pdf, "Communication standard score 68")]),
         // One claim per score row (case map speed): the row's fields under the quote of its line.
-        scores: [{ instrument: "Vineland-3", scale: "Communication", score: "68", percentile: "", level: "", refs: [ref(ids.pdf, "Communication 68")], origin: "extracted", check: "" }],
+        scores: [{ instrument: "Vineland-3", scale: "Communication", score: "68", percentile: "", level: "", refs: [ref(ids.pdf, "Communication standard score 68"), ref(ids.pdf, "Vineland-3, invented score report")], origin: "extracted", check: "" }],
         evidence: [],
         impact: none(),
       },
@@ -175,10 +176,11 @@ async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[]
   const interview = await cases.addTextSource(caseId, { type: "parent-interview", text: INTERVIEW });
   assert.ok(obs.outcome === "saved" && interview.outcome === "saved");
   const caseFolder = path.join(folder, "Invented draft case");
-  // A PDF source: its quotes cannot be checked yet (D32).
+  // A PDF source, with its text as the app read it (T9, PR 3: only its text is sent, and its quotes are checked like any other).
   writeFileSync(path.join(caseFolder, "vineland.pdf"), "%PDF-1.4 invented");
   const pdfId = "11111111-2222-4333-8444-555555555555";
-  await cases.changeCase(caseId, (data, _folder, now) => ({ save: { ...data, sources: [...data.sources, { id: pdfId, kind: "pdf" as const, type: "vineland-3", file: "vineland.pdf", bytes: 17, addedAt: now, updatedAt: now }] }, value: null }));
+  const pdfText = pdfTextRecord({ status: "text", text: "--- Page 1 of 1 ---\nVineland-3, invented score report\nCommunication standard score 68, low.\nThe parent reports more spitting episodes after demands at home.", pageCount: 1, pagesWithoutText: [], pagesNeedingReview: [] }, PDF_TEXT_EXTRACTOR, "2026-11-30T12:00:00.000Z");
+  await cases.changeCase(caseId, (data, _folder, now) => ({ save: { ...data, sources: [...data.sources, { id: pdfId, kind: "pdf" as const, type: "vineland-3", file: "vineland.pdf", bytes: 17, addedAt: now, updatedAt: now, pdfText }] }, value: null }));
   if (options.herSection) {
     await cases.changeCase(caseId, (data, _folder, now) => ({ save: saveOwnText(data, "medical-necessity", options.herSection!, null, now)!.data, value: null }));
   }
@@ -281,7 +283,7 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   assert.deepEqual(map.parts.caregivers.versions[0].content.items.map((item: { id: string }) => item.id), ["cg-1", "cg-2"]);
   assert.equal(map.parts.caregivers.versions[0].content.items[0].availability, null);
   const score = map.parts.deficits.versions[0].content.items[0].scores[0].score;
-  assert.equal(score.refs[0].checked, "not-checked", "a PDF's quote is not checked yet");
+  assert.equal(score.refs[0].checked, "found", "a PDF's quote is checked against its text (T9, PR 3)");
   assert.equal(score.check, null);
   assert.equal(map.parts.openItems.versions.at(-1).content.items.length, 1);
   // The draft's two requests, then its one review of the definitions (T3), all of one run.
@@ -1472,4 +1474,21 @@ test("T3: no review runs on a map with no behaviors, and the view leaves out a f
     },
   } as never);
   assert.deepEqual(view?.findings, [{ kind: "dead-man", behaviorId: "beh-1", why: "Only an absence." }]);
+});
+
+test("T9, PR 3 (D32 lifted): a PDF's quotes are checked against its text, as the app reads it", () => {
+  // The invented Vineland-3 report's text, exactly as the app's PDF reader gives it (fixtures/pdf-text/expected).
+  const vineland = readFileSync("fixtures/pdf-text/expected/case-a-mateo-vineland-3.txt", "utf8");
+  const context = checkContext({ sources: [{ id: "v", title: "Vineland-3: vineland-3.pdf", text: vineland }] });
+  const title = ref("v", "Behavior Scales, Third Edition (Vineland-3)");
+  const row = (score: string, line: string) => ({ instrument: "Vineland-3", scale: "Communication", score, percentile: "1", level: "Low", refs: [ref("v", line), title], origin: "extracted", check: "" });
+  const deficit = (scores: unknown[]) => factsAnswer({ obs: "o", interview: "i", pdf: "v" }, { caregivers: [], settings: [], deficits: [{ key: "new-1", area: claim("Communication", [ref("v", "Communication | 23 | 62 | 57–67")]), scores, evidence: [], impact: none() }] });
+  // A row quoted from the PDF's text: found, nothing to repair.
+  assert.deepEqual(checkMapAnswer("map-facts", parsedFacts(deficit([row("62", "Communication | 23 | 62 | 57–67 | 1 | Low")])), context).problems, []);
+  // A quote the PDF does not hold: not found, as for a pasted text (before, a PDF's quote was "not checked").
+  const invented = checkMapAnswer("map-facts", parsedFacts(deficit([row("62", "Communication | 23 | 62 | 57–67 | 9 | High")])), context);
+  assert.ok(invented.problems.some((problem) => /is not found word for word/.test(problem)), invented.problems.join("\n"));
+  // A score no quote gives: caught.
+  const wrong = checkMapAnswer("map-facts", parsedFacts(deficit([row("86", "Communication | 23 | 62 | 57–67 | 1 | Low")])), context);
+  assert.ok(wrong.problems.length > 0);
 });

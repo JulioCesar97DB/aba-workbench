@@ -11,8 +11,8 @@
  * letter advance belong to one word, farther ones are separate words. A page that had
  * letter-spaced or overlapping text is flagged for review (`needsReview`).
  *
- * Limits: one column of text per page is assumed (a two-column page reads across
- * both columns line by line); rotated text is read as if it were not rotated.
+ * A page in two columns of text is read column by column (columnSplit). Limits: rotated
+ * text is read as if it were not rotated.
  */
 
 export interface TextPiece {
@@ -200,13 +200,71 @@ function rowText(row: Line[]): string {
 
 /** Lines of one paragraph or one cell, joined; a line ending in a hyphen joins without a space. */
 function joinWrapped(parts: string[]): string {
-  return parts.reduce((text, part) => (text === "" ? part : text.endsWith("-") ? text + part : `${text} ${part}`), "");
+  // A word hyphenated at a line end ("Fic-" then "ticio"): only after a letter, so a rule or a page marker ("--- Page 2 of 3 ---")
+  // never glues to the next line (review round 1 of PR 3).
+  return parts.reduce((text, part) => (text === "" ? part : /\p{L}-$/u.test(text) ? text + part : `${text} ${part}`), "");
+}
+
+
+/**
+ * A page in two columns of text (review e of the fixed set, the owner's decision of 2026-11-30): most of its lines that hold two
+ * cells hold a wide left cell, a line of prose rather than a label, and a right cell starting at one x, the gutter. Such a page
+ * is read column by column: the left column top to bottom, then the right one, so a value is never cut from its label or the
+ * rest of its line by the other column's text. Both columns must be prose: a table (three or more cells in a row), a label and
+ * its value (a short left cell), and a two-cell table whose right cells are scores or short words ("Hyperactivity | 72") never
+ * read as two columns (review round 1 of PR 3, M1), nor a two-cell table whose cells are both short sentences: its rows start
+ * afresh where prose goes on (review round 2 of PR 3, R2-M1).
+ */
+function columnSplit(lines: Line[]): number | null {
+  const pairs = lines.filter((l) => l.cells.length === 2);
+  const multi = lines.filter((l) => l.cells.length >= 2);
+  if (pairs.length < 3 || pairs.length < 0.8 * multi.length) return null;
+  const left = Math.min(...lines.flatMap((l) => l.cells.map((c) => c.x0)));
+  const starts = pairs.map((l) => l.cells[1].x0).sort((a, b) => a - b);
+  const gutter = starts[Math.floor(starts.length / 2)];
+  const aligned = pairs.filter((l) => Math.abs(l.cells[1].x0 - gutter) <= 6);
+  if (aligned.length < 0.8 * pairs.length) return null;
+  // Prose fills its column: the left cells reach, on most lines, past half of the column's width.
+  const wide = aligned.filter((l) => l.cells[0].x1 - l.cells[0].x0 >= 0.5 * (gutter - left));
+  if (wide.length < 0.6 * aligned.length) return null;
+  // Prose on the right too: on most lines a right cell of three words or more, mostly letters, that fills its own column; not a
+  // score, a rating or a short word.
+  const right = Math.max(...aligned.map((l) => l.cells[1].x1)) - gutter;
+  const prose = aligned.filter((l) => {
+    const text = l.cells[1].text;
+    const letters = (text.match(/\p{L}/gu) ?? []).length;
+    return text.trim().split(/\s+/u).length >= 3 && letters >= 0.6 * text.replace(/\s/gu, "").length && l.cells[1].x1 - l.cells[1].x0 >= 0.5 * right;
+  });
+  if (prose.length < 0.6 * aligned.length) return null;
+  // Prose continues; table rows start afresh (review round 2 of PR 3, R2-M1). In a table whose cells are both short sentences
+  // (behavior | operational definition, goal | status, domain | descriptor), each row starts with a capital in both cells on the
+  // same line, and a right cell often starts with a capital after a right cell that ended without a full stop (the row above).
+  // In two columns of prose most lines go on with a lowercase word, and a capital follows a sentence's end.
+  const opens = (text: string) => /^[\p{Lu}\p{N}"“¿¡(]/u.test(text.trim());
+  // Rows start in both cells at once, and a right cell beside a left one seldom goes on in lowercase (a wrapped definition's
+  // second line stands alone); in prose, the right column's lines beside the left one mostly go on in lowercase.
+  const rowStarts = aligned.filter((l) => opens(l.cells[0].text) && opens(l.cells[1].text));
+  const goesOn = aligned.filter((l) => /^\p{Ll}/u.test(l.cells[1].text.trim()));
+  if (rowStarts.length >= 0.4 * aligned.length && goesOn.length < 0.5 * aligned.length) return null;
+  const rightCells = lines
+    .flatMap((l) => l.cells.filter((c) => Math.abs(c.x0 - gutter) <= 6))
+    .sort((a, b) => b.y - a.y)
+    .map((c) => c.text.trim());
+  const fresh = rightCells.filter((text, i) => i > 0 && opens(text) && !/[.!?:;]["”)]?$/u.test(rightCells[i - 1]));
+  if (rightCells.length > 1 && fresh.length >= 0.3 * (rightCells.length - 1)) return null;
+  // Nothing of the left column crosses the gutter.
+  if (lines.some((l) => l.cells.some((c) => c.x0 < gutter - 6 && c.x1 > gutter + 1))) return null;
+  return gutter - 1;
 }
 
 /** The text of one page, and whether it needs a look before sending (letter-spaced or overlapping text). */
 export function layoutPage(pieces: TextPiece[]): { text: string; needsReview: boolean } {
   const review: Review = { spaced: false, overlapping: false };
-  const text = pageTextOf(linesOf(pieces, review));
+  const gutter = columnSplit(linesOf(pieces, { spaced: false, overlapping: false }));
+  const text =
+    gutter === null
+      ? pageTextOf(linesOf(pieces, review))
+      : [pageTextOf(linesOf(pieces.filter((p) => p.x < gutter), review)), pageTextOf(linesOf(pieces.filter((p) => p.x >= gutter), review))].filter((t) => t !== "").join("\n\n");
   const tokens = text.split(/\s+/u).filter((t) => /\p{L}/u.test(t));
   const singles = tokens.filter((t) => /^\p{L}$/u.test(t)).length;
   // A row of five or more one-character cells: a form with one box per character (its values are read whole by the de-identifier).

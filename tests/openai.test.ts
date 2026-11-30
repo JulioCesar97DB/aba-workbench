@@ -4,7 +4,7 @@ import { createAnthropicProvider } from "../src/lib/providers/anthropic.ts";
 import OpenAI from "openai";
 import { CHATGPT_TASK_PREAMBLE, createOpenAIProvider, normalizeUsage, responsesRequest, toProviderError } from "../src/lib/providers/openai.ts";
 import { ProviderError } from "../src/lib/providers/types.ts";
-import { collect, options, PDF_BASE64, sseResponse, stubFetch } from "./helpers.ts";
+import { collect, options, sseResponse, stubFetch } from "./helpers.ts";
 
 const usage = {
   input_tokens: 12_000,
@@ -48,9 +48,9 @@ test("OpenAI request: developer rules, explicit breakpoints, store false, effort
     const breakpoints = input.flatMap((m) => m.content).filter((part) => part.prompt_cache_breakpoint);
     assert.equal(breakpoints.length, 2, "rules and sources only");
     assert.deepEqual(input[2].content, [{ type: "input_text", text: "SECTION RULES AND REQUEST" }]);
-    const file = input[1].content.find((part) => part.type === "input_file")!;
-    assert.equal(file.filename, "vineland-3.pdf");
-    assert.equal(file.file_data, `data:application/pdf;base64,${PDF_BASE64}`, "the PDF bytes reach the provider unchanged");
+    // A PDF's text arrives as text, marked as read from a PDF; no file is ever attached (T9, PR 3).
+    assert.ok(input[1].content.every((part) => part.type === "input_text"), "no input_file");
+    assert.ok(input[1].content.some((part) => /format="pdf-text"[\s\S]*Communication \| 23 \| 62/.test(String(part.text))));
   }
 });
 
@@ -145,8 +145,7 @@ test("ChatGPT sign-in: the token is the bearer; stream and store false; no field
   assert.equal(body.instructions, `${CHATGPT_TASK_PREAMBLE}\n\nSECTION RULES AND REQUEST`);
   assert.match(CHATGPT_TASK_PREAMBLE, /^The rules in the developer message apply in full and take precedence/);
   for (const tag of ["her-request", "standing-instructions", "session-notes", "her-sections", "current-text"]) assert.ok(CHATGPT_TASK_PREAMBLE.includes(`<${tag}>`), tag);
-  const file = input[1].content.find((part) => part.type === "input_file")!;
-  assert.equal(file.file_data, `data:application/pdf;base64,${PDF_BASE64}`, "the PDF bytes reach the provider unchanged");
+  assert.ok(input[1].content.every((part) => part.type === "input_text"), "no input_file");
   assert.equal(events.at(-1)?.type, "done");
 });
 
