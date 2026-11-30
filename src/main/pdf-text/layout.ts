@@ -200,7 +200,9 @@ function rowText(row: Line[]): string {
 
 /** Lines of one paragraph or one cell, joined; a line ending in a hyphen joins without a space. */
 function joinWrapped(parts: string[]): string {
-  return parts.reduce((text, part) => (text === "" ? part : text.endsWith("-") ? text + part : `${text} ${part}`), "");
+  // A word hyphenated at a line end ("Fic-" then "ticio"): only after a letter, so a rule or a page marker ("--- Page 2 of 3 ---")
+  // never glues to the next line (review round 1 of PR 3).
+  return parts.reduce((text, part) => (text === "" ? part : /\p{L}-$/u.test(text) ? text + part : `${text} ${part}`), "");
 }
 
 
@@ -208,8 +210,9 @@ function joinWrapped(parts: string[]): string {
  * A page in two columns of text (review e of the fixed set, the owner's decision of 2026-11-30): most of its lines that hold two
  * cells hold a wide left cell, a line of prose rather than a label, and a right cell starting at one x, the gutter. Such a page
  * is read column by column: the left column top to bottom, then the right one, so a value is never cut from its label or the
- * rest of its line by the other column's text. A table (three or more cells in a row) or a label and its value (a short left
- * cell) never reads as two columns.
+ * rest of its line by the other column's text. Both columns must be prose: a table (three or more cells in a row), a label and
+ * its value (a short left cell), and a two-cell table whose right cells are scores or short words ("Hyperactivity | 72") never
+ * read as two columns (review round 1 of PR 3, M1).
  */
 function columnSplit(lines: Line[]): number | null {
   const pairs = lines.filter((l) => l.cells.length === 2);
@@ -223,6 +226,15 @@ function columnSplit(lines: Line[]): number | null {
   // Prose fills its column: the left cells reach, on most lines, past half of the column's width.
   const wide = aligned.filter((l) => l.cells[0].x1 - l.cells[0].x0 >= 0.5 * (gutter - left));
   if (wide.length < 0.6 * aligned.length) return null;
+  // Prose on the right too: on most lines a right cell of three words or more, mostly letters, that fills its own column; not a
+  // score, a rating or a short word.
+  const right = Math.max(...aligned.map((l) => l.cells[1].x1)) - gutter;
+  const prose = aligned.filter((l) => {
+    const text = l.cells[1].text;
+    const letters = (text.match(/\p{L}/gu) ?? []).length;
+    return text.trim().split(/\s+/u).length >= 3 && letters >= 0.6 * text.replace(/\s/gu, "").length && l.cells[1].x1 - l.cells[1].x0 >= 0.5 * right;
+  });
+  if (prose.length < 0.6 * aligned.length) return null;
   // Nothing of the left column crosses the gutter.
   if (lines.some((l) => l.cells.some((c) => c.x0 < gutter - 6 && c.x1 > gutter + 1))) return null;
   return gutter - 1;

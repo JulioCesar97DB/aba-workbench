@@ -1936,8 +1936,9 @@ export class Deidentifier {
   /**
    * The fixed set's safety net (review e, the owner's decision of 2026-11-30): short sheet values that a PDF's columns or page
    * breaks can cut from their label or unit word are listed for her review wherever they stand: the sheet's unit with a letter
-   * alone ("3C", "7-C"), the birth day beside a month word that is also an everyday word ("27 out"), and a sheet name split by a
-   * soft line break that a PDF's reflow left as "= " ("Jan= vier"). Listed, never hidden: the text is sent as written.
+   * alone ("3C", "7-C"), the birth day beside a month word that is also an everyday word ("27 out"), a sheet name split by a
+   * soft line break that a PDF's reflow left as "= " ("Jan= vier"), a piece of a sheet ID alone, and a sheet city word cut at a
+   * line or cell end. Listed, never hidden: the text is sent as written.
    */
   #listedShortValues(text: string, folded: Folded, possible: Possible[]): void {
     const add = (start: number, end: number, kind: FoundKind, placeholder: string, reason: Possible["reason"] = "possible-sheet-value") => {
@@ -1954,6 +1955,16 @@ export class Deidentifier {
       const day = `0?${dob.day}(?:st|nd|rd|th)?`;
       const regex = new RegExp(`(?<![\\p{L}\\p{N}])(?:${day}[ \\t]*(?:(?:de|of)[ \\t]+)?(?:${words})|(?:${words})\\.?[ \\t]*${day})(?![\\p{L}\\p{N}])`, "gu");
       for (const m of folded.text.matchAll(regex)) add(m.index, m.index + m[0].length, "dob", "[DOB MONTH AND DAY]");
+    }
+    // A piece of five digits or more of a sheet ID standing alone ("77341" of 9052177341 after a page break), and a sheet city word
+    // cut by a hyphen at the end of a line or a cell ("Opa- | …" of Opa-locka; review round 1 of PR 3's fourth layout).
+    const ids = this.#maskedValues.filter((v) => v.kind === "id" && v.digits.length >= 8).map((v) => v.digits);
+    if (ids.length) {
+      for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])\p{N}{5,12}(?![\p{L}\p{N}])/gu)) if (ids.some((id) => id.includes(m[0]))) add(m.index, m.index + m[0].length, "id", "[ID]");
+    }
+    const cityWords = (this.#sheet.addresses ?? []).flatMap((address) => address.split(",").slice(1).flatMap((part) => tokensOf(part)));
+    for (const word of new Set(cityWords.filter((w) => /^\p{L}{3,}$/u.test(w) && !/^(?:unit|apt|apartment|suite|ste|unidad|apto|floor|piso)$/u.test(w)))) {
+      for (const m of folded.text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(word))}-(?=[ \\t]*(?:\\||\\n|$))`, "gu"))) add(m.index, m.index + m[0].length, "city", "[CITY]");
     }
     for (const m of folded.text.matchAll(/(?<!\p{L})(\p{L}{2,40})=[ \t]+(\p{L}{2,40})(?!\p{L})/gu)) {
       const person = this.#people.find((p) => p.roles.has(m[1] + m[2]));

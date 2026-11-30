@@ -4,7 +4,7 @@ import { foldString } from "../src/main/deidentify/fold.ts";
 import { Deidentifier, reidentify, RawInputError, type ClientSheet } from "../src/main/deidentify/index.ts";
 
 /*
- * The families of the leaks the fixed de-identification set found (tests/deidentify-fixed-set.test.ts, 2026-11-30), generated,
+ * The families of the leaks the fixed de-identification set found (tests/deidentify-fixed-set.bar.ts, 2026-11-30), generated,
  * as the review rounds did. Invented people only.
  */
 
@@ -121,8 +121,12 @@ test("fixed set, review e: what a PDF's columns or page breaks cut from its unit
   for (const unit of ["3D", "3-D", "3 D", "3d"]) for (const frame of ["Apt | right column\n{u} | right column", "{u}", "Unit\n\n{u}, Florida City", "line2: Apt ‖\n{u}"]) texts.push([frame.replace("{u}", unit), (p) => p.kind === "address"]);
   for (const date of ["27 out", "27 de agosto", "aout 27", "27 dawou", "27th aug"]) for (const frame of ["que lo haga {d} | x\n2020", "{d}", "Notas: {d}"]) texts.push([frame.replace("{d}", date), (p) => p.kind === "dob"]);
   for (const name of ["Janvier", "Delmas", "Abril"]) for (let k = 2; k <= name.length - 2; k++) texts.push([name.slice(0, k) + "= " + name.slice(k), (p) => p.reason === "split-name"]);
+  // A piece of the sheet's Medicaid ID alone (after a page break), and a city word cut at a line or cell end (the fourth layout).
+  const withId: ClientSheet = { ...sheet, ids: ["8803125579"] };
+  for (let k = 0; k + 5 <= 10; k++) texts.push(["--- Page 2 of 2 ---\n" + "8803125579".slice(k), (p) => p.kind === "id"]);
+  for (const cut of ["Florida- | Invented right column\nCity, FL", "lives in Florida-\n\nCity"]) texts.push([cut, (p) => p.kind === "city"]);
   for (const [text, listed] of texts) {
-    const r = sent(text, sheet);
+    const r = sent(text, text.startsWith("--- Page") ? withId : sheet);
     if (r.text === text && !r.possible.some(listed)) unlisted.push(text);
   }
   t.diagnostic(texts.length + " texts, " + unlisted.length + " neither hidden nor listed");

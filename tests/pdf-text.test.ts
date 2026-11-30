@@ -126,3 +126,14 @@ test("layout: a page in two columns of prose is read column by column; a label a
   const table = [at("Communication", 58, 505), at("62", 200, 505), at("1", 300, 505), at("Socialization", 58, 490), at("64", 200, 490), at("2", 300, 490), at("Motor Skills", 58, 475), at("82", 200, 475), at("12", 300, 475)];
   assert.equal(pageText(table), "Communication | 62 | 1\nSocialization | 64 | 2\nMotor Skills | 82 | 12");
 });
+
+test("layout: a two-cell score table (scale and T-score, item and score, domain and standard score) is never read as two columns (review round 1 of PR 3, M1)", () => {
+  const table = (rows: Array<[string, string]>, scoreX = 340) => rows.flatMap(([label, score], i) => [at(label, 58, 700 - 14 * i), at(score, scoreX, 700 - 14 * i)]);
+  const cases: Array<Array<[string, string]>> = [
+    [["Scale", "T-Score"], ["Hyperactivity (Externalizing Problems)", "72"], ["Aggression (Externalizing Problems)", "58"], ["Anxiety (Internalizing Problems)", "49"], ["Depression (Internalizing Problems)", "51"], ["Atypicality (Behavioral Symptoms Index)", "81"]],
+    [["1. Listens to a story for at least 5 minutes", "0"], ["2. Says the names of at least three friends", "1"], ["3. Follows a rule in a simple game with others", "2"], ["4. Uses words to ask for help from an adult", "0"], ["5. Points to a body part when it is named", "1"]],
+    [["Communication Domain Standard Score", "62"], ["Daily Living Skills Domain Standard Score", "70"], ["Socialization Domain Standard Score", "64"], ["Adaptive Behavior Composite Standard Score", "66"]],
+    [["Item", "Rating"], ["Bangs head or other body parts against objects", "Often"], ["Runs away or wanders off from caregivers", "Often"], ["Eats or drinks things that are not food", "Sometimes"]],
+  ];
+  for (const rows of cases) assert.equal(pageText(table(rows)), rows.map(([label, score]) => label + " | " + score).join("\n"), rows[0][0]);
+});

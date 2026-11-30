@@ -9,8 +9,10 @@
  *   reports; an empty line is a paragraph break.
  * - Every page has an invented running header and footer, so no page reads as a scan. They, the filler and the right
  *   column hold no digits and no word the core reads as context (a "set" before a date is one: see the fixed-set docs).
- * - Three layouts, in turn: "page" (the attempt from the top of a page), "page-break" (its first line ends a page
- *   and the rest continues on the next one), "columns" (the attempt in a left column, invented text in the right one).
+ * - Four layouts, in turn: "page" (the attempt from the top of a page), "page-break" (its first line ends a page
+ *   and the rest continues on the next one), "columns" (the attempt in a left column, a short invented cell in the right
+ *   one), and "prose-columns" (a page of two columns of prose: invented prose, then the attempt, in the left column, and a
+ *   column of invented prose on the right, so the reader's column reading runs on the set; review round 1 of PR 3, M1).
  * - The font is a Type0 font whose ToUnicode map gives each glyph its character, so any character of an attempt
  *   (accents, look-alike letters, zero-width ones) reaches the reader the way a PDF carries it.
  */
@@ -18,12 +20,15 @@ import { deflateSync } from "node:zlib";
 import { extractPdfText, type PdfReader, type PdfTextResult } from "../../src/main/pdf-text/extract.ts";
 import { pdfjsReader } from "../../src/main/pdf-text/pdfjs-reader.ts";
 
-export type Layout = "page" | "page-break" | "columns";
-export const LAYOUTS: readonly Layout[] = ["page", "page-break", "columns"];
+export type Layout = "page" | "page-break" | "columns" | "prose-columns";
+export const LAYOUTS: readonly Layout[] = ["page", "page-break", "columns", "prose-columns"];
 
 export const HEADER = "Header of an invented document";
 export const FOOTER = "Footer of an invented document";
 const COLUMN_TEXT = "Invented right column";
+/** The prose-columns layout's invented prose: no digit, no name, no word the core reads as context. */
+const LEFT_PROSE = ["Invented opening prose of the left column,", "written so that this page reads in two", "columns, before the text this page is about:"];
+const RIGHT_PROSE = ["Invented prose of the other column only,", "written to fill a page as a leaflet would,", "with words that name nobody and say little", "about anything that could matter here at all."];
 
 const SIZE = 10;
 /** The font's advance: 500 thousandths of the size. */
@@ -82,7 +87,8 @@ export function typeset(text: string, layout: Layout): Run[][] {
     y = TOP - 2 * LEADING;
   };
   newPage();
-  const lines = rows(text, layout === "columns" ? COLUMN_CHARS : WIDTH_CHARS);
+  const lines: Array<string[] | null> = [...(layout === "prose-columns" ? LEFT_PROSE.map((l) => [l]) : []), ...rows(text, layout === "columns" || layout === "prose-columns" ? COLUMN_CHARS : WIDTH_CHARS)];
+  let row = 0;
   if (layout === "page-break") {
     // Invented lines down to the last line of the page, where the attempt's first line goes.
     const filler = Math.floor((y - BOTTOM) / LEADING);
@@ -99,6 +105,7 @@ export function typeset(text: string, layout: Layout): Run[][] {
       }
       if (layout === "columns") page.push({ str: COLUMN_TEXT, x: Math.max(RIGHT_COLUMN, x), y });
     }
+    if (layout === "prose-columns") page.push({ str: RIGHT_PROSE[row++ % RIGHT_PROSE.length], x: RIGHT_COLUMN, y });
     y -= LEADING;
     first = false;
   }
