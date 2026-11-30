@@ -11,8 +11,8 @@
  * letter advance belong to one word, farther ones are separate words. A page that had
  * letter-spaced or overlapping text is flagged for review (`needsReview`).
  *
- * Limits: one column of text per page is assumed (a two-column page reads across
- * both columns line by line); rotated text is read as if it were not rotated.
+ * A page in two columns of text is read column by column (columnSplit). Limits: rotated
+ * text is read as if it were not rotated.
  */
 
 export interface TextPiece {
@@ -203,10 +203,39 @@ function joinWrapped(parts: string[]): string {
   return parts.reduce((text, part) => (text === "" ? part : text.endsWith("-") ? text + part : `${text} ${part}`), "");
 }
 
+
+/**
+ * A page in two columns of text (review e of the fixed set, the owner's decision of 2026-11-30): most of its lines that hold two
+ * cells hold a wide left cell, a line of prose rather than a label, and a right cell starting at one x, the gutter. Such a page
+ * is read column by column: the left column top to bottom, then the right one, so a value is never cut from its label or the
+ * rest of its line by the other column's text. A table (three or more cells in a row) or a label and its value (a short left
+ * cell) never reads as two columns.
+ */
+function columnSplit(lines: Line[]): number | null {
+  const pairs = lines.filter((l) => l.cells.length === 2);
+  const multi = lines.filter((l) => l.cells.length >= 2);
+  if (pairs.length < 3 || pairs.length < 0.8 * multi.length) return null;
+  const left = Math.min(...lines.flatMap((l) => l.cells.map((c) => c.x0)));
+  const starts = pairs.map((l) => l.cells[1].x0).sort((a, b) => a - b);
+  const gutter = starts[Math.floor(starts.length / 2)];
+  const aligned = pairs.filter((l) => Math.abs(l.cells[1].x0 - gutter) <= 6);
+  if (aligned.length < 0.8 * pairs.length) return null;
+  // Prose fills its column: the left cells reach, on most lines, past half of the column's width.
+  const wide = aligned.filter((l) => l.cells[0].x1 - l.cells[0].x0 >= 0.5 * (gutter - left));
+  if (wide.length < 0.6 * aligned.length) return null;
+  // Nothing of the left column crosses the gutter.
+  if (lines.some((l) => l.cells.some((c) => c.x0 < gutter - 6 && c.x1 > gutter + 1))) return null;
+  return gutter - 1;
+}
+
 /** The text of one page, and whether it needs a look before sending (letter-spaced or overlapping text). */
 export function layoutPage(pieces: TextPiece[]): { text: string; needsReview: boolean } {
   const review: Review = { spaced: false, overlapping: false };
-  const text = pageTextOf(linesOf(pieces, review));
+  const gutter = columnSplit(linesOf(pieces, { spaced: false, overlapping: false }));
+  const text =
+    gutter === null
+      ? pageTextOf(linesOf(pieces, review))
+      : [pageTextOf(linesOf(pieces.filter((p) => p.x < gutter), review)), pageTextOf(linesOf(pieces.filter((p) => p.x >= gutter), review))].filter((t) => t !== "").join("\n\n");
   const tokens = text.split(/\s+/u).filter((t) => /\p{L}/u.test(t));
   const singles = tokens.filter((t) => /^\p{L}$/u.test(t)).length;
   // A row of five or more one-character cells: a form with one box per character (its values are read whole by the de-identifier).

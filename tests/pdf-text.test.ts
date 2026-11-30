@@ -110,3 +110,19 @@ test("extract: unreadable files say why", async () => {
   const long = [at("x".repeat(60), 53, 700)];
   assert.deepEqual(await extractPdfText(PDF, fakeReader([long, long, long]), { ...DEFAULT_LIMITS, maxCharacters: 150 }), { status: "unreadable", reason: "too-large" });
 });
+
+test("layout: a page in two columns of prose is read column by column; a label and its value, and a table, are not (review e of the fixed set)", () => {
+  // Two columns of prose, 12 points apart, the right one at x = 320: each column's lines are read in order, not across.
+  const left = ["The family lives in an invented apartment,", "on the second floor near the park, Apt", "3C, where the child sleeps in his own room", "and plays with his sister after school."];
+  const right = ["Right column text about something else", "that a reader should read on its own,", "after the left column is done, in the", "order its lines were written in."];
+  const pieces: TextPiece[] = [];
+  left.forEach((line, i) => pieces.push(at(line, 50, 700 - 12 * i)));
+  right.forEach((line, i) => pieces.push(at(line, 320, 700 - 12 * i)));
+  assert.equal(pageText(pieces), left.join(" ") + "\n\n" + right.join(" "));
+  // Labels and their values on a form: still one line each.
+  const form = [at("Examinee", 53, 700), at("Pablo Desconocido", 305, 700), at("Respondent", 53, 685), at("Marta Inexistente (mother)", 305, 685), at("Interview date", 53, 670), at("10/02/2026", 305, 670)];
+  assert.equal(pageText(form), "Examinee | Pablo Desconocido\nRespondent | Marta Inexistente (mother)\nInterview date | 10/02/2026");
+  // A table of three columns: still one row per line.
+  const table = [at("Communication", 58, 505), at("62", 200, 505), at("1", 300, 505), at("Socialization", 58, 490), at("64", 200, 490), at("2", 300, 490), at("Motor Skills", 58, 475), at("82", 200, 475), at("12", 300, 475)];
+  assert.equal(pageText(table), "Communication | 62 | 1\nSocialization | 64 | 2\nMotor Skills | 82 | 12");
+});
