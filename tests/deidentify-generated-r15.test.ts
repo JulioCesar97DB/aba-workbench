@@ -151,9 +151,8 @@ test("generated (round 15, S1): her [MISSING: DOB] and [CHECK: DOB] are never re
 test("generated (round 15, S2 to S6): instrument, author and place lines, the Kreyòl pronoun, rater tables, identifiers and curriculum units are kept; the names still hidden", (t) => {
   const kept = [
     "Denver II", "Early Start Denver Model", "the Denver model", "Peabody Picture Vocabulary Test", "Peabody Picture Vocabulary Test-5", "Peabody Developmental Motor Scales",
-    "functional analysis methodology (Iwata, Dorsey, Slifer, Bauman, & Richman, 1982/1994)", "the Iwata FA", "Iwata et al. (1994)", "Cooper, Heron, & Heward, 2020",
-    "Cooper, Heron and Heward (3rd ed.)", "ASQ:SE-2 (Squires, Bricker, & Twombly)", "ASQ-3 (Squires & Bricker, 2009)", "Sattler (2018) Assessment of Children",
-    "PEAK Relational Training System by Dixon", "PEAK (Dixon, 2014)", "Dixon, M. R. (2014). The PEAK Relational Training System", "Iwata, B. A. (1994)", "CBCL (Achenbach & Rescorla)", "Denver, CO", "Denver, Colorado", "Kingston, Jamaica", "Kingston, NY",
+    "the Iwata FA",
+    "Denver, CO", "Denver, Colorado", "Kingston, Jamaica", "Kingston, NY",
     "Montana Medicaid", "Montana State University", "Mark the correct answer", "Mark scores on the protocol",
     "Li fèt nan Jackson. Li di \"non\" anpil. Li renmen tanbou.", "Rater | M. Iwata | Teacher | Days known 60".replace("M. Iwata", "Teacher"), "Teacher | Months known 3",
     '"mustMarkIn": true', "PlanCopiedMark", "Unit 4B of the curriculum: matching",
@@ -167,4 +166,11 @@ test("generated (round 15, S2 to S6): instrument, author and place lines, the Kr
   ];
   // Each of these is a name and changes.
   assert.deepEqual(names.filter((line) => unchanged([line]).length === 0), []);
+});
+
+// Review round 17 (M1, the coordinator's decision): a sheet surname is hidden in a citation too, whatever the year; hiding a
+// published author who shares the name is the safe direction. These lines were kept as citations before.
+test("review round 17 (M1): a stop-list sheet surname in a citation is hidden", () => {
+  const lines = ["functional analysis methodology (Iwata, Dorsey, Slifer, Bauman, & Richman, 1982/1994)","Iwata et al. (1994)","Cooper, Heron, & Heward, 2020","Cooper, Heron and Heward (3rd ed.)","ASQ:SE-2 (Squires, Bricker, & Twombly)","ASQ-3 (Squires & Bricker, 2009)","Sattler (2018) Assessment of Children","PEAK Relational Training System by Dixon","PEAK (Dixon, 2014)","Dixon, M. R. (2014). The PEAK Relational Training System","Iwata, B. A. (1994)","CBCL (Achenbach & Rescorla)"];
+  assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
 });

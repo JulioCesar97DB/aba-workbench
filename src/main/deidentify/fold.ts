@@ -32,7 +32,8 @@ const SPACES = /[\u{00A0}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
 /** Format characters (soft hyphen, zero-width space and joiners, word joiner, bidi marks...): invisible, so they never split a name. */
 // Private-use and control characters too, other than tab and line breaks: PDF.js gives them for glyphs with no Unicode mapping
 // ("Del" + U+E001 + "mas", a NUL inside a word; review round 16, M7).
-const INVISIBLE = /[\p{Cf}\p{Co}]/u;
+// The Braille blank and the Hangul fillers draw nothing either (review round 17, nit).
+const INVISIBLE = /[\p{Cf}\p{Co}\u{2800}\u{3164}\u{115F}\u{1160}\u{FFA0}]/u;
 /** A control character other than a tab or a line break (by its code, as the linter wants no control character in a regex). */
 const isControl = (code: number) => code < 9 || (code > 13 && code < 32) || code === 127;
 
@@ -311,6 +312,11 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
       // A space in a URL's query, in both readings: "?q=15402+NW+7th+Ct" (review round 16, M10).
       length = 1;
       folded = " ";
+    } else if (plain && c === "=" && /^\r?\n/u.test(original.slice(i + 1, i + 3)) && /[\p{L}\p{N}]/u.test(original[i - 1] ?? "") && /[\p{L}\p{N}]/u.test(original[i + (original[i + 1] === "\r" ? 3 : 2)] ?? "")) {
+      // A soft line break left inside a word or a number ("Lov=⏎aas"): nothing, the word read whole (review round 17, S2).
+      length = original[i + 1] === "\r" ? 3 : 2;
+      folded = "";
+      stripped = true;
     } else if (emphasis.has(i)) {
       length = 1;
       folded = "";

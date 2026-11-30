@@ -380,6 +380,8 @@ export function looseKey(word: string): string {
     // Kreyòl (review round 14, M4): a soft g as j ("Jòji" for Georgia), an r before a consonant dropped ("Mèsedès" for Mercedes),
     // ñ as "ny" or "niy" ("Peniya" for Peña; folded, ñ is n), ey and ei as e ("Rènòl" for Reynolds), a final d, s or ds after a
     // consonant dropped.
+    // Kreyòl "ou" for u ("Sounbèg" for Sundberg; review round 17, M6).
+    .replace(/ou/gu, "u")
     .replace(/ge(?=[aou])/gu, "j")
     .replace(/g(?=[ei])/gu, "j")
     .replace(/(?<=[aeiou])r(?=[^aeiouyhr])/gu, "")

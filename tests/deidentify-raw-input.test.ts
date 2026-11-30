@@ -38,12 +38,12 @@ const refuses = (text: string) => {
   }
 };
 
-test("raw input (round 16, M1 to M6): every markup and encoding attempt the core would have sent is refused, not decoded", (t) => {
+test("raw input (rounds 16 and 17): every markup and encoding attempt the core would have sent is refused, not decoded", (t) => {
   const attempts = JSON.parse(readFileSync(new URL("./raw-input-attempts.json", import.meta.url), "utf8")) as Array<{ fam: string; text: string; leaked: boolean }>;
   const leaking = attempts.filter((a) => a.leaked);
   const sent = leaking.filter((a) => !refuses(a.text)).map((a) => a.fam + " " + JSON.stringify(a.text));
   const refused = attempts.filter((a) => refuses(a.text)).length;
-  t.diagnostic(attempts.length + " attempts of R1 to R5, " + leaking.length + " that leaked at 90625f1; " + refused + " refused now, " + sent.length + " of the leaking ones still sent");
+  t.diagnostic(attempts.length + " markup and encoding attempts of rounds 16 (R1 to R5) and 17, " + leaking.length + " that leaked before the boundary; " + refused + " refused now, " + sent.length + " of the leaking ones still sent");
   assert.deepEqual(sent, []);
   // What is not refused is ordinary text the core reads (PDF text with "?" for a lost letter, a table row, a list): it restores.
   for (const { text } of attempts.filter((a) => !refuses(a.text))) {
@@ -88,7 +88,7 @@ test("raw input: each reason has its code, for the screen", () => {
   const samples: Array<[string, RawReason]> = [
     ['Del<span class="x">mas</span>', "html-markup"], ["<w:t>Del</w:t>", "html-markup"], ["Ana&euml;lle", "html-reference"], ["Nad&#232;ge", "html-reference"],
     ['{"html":"<span class=\\"x\\">Del</span>"}', "html-in-json"], ["{\\rtf1\\ansi Delmas}", "rtf"], ["Rosem\\'e8ne", "rtf"], ["Ana=C3=ABlle", "quoted-printable"],
-    ["=?UTF-8?B?QW5hw6tsbGUgRGVsbWFz?=", "mime-encoded-word"], ["QW5hw6tsbGUgRGVsbWFzIFNhaW50LUZsZXVyIGJvcm4gMjAyMC0wOS0wNyBpbiBNaWFtaQ", "base64"],
+    ["=?UTF-8?B?QW5hw6tsbGUgRGVsbWFz?=", "mime-encoded-word"], ["QW5hw6tsbGUgRGVsbWFzIFNhaW50LUZsZXVyIGJvcm4gMjAyMC0wOS0wNyBpbiBNaWFtaQ==", "base64"],
     ["https://x.example/?n=Ana%EBlle", "percent-encoding"], ["Nad\\xe8ge", "escape-sequence"], ["AnaÃ«lle", "mojibake"], ["Del**mas", "markup-in-word"],
   ];
   for (const [text, reason] of samples) {
