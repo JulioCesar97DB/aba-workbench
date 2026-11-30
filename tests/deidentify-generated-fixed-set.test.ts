@@ -159,6 +159,9 @@ test("fixed set, review round 1 of PR 3 (S5): a sheet house number touching its 
     ["7731 SW 22nd Street, Apt 4, Hialeah, FL 33010", "Home: SW 22nd Street (7731), Apt 4"],
     ["9135 Coral Way, Apt 2B, Miami, FL 33165", "Street: Coral Way No.: 9135 Apt: 2B"],
     ["9135 Coral Way, Apt 2B, Miami, FL 33165", "Dirección: Coral Way, número 9135, apto 2B"],
+    // Review round 2 of PR 3, N-c: the unit after "#", and a table's "Number" row.
+    ["1045 NW 9th Ave, Apt 3D, Miami, FL 33125", "1045 #3D NW 9th Ave"],
+    ["1045 NW 9th Ave, Apt 3D, Miami, FL 33125", "Street | NW 9th Ave\nNumber | 1045"],
   ];
   for (const [address, text] of cases) {
     const house = address.split(" ")[0];
@@ -169,6 +172,16 @@ test("fixed set, review round 1 of PR 3 (S5): a sheet house number touching its 
     const r = sent(text, { ...SHEET, addresses: [address] });
     assert.equal(r.text, text);
   }
+});
+
+test("review round 2 of PR 3 (N-c, N-e): a number in a note beside the street, and a number from the middle of a sheet ID, are not the sheet's", () => {
+  const note = sent("Notes: SW 22nd Street is busy; the child scored 7731 points", { ...SHEET, addresses: ["7731 SW 22nd Street, Apt 4, Hialeah, FL 33010"] });
+  assert.match(note.text, /scored 7731 points$/u);
+  const withId: ClientSheet = { ...SHEET, ids: ["8803125579"] };
+  const middle = sent("Total 31255 responses", withId);
+  assert.equal(middle.text, "Total 31255 responses");
+  assert.ok(!middle.possible.some((p) => p.kind === "id"));
+  assert.ok(sent("--- Page 2 of 2 ---\n25579", withId).possible.some((p) => p.kind === "id"));
 });
 
 test("fixed set: a tag split by a line break inside a word is refused (fail closed)", () => {

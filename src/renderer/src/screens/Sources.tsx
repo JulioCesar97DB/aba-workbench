@@ -904,7 +904,7 @@ function PdfTextStatus({ caseId, source, nameId }: { caseId: string; source: Ext
         {state.pagesWithoutText.length > 0 ? (
           <>
             <p data-testid="pdf-text-state" data-state="partial" className="max-w-measure text-sm font-medium">
-              {t("sources.pdfPartial", { pages: pages(state.pagesWithoutText) })}
+              {t("sources.pdfPartial", { count: state.pagesWithoutText.length, pages: pages(state.pagesWithoutText) })}
             </p>
             {paste}
           </>

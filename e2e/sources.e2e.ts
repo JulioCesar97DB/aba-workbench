@@ -286,7 +286,7 @@ test("a PDF's text in Spanish: a scan says so and 'Pegar el texto' opens the pas
   await dropFiles(page, [{ name: "mixto.pdf", bytes: fixture("pdf-text/mixed.pdf") }]);
   const mixed = sourceRow(page, "mixto.pdf");
   await expect(mixed.getByTestId("pdf-text-state")).toHaveAttribute("data-state", "partial");
-  await expect(mixed).toContainText("No se pudo leer el texto de la página 2: parecen escaneadas y no se envían.");
+  await expect(mixed).toContainText("No se pudo leer el texto de la página 2: parece escaneada y no se envía.");
   await expect(mixed.getByRole("link", { name: "Pegar el texto" })).toBeVisible();
 
   // A PDF with text: read on her computer; "Volver a leer el PDF" reads it again and it stays read.

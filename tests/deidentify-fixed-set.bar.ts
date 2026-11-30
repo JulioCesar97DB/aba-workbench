@@ -30,7 +30,8 @@ async function runAll(): Promise<Outcome[]> {
     const n = loadRound(round).attempts.length;
     for (let from = 0; from < n; from += SLICE) jobs.push({ round, from, to: Math.min(n, from + SLICE) });
   }
-  const threads = Math.max(1, Math.min(8, availableParallelism() - 1, jobs.length));
+  // Every core: the main thread only waits for the workers (review round 2 of PR 3, N-b: 4 threads on a 4-vCPU CI runner, not 3).
+  const threads = Math.max(1, Math.min(8, availableParallelism(), jobs.length));
   const outcomes: Outcome[] = [];
   await Promise.all(
     Array.from({ length: threads }, () => {

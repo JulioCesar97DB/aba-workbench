@@ -246,7 +246,7 @@ Before anything is sent, `runGeneration` checks the request against its provider
 | Provider | Documented limit | What is counted |
 | --- | --- | --- |
 | Claude | 128 MB per Messages request ([request size limits](https://platform.claude.com/docs/en/api/overview#request-size-limits)), and its models' 1M-token context window, which holds the request and its output room | The whole request (rules, sources, section request), and its text at 3 characters a token plus the output tokens it asks for (32,000 for a section request, 64,000 for the plan's first two): 968,000 tokens of text for a section request. Every source is text since T9's PR 3: a PDF's text, never the file. |
-| OpenAI | No byte limit for text input; the models the app offers (GPT-6.2 Astra and Sol, [models pages](https://developers.openai.com/api/docs/models/gpt-6.2-sol)) read at most 922,000 input tokens, in a 1,050,000-token window | Its text at 3 characters a token against 922,000, the smaller of the offered models' input (review round 1 of PR 3, S7). |
+| OpenAI | No byte limit for text input; the models the app offers (GPT-6.2 Astra and Sol, [models pages](https://developers.openai.com/api/docs/models/gpt-6.2-sol)) read at most 922,000 input tokens, in a 1,050,000-token window | Its text at 3 characters a token against 922,000, the smaller of the offered models' input (review round 1 of PR 3, S7). The ChatGPT sign-in route is checked with the same figure: its own window is not documented, and an overflow there gets the same message. |
 
 Megabytes are decimal (1,000,000 bytes); the pages do not say which, and decimal is the smaller.
 

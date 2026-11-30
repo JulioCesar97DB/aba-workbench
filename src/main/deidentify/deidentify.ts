@@ -945,7 +945,8 @@ export class Deidentifier {
       if (parsed.numbered) this.#laStreets.push(parsed.numbered);
       this.#streetAnchors.push(...parsed.regexes.map((r) => new RegExp(r.source, "u")));
       const house = /^\s*(\d{3,})\b/u.exec(address)?.[1];
-      const unit = /(?:apt|apto|apartment|apartamento|unit|unidad|suite|ste|#)\.?[ \t]*#?[ \t]*([0-9a-z][0-9a-z-]{0,5})\b/iu.exec(address)?.[1] ?? null;
+      // The unit after its own word, never "ste" of "Westerly" or "unit" of "Community" (review round 2 of PR 3, N-d).
+      const unit = /(?:(?<![\p{L}\p{N}])(?:apt|apto|apartment|apartamento|unit|unidad|suite|ste)\.?|#)[ \t]*#?[ \t]*([0-9a-z][0-9a-z-]{0,5})\b/iu.exec(address)?.[1] ?? null;
       if (house && parsed.regexes.length) this.#houseStreets.push({ house, streets: parsed.regexes.map((r) => new RegExp(r.source, "u")), unit: unit ? foldString(unit) : null });
       literal(phraseRegex(tokensOf(address).map((t) => [...(ADDRESS_SPELLINGS.get(canonicalAddressWord(t)) ?? [t]), t])), "address");
       for (const place of parsed.places) if (!places.has(foldString(place))) places.set(foldString(place), place);
@@ -1942,9 +1943,11 @@ export class Deidentifier {
     const lineEnd = lineEndAt === -1 ? text.length : lineEndAt;
     const line = foldString(text.slice(lineStart, lineEnd));
     const after = foldString(text.slice(end, lineEnd));
-    const labelled = /^[ \t]*[\p{L}][\p{L} .]{0,30}:/u.test(line);
+    // A labelled line of the address only ("Home:", "Street:", "Dirección:"), never a note that names the street and a score
+    // ("Notes: SW 22nd Street is busy; … 7731 points"; review round 2 of PR 3, N-c).
+    const labelled = /^[ \t]*(?:home|address|street|residence|mailing address|home address|direccion|domicilio|calle|residencia)[ \t]*:/u.test(line);
     return own.some((h) => {
-      const unit = h.unit ? `(?:${[...h.unit].map(escape).join("[ \\t.\\-]?")}[ \\t]*,?[ \\t]*)?` : "";
+      const unit = h.unit ? `(?:#?[ \\t]*${[...h.unit].map(escape).join("[ \\t.\\-]?")}[ \\t]*,?[ \\t]*)?` : "";
       return h.streets.some((street) => {
         if (labelled && street.test(line)) return true;
         const touching = new RegExp(`^[ \\t]*[-\\u{2013},]?[ \\t]*${unit}(?:${street.source})`, "u");
@@ -1956,7 +1959,8 @@ export class Deidentifier {
   /** A house number after a "No.:", "Number:" or "#" field label, in a block of a few lines that also holds the sheet's street (review round 10, M14). */
   #houseLabelInBlock(text: string, start: number, end: number): boolean {
     const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-    if (!/^[ \t]*(?:no\.?|nr\.?|number|num\.?|n[º°]\.?|#|n[uú]mero|house)[ \t]*:?[ \t]*$/iu.test(text.slice(lineStart, start))) return false;
+    // After its label, with a colon or in the next cell of a table row ("Number | 1045"; review round 2 of PR 3, N-c).
+    if (!/^[ \t]*(?:no\.?|nr\.?|number|num\.?|n[º°]\.?|#|n[uú]mero|house|house number)[ \t]*[:|]?[ \t]*$/iu.test(text.slice(lineStart, start))) return false;
     if (/[\p{L}\p{N}]/u.test(text[end] ?? "")) return false;
     const block = text.slice(Math.max(0, lineStart - 200), Math.min(text.length, end + 200));
     const folded = foldString(block);
@@ -1990,7 +1994,8 @@ export class Deidentifier {
     // cut by a hyphen at the end of a line or a cell ("Opa- | …" of Opa-locka; review round 1 of PR 3's fourth layout).
     const ids = this.#maskedValues.filter((v) => v.kind === "id" && v.digits.length >= 8).map((v) => v.digits);
     if (ids.length) {
-      for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])\p{N}{5,12}(?![\p{L}\p{N}])/gu)) if (ids.some((id) => id.includes(m[0]))) add(m.index, m.index + m[0].length, "id", "[ID]");
+      // The start or the end of the ID, as a page break cuts it; never a number from its middle ("Total 31255"; review round 2, N-e).
+      for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])\p{N}{5,12}(?![\p{L}\p{N}])/gu)) if (ids.some((id) => id !== m[0] && (id.startsWith(m[0]) || id.endsWith(m[0])))) add(m.index, m.index + m[0].length, "id", "[ID]");
     }
     const cityWords = (this.#sheet.addresses ?? []).flatMap((address) => address.split(",").slice(1).flatMap((part) => tokensOf(part)));
     for (const word of new Set(cityWords.filter((w) => /^\p{L}{3,}$/u.test(w) && !/^(?:unit|apt|apartment|suite|ste|unidad|apto|floor|piso)$/u.test(w)))) {

@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The fixed de-identification test set (T9; the owner's bar of 2026-11-30): 34,570 attempts, each as pasted text and as PDF
+  # The fixed de-identification test set (T9; the owner's bar of 2026-11-30): 34,617 attempts, each as pasted text and as PDF
   # text, several minutes of CPU. It runs here, on Linux only, not in the matrix's `pnpm test` (review round 1 of PR 3, M2).
   fixed-set:
     name: Fixed de-identification set
@@ -60,7 +60,9 @@ jobs:
         # Pinned images, not -latest, so a runner upgrade is a deliberate change.
         os: [ubuntu-24.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Dev's matrix jobs already take 27 to 28 minutes, and PR 3 adds a window test that runs twice (built and packaged): room
+    # for them (review round 2 of PR 3, N-h).
+    timeout-minutes: 40
     defaults:
       run:
         # The same shell everywhere (Git Bash on Windows), so every step reads the same.

@@ -36,6 +36,8 @@ export const PROVIDER_REQUEST_LIMITS: Record<Exclude<ProviderId, "mock">, Provid
   // Text input: no request size limit documented (the 50 MB limit is for files, which the app no longer sends). The models
   // pages give GPT-6.2 Astra and GPT-6.2 Sol, the two the app offers, a 1,050,000-token context window and "Maximum input
   // tokens: 922,000"; the smaller of the two models' input is the limit (both are the same today). Over it, OpenAI answers 400.
+  // The ChatGPT sign-in route uses the same figure: its own window is not documented, and an overflow there is still explained by
+  // isContextOverflow (review round 2 of PR 3, N-g).
   openai: {
     maxBytes: null,
     label: "OpenAI's models read up to 922,000 tokens in one request",
