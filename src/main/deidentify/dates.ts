@@ -253,6 +253,13 @@ const YEAR_WORDS = new Map<string, number>();
   }
 }
 
+/** Every month word (English, Spanish, French, Kreyòl, Portuguese, folded) for a month number. */
+export function monthWords(month: number): string[] {
+  return Object.entries(MONTHS)
+    .filter(([, m]) => m === month)
+    .map(([word]) => word);
+}
+
 export function findDates(folded: Folded, today: Date, original?: string): DateMatch[] {
   const thisYear = today.getUTCFullYear();
   const t = tokenize(folded.text);

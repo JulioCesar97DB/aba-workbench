@@ -113,3 +113,22 @@ test("fixed set: a tag split by a line break inside a word is refused (fail clos
   for (const text of ["Jan<\n>vier", "Jan< \n >vier", "Ab<\r\n/>ril"]) assert.throws(() => new Deidentifier(SHEET, { today: TODAY }).deidentify(text), RawInputError, text);
   assert.equal(sent("x < y\nand y > z").text, "x < y\nand y > z");
 });
+
+test("fixed set, review e: what a PDF's columns or page breaks cut from its unit word or its other half is listed for her review, never sent silently", (t) => {
+  const sheet: ClientSheet = { client: { firstName: "Abril", lastName: "Janvier Delmas", dateOfBirth: "2020-08-27" }, addresses: ["1045 NW 9th Avenue, Apt 3D, Florida City, FL 33034"] };
+  const unlisted: string[] = [];
+  const texts: Array<[string, (p: { text: string; kind: string; reason: string }) => boolean]> = [];
+  for (const unit of ["3D", "3-D", "3 D", "3d"]) for (const frame of ["Apt | right column\n{u} | right column", "{u}", "Unit\n\n{u}, Florida City", "line2: Apt ‖\n{u}"]) texts.push([frame.replace("{u}", unit), (p) => p.kind === "address"]);
+  for (const date of ["27 out", "27 de agosto", "aout 27", "27 dawou", "27th aug"]) for (const frame of ["que lo haga {d} | x\n2020", "{d}", "Notas: {d}"]) texts.push([frame.replace("{d}", date), (p) => p.kind === "dob"]);
+  for (const name of ["Janvier", "Delmas", "Abril"]) for (let k = 2; k <= name.length - 2; k++) texts.push([name.slice(0, k) + "= " + name.slice(k), (p) => p.reason === "split-name"]);
+  for (const [text, listed] of texts) {
+    const r = sent(text, sheet);
+    if (r.text === text && !r.possible.some(listed)) unlisted.push(text);
+  }
+  t.diagnostic(texts.length + " texts, " + unlisted.length + " neither hidden nor listed");
+  assert.deepEqual(unlisted, []);
+  // A tag cut across a page break inside a name: refused (fail closed).
+  assert.throws(() => new Deidentifier(sheet, { today: TODAY }).deidentify("Jan<\n\nFooter\n\n--- Page 2 of 2 ---\nHeader\n\n>vier"), RawInputError);
+  // Ordinary text keeps nothing listed: a quoted reply, another unit, another day.
+  for (const kept of ["x <\nquoted\n> y", "Section 4C", "28 out of 30 trials"]) assert.deepEqual(sent(kept, sheet).possible, [], kept);
+});

@@ -15,7 +15,7 @@
  * give the date of birth (owner's decision, 2026-11-22). It is listed in `dropped`.
  */
 import { isCommonWordName, isEverydayWord } from "./common-words.ts";
-import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
+import { findDates, monthWords, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
 import { COMPOUND_PARTICLES, findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
@@ -1524,6 +1524,7 @@ export class Deidentifier {
     this.#dateCandidates(text, folded, candidates, possible);
     this.#maskedCandidates(text, folded, candidates);
     this.#unitLineCandidates(text, folded, candidates, possible);
+    this.#listedShortValues(text, folded, possible);
     this.#laStreetCandidates(text, candidates, possible);
     this.#schoolAbbreviationCandidates(text, folded, candidates);
     for (const match of findPatterns(text)) candidates.push(this.#patternCandidate(text, match));
@@ -1930,6 +1931,34 @@ export class Deidentifier {
     const block = text.slice(Math.max(0, lineStart - 200), Math.min(text.length, end + 200));
     const folded = foldString(block);
     return this.#streetAnchors.some((anchor) => anchor.test(folded));
+  }
+
+  /**
+   * The fixed set's safety net (review e, the owner's decision of 2026-11-30): short sheet values that a PDF's columns or page
+   * breaks can cut from their label or unit word are listed for her review wherever they stand: the sheet's unit with a letter
+   * alone ("3C", "7-C"), the birth day beside a month word that is also an everyday word ("27 out"), and a sheet name split by a
+   * soft line break that a PDF's reflow left as "= " ("Jan= vier"). Listed, never hidden: the text is sent as written.
+   */
+  #listedShortValues(text: string, folded: Folded, possible: Possible[]): void {
+    const add = (start: number, end: number, kind: FoundKind, placeholder: string, reason: Possible["reason"] = "possible-sheet-value") => {
+      const [s, e] = originalRange(folded, start, end);
+      possible.push({ text: text.slice(s, e), start: s, end: e, reason, placeholder, kind, hidden: false });
+    };
+    for (const unit of this.#unitValues) {
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])${[...unit].map(escape).join("[ .\\-]?")}(?![\\p{L}\\p{N}])`, "gu");
+      for (const m of folded.text.matchAll(regex)) add(m.index, m.index + m[0].length, "address", "[ADDRESS]");
+    }
+    const dob = this.#dob;
+    if (dob) {
+      const words = monthWords(dob.month).map(escape).join("|");
+      const day = `0?${dob.day}(?:st|nd|rd|th)?`;
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])(?:${day}[ \\t]*(?:(?:de|of)[ \\t]+)?(?:${words})|(?:${words})\\.?[ \\t]*${day})(?![\\p{L}\\p{N}])`, "gu");
+      for (const m of folded.text.matchAll(regex)) add(m.index, m.index + m[0].length, "dob", "[DOB MONTH AND DAY]");
+    }
+    for (const m of folded.text.matchAll(/(?<!\p{L})(\p{L}{2,40})=[ \t]+(\p{L}{2,40})(?!\p{L})/gu)) {
+      const person = this.#people.find((p) => p.roles.has(m[1] + m[2]));
+      if (person) add(m.index, m.index + m[0].length, person.group, personPlaceholder(person.group, person.index, "full"), "split-name");
+    }
   }
 
   /** The sheet's unit with a letter alone on its line, next to a line of the same address ("9135 SW 112th Place⏎3C⏎Kendall, FL"; review round 10, M4). */

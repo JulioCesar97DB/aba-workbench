@@ -101,7 +101,7 @@ const MOJIBAKE_ALL = new RegExp(MOJIBAKE_ALL_SOURCE.source, "gu");
  * "~Del~mas", "==Del==mas", "`Del`mas"), a double mark between letters ("Del**mas"), a numbered footnote mark ("Del[^1]mas"), braces or a template inside a word ("{Del}mas",
  * "Del{{ x }}mas"). Underscores are not counted: file names and handles have them ("nadege_pl_2021").
  */
-const MARKUP_IN_WORD = /\p{L}(?:\*{2,3}|==)\p{L}|\p{L}(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\1|(?<![\p{L}\p{N}])(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\2\p{L}|\p{L}\[\^\d{1,4}\]\p{L}|\p{L}\{\{[^{}\n]{0,40}\}\}\p{L}|(?<![\p{L}\\])\{\p{L}+\}\p{L}|(?<!\\)\p{L}\{\p{L}+\}|\p{L}<[ \t]*\r?\n[ \t]*\/?>\p{L}/u;
+const MARKUP_IN_WORD = /\p{L}(?:\*{2,3}|==)\p{L}|\p{L}(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\1|(?<![\p{L}\p{N}])(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\2\p{L}|\p{L}\[\^\d{1,4}\]\p{L}|\p{L}\{\{[^{}\n]{0,40}\}\}\p{L}|(?<![\p{L}\\])\{\p{L}+\}\p{L}|(?<!\\)\p{L}\{\p{L}+\}|\p{L}<[ \t]*\r?\n[ \t]*\/?>\p{L}|\p{L}<[ \t]*\r?\n[\s\S]{0,400}?\n[ \t]*\/?>\p{L}/u;
 
 /** Whether position i is inside a Windows path on its line ("C:\Clients\tab\notes.docx"). */
 function inWindowsPath(text: string, i: number): boolean {
