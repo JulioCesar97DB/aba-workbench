@@ -4,6 +4,7 @@ import { foldString } from "../src/main/deidentify/fold.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Deidentifier, reidentify } from "../src/main/deidentify/index.ts";
+import { refusedInput } from "./refused.ts";
 import { REVIEW_SHEET, REVIEW_TODAY } from "./deidentify-adversarial.ts";
 
 /*
@@ -111,6 +112,7 @@ test("generated: sheet names under random hyphenation, splits, spacing, case, ac
     const kind = rng();
     const variant = kind < 0.75 ? nameVariant(word) : kind < 0.88 ? joinedVariant(word, pick(NAMES.filter((n) => n !== word))) : ocrVariant(word);
     const text = pick(SENTENCES).replace("{X}", variant);
+    if (refusedInput(text)) continue;
     const { result, engine } = hide(text);
     count++;
     const left = residue(result.text);
@@ -312,6 +314,7 @@ test("generated: every non-alphanumeric separator between every pair of characte
     for (const written of layouts) {
       for (const template of [`${label}: {X}.`, `${label} | {X} | ok`, `| ${label} | {X} |`]) {
         const text = template.replace("{X}", written);
+        if (refusedInput(text)) continue;
         const { result } = hide(text);
         count++;
         if (residue(result.text).includes(foldString(value).replace(/[^\p{L}\p{N}]/gu, ""))) failures.push(`${JSON.stringify(text)} -> ${JSON.stringify(result.text)}`);
@@ -576,6 +579,7 @@ test("generated: sheet names spelled with any mark between their letters, or wit
     for (const mark of marks) {
       for (const tail of ["", mark.trim()]) {
         const written = [...name].join(mark) + tail;
+        if (refusedInput(`He wrote ${written} today.`)) continue;
         const { result } = hide(`He wrote ${written} today.`);
         count++;
         if (residue(result.text).includes(foldString(name))) failures.push(`${JSON.stringify(written)} -> ${JSON.stringify(result.text)}`);
@@ -620,6 +624,7 @@ test("generated: three-letter sheet names spelled with any mark, and every name 
     for (const mark of marks) {
       for (const tail of ["", mark.trim()]) {
         const written = [...name].join(mark) + tail;
+        if (refusedInput(`She wrote ${written} today.`)) continue;
         const result = new Deidentifier(sheet, { today: REVIEW_TODAY }).deidentify(`She wrote ${written} today.`);
         count++;
         if (residue(result.text).includes(foldString(name))) failures.push(`${JSON.stringify(written)} -> ${JSON.stringify(result.text)}`);
@@ -644,6 +649,7 @@ test("generated: three-letter sheet names spelled with any mark, and every name 
         for (const mark of marks) {
           for (const joined of [a + b, (a + b).toUpperCase()]) {
             const written = [...joined].join(mark);
+            if (refusedInput(`She wrote ${written} today.`)) continue;
             const engine = new Deidentifier(sheet, { today: REVIEW_TODAY });
             const result = engine.deidentify(`She wrote ${written} today.`);
             count++;

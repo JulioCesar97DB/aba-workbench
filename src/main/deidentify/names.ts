@@ -16,6 +16,11 @@ export type NameForm = "first" | "full" | "last" | "initials";
 
 /** Words that join surnames ("de la Cruz", "Ficticio y Gómez") and are never hidden alone. */
 const PARTICLES = new Set(["de", "del", "la", "las", "los", "y", "e", "van", "von", "der", "den", "da", "di", "do", "dos", "das", "du", "le", "st"]);
+/**
+ * Words that start a compound surname ("Saint-Fleur", "San Martín"): alone, without the other part, listed, never hidden, so
+ * "Saint Patrick's Day" and "Saint Louis" stay (review round 19, O2). In every other reading they are the surname's words.
+ */
+export const COMPOUND_PARTICLES = new Set(["saint", "sainte", "san", "santa", "sant", "sen"]);
 
 type Role = "given" | "surname" | "particle";
 
@@ -85,6 +90,11 @@ export function peopleOf(sheet: ClientSheet): Person[] {
       const given = [...parts(sheetPerson.firstName), ...(sheetPerson.nicknames ?? []).flatMap(parts), ...parts(sheetPerson.preferredName)];
       const surnames = parts(sheetPerson.lastName);
       for (const word of given) if (!PARTICLES.has(word)) addRole(roles, word, "given");
+      // A nickname of two words written joined or hyphenated: "TiLò", "Ti-Lò" for "Ti Lò" (review round 16, M9).
+      for (const nickname of sheetPerson.nicknames ?? []) {
+        const words = parts(nickname);
+        if (words.length >= 2 && words.join("").length >= 4) addRole(roles, words.join(""), "given");
+      }
       // English and Spanish short forms of a given name ("Lucy" for Lucía, "Andy" for Andrés, "Pepe" for José), and "Mª" or "Ma." for María.
       for (const word of given) for (const short of HYPOCORISTICS[word] ?? []) if (!roles.has(short)) addRole(roles, short, "given");
       // The other way: a sheet short form also hides its long forms and their other short forms ("Joe": "Joseph", "José", "Joey").
@@ -155,7 +165,13 @@ const HYPOCORISTICS: Record<string, string[]> = {
   miguel: ["mike", "mickey"], andrea: ["andy", "andre"], patricia: ["patty", "pati", "tricia"], elena: ["ellie", "lena", "nena"],
   victoria: ["vicky", "tori"], catalina: ["cata", "cathy", "kate"], camila: ["cami", "milly"], valentina: ["vale", "valen", "tina"],
   ximena: ["xime"], jimena: ["jime"], lucas: ["luke"], diego: ["dieguito"], josefina: ["pepa", "fina", "josie"], margarita: ["maggie", "marga", "rita"],
-  ezequiel: ["eze", "zeque"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
+  ezequiel: ["eze", "zeque"], josue: ["joshua", "josh"],
+  // English short forms that share no start with the name (review round 14, M6).
+  virginia: ["ginny", "gina", "ginia"], georgia: ["georgie", "gia"], mercedes: ["sadie", "meche", "merche"], tamika: ["tammy", "tami", "mika"],
+  rodney: ["roddy"], carolina: ["lina", "caro", "carito", "carol"], domingo: ["mingo", "minguito", "dom"], rosemene: ["rose", "rosie"],
+  // English and French short forms (review round 15, M9).
+  jeremie: ["jeremy", "jerry", "remi", "remy", "jem"], jeremias: ["jeremy", "jerry", "jemi"], nathanael: ["nate", "nathan"], nathaniel: ["nate", "nathan"],
+  altagracia: ["gracie"], gracia: ["gracie"], montserrat: ["montse", "montsy"], nadege: ["nadi"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
   ana: ["anita", "annie"], carmen: ["carmencita", "mencha"], beatriz: ["bea", "betty"], cristina: ["cris", "tina"], ricardo: ["ricky", "rick"],
   // English long forms, so a sheet short form finds them too ("Joe" for "Joseph").
   joseph: ["joe", "joey"], josephine: ["josie", "jo"], michael: ["mike", "mikey", "mick"], william: ["will", "bill", "billy", "liam", "willy"],
@@ -243,8 +259,46 @@ const JOIN_AFTER_INITIAL = /^\.[ \t]*(?:\r?\n)?[ \t]*$/u;
 // A blank line may stand in the break too ("Fic-⏎⏎ticio"; review round 9, M6).
 // Or a table bar: a word hyphenated at a cell's end in a PDF table ("Monte- | negro"; review round 10).
 const HYPHEN_BREAK = /^-[ \t]*(?:\r?\n(?:[ \t]*\r?\n)?|\|)[ \t]*$/u;
-/** A hyphen at a page's end, the extractor's page marker, and the rest of the word on the next page (review round 9, M6). */
-const HYPHEN_PAGE_BREAK = /^-[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*-{3}[ \t]*page[ \t]+\d+[ \t]+of[ \t]+\d+[ \t]*-{3}[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*/u;
+/** The extractor's page marker on a line of its own. */
+const PAGE_MARKER_LINE = /^[ \t]*-{3}[ \t]*page[ \t]+\d+[ \t]+of[ \t]+\d+[ \t]*-{3}[ \t]*\r?$/u;
+
+/**
+ * A word hyphenated at a page's end and finished on the next page (review rounds 9, M6, 18, M2, and 19, M2): the reader's page
+ * marker between, and any page furniture on each side of it, up to eight lines of any length (a running header laid out across
+ * the page, a footer, page numbers). The break is a dash, a soft hyphen (folded to nothing) or the line's end. The first word of
+ * each line after the marker is tried; the two halves must make a sheet name.
+ */
+function acrossPage(text: string, words: Word[], i: number, person: Person): Piece | null {
+  const word = words[i];
+  const after = text.slice(word.end, word.end + 6000);
+  if (!/^-?[ \t]*\r?\n/u.test(after) || !after.includes("--- page")) return null;
+  const lines = after.split("\n");
+  let offset = lines[0].length + 1;
+  let marker = -1;
+  for (let k = 1; k < lines.length && k <= 9; k++) {
+    if (PAGE_MARKER_LINE.test(lines[k])) {
+      marker = k;
+      break;
+    }
+  }
+  if (marker === -1) return null;
+  for (let k = 1; k <= marker; k++) offset += lines[k].length + 1;
+  let skipped = 0;
+  for (let k = marker + 1; k < lines.length && skipped <= 8; k++) {
+    const line = lines[k];
+    const lead = /^[ \t]*/u.exec(line)![0].length;
+    const at = word.end + offset + lead;
+    const next = words.findIndex((w, n) => n > i && w.start === at);
+    if (next !== -1) {
+      const joined = word.text + words[next].text;
+      const role = bestRole(person.roles.get(joined));
+      if (role) return { last: next, start: word.start, end: words[next].end, role, word: joined };
+    }
+    if (line.trim()) skipped++;
+    offset += line.length + 1;
+  }
+  return null;
+}
 const COMMA = /^,[ \t]*(?:\r?\n)?[ \t]*$/u;
 
 /** The most words one name can have. */
@@ -268,13 +322,8 @@ function pieceAt(text: string, words: Word[], i: number, person: Person): Piece 
     const role = bestRole(person.roles.get(joined));
     if (role) return { last: i + 1, start: word.start, end: next.end, role, word: joined };
   }
-  const page = text[word.end] === "-" ? HYPHEN_PAGE_BREAK.exec(text.slice(word.end, word.end + 80)) : null;
-  if (page) {
-    const k = words.findIndex((w, at) => at > i && w.start === word.end + page[0].length);
-    const joined = k === -1 ? "" : word.text + words[k].text;
-    const role = joined ? bestRole(person.roles.get(joined)) : null;
-    if (role) return { last: k, start: word.start, end: words[k].end, role, word: joined };
-  }
+  const page = text[word.end] === "-" || text[word.end] === "\n" || text[word.end] === "\r" || text[word.end] === " " ? acrossPage(text, words, i, person) : null;
+  if (page) return page;
   let base = word.text;
   let end = word.end;
   if (base.endsWith("'s") && !person.roles.has(base)) {
@@ -324,14 +373,81 @@ function initialsFit(person: Person, letters: string[]): boolean {
 }
 
 /**
+ * French, Spanish and English spellings as Haitian Creole writes them, and Kreyòl's own spellings, brought to one form (review
+ * round 19, M3): the conventions, not a list of names, so "Janvye" (Janvier), "Pasyans" (Patience), "Rwiz" (Ruiz), "Sonye"
+ * (Saulnier), "Estè" (Esther), "Biri" (Beery), "Dòn" (Dunn), "Sen-Flè" (Saint-Fleur), "Vijini" (Virginia) and "Tousen"
+ * (Toussaint) follow from them. Folded input (no accents: "è" and "ò" are e and o). In order:
+ * - "au", "eau" and "aul" before a consonant as o ("Saulnier", "Gaultier"); "eu" as e ("Fleur", "Flè");
+ * - "ou" as u, "oi" as "wa" ("François", "Franswa"), u before a vowel as w ("Ruiz", "Rwiz"; "Manuel", "Manwèl");
+ * - "ee" and y as i ("Beery", "Biri"; "Pasyans"), so "Beery" and "Berry" are two names; "ni" or "ny" before a vowel as n
+ *   ("Quiñones", "Kinyonès");
+ * - "ti" between a vowel and a vowel as "si" ("Patience", "Pasyans");
+ * - a silent ending dropped: a written s, d, x or z after a vowel, t or d after r, the r of "er" ("Janvier", "Janvye";
+ *   "Esther", "Estè"; "Robert", "Wobè"), then a final e, and a final a after i ("Virginia", "Vijini"; "Maria", "Mari");
+ * - the nasal vowels: "ain", "ein" and "in" before a consonant as "en", then "en" and "em" before a consonant as "an"
+ *   ("Toussaint", "Tousen"; "Patience", "Pasyans");
+ * - an English u before a doubled final consonant as o ("Dunn", "Dòn");
+ * - a w before o as r, the Kreyòl r ("Wobè" for Robert, "Woslann" for Roselande).
+ * The sound key applies its own steps after these; common words are kept out by the callers' gates, never by the key.
+ */
+export function kreyolSpelling(word: string): string {
+  // A word with every letter doubled is a PDF's faux bold ("NNaaddèèggee"): one of each first.
+  const single = word.length >= 6 && /^(?:(\p{L})\1)+$/u.test(word) ? word.replace(/(\p{L})\1/gu, "$1") : word;
+  return (
+    single
+      // Letters written as said first, so the endings below see the sounds: soft c and g, qu, ph, th, ck, x.
+      .replace(/dj/gu, "j")
+      .replace(/ph/gu, "f")
+      .replace(/th/gu, "t")
+      .replace(/ck/gu, "k")
+      .replace(/qu/gu, "k")
+      .replace(/gu(?=[eiy])/gu, "g")
+      .replace(/c(?=[eiy])/gu, "s")
+      .replace(/g(?=[eiy])/gu, "j")
+      .replace(/[gk]z|x/gu, "ks")
+      // Vowels.
+      .replace(/aul(?=[^aeiou])/gu, "o")
+      .replace(/eau|au/gu, "o")
+      .replace(/ea(?=n)/gu, "a")
+      .replace(/eu/gu, "e")
+      .replace(/ou/gu, "u")
+      .replace(/oi/gu, "wa")
+      .replace(/w(?=o)/gu, "r")
+      .replace(/(?<=[^g])u(?=[aeio])/gu, "w")
+      .replace(/ee/gu, "i")
+      .replace(/y/gu, "i")
+      // The palatal n: ñ (folded n), "ny" and "ni" before a vowel ("Quiñones", "Kinyonès"; "Saulnier", "Sonye").
+      .replace(/ni(?=[aeou])(?!a$)/gu, "n")
+      .replace(/(?<=[aeiou])ti(?=[aeou])/gu, "si")
+      .replace(/u(?=(\p{L})\1$)/u, "o")
+      .replace(/(\p{L})\1+/gu, "$1")
+      // The silent endings: a written final s, d, x or z after a vowel, a t or d after r, the r of "er" and after o, then a final
+      // e and a final a after i. A consonant the dropped e leaves is said ("Délice", "Delis"), and so is a final t ("Odèt").
+      .replace(/(?<=[aeiou])[sdxz]$/u, "")
+      .replace(/(?<=r)[td]$/u, "")
+      .replace(/(?<=.{2})er$/u, "e")
+      .replace(/(?<=o)r$/u, "")
+      .replace(/(?<=.{3})ia$/u, "i")
+      .replace(/(?<=.{3})e$/u, "")
+      // The nasal vowels, and a t after one silent before a consonant ("Saint-Fleur" as one word, "Senflè").
+      .replace(/(?<=[aeiou]n)t(?=[^aeiou])/gu, "")
+      .replace(/(?:ai|ei|oi)n(?=[^aeiou]|$)|in(?=[^aeiou])/gu, "en")
+      .replace(/en(?=[^aeiou]|$)|em(?=[bp])/gu, "an")
+  );
+}
+
+/**
  * A name as it sounds, for spellings by sound (review round 12, M9): Haitian Creole writes French and Spanish names as they are
  * said ("Nadèj" for Nadège, "Makenson" for Mackenson, "Kinyonès" for Quiñones, "Tiyago" for Thiago, "Tousen" for Toussaint).
  * Folded; th, ph, ck, qu, x and soft c and g written as said; ai and ei as e, eau and au as o; h, a doubled letter, an r before a
  * consonant and a silent ending (final e, t or d after n) dropped.
  */
 export function soundKey(word: string): string {
-  let w = word.replace(/[^\p{L}]/gu, "");
+  let w = kreyolSpelling(word.replace(/[^\p{L}]/gu, ""));
   w = w
+    // Kreyòl writes an English J as "dj" and x as "gz" ("Djonli", "Egzantis"; review round 13, M1).
+    .replace(/dj/gu, "j")
+    .replace(/[gk]z/gu, "ks")
     .replace(/eau|au/gu, "o")
     .replace(/ph/gu, "f")
     .replace(/th/gu, "t")
@@ -347,11 +463,66 @@ export function soundKey(word: string): string {
     .replace(/ai|ei/gu, "e")
     .replace(/y/gu, "i")
     .replace(/h/gu, "")
-    .replace(/r(?=[^aeiou])/gu, "")
+    .replace(/r(?=[^aeiouw])/gu, "")
     .replace(/(\p{L})\1+/gu, "$1")
-    .replace(/(?<=n)[td]$/u, "")
-    .replace(/e$/u, "");
+    // The final e first, then a t or d after n: "Almonte" and "Almont" both end in "n" (review round 13, M1).
+    .replace(/e$/u, "")
+    .replace(/(?<=n)[td]$/u, "");
   return w;
+}
+
+/**
+ * A looser key, to list a word for review and never to hide it (review round 13, M1): spellings by Spanish, Kreyòl and English
+ * convention that the sound key keeps apart. b, v and w are one sound; j, y, ll and dj one; s and z one; a w before o is an r
+ * (Kreyòl "Woslann" for Roselande); an h, a final r and a final vowel are dropped; "ei" and "ee" are "i".
+ */
+export function looseKey(word: string): string {
+  let w = word
+    .replace(/[^\p{L}]/gu, "")
+    // Kreyòl (review round 14, M4): a soft g as j ("Jòji" for Georgia), an r before a consonant dropped ("Mèsedès" for Mercedes),
+    // ñ as "ny" or "niy" ("Peniya" for Peña; folded, ñ is n), ey and ei as e ("Rènòl" for Reynolds), a final d, s or ds after a
+    // consonant dropped.
+    // "oe" and "ea" as e ("Bem" for Boehm, "Omsted" for Homestead; review round 18, M6). Kreyòl's own conventions ("ou", "eu",
+    // "dj", the silent endings) are in the sound key's `kreyolSpelling` (review round 19, M3).
+    .replace(/oe|ea/gu, "e")
+    .replace(/ge(?=[aou])/gu, "j")
+    .replace(/g(?=[ei])/gu, "j")
+    .replace(/(?<=[aeiou])r(?=[^aeiouyhr])/gu, "")
+    .replace(/ni?y(?=[aeiou])/gu, "n")
+    .replace(/e[yi](?![aeiou])/gu, "e")
+    // A final d after a vowel ("Secord" as "Sekò"; review round 18, M6).
+    .replace(/(?<=[^aeiou])(?:ds|d|s)$/u, "")
+    .replace(/(?<=[aeiou])d$/u, "")
+    .replace(/ll/gu, "j")
+    .replace(/^y/u, "j")
+    .replace(/(?<=[aeiou])y(?=[aeiou])/gu, "j")
+    // Kreyòl "we" for "ue" ("Jozwe" for Josué), "dy" or "di" before a vowel for "j" ("Dyevè", "Jevè" for Dieuveut), "eu" as "e";
+    // Spanish "h" for "j" at the start ("Hosue"); a final silent s or t ("Eksanti" for Exantus).
+    .replace(/(?<=[^aeiou])w(?=e)/gu, "u")
+    .replace(/^d[iy](?=[aeiou])/u, "j")
+    .replace(/^h(?=[aeiou])/u, "j");
+  w = soundKey(w)
+    .replace(/w(?=o)/gu, "r")
+    .replace(/[vw]/gu, "b")
+    .replace(/z/gu, "s")
+    .replace(/ei|ee|ie/gu, "i")
+    .replace(/r$/u, "")
+    // Again once the sound key has read "th": "Griffiths" as "grifit", then as Kreyòl writes it, "Grifit".
+    .replace(/ts$/u, "t")
+    .replace(/(?<=[aeiou])t$/u, "")
+    .replace(/[aeiou]$/u, "")
+    .replace(/(\p{L})\1+/gu, "$1");
+  return w;
+}
+
+/** Whether two strings are the same but for one letter added, dropped or changed. */
+export function withinOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 
 /** The sound key with every run of vowels as one "a": the same consonants, vowels written any way ("Bobren" for Beaubrun). */
@@ -403,7 +574,7 @@ function runAt(text: string, words: Word[], i: number, person: Person): { pieces
   while (pieces.length && pieces.at(-1)!.role === "particle") pieces.pop();
   // Leading particles stay when the sheet's surname has them there ("de la Fuente"), not otherwise ("la Cruz").
   const lead = pieces.findIndex((p) => p.role !== "particle");
-  if (lead > 0 && !(pieces[lead].role === "surname" && person.surnameSequence.includes(` ${pieces.slice(0, lead + 1).map((p) => p.word).join(" ")} `))) pieces.splice(0, lead);
+  if (lead > 0 && !(pieces[lead].role === "surname" && ` ${person.surnameSequence} `.includes(` ${pieces.slice(0, lead + 1).map((p) => p.word).join(" ")} `))) pieces.splice(0, lead);
   if (!pieces.some((p) => p.role === "given" || p.role === "surname")) return null;
   return { pieces, next: pieces.at(-1)!.last + 1 };
 }
@@ -550,6 +721,12 @@ export function findJoinedNames(folded: Folded, original: string, people: Person
           const common = isCommonWordName(word);
           const joined = handle || (leftEdge && rightEdge);
           if (common && !(joined && (upper(s) || withName))) continue;
+          // A common-word name at a CamelCase boundary of an identifier ("mustMarkIn", "PlanCopiedMark"): listed, not hidden, unless
+          // it is in a handle, a site or a file name (review round 15, S5).
+          if (common && !handle && !withName) {
+            out.push({ person, role, surnamePart: role === "surname" ? surnamePart(person, word) : "", word, start: s, end: e, joined: false, spaced: false });
+            continue;
+          }
           // A three-letter name ("Teo") only when clearly joined at both ends; inside a handle, a site or a file name otherwise, reported.
           if (word.length < 4 && !(leftEdge && rightEdge)) {
             if (handle) out.push({ person, role, surnamePart: role === "surname" ? surnamePart(person, word) : "", word, start: s, end: e, joined: false, spaced: false });

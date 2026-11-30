@@ -1,3 +1,4 @@
+import { isInstrumentAcronym, isProtectedTerm } from "./protected-words.ts";
 /*
  * Identifiers found by their shape, whether or not they are on the client sheet:
  * email addresses, phone numbers, ID-like numbers (and the last four digits of one),
@@ -58,7 +59,8 @@ const STREET_TYPES = either([
 ]);
 /** Spanish-style streets name their type first: "22 Calle Ocho", "1500 Avenida Ponce de León". */
 const TYPE_FIRST = "(?:Calle|C/|[Cc]\\.|Cl\\.|Cll\\.?|Cal\\.|Clle\\.?|Avenida|Av\\.|Ave\\.|Camino|Carrera|Cra\\.|Paseo|Callej[oó]n|Diagonal|Transversal)";
-const DIRECTION = "(?:N|S|E|W|NE|NW|SE|SW|North|South|East|West|Northeast|Northwest|Southeast|Southwest)\\.?";
+/** A direction, dotted too ("S.W.", "N. W."; review round 19, P1). */
+const DIRECTION = "(?:[NS]\\.[ \\t]?[EW]\\.?|N|S|E|W|NE|NW|SE|SW|North|South|East|West|Northeast|Northwest|Southeast|Southwest)\\.?";
 const STATES =
   "(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|PR|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|Florida|Georgia|Texas|New\\s+York|California|Puerto\\s+Rico)";
 /** A capitalized place word; a period only in an abbreviation such as "St." or "Ft.", never a sentence end ("Miami. Mother said"). */
@@ -102,7 +104,7 @@ const NAME_LABEL = anyCase(
   "(?:examinee|student|child|child's\\s+name|client|client\\s+name|patient|patient\\s+name|name|full\\s+name|respondent|informant|parent|parent/guardian|guardian|caregiver|mother|father|teacher|examiner|interviewer|rater|therapist|physician|pediatrician|referred\\s+by|referring\\s+physician|nombre|paciente|madre|padre|informante|maestra|maestro|tutor|tutora|evaluador|evaluadora|evaluator|referral\\s+source|referred\\s+by|psychologist|provider|bcba|bcaba|rbt|supervisor|analyst|lead\\s+analyst|signed\\s+by|prepared\\s+by|completed\\s+by|administered\\s+by|observer)",
 );
 const NAME_AFTER_LABEL = new RegExp(
-  `(?<=(?:^|\\n|\\|)[ \\t]*(?:[-*+\\u{2022}][ \\t]+)?(?:\\*\\*|__)?${NAME_LABEL}(?:\\*\\*|__)?[ \\t]*(?::|\\||-)(?:\\*\\*|__)?[ \\t]*)\\p{Lu}[\\p{L}'\\-]+(?:[ ](?:\\p{Lu}\\.|\\p{Lu}[\\p{L}'\\-]+|de|del|la|y)){0,4}`,
+  `(?<=(?:^|\\n|\\|)[ \\t]*(?:[-*+\\u{2022}][ \\t]+)?(?:\\*\\*|__)?${NAME_LABEL}(?:\\*\\*|__)?[ \\t]*(?::|\\||-)(?:\\*\\*|__)?[ \\t]*)(?![\\p{L}\\-]*[-/](?:\\d|R(?![\\p{L}])|F(?![\\p{L}])))\\p{Lu}[\\p{L}'\\-]+(?:[ ](?:\\p{Lu}\\.|\\p{Lu}[\\p{L}'\\-]+|de|del|la|y)){0,4}`,
   "gu",
 );
 /** Words a label can be followed by that are not a name. */
@@ -110,6 +112,8 @@ const NOT_NAMES = new Set([
   "male", "female", "mother", "father", "parent", "teacher", "caregiver", "grandmother", "grandfather", "guardian", "self",
   "unknown", "none", "not", "n/a", "na", "spanish", "english", "other", "low", "high", "average", "madre", "padre", "abuela",
   "abuelo", "ninguno", "desconocido", "maestra", "maestro", "both", "parents",
+  // Time units in a rater table: "Days known 60", "Months known 3" (review round 15, S4).
+  "days", "day", "weeks", "week", "months", "month", "years", "year", "hours", "hour", "minutes", "sessions", "session", "dias", "meses", "semanas", "anos",
   // Table headers a label can stand before: "Respondent | Relationship | Score".
   "relationship", "relation", "score", "scores", "rater", "raters", "date", "dates", "respondent", "informant", "name", "names", "age", "grade",
   "role", "comments", "comment", "notes", "total", "result", "results", "standard", "percentile", "level", "domain", "item", "items", "rating",
@@ -120,7 +124,18 @@ const NOT_NAMES = new Set([
 const TITLE_ABBREVIATIONS = "Dr|Dra|Mr|Mrs|Ms|Mx|Sr|Sra|Srta|Prof|Lic|Lcda|Lcdo";
 const RELATION_TITLES =
   "Miss|Abuela|Abuelo|Abuelita|Abuelito|Tia|T\u{ED}a|Tio|T\u{ED}o|Primo|Prima|Grandma|Grandpa|Granny|Nana|Aunt|Auntie|Uncle|Cousin|Coach|Madrina|Padrino|Profe|Teacher|Maestra|Maestro";
-const TITLE_WORDS = `${TITLE_ABBREVIATIONS}|${RELATION_TITLES}`;
+/**
+ * Kreyòl and French titles before a name (review round 19, M4): "Madan Pierre-Louis", "Msye Dorvil", "Mme Pierre-Louis",
+ * "M. Dorvil", "Doktè Jeanty", "Mèt Exantus". "M." takes its period; the others may not.
+ */
+const KREYOL_FRENCH_TITLES =
+  "Madan|Msye|Mesye|Mme|Mlle|Monsieur|Madame|Docteur|Doktè|Dòktè|Dokte|Mèt|Pè|Pastè|Sè|Tonton|Matant|Grann|Kouzin|Kouzen";
+const TITLE_WORDS = `${TITLE_ABBREVIATIONS}|${RELATION_TITLES}|${KREYOL_FRENCH_TITLES}`;
+/** Folded (lowercase, no accents) titles and Kreyòl relations, for a sound spelling beside them ("Madan Sonye", "kouzin li Rwiz"). */
+export const FOLDED_TITLE_BEFORE =
+  /(?:^|[^\p{L}])(?:madan|msye|mesye|mme|mlle|monsieur|madame|docteur|dokte|tonton|matant|grann|kouzin|kouzen|mr|mrs|ms|miss|dr|dra|sr|sra|srta|prof|don|dona|fanmi|familia|family)\.?[ \t]+$/u;
+export const KREYOL_RELATION_BEFORE =
+  /(?:^|[^\p{L}])(?:papa|manman|grann|tonton|matant|fre|se|pitit|kouzin|kouzen|bope|belme|nyes|neve)[ \t]+l[ie]?[ \t]*,?[ \t]*$/u;
 const TITLE_SET = new Set(TITLE_WORDS.toLowerCase().split("|"));
 /** Words of test, form and program names: after a relation word they are not a name ("Teacher Rating Scales", "Coach Training"). */
 const FORM_WORDS = new Set(
@@ -143,9 +158,14 @@ const STARTERS = new Set(["the", "then", "by", "and", "signed", "reviewed", "pre
 /** Words that start the next field on a form line. */
 const FIELD_WORDS = new Set(["dob", "date", "age", "sex", "gender", "grade", "phone", "id", "school", "address", "birth", "fecha", "edad", "sexo"]);
 
-/** A name after a title: "Dr. Tomás Ilustre", "Ms. Whitfield", "Sra. Prado". */
+/**
+ * A name after a title: "Dr. Tomás Ilustre", "Ms. Whitfield", "Sra. Prado". An apostrophe stays inside a name only before a
+ * capital ("O'Neill"), so a possessive ends it, and the name never goes on into a word in capitals or a test's name with its
+ * edition ("Ms. Secord's BASC-3 TRS", "Ms. Secord BASC-3"; review round 18, O1).
+ */
+const NAME_WORD = "\\p{Lu}(?:[\\p{L}\\-]|['\\u{2019}](?=\\p{Lu}))+";
 const TITLED_NAME = new RegExp(
-  `(?<=(?<![\\p{L}])(?:(?:${TITLE_ABBREVIATIONS})\\.?|(?:${RELATION_TITLES})|(?:${RELATION_TITLES.toLowerCase()}))[ \\t]+)\\p{Lu}[\\p{L}'\\-]+(?:[ ](?:\\p{Lu}\\.|\\p{Lu}[\\p{L}'\\-]+|de|del|la|y)){0,3}`,
+  `(?<=(?<![\\p{L}])(?:(?:${anyCase(TITLE_ABBREVIATIONS)})\\.?|(?:${RELATION_TITLES})|(?:${RELATION_TITLES.toLowerCase()})|(?:${anyCase(KREYOL_FRENCH_TITLES)})|(?<=(?:^|[\\s(\\[]))(?<![AaPp]\\.[ \\t]?M\\.)M\\.)[ \\t]+)${NAME_WORD}(?:[ ](?:\\p{Lu}\\.|(?!\\p{Lu}{2})(?![\\p{L}\\-]*[-/](?:\\d|R(?![\\p{L}])|F(?![\\p{L}])))${NAME_WORD}|de|del|la|y)){0,3}`,
   "gu",
 );
 
@@ -190,8 +210,24 @@ export function addressKey(text: string): string {
   return joined.join(" ");
 }
 
+/**
+ * Where a JSON escape that covers `i` ends, when `i` falls inside one (the "n" of an escaped line break before "caro@…", the last
+ * hex digit of an escaped "é"), or `i` itself: a match never starts inside an escape, so the JSON stays valid once it is replaced
+ * (review round 14, S1).
+ */
+function afterEscape(text: string, i: number): number {
+  for (let k = i - 1; k >= Math.max(0, i - 5); k--) {
+    if (text[k] !== "\\") continue;
+    const escape = /^\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])/u.exec(text.slice(k, k + 6));
+    return escape && k + escape[0].length > i ? k + escape[0].length : i;
+  }
+  return i;
+}
+
 function add(out: PatternMatch[], kind: PatternKind, regex: RegExp, text: string, key: (value: string) => string): void {
-  for (const m of text.matchAll(regex)) {
+  for (const found of text.matchAll(regex)) {
+    const skip = afterEscape(text, found.index) - found.index;
+    const m = { index: found.index + skip, 0: found[0].slice(skip) };
     const value = m[0].replace(/[\s,.]+$/u, (tail) => (tail.startsWith(".") && /\b(?:St|Ave|Rd|Dr|Blvd|Ln|Ct|Pl|Apt|Ste)\.$/u.test(m[0]) ? "." : ""));
     if (!value) continue;
     out.push({ kind, start: m.index, end: m.index + value.length, key: `${kind}:${key(value)}` });
@@ -228,13 +264,17 @@ export function findPatterns(text: string): PatternMatch[] {
     if (all.length === 0) continue;
     // Stop at a word that starts the next field ("DOB", "Age", an acronym) or a test or form name, and drop trailing particles.
     // The first word too: "Name | DOB | Sex" is a header, not a name.
-    let n = all.findIndex((w, i) => FIELD_WORDS.has(w.toLowerCase().replace(/[^\p{L}]/gu, "")) || (i > 0 && /^\p{Lu}{2,5}$/u.test(w)) || FORM_WORDS.has(w.toLowerCase().replace(/[^\p{L}]/gu, "")));
+    // An instrument's name after the surname ("Ms. Secord Vineland Teacher Rating Form"): two protected words in a row (review
+    // round 18, O1). A sheet value among them is hidden by the sheet pass all the same.
+    const bare = (w: string) => w.toLowerCase().replace(/[^\p{L}]/gu, "");
+    let n = all.findIndex((w, i) => FIELD_WORDS.has(bare(w)) || (i > 0 && /^\p{Lu}{2,5}$/u.test(w)) || FORM_WORDS.has(bare(w)) || (i > 0 && i + 1 < all.length && isProtectedTerm(bare(w)) && isProtectedTerm(bare(all[i + 1]))));
     if (n === -1) n = all.length;
     const words = all.slice(0, n);
     while (words.length > 1 && /^(?:de|del|la|y)$/iu.test(words.at(-1)!)) words.pop();
-    if (words.length === 0 || NOT_NAMES.has(words[0].toLowerCase()) || /^(?:de|del|la|y)$/iu.test(words[0])) continue;
+    // Nor an instrument in the cell after a rater's relation ("Mother | ASRS", "Teacher | BASC-3 TRS-P"; review round 19, O1).
+    if (words.length === 0 || NOT_NAMES.has(words[0].toLowerCase()) || /^(?:de|del|la|y)$/iu.test(words[0]) || isInstrumentAcronym(bare(words[0]))) continue;
     const value = words.join(" ").replace(/['\u{2019}]s$/u, "");
-    out.push({ kind: "unlisted-name", start, end: start + value.length, key: `unlisted-name:${alnum(value)}` });
+    out.push({ kind: "unlisted-name", start, end: start + value.length, key: `unlisted-name:${value}` });
   }
   return out;
 }

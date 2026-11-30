@@ -5,6 +5,8 @@
  * so "he will need" and "una rosa" stay readable. Words are folded (lowercase, no
  * accents). Any name part of one or two letters ("Al", "Bo") is treated the same way.
  */
+import { isCalendarWord } from "./protected-words.ts";
+
 
 const ENGLISH = `
 will hope grace joy faith mark rose bill pat sunny summer autumn april may june august
@@ -21,6 +23,7 @@ shepherd mason ward bishop pope church law gay rush bliss blue reed rivers worth
 lamb fisher hunt marsh moss pierce power rose wells weeks wood young sage clay cliff
 glen dale dell grant gil hal lance sandy rusty skip chip sonny buddy kit kitty bunny
 dolly molly polly peg patty sally tammy terry trey harry jimmy billy willy bobby
+constant lord
 `;
 
 const SPANISH = `
@@ -37,13 +40,14 @@ ventura amor caridad felicidad linda bonita perfecto justo modesto inocencio ben
 casto feliz alegre lucero cristal angel trinidad gloria belen fortuna primavera
 dulce armando domingo cuba duque conde marques obispo caballero escudero
 herrero pinto bueno malo parra rubi oliva olivo naranjo manzano cano chico
-`;
+ caro dom mingo dodo ke grann`;
 
 export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(`${ENGLISH} ${SPANISH}`.split(/\s+/).filter(Boolean));
 
 /** True for a folded name part that is also an everyday word, or is too short to be safe. */
 export function isCommonWordName(folded: string): boolean {
-  return folded.length <= 2 || COMMON_WORD_NAMES.has(folded);
+  // A weekday or a month is one too: "Abril llegó" is hidden, "en abril de 2026" listed (review round 14, S3).
+  return folded.length <= 2 || COMMON_WORD_NAMES.has(folded) || isCalendarWord(folded);
 }
 
 /**
