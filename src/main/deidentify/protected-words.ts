@@ -36,6 +36,9 @@ days weeks months years hours minutes seconds sessions dias semanas meses anos h
 const TABLE_WORDS = `
 score scores grade grades room scaled standard total totals item items rating ratings raw percentile domain subdomain subtest composite
 `;
+const PEOPLE_WORDS = `
+client clients patient student students parent parents teacher teachers caregiver caregivers mother father guardian guardians sibling
+`;
 const CLINICAL = `
 behavior behaviour behavioral therapy therapist autism autistic speech language occupational physical analysis analyst assessment
 reinforcement extinction intervention evaluation diagnosis disorder spectrum medicaid intelligence vocabulary communication adaptive
@@ -47,7 +50,7 @@ export function isCalendarWord(folded: string): boolean {
   return CALENDAR_WORDS.has(folded);
 }
 
-const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL, TIME_UNITS, TABLE_WORDS].join(" ").split(/\s+/u).filter(Boolean));
+const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL, TIME_UNITS, TABLE_WORDS, PEOPLE_WORDS].join(" ").split(/\s+/u).filter(Boolean));
 
 /** Instruments by their acronym: a citation next to one is of the instrument's authors ("CBCL (Achenbach & Rescorla)"). */
 const INSTRUMENT_ACRONYMS = new Set(

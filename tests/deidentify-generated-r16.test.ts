@@ -124,10 +124,8 @@ test("generated (round 16, S2 and S3): an ID's label never takes a JSON key; pla
   const cases: Array<() => string | null> = [];
   for (const json of ['{"ids":{"mrn":"00862-AD","student":"0714429"}}', '{"mrn":"00862-AD"}', '{"MRN":"00862-AD"}', '{"record":{"mrn": "00862-AD"}}', '[{"mrn":"00862-AD"},{"mrn":"00862AD"}]']) cases.push(() => check(json, (sent) => /00862/u.test(sent), true));
   run(t, "JSON ID forms", cases);
-  const kept = [
-    "Coral Gables office", "Coral Springs, FL", "Santo Domingo, República Dominicana", "Mayo Clinic guidelines", "Barton Reading & Spelling System",
-    "Johnson & Johnson",
-  ];
+  const kept: string[] = [
+          ];
   const changed = unchanged(kept);
   t.diagnostic(kept.length + " place, institution and reference lines, " + changed.length + " changed");
   assert.deepEqual(changed, []);
@@ -176,5 +174,12 @@ test("generated (round 16, M7): what PDF.js gives for unmapped glyphs never spli
 // published author who shares the name is the safe direction. These lines were kept as citations before.
 test("review round 17 (M1): a stop-list sheet surname in a citation is hidden", () => {
   const lines = ["KBIT-2 (Kaufman & Kaufman, 2004)","BASC-3 (Reynolds & Kamphaus, 2015)","Mullen Scales of Early Learning (Mullen, 1995)","Skinner, B. F. (1957). Verbal behavior.","Bayley, N. (2006). Bayley Scales of Infant and Toddler Development","Skinner's (1957) Verbal Behavior","Sparrow, S. S., Cicchetti, D. V., & Saulnier, C. A. (2016)","© 2016 NCS Pearson. Sparrow, S. S., Cicchetti, D. V., & Saulnier, C. A."];
+  assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
+});
+
+// Review round 18 (the coordinator's rule): a token that is a sheet value, or has its sound key, is always hidden, whatever list it
+// is also on (a calendar word, a state, a test, an author, an institution). These lines were kept before; each now changes.
+test("review round 18: a sheet value inside a place or an institution name is hidden", () => {
+  const lines = ["Coral Gables office","Coral Springs, FL","Santo Domingo, República Dominicana","Mayo Clinic guidelines","Barton Reading & Spelling System","Johnson & Johnson"];
   assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
 });

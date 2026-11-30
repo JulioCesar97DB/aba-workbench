@@ -56,15 +56,17 @@ const BARE_TAG = new RegExp("<(" + HTML_NAMES + ")(?=[\\s>])[^<>=]*>", "gu");
 /** Old HTML in capitals, with attributes or closing: "<TD WIDTH=3>", "</TD>". */
 const HTML_TAG_CAPS = new RegExp("<\\/(?:" + HTML_NAMES.toUpperCase() + ")>|<(?:" + HTML_NAMES.toUpperCase() + ")\\s+[A-Za-z-]+=", "u");
 /** A tag-like run inside a word: "Del<abcdefgh>mas", "Del< span>mas", "Del<%= x %>mas". */
-const TAG_IN_WORD = /\p{L}<[^<>\n]{1,400}>\p{L}/u;
+const TAG_IN_WORD = /\p{L}<[^<>\n]{0,400}>\p{L}/u;
 
 /** HTML references: numeric ones, with or without ";", and named ones the HTML table has. */
 const NUMERIC_REFERENCE = /&#(?:\d{2,7}|[xX][0-9a-fA-F]{2,6});?/u;
 const NAMED_REFERENCE =
-  /&(?:[A-Za-z](?:acute|grave|circ|uml|tilde|cedil|ring|slash)|(?:[A-Za-z]{1,2}lig|szlig|eth|thorn)(?![A-Za-z])|(?:amp|lt|gt|quot|apos|nbsp|shy|copy|reg|trade|hellip|[mn]dash|[lr]squo|[lrb]dquo|bull|middot|laquo|raquo|deg|times|divide|ensp|emsp|thinsp|zwnj|zwj|lrm|rlm|ZeroWidthSpace|NoBreak|LT|GT|AMP|QUOT|period|sol|bsol|hyphen|minus|dash|colon|semi|comma|lpar|rpar|lsqb|rsqb|lcub|rcub|lowbar|plus|equals|num|excl|quest|ast|commat|verbar|percnt|dollar|Tab|NewLine|nbsp);|(?<=[\p{L}\p{N}])[A-Za-z][A-Za-z0-9]{1,31};(?=[\p{L}\p{N}])|(?:lt|gt|LT|GT)(?=[A-Za-z/!]))/u;
+  /&(?:[A-Za-z](?:acute|grave|circ|uml|tilde|cedil|ring|slash)|(?:[A-Za-z]{1,2}lig|szlig|eth|thorn)(?![A-Za-z])|(?:amp|lt|gt|quot|apos|nbsp|shy|copy|reg|trade|hellip|[mn]dash|[lr]squo|[lrb]dquo|bull|middot|laquo|raquo|deg|times|divide|ensp|emsp|thinsp|zwnj|zwj|lrm|rlm|ZeroWidthSpace|NoBreak|LT|GT|AMP|QUOT|period|sol|bsol|hyphen|minus|dash|colon|semi|comma|lpar|rpar|lsqb|rsqb|lcub|rcub|lowbar|plus|equals|num|excl|quest|ast|commat|verbar|percnt|dollar|Tab|NewLine|nbsp);|(?:lt|gt|LT|GT)(?=[A-Za-z/!]))/u;
 
+/** Any named reference between letters or digits, whatever its name ("Kauf&hairsp;man", "305&numsp;555"; review round 18, R1). */
+const NAMED_REFERENCE_INSIDE = /(?<=[\p{L}\p{N}])&[A-Za-z][A-Za-z0-9]{1,31};(?=[\p{L}\p{N}])/u;
 /** RTF: its header, a group opening with a control word, a hex or unicode escape, control words and symbols inside words. */
-const RTF = /\{\\rtf|\{\\\*?\\?[a-z]{1,32}-?\d*[ \\{}]|\\'[0-9a-fA-F]{2}|\p{L}\\[-_~](?=\p{L}|\d)/u;
+const RTF = /\{\\rtf|\{\\\*?\\?[a-z]{1,32}-?\d*[ \\{}]|\\'[0-9a-fA-F]{2}|\p{L}\\[-~](?=\p{L}|\d)/u;
 /** A control word of RTF not in the list, touching a letter, a digit or a slash on its left, and followed by a space or a digit ("Lov\ul aas", "10/\up6 05"). */
 const RTF_GENERIC = /(?<=[\p{L}\p{N}/])\\[a-z]{2,24}-?\d*(?=[ \d])/gu;
 /** RTF control words; one that starts with a JSON escape's letter (b, f, n, r, t) counts only outside a JSON string ("\f12" there is a form feed and digits). */
@@ -99,7 +101,7 @@ const MOJIBAKE_ALL = new RegExp(MOJIBAKE_ALL_SOURCE.source, "gu");
  * "~Del~mas", "==Del==mas", "`Del`mas"), a double mark between letters ("Del**mas"), a numbered footnote mark ("Del[^1]mas"), braces or a template inside a word ("{Del}mas",
  * "Del{{ x }}mas"). Underscores are not counted: file names and handles have them ("nadege_pl_2021").
  */
-const MARKUP_IN_WORD = /\p{L}(?:\*{2,3}|==)\p{L}|\p{L}(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\1|(?<![\p{L}\p{N}])(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\2\p{L}|\p{L}\[\^\d{1,4}\]\p{L}|\p{L}\{\{[^{}\n]{0,40}\}\}\p{L}|(?<![\p{L}\\])\{\p{L}+\}\p{L}/u;
+const MARKUP_IN_WORD = /\p{L}(?:\*{2,3}|==)\p{L}|\p{L}(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\1|(?<![\p{L}\p{N}])(\*{1,3}|==|\^|~|\x60)(?=[^\s*=^~\x60]{0,40}\p{L})[^\s*=^~\x60]{1,40}?\2\p{L}|\p{L}\[\^\d{1,4}\]\p{L}|\p{L}\{\{[^{}\n]{0,40}\}\}\p{L}|(?<![\p{L}\\])\{\p{L}+\}\p{L}|(?<!\\)\p{L}\{\p{L}+\}/u;
 
 /** Whether position i is inside a Windows path on its line ("C:\Clients\tab\notes.docx"). */
 function inWindowsPath(text: string, i: number): boolean {
@@ -141,7 +143,7 @@ export function looksRawOrEncoded(text: string): RawCheck {
         }
       }
     }
-    add("html-reference", NUMERIC_REFERENCE.exec(text) ?? NAMED_REFERENCE.exec(text));
+    add("html-reference", NUMERIC_REFERENCE.exec(text) ?? NAMED_REFERENCE.exec(text) ?? NAMED_REFERENCE_INSIDE.exec(text));
     add("rtf", RTF.exec(text));
     if (!reasons.includes("rtf")) {
       for (const m of [...text.matchAll(RTF_WORDS), ...text.matchAll(RTF_GENERIC)]) {

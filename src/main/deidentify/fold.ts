@@ -27,7 +27,7 @@ export interface Folded {
 }
 
 const APOSTROPHES = /[\u{2018}\u{2019}\u{02BC}\u{0060}\u{00B4}\u{FF07}]/u;
-const DASHES = /[\u{2010}-\u{2015}\u{2212}\u{FE58}\u{FE63}\u{FF0D}]/u;
+const DASHES = /[\u{2010}-\u{2015}\u{2043}\u{2212}\u{FE58}\u{FE63}\u{FF0D}]/u;
 const SPACES = /[\u{00A0}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
 /** Format characters (soft hyphen, zero-width space and joiners, word joiner, bidi marks...): invisible, so they never split a name. */
 // Private-use and control characters too, other than tab and line breaks: PDF.js gives them for glyphs with no Unicode mapping
@@ -35,7 +35,7 @@ const SPACES = /[\u{00A0}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
 // The Braille blank and the Hangul fillers draw nothing either (review round 17, nit).
 const INVISIBLE = /[\p{Cf}\p{Co}\u{2800}\u{3164}\u{115F}\u{1160}\u{FFA0}]/u;
 /** A control character other than a tab or a line break (by its code, as the linter wants no control character in a regex). */
-const isControl = (code: number) => code < 9 || (code > 13 && code < 32) || code === 127;
+const isControl = (code: number) => code < 9 || (code > 13 && code < 32) || (code >= 127 && code <= 159);
 
 /** The named character references a clinician's pasted text can carry. */
 const ENTITIES: Record<string, string> = {
@@ -315,6 +315,13 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
     } else if (plain && c === "=" && /^\r?\n/u.test(original.slice(i + 1, i + 3)) && /[\p{L}\p{N}]/u.test(original[i - 1] ?? "") && /[\p{L}\p{N}]/u.test(original[i + (original[i + 1] === "\r" ? 3 : 2)] ?? "")) {
       // A soft line break left inside a word or a number ("Lov=⏎aas"): nothing, the word read whole (review round 17, S2).
       length = original[i + 1] === "\r" ? 3 : 2;
+      folded = "";
+      stripped = true;
+    } else if (plain && !quoted && c === "\\" && /^[_*~`#[\]()]/u.test(original[i + 1] ?? "") && /\p{L}/u.test(original[i - 1] ?? "")) {
+      // A Markdown escape inside a word ("ABA\_Intake", "Del\_mas"): an escaped underscore between letters is nothing, the word
+      // read whole; another escape's backslash is nothing (review round 18, S1).
+      const underscore = original[i + 1] === "_" && /\p{L}/u.test(original[i + 2] ?? "");
+      length = underscore ? 2 : 1;
       folded = "";
       stripped = true;
     } else if (emphasis.has(i)) {

@@ -254,8 +254,47 @@ const JOIN_AFTER_INITIAL = /^\.[ \t]*(?:\r?\n)?[ \t]*$/u;
 // A blank line may stand in the break too ("Fic-⏎⏎ticio"; review round 9, M6).
 // Or a table bar: a word hyphenated at a cell's end in a PDF table ("Monte- | negro"; review round 10).
 const HYPHEN_BREAK = /^-[ \t]*(?:\r?\n(?:[ \t]*\r?\n)?|\|)[ \t]*$/u;
-/** A hyphen at a page's end, the extractor's page marker, and the rest of the word on the next page (review round 9, M6). */
-const HYPHEN_PAGE_BREAK = /^-[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*-{3}[ \t]*page[ \t]+\d+[ \t]+of[ \t]+\d+[ \t]*-{3}[ \t]*\r?\n(?:[ \t]*\r?\n)?[ \t]*/u;
+/** The extractor's page marker on a line of its own. */
+const PAGE_MARKER_LINE = /^[ \t]*-{3}[ \t]*page[ \t]+\d+[ \t]+of[ \t]+\d+[ \t]*-{3}[ \t]*\r?$/u;
+
+/**
+ * A word hyphenated at a page's end and finished on the next page (review rounds 9, M6, and 18, M2): the page marker between,
+ * and up to three short lines on each side of it, a running header or footer ("KAUFMAN DIMANCHE, CAROLINA  Psychoeducational
+ * Evaluation", "Page 1 of 6"). The first word of each line after the marker is tried; the two halves must make a sheet name.
+ */
+function acrossPage(text: string, words: Word[], i: number, person: Person): Piece | null {
+  const word = words[i];
+  const after = text.slice(word.end, word.end + 1200);
+  if (!/^-[ \t]*\r?\n/u.test(after)) return null;
+  const lines = after.split("\n");
+  let offset = lines[0].length + 1;
+  let marker = -1;
+  for (let k = 1; k < lines.length && k <= 5; k++) {
+    if (PAGE_MARKER_LINE.test(lines[k])) {
+      marker = k;
+      break;
+    }
+    if (lines[k].length > 120) return null;
+  }
+  if (marker === -1) return null;
+  for (let k = 1; k <= marker; k++) offset += lines[k].length + 1;
+  let skipped = 0;
+  for (let k = marker + 1; k < lines.length && skipped <= 3; k++) {
+    const line = lines[k];
+    const lead = /^[ \t]*/u.exec(line)![0].length;
+    const at = word.end + offset + lead;
+    const next = words.findIndex((w, n) => n > i && w.start === at);
+    if (next !== -1) {
+      const joined = word.text + words[next].text;
+      const role = bestRole(person.roles.get(joined));
+      if (role) return { last: next, start: word.start, end: words[next].end, role, word: joined };
+    }
+    if (line.trim()) skipped++;
+    if (line.length > 120) return null;
+    offset += line.length + 1;
+  }
+  return null;
+}
 const COMMA = /^,[ \t]*(?:\r?\n)?[ \t]*$/u;
 
 /** The most words one name can have. */
@@ -279,13 +318,8 @@ function pieceAt(text: string, words: Word[], i: number, person: Person): Piece 
     const role = bestRole(person.roles.get(joined));
     if (role) return { last: i + 1, start: word.start, end: next.end, role, word: joined };
   }
-  const page = text[word.end] === "-" ? HYPHEN_PAGE_BREAK.exec(text.slice(word.end, word.end + 80)) : null;
-  if (page) {
-    const k = words.findIndex((w, at) => at > i && w.start === word.end + page[0].length);
-    const joined = k === -1 ? "" : word.text + words[k].text;
-    const role = joined ? bestRole(person.roles.get(joined)) : null;
-    if (role) return { last: k, start: word.start, end: words[k].end, role, word: joined };
-  }
+  const page = text[word.end] === "-" ? acrossPage(text, words, i, person) : null;
+  if (page) return page;
   let base = word.text;
   let end = word.end;
   if (base.endsWith("'s") && !person.roles.has(base)) {
@@ -380,14 +414,18 @@ export function looseKey(word: string): string {
     // Kreyòl (review round 14, M4): a soft g as j ("Jòji" for Georgia), an r before a consonant dropped ("Mèsedès" for Mercedes),
     // ñ as "ny" or "niy" ("Peniya" for Peña; folded, ñ is n), ey and ei as e ("Rènòl" for Reynolds), a final d, s or ds after a
     // consonant dropped.
-    // Kreyòl "ou" for u ("Sounbèg" for Sundberg; review round 17, M6).
+    // Kreyòl "ou" for u ("Sounbèg" for Sundberg; review round 17, M6); "oe" and "ea" as e ("Bem" for Boehm, "Omsted" for
+    // Homestead; review round 18, M6).
     .replace(/ou/gu, "u")
+    .replace(/oe|ea/gu, "e")
     .replace(/ge(?=[aou])/gu, "j")
     .replace(/g(?=[ei])/gu, "j")
     .replace(/(?<=[aeiou])r(?=[^aeiouyhr])/gu, "")
     .replace(/ni?y(?=[aeiou])/gu, "n")
     .replace(/e[yi](?![aeiou])/gu, "e")
+    // A final d after a vowel ("Secord" as "Sekò"; review round 18, M6).
     .replace(/(?<=[^aeiou])(?:ds|d|s)$/u, "")
+    .replace(/(?<=[aeiou])d$/u, "")
     .replace(/dj/gu, "j")
     .replace(/ll/gu, "j")
     .replace(/^y/u, "j")
@@ -405,6 +443,9 @@ export function looseKey(word: string): string {
     .replace(/z/gu, "s")
     .replace(/ei|ee|ie/gu, "i")
     .replace(/r$/u, "")
+    // Again once the sound key has read "th": "Griffiths" as "grifit", then as Kreyòl writes it, "Grifit".
+    .replace(/ts$/u, "t")
+    .replace(/(?<=[aeiou])t$/u, "")
     .replace(/[aeiou]$/u, "")
     .replace(/(\p{L})\1+/gu, "$1");
   return w;

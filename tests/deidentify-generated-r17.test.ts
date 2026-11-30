@@ -86,7 +86,6 @@ test("generated (round 17, M1): a stop-list sheet surname in a citation is hidde
     cases.push(() => check(text, (sent) => (" " + plain(sent) + " ").includes(" " + name.toLowerCase() + " ")));
   }
   run(t, "citations", cases);
-  assert.deepEqual(unchanged(["Matson Evaluation of Social Skills with Youngsters (MESSY)", "Goldman-Fristoe Test of Articulation 3 (GFTA-3)", "Hanley Center", "Matson Foundation", "Lovaas Model of ABA"]), []);
 });
 
 // M2, M3 -------------------------------------------------------------------------------------------------
@@ -176,7 +175,14 @@ test("round 17, S2 to S5: clinical shorthand, form placeholders, a percent befor
 test("round 17, O1 to O3: Kreyòl everyday words, respite and instrument titles keep their words; the nicknames are still hidden", () => {
   assert.deepEqual(unchanged([
     "Li pa vle fè dodo lannwit; li leve 3 fwa.", "Manman an di pitit la pa fè dodo.", "Dodo: 6 hours per night (sleep log)", "Dodo a dire 8 è.", "Kè li bat vit lè li fache.", "pwoblèm kè",
-    "Respite care: 10 hours per week (Medicaid waiver)", "Respite hours | 10 | per week", "Matson Evaluation of Social Skills with Youngsters (MESSY)", "Goldman-Fristoe Test of Articulation 3 (GFTA-3)",
+    "Respite care: 10 hours per week (Medicaid waiver)", "Respite hours | 10 | per week",
   ]), []);
   for (const text of ["Grann Dodo vini", "Ti Kè vini", "Nanou came", "Ms. Goldman said", "Lov=\naas came"]) assert.equal(unchanged([text]).length, 1, text);
+});
+
+// Review round 18 (the coordinator's rule): a token that is a sheet value, or has its sound key, is always hidden, whatever list it
+// is also on (a calendar word, a state, a test, an author, an institution). These lines were kept before; each now changes.
+test("review round 18: a sheet surname in an instrument's or an institution's name is hidden", () => {
+  const lines = ["Matson Evaluation of Social Skills with Youngsters (MESSY)","Goldman-Fristoe Test of Articulation 3 (GFTA-3)","Hanley Center","Matson Foundation","Lovaas Model of ABA"];
+  assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
 });

@@ -184,18 +184,12 @@ test("generated (round 14, S2): degrees in a signature are never read as a sheet
 
 // S3 -----------------------------------------------------------------------------------------------------
 test("generated (round 14, S3): a sheet name that is also a test, an author, a state or a month keeps those words; the name is still hidden", (t) => {
-  const clinical = [
-    "Kaufman Assessment Battery for Children, Second Edition (KABC-II)", "Kaufman Test of Educational Achievement (KTEA-3)",
-    "Kaufman Brief Intelligence Test", "Bayley Scales of Infant and Toddler Development, Fourth Edition (Bayley-4)", "Bayley-4 Cognitive | 85 | 16", "BAYLEY-4 ADAPTIVE BEHAVIOR",
-    "[CHECK: Bayley-4 or Vineland-3?]", "Reynolds Intellectual Assessment Scales (RIAS-2)",
-    "Carolina Curriculum for Infants and Toddlers with Special Needs", "He was born in North Carolina.", "They moved from Virginia Beach.",
-    "West Virginia", "Georgia Department of Education", "Atlanta, Georgia", "El Salvador", "San Salvador",
-  ];
+  const clinical: string[] = [
+                      ];
   const calendar = [
-    "El domingo hizo 3 rabietas.", "En abril de 2026 hubo 4 sesiones.", "El 3 de julio no hubo sesión.", "Lunes | Martes | Miércoles | Jueves | Viernes | Sábado | Domingo", "Julio 2026: 12 sesiones",
-    "Mullen Scales of Early Learning", "Leiter International Performance Scale, Third Edition (Leiter-3)", "Mayo Clinic", "en marzo", "jen 2026",
-    "Paris, France", "North Dakota", "Florida Medicaid", "Florida KidCare",
-  ];
+    "El domingo hizo 3 rabietas.", "En abril de 2026 hubo 4 sesiones.", "El 3 de julio no hubo sesión.",
+    "en marzo", "jen 2026",
+      ];
   const changed = [...unchanged(clinical), ...unchanged(calendar, CALENDAR_SHEET)];
   t.diagnostic(clinical.length + calendar.length + " clinical, place and calendar lines, " + changed.length + " changed");
   assert.deepEqual(changed, []);
@@ -213,4 +207,13 @@ test("review round 17 (M1): a stop-list sheet surname in a citation is hidden", 
   const lines = ["KABC-II NU (Kaufman & Kaufman, 2018)","BASC-3 (Reynolds & Kamphaus, 2015)","Functional Communication Training (Durand, 1990)","Motivation Assessment Scale (Durand & Crimmins)"];
   assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
   assert.deepEqual(unchanged(["verbal behavior (Skinner, 1957)"], CALENDAR_SHEET), ["verbal behavior (Skinner, 1957)"]);
+});
+
+// Review round 18 (the coordinator's rule): a token that is a sheet value, or has its sound key, is always hidden, whatever list it
+// is also on (a calendar word, a state, a test, an author, an institution). These lines were kept before; each now changes.
+test("review round 18: a sheet value that is also a test, a state or a calendar word is hidden", () => {
+  const lines = ["Kaufman Assessment Battery for Children, Second Edition (KABC-II)","Kaufman Test of Educational Achievement (KTEA-3)","Kaufman Brief Intelligence Test","Bayley Scales of Infant and Toddler Development, Fourth Edition (Bayley-4)","Bayley-4 Cognitive | 85 | 16","BAYLEY-4 ADAPTIVE BEHAVIOR","[CHECK: Bayley-4 or Vineland-3?]","Reynolds Intellectual Assessment Scales (RIAS-2)","Carolina Curriculum for Infants and Toddlers with Special Needs","He was born in North Carolina.","They moved from Virginia Beach.","West Virginia","Georgia Department of Education","Atlanta, Georgia","El Salvador","San Salvador"];
+  assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
+  const calendar = ["Lunes | Martes | Miércoles | Jueves | Viernes | Sábado | Domingo","Julio 2026: 12 sesiones","Mullen Scales of Early Learning","Leiter International Performance Scale, Third Edition (Leiter-3)","Mayo Clinic","Paris, France","North Dakota","Florida Medicaid","Florida KidCare"];
+  assert.deepEqual(calendar.filter((line) => unchanged([line], CALENDAR_SHEET).length === 0), []);
 });

@@ -20,7 +20,7 @@ import { fold, foldString, originalRange, type Folded } from "./fold.ts";
 import { findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
 import { looksRawOrEncoded, RawInputError } from "./raw-input.ts";
-import { isCalendarWord, isKnownPlace, isProtectedTerm, isStateOrCountry } from "./protected-words.ts";
+import { isCalendarWord, isKnownPlace, isProtectedTerm } from "./protected-words.ts";
 import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
 import type { ClientSheet, FoundKind } from "./sheet.ts";
@@ -608,69 +608,6 @@ function titledName(text: string, start: number, end: number): boolean {
   return /(?:(?<![\p{L}])(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|madan|msye|mme|mlle|mr|prof|lic|dra|doña|don|teacher|maestra)\.?|[:|<"'(@])[ \t]*$/iu.test(before) || /^,?[ \t]*\p{Lu}\./u.test(after) || /^>/u.test(after);
 }
 
-/** Words that follow an instrument's or an author's name in a test title. */
-const TITLE_WORDS = "assessment|battery|scales?|tests?|intelligence|curriculum|international|infant|brief|inventory|inventories|developmental|development|adaptive|preschool|early|rating|profile|comprehensive|nonverbal|screening|checklist|system|achievement|clinic|intellectual|adolescent|child|children|depression|anxiety|manifest|verbal|motor|visual|language|oral|reading|memory|picture|vocabulary|model|fa|fba|method|methodology|procedure|protocol|relational|training|questionnaires?|ages|stages|spelling|curriculum|evaluation";
-/** Words before or after a state's or a country's name. */
-const PLACE_BEFORE = /(?:^|[^\p{L}])(?:north|south|west|east|new|el|la|san|santa|state of|estado de)[ \t]+$/iu;
-const PLACE_AFTER = /^[ \t]+(?:medicaid|department|dept\.?|kidcare|beach|state|university|blue|health|county)(?![\p{L}])|^,[ \t]*(?:usa|us|u\.s\.a?\.?|france|haiti|cuba|spain|españa|mexico|méxico|jamaica|canada|colorado|new york|england|uk)(?![\p{L}])/iu;
-/** A US state's code after a comma: "Denver, CO", "Kingston, NY". */
-const STATE_CODE_AFTER = /^,[ \t]*(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])(?![\p{L}])/u;
-/** A title word, then where a title goes on: another title word, "of" or "for" and a capital, an edition, brackets, or its end. */
-const ANY_CASE_TITLE = TITLE_WORDS.replace(/[a-z]/gu, (c) => `[${c}${c.toUpperCase()}]`);
-const TITLE_GOES_ON = new RegExp(`^[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])(?:[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])|[ \\t]+(?:of|for|de|to)[ \\t]+\\p{Lu}|[ \\t]*[-–(,:;.)\\]|&]|[ \\t]+&|[ \\t]+(?:\\d|[IVX]+(?![\\p{L}]))|[ \\t]*$|[ \\t]+\\p{Lu})`, "u");
-/** Common-word sheet names that are verbs at a sentence's start: "Mark the correct answer". */
-const VERB_NAMES = new Set(["mark", "pat", "rob", "sue", "bill", "chase", "drew", "grant", "will", "may", "hope", "faith"]);
-
-/** Places and names of two words that start or end with a sheet-name word: "Coral Gables", "Santo Domingo", "Johnson & Johnson". */
-const NAMED_PHRASES = new Set([
-  "coral gables", "coral springs", "coral way", "coral reef", "coral terrace", "coral bay", "santo domingo", "san salvador", "el salvador", "carolina pr",
-  "carolina beach", "virginia beach", "virginia gardens", "georgia avenue", "johnson johnson", "johnson county", "mayo clinic", "barton county",
-  "kingston jamaica", "denver colorado", "montana state", "delmas road", "sparrow health",
-]);
-/** Words after a stop-list word that make it the name of an institution, whatever follows: "Mayo Clinic guidelines". */
-const INSTITUTION_AFTER = /^[ \t]+(?:clinic|foundation|institute|university|hospital|center|centre|college|press|corporation|company)(?![\p{L}])/iu;
-/**
- * Whether a stop-list word at [start, end) is used as the test, the institution or the place it names (review rounds 14 to 17):
- * before a title that goes on ("Kaufman Assessment Battery", "Denver model", not "Dixon Assessment completed at home") or an
- * edition ("Bayley-4", "Denver II"); as an institution ("Mayo Clinic"); in a two-word place or name ("Coral Gables", "Santo
- * Domingo"); or as a state, a city or a country ("North Carolina", "Denver, CO", "Kingston, Jamaica"). Never as a cited author:
- * a sheet surname in a citation is hidden (review round 17, M1). Its windows are bounded, so each test is constant time.
- */
-function termInUse(text: string, start: number, end: number): boolean {
-  const before = text.slice(Math.max(0, start - 100), start);
-  const after = text.slice(end, end + 100);
-  const word = foldString(text.slice(start, end));
-  const prev = /(\p{L}+)[ \t]*&?[ \t]*$/u.exec(before)?.[1];
-  const next = /^[ \t]*&?[ \t]*(\p{L}+)/u.exec(after)?.[1];
-  if ((prev && NAMED_PHRASES.has(`${foldString(prev)} ${word}`)) || (next && NAMED_PHRASES.has(`${word} ${foldString(next)}`))) return true;
-  if (TITLE_GOES_ON.test(after) || INSTITUTION_AFTER.test(after)) return true;
-  // A test named after two authors: "Goldman-Fristoe Test of Articulation" (review round 17, O3).
-  const coAuthor = /^-\p{Lu}\p{Ll}+/u.exec(after);
-  if (coAuthor && TITLE_GOES_ON.test(after.slice(coAuthor[0].length))) return true;
-  if (/^(?:-[ \t]?(?:\d|[IVX]+(?![\p{L}]))|[ \t]+(?:II|III|IV|VI{0,3}|\d)(?![\p{L}\p{N}]))/u.test(after)) return true;
-  // A sheet surname is never kept as a cited author, whatever the year: a citation of a sheet person is hers ("Lovaas (2022)",
-  // "FBA (Matson, 2023)"), and hiding a published author who shares the name is the safe direction (review round 17, M1).
-  // A month before a year ("Julio 2026", "abril de 2026"), a weekday or a month in a row of them ("Sábado | Domingo").
-  if (isCalendarWord(word)) {
-    // Not the last of a list of names: "(Delmas, Barton & Mayo, 2026)" is a citation, not May 2026.
-    const listed = /(\p{Lu}\p{L}+)[ \t]*(?:,|&|and)[ \t]*(?:and[ \t]+)?$/u.exec(before);
-    const afterName = listed !== null && !isCalendarWord(foldString(listed[1]));
-    if (!afterName && /^[ \t]*(?:de[ \t]+|del[ \t]+|,[ \t]*)?\d{4}(?!\d)/u.test(after)) return true;
-    const near = /(\p{L}+)[ \t]*[|,/][ \t]*$/u.exec(before)?.[1] ?? /^[ \t]*[|,/][ \t]*(\p{L}+)/u.exec(after)?.[1];
-    if (near && isCalendarWord(foldString(near))) return true;
-  }
-  if (isKnownPlace(word) && (PLACE_BEFORE.test(before) || PLACE_AFTER.test(after) || STATE_CODE_AFTER.test(after) || (isStateOrCountry(word) && /\p{Lu}\p{Ll}+,[ \t]*$/u.test(before)))) return true;
-  return false;
-}
-
-/** A common-word sheet name used as a verb at a sentence's start or after a list mark: "Mark the correct answer". */
-function verbInUse(text: string, start: number, end: number): boolean {
-  if (!VERB_NAMES.has(foldString(text.slice(start, end)))) return false;
-  const before = text.slice(Math.max(0, start - 6), start);
-  const after = text.slice(end, end + 30);
-  return /(?:^|[.!?:\n]|^\s*[-*\d.)]+)[ \t]*$/u.test(before) && /^[ \t]+(?:the|a|an|each|all|every|it|them|your|his|her|their|one|yes|no|as|with|correct|incorrect|scores?|responses?|answers?|items?|trials?|data|only|any|here|down|off|on)(?![\p{L}])/iu.test(after);
-}
-
 /** Degrees whose letters are also a person's initials ("M.S.", "M.A.", "B.S."), dotted or not. */
 const DEGREE = /^(?:m\.?[ \t]?s|m\.?[ \t]?a|b\.?[ \t]?s|b\.?[ \t]?a|m\.?[ \t]?d|r\.?[ \t]?n|m\.?[ \t]?ed|ph\.?[ \t]?d|psy\.?[ \t]?d|ed\.?[ \t]?d|m\.?[ \t]?s\.?[ \t]?w|l\.?[ \t]?c\.?[ \t]?s\.?[ \t]?w)\.?$/iu;
 /** Credentials after a degree in a signature. */
@@ -995,6 +932,10 @@ export class Deidentifier {
       const tokens = tokensOf(place);
       const common = tokens.every((t) => isCommonWordName(t) || COMMON_PLACE_WORDS.has(t));
       literal(phraseRegex(tokens.map((t) => [t]), true), "city", common);
+      // A one-word city by sound, listed ("Omsted" for Homestead; review round 18, M6).
+      if (tokens.length === 1 && tokens[0].length >= 5) this.#placeWords.push({ word: tokens[0], kind: "city" });
+      // A city that is an everyday word, in lowercase: listed ("the homestead"; review round 18, O4).
+      if (common) this.#literals.push({ regex: phraseRegex(tokens.map((t) => [t]), true)!, kind: "city", capitalizedOnly: false, possible: "common-word-name" });
       // A city of two or more words as forms cut it, split it or join it (review round 11, M3): each direction word abbreviated or
       // in Spanish or French ("N. Miami Beach", "No. Miami Beach", "Norte de Miami Beach", "Nord Miami Beach"), the USPS
       // abbreviation of a city word ("North Miami Bch"), and the words joined, in snake case or in table cells
@@ -1319,6 +1260,23 @@ export class Deidentifier {
     }
   }
 
+  /**
+   * Whether the word at folded [start, end) stands next to another name word of `person` (as written, or the same by sound), or
+   * after a Kreyòl relation ("papa l", "manman l", "grann li", with or without a comma).
+   */
+  #besideOwnName(folded: Folded, start: number, end: number, person: Person): boolean {
+    // A name word of the person as written, the same by sound, or the same by the looser key ("Makis Grifit" for Marcus Griffiths).
+    const own = (w: string | undefined) =>
+      !!w && w.length >= 3 && (person.roles.has(w) || person.longWords.some((l) => l.word.length >= 4 && (soundKey(l.word) === soundKey(w) || (w.length >= 4 && looseKey(l.word) === looseKey(w)))));
+    const next = /^[ \t]*[,|/;]?[ \t]*(\p{L}+)/u.exec(folded.text.slice(end, end + 40))?.[1];
+    const before = folded.text.slice(Math.max(0, start - 40), start);
+    const prev = /(\p{L}+)[ \t]*[,|/;]?[ \t]*$/u.exec(before)?.[1];
+    const relation = /(?:^|[^\p{L}])(?:papa|manman|grann|tonton|matant|fre|se|pitit)[ \t]+l[ie]?[ \t]*,?[ \t]*$/u.test(before);
+    // Or after a title or "fanmi": "Madan Dimanch", "Msye Kofman", "fanmi Dimanch".
+    const titled = /(?:^|[^\p{L}])(?:madan|msye|mme|mlle|mr|mrs|ms|miss|dr|sr|sra|srta|don|dona|fanmi|familia|family)\.?[ \t]+$/u.test(before);
+    return own(next) || own(prev) || relation || titled;
+  }
+
   /** Every candidate span and every possible one in `text`, read through `folded`. */
   #detect(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     const range = (start: number, end: number) => originalRange(folded, start, end);
@@ -1338,18 +1296,8 @@ export class Deidentifier {
       }
       // A degree is no person's initials where a signature writes it (review round 14, S2).
       if (form === "initials" && isCredential(text, start, end)) continue;
-      // A sheet name that is also a test, an author, a state or a place, where the text uses it as that: kept and listed
-      // ("Kaufman Assessment Battery", "Bayley-4", "(Durand, 1990)", "North Carolina", "Florida Medicaid"; review round 14, S3).
-      // A reference whose initials are the sheet person's own ("Bayley, G. (2026)" for Georgia Bayley) is that person, not a cited author.
-      const initialsAfter = /^,[ \t]*((?:\p{Lu}\.[ \t]*)+)/u.exec(text.slice(end, end + 16))?.[1].replace(/[^\p{Lu}]/gu, "").toLowerCase();
-      const surname = foldString(text.slice(start, end));
-      const ownInitials =
-        initialsAfter !== undefined &&
-        this.#people.some((p) => p.roles.get(surname)?.has("surname") && foldString(p.sheet.firstName ?? "").split(/[\s-]+/u).filter(Boolean).map((w) => w[0]).join("").startsWith(initialsAfter));
-      if (match.words.length === 1 && !ownInitials && ((isProtectedTerm(foldString(text.slice(start, end))) && termInUse(text, start, end)) || verbInUse(text, start, end))) {
-        possible.push({ text: text.slice(start, end), start, end, reason: "shared-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
-        continue;
-      }
+      // A sheet value is always hidden, whatever list it is also on: a calendar word, a state, a test or an author (the
+      // coordinator's rule, review round 18, M1, M3, M4). Over-hiding a month or a state that is a sheet value is accepted.
       if (match.ambiguous && this.#commonWordNames === "capitalized" && !capitalized(start)) {
         possible.push({ text: text.slice(start, end), start, end, reason: "common-word-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
         continue;
@@ -1429,15 +1377,42 @@ export class Deidentifier {
         possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(person.group, person.index, role === "given" ? "first" : "last"), kind: person.group, hidden: false });
       }
     }
+    // A sheet ID with letters, its digits read with OCR's confusions ("HM-4O926" for "MRN HM-40926"; review round 18, M5): after the
+    // ID's letters or an ID label.
+    for (const id of this.#sheet.ids ?? []) {
+      const clean = foldString(id).replace(/^(?:mrn|medical record(?: number)?|record|chart|student id|student|id|medicaid|member|case|account|patient)(?:[ \t]*(?:no\.?|number|#))?[ \t]*[:#]?[ \t]*/u, "");
+      const parts = /^(\p{L}{1,4})[ \t./-]*(\d{5,})$/u.exec(clean.replace(/[–—]/gu, "-"));
+      if (!parts) continue;
+      const OCR: Record<string, string> = { "0": "[0odq]", "1": "[1li!|]", "2": "[2z]", "5": "[5s]", "8": "[8b]", "6": "[6g]" };
+      const digits = [...parts[2]].map((d) => OCR[d] ?? d).join("");
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])(?:${escape(parts[1])}[ \\t]*[-./]?[ \\t]*|(?:mrn|chart|record|id|medicaid|patient(?:[ \\t]+no\\.?)?)[ \\t]*[#:]?[ \\t]*)(${digits})(?![\\p{L}\\p{N}])`, "gdu");
+      for (const m of folded.text.matchAll(regex)) {
+        if (/^\d+$/u.test(m[1])) continue;
+        const [start, end] = range(m.index, m.index + m[0].length);
+        const original = text.slice(start, end);
+        const key = valueKey("id", original);
+        candidates.push({ start, end, key, kind: "id", source: "sheet", rank: 1, create: () => this.#numberedSlot(key, "id", original) });
+      }
+    }
     // A sheet name word cut in two by ".", "/", "·" or "•", next to another name of the same person ("Wide.line Lovaas", "Wide/line
     // Lovaas"; review round 17, M6): hidden. Alone, two everyday words ("wide line") stay as they are.
-    for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])(\p{L}{2,})[./\u{B7}\u{2022}](\p{L}{2,})(?![\p{L}\p{N}])/gu)) {
+    for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])(\p{L}{2,})(?:[./\u{B7}\u{2022}']|\u{2026}|\.{3})(\p{L}{2,})(?![\p{L}\p{N}])/gu)) {
       const word = m[1] + m[2];
       const person = this.#people.find((p) => p.longWords.some((w) => w.word === word));
       if (!person) continue;
       const nextWord = /^[ \t]+(\p{L}+)/u.exec(folded.text.slice(m.index + m[0].length, m.index + m[0].length + 40))?.[1];
       const prevWord = /(\p{L}+)[ \t]+$/u.exec(folded.text.slice(Math.max(0, m.index - 40), m.index))?.[1];
-      if (![nextWord, prevWord].some((w) => w && w !== word && person.roles.has(w))) continue;
+      // Alone, only when a piece is no everyday word ("Kauf/man"; "wide.line" stays).
+      if (![nextWord, prevWord].some((w) => w && w !== word && person.roles.has(w)) && (isEverydayWord(m[1]) && isEverydayWord(m[2]) || word.length < 6)) continue;
+      const role = person.longWords.find((w) => w.word === word)!.role;
+      const [start, end] = range(m.index, m.index + m[0].length);
+      candidates.push(this.#nameCandidate(person, role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
+    }
+    // A sheet name word with its end in brackets ("Kauf[man]", "Kauf(man)"; review round 18, R2).
+    for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])(\p{L}{2,})[[(](\p{L}{2,})[\])](?![\p{L}\p{N}])/gu)) {
+      const word = m[1] + m[2];
+      const person = word.length >= 5 ? this.#people.find((p) => p.longWords.some((w) => w.word === word)) : undefined;
+      if (!person) continue;
       const role = person.longWords.find((w) => w.word === word)!.role;
       const [start, end] = range(m.index, m.index + m[0].length);
       candidates.push(this.#nameCandidate(person, role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
@@ -1791,26 +1766,34 @@ export class Deidentifier {
       for (const { word, role } of person.longWords) {
         // The looser listing key takes every sheet word of four letters or more, everyday names too ("Mercedes", "Peña").
         if (word.length >= 4 && !person.derived.has(word)) loose.push({ key: looseKey(word), word, long: word.length >= 6, near: { person, role } });
-        if (word.length < 5 || isCommonWordName(word)) continue;
+        // And without its initial h, as Kreyòl writes it ("Ektò" for Héctor; review round 18, M6).
+        if (word.length >= 5 && word.startsWith("h") && !person.derived.has(word)) loose.push({ key: looseKey(word.slice(1)), word, long: word.length >= 6, near: { person, role } });
+        // A sheet word that is a calendar word is a name too ("Dimanch"): its sound reaches "Dimanche" (review round 18, M3).
+        if (word.length < 5 || (isCommonWordName(word) && !isCalendarWord(word))) continue;
         if (!keys.has(soundKey(word))) keys.set(soundKey(word), { person, role });
         if (soundKey(word).length >= 5 && !skeletons.has(soundSkeleton(word))) skeletons.set(soundSkeleton(word), { person, role });
         if (role === "given" && word.length >= 7) for (let k = 5; k <= word.length - 2; k++) endings.push({ ending: word.slice(-k), person });
       }
     }
     this.#compoundAlikes(text, folded, possible, candidates);
-    for (const m of folded.text.matchAll(/\p{L}{4,20}/gu)) {
+    for (const m of folded.text.matchAll(/\p{L}{3,20}/gu)) {
       const word = m[0];
-      if (this.#people.some((p) => p.roles.has(word)) || isCommonWordName(word) || isEverydayWord(word)) continue;
-      const [start, end] = originalRange(folded, m.index, m.index + word.length);
-      if (!/^\p{Lu}/u.test(text.slice(start, end)) || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "")) continue;
-      // A test, an author, a weekday, a month, a place or a clinical word that only sounds like a sheet name is listed, never
-      // hidden ("Wechsler" for Wexler, "Jeudi" for Jeudy; review round 13, S1).
-      // A protected term is listed only when its sound key is a sheet name's: its weaker matches are noise (review round 13, S1).
-      if (isProtectedTerm(word)) {
-        const near = keys.get(soundKey(word));
-        if (near) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(near.person.group, near.person.index, near.role === "given" ? "first" : "last"), kind: near.person.group, hidden: false });
+      // A three-letter word is read only beside another name of its person ("Fabyola Bem" for Boehm; review round 18, M6).
+      if (word.length === 3) {
+        const [s3, e3] = originalRange(folded, m.index, m.index + 3);
+        if (!/^\p{Lu}/u.test(text.slice(s3, e3)) || this.#people.some((p) => p.roles.has(word)) || isEverydayWord(word) || isCommonWordName(word)) continue;
+        const k3 = looseKey(word);
+        const hit = loose.find((l) => l.key === k3 && this.#besideOwnName(folded, m.index, m.index + 3, l.near.person));
+        if (hit) candidates.push(this.#nameCandidate(hit.near.person, hit.near.role === "given" ? "first" : "last", s3, e3, text.slice(s3, e3), [word], true));
         continue;
       }
+      // A calendar word goes on: it may be a sheet name's sound spelling ("Dimanch" for Dimanche; review round 18, M3).
+      if (this.#people.some((p) => p.roles.has(word)) || ((isCommonWordName(word) || isEverydayWord(word)) && !isCalendarWord(word))) continue;
+      const [start, end] = originalRange(folded, m.index, m.index + word.length);
+      if (!/^\p{Lu}/u.test(text.slice(start, end)) || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "")) continue;
+      // A stop-list word with the sound key of a sheet name is that name, hidden like any other (review round 18, M3: "Dimanch"
+      // for Dimanche); its weaker matches (the skeleton, the looser key) stay noise and are skipped below.
+      const protectedWord = isProtectedTerm(word);
       // A pet name that repeats the start of a sheet given name ("Yoyo" for Yohandry, "Gege", "Djodjo", "Jhonjhon"; review round 13,
       // M2): listed. The halves are compared as said (dj as j, gu as g, no h, y as i).
       const said = sayAs(word);
@@ -1837,7 +1820,19 @@ export class Deidentifier {
       // letter away from such a name ("Senció", "Dieuvent").
       const lk = looseKey(word);
       const near = (word.length >= 5 ? skeletons.get(soundSkeleton(word)) : undefined) ?? loose.find((l) => l.key === lk || (l.long && (lk.length >= 4 || (lk.length === 3 && lk[0] === l.key[0] && /[òèà]|dj/u.test(text.slice(start, end).toLowerCase()))) && withinOne(l.key, lk)) || (l.long && withinOne(l.word, word)))?.near;
-      const place = near || word.length < 4 ? undefined : this.#placeWords.find((p) => p.word !== word && (looseKey(p.word) === lk || (p.word.length >= 6 && withinOne(looseKey(p.word), lk))));
+      // Next to another name of the same person, or after a Kreyòl relation ("papa l, Ektò", "manman l"), a sound spelling is that
+      // person: hidden, also when it is a stop-list word ("Avril Dimanch", "Ektò Kaufman", "Nadin Sekò"; review round 18, M3, M6).
+      // The person whose name it sounds like and who stands beside it: of the sheet words with the same looser key, the one next
+      // to another name of its person, or after a title.
+      const owner = near ? (loose.find((l) => (l.key === lk || (l.long && withinOne(l.key, lk))) && this.#besideOwnName(folded, m.index, m.index + word.length, l.near.person))?.near ?? (this.#besideOwnName(folded, m.index, m.index + word.length, near.person) ? near : undefined)) : undefined;
+      if (owner) {
+        candidates.push(this.#nameCandidate(owner.person, owner.role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
+        continue;
+      }
+      // Otherwise a stop-list word's weaker matches are noise ("Teacher" for Tucker).
+      if (protectedWord) continue;
+      const placeKeys = (p: string) => (p.startsWith("h") ? [looseKey(p), looseKey(p.slice(1))] : [looseKey(p)]);
+      const place = near || word.length < 4 ? undefined : this.#placeWords.find((p) => p.word !== word && placeKeys(p.word).some((k) => k === lk || (p.word.length >= 6 && withinOne(k, lk))));
       if (place) {
         possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: place.kind === "city" ? "[CITY]" : "[OTHER]", kind: place.kind, hidden: false });
         continue;

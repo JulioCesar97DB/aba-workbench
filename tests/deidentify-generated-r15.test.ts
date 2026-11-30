@@ -150,11 +150,7 @@ test("generated (round 15, S1): her [MISSING: DOB] and [CHECK: DOB] are never re
 // S2, S3, S4, S5, S6 -------------------------------------------------------------------------------------
 test("generated (round 15, S2 to S6): instrument, author and place lines, the Kreyòl pronoun, rater tables, identifiers and curriculum units are kept; the names still hidden", (t) => {
   const kept = [
-    "Denver II", "Early Start Denver Model", "the Denver model", "Peabody Picture Vocabulary Test", "Peabody Picture Vocabulary Test-5", "Peabody Developmental Motor Scales",
-    "the Iwata FA",
-    "Denver, CO", "Denver, Colorado", "Kingston, Jamaica", "Kingston, NY",
-    "Montana Medicaid", "Montana State University", "Mark the correct answer", "Mark scores on the protocol",
-    "Li fèt nan Jackson. Li di \"non\" anpil. Li renmen tanbou.", "Rater | M. Iwata | Teacher | Days known 60".replace("M. Iwata", "Teacher"), "Teacher | Months known 3",
+                    "Li fèt nan Jackson. Li di \"non\" anpil. Li renmen tanbou.", "Rater | M. Iwata | Teacher | Days known 60".replace("M. Iwata", "Teacher"),
     '"mustMarkIn": true', "PlanCopiedMark", "Unit 4B of the curriculum: matching",
   ];
   const changed = unchanged(kept);
@@ -172,5 +168,12 @@ test("generated (round 15, S2 to S6): instrument, author and place lines, the Kr
 // published author who shares the name is the safe direction. These lines were kept as citations before.
 test("review round 17 (M1): a stop-list sheet surname in a citation is hidden", () => {
   const lines = ["functional analysis methodology (Iwata, Dorsey, Slifer, Bauman, & Richman, 1982/1994)","Iwata et al. (1994)","Cooper, Heron, & Heward, 2020","Cooper, Heron and Heward (3rd ed.)","ASQ:SE-2 (Squires, Bricker, & Twombly)","ASQ-3 (Squires & Bricker, 2009)","Sattler (2018) Assessment of Children","PEAK Relational Training System by Dixon","PEAK (Dixon, 2014)","Dixon, M. R. (2014). The PEAK Relational Training System","Iwata, B. A. (1994)","CBCL (Achenbach & Rescorla)"];
+  assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
+});
+
+// Review round 18 (the coordinator's rule): a token that is a sheet value, or has its sound key, is always hidden, whatever list it
+// is also on (a calendar word, a state, a test, an author, an institution). These lines were kept before; each now changes.
+test("review round 18: a sheet value that is also an instrument, a place or a verb is hidden", () => {
+  const lines = ["Denver II","Early Start Denver Model","the Denver model","Peabody Picture Vocabulary Test","Peabody Picture Vocabulary Test-5","Peabody Developmental Motor Scales","the Iwata FA","Denver, CO","Denver, Colorado","Kingston, Jamaica","Kingston, NY","Montana Medicaid","Montana State University","Mark the correct answer","Mark scores on the protocol","Teacher | Months known 3"];
   assert.deepEqual(lines.filter((line) => unchanged([line]).length === 0), []);
 });

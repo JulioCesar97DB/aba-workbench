@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { foldString } from "../src/main/deidentify/fold.ts";
 import { Deidentifier, reidentify, type ClientSheet } from "../src/main/deidentify/index.ts";
+import { soundKey } from "../src/main/deidentify/names.ts";
 import { isProtectedTerm } from "../src/main/deidentify/protected-words.ts";
 
 /*
@@ -66,24 +67,31 @@ function run(t: { diagnostic: (s: string) => void }, what: string, cases: Array<
 }
 
 // S1 -----------------------------------------------------------------------------------------------------
-test("generated (round 13, S1): test names, authors, weekdays, months and places that only sound like a sheet name are never hidden", (t) => {
+test("generated (round 13, S1, reversed in round 18): a test, a weekday or a month with the sound key of a sheet name is hidden; a mere look-alike is not", (t) => {
   const collisions: Array<[string, string]> = [
     ["Wechsler", "Wexler"], ["Wechsler", "Weksler"], ["Kaufman", "Coffman"], ["Kaufman", "Kofman"], ["Beery", "Berry"], ["Conners", "Konners"],
     ["Brigance", "Brigans"], ["Carolina", "Karolina"], ["Durand", "Duran"], ["Lundi", "Lundy"], ["Mardi", "Mardy"], ["Jeudi", "Jeudy"],
     ["Vendredi", "Vendredy"], ["Samedi", "Samedy"], ["Dimanche", "Dimanch"], ["Decembre", "Desembre"],
   ];
-  const changed: string[] = [];
+  // The coordinator's rule (review round 18): a token that is a sheet value or has its sound key is always hidden, whatever list
+  // it is also on. Over-hiding a test that shares a sheet name's sound is accepted; a leak is not.
+  const wrong: string[] = [];
   let lines = 0;
   for (const [term, name] of collisions) {
     const sheet: ClientSheet = { client: { firstName: "Zzyqa", lastName: "Qqxz", dateOfBirth: "2021-03-11" }, professionals: [{ firstName: "Pat", lastName: name }, { firstName: name, lastName: "Vvqx" }] };
     const texts = [term + " | 12 | 85 | Average", "The " + term + " was reviewed.", term.toUpperCase() + " SUMMARY", "[CHECK: " + term + " or Bayley?]", term + " Preschool and Primary Scale of Intelligence (WPPSI-IV)"];
     lines += texts.length;
-    changed.push(...unchanged(texts, sheet).map((l) => name + ": " + l));
+    const sameSound = soundKey(foldString(term)) === soundKey(foldString(name));
+    const changed = unchanged(texts, sheet);
+    if (sameSound && changed.length !== texts.length) wrong.push(name + ": kept " + texts.filter((l) => !changed.includes(l)).join(" / "));
+    if (!sameSound && changed.length) wrong.push(name + ": hidden " + changed.join(" / "));
   }
-  t.diagnostic(lines + " lines of " + collisions.length + " collisions, " + changed.length + " changed");
-  assert.deepEqual(changed, []);
+  t.diagnostic(lines + " lines of " + collisions.length + " collisions");
+  assert.deepEqual(wrong, []);
   for (const word of ["wechsler", "kaufman", "beery", "carolina", "jeudi", "samedi", "dimanche", "decembre", "vineland", "behavior", "therapy", "miami"]) assert.ok(isProtectedTerm(word), word);
-  assert.deepEqual(unchanged(["He was born in North Carolina.", "Jeudi, il a eu 3 crises.", "Samedi matin il dort.", "Lundi | 3 | 4", "Durand, V. M. (Functional Communication Training)", "Conners 4 Parent form"]), []);
+  // With no sheet name of that sound, they stay.
+  assert.deepEqual(unchanged(["He was born in North Carolina.", "Samedi matin il dort.", "Lundi | 3 | 4", "Durand, V. M. (Functional Communication Training)", "Conners 4 Parent form"]), []);
+  assert.deepEqual(unchanged(["Jeudi, il a eu 3 crises."]), ["Jeudi, il a eu 3 crises."]);
 });
 
 // M1 -----------------------------------------------------------------------------------------------------

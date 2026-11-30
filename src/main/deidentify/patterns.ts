@@ -1,3 +1,4 @@
+import { isProtectedTerm } from "./protected-words.ts";
 /*
  * Identifiers found by their shape, whether or not they are on the client sheet:
  * email addresses, phone numbers, ID-like numbers (and the last four digits of one),
@@ -145,9 +146,14 @@ const STARTERS = new Set(["the", "then", "by", "and", "signed", "reviewed", "pre
 /** Words that start the next field on a form line. */
 const FIELD_WORDS = new Set(["dob", "date", "age", "sex", "gender", "grade", "phone", "id", "school", "address", "birth", "fecha", "edad", "sexo"]);
 
-/** A name after a title: "Dr. Tomás Ilustre", "Ms. Whitfield", "Sra. Prado". */
+/**
+ * A name after a title: "Dr. Tomás Ilustre", "Ms. Whitfield", "Sra. Prado". An apostrophe stays inside a name only before a
+ * capital ("O'Neill"), so a possessive ends it, and the name never goes on into a word in capitals or a test's name with its
+ * edition ("Ms. Secord's BASC-3 TRS", "Ms. Secord BASC-3"; review round 18, O1).
+ */
+const NAME_WORD = "\\p{Lu}(?:[\\p{L}\\-]|'(?=\\p{Lu}))+";
 const TITLED_NAME = new RegExp(
-  `(?<=(?<![\\p{L}])(?:(?:${TITLE_ABBREVIATIONS})\\.?|(?:${RELATION_TITLES})|(?:${RELATION_TITLES.toLowerCase()}))[ \\t]+)\\p{Lu}[\\p{L}'\\-]+(?:[ ](?:\\p{Lu}\\.|\\p{Lu}[\\p{L}'\\-]+|de|del|la|y)){0,3}`,
+  `(?<=(?<![\\p{L}])(?:(?:${TITLE_ABBREVIATIONS})\\.?|(?:${RELATION_TITLES})|(?:${RELATION_TITLES.toLowerCase()}))[ \\t]+)${NAME_WORD}(?:[ ](?:\\p{Lu}\\.|(?!\\p{Lu}{2})(?![\\p{L}\\-]*[-/](?:\\d|R(?![\\p{L}])|F(?![\\p{L}])))${NAME_WORD}|de|del|la|y)){0,3}`,
   "gu",
 );
 
@@ -246,7 +252,10 @@ export function findPatterns(text: string): PatternMatch[] {
     if (all.length === 0) continue;
     // Stop at a word that starts the next field ("DOB", "Age", an acronym) or a test or form name, and drop trailing particles.
     // The first word too: "Name | DOB | Sex" is a header, not a name.
-    let n = all.findIndex((w, i) => FIELD_WORDS.has(w.toLowerCase().replace(/[^\p{L}]/gu, "")) || (i > 0 && /^\p{Lu}{2,5}$/u.test(w)) || FORM_WORDS.has(w.toLowerCase().replace(/[^\p{L}]/gu, "")));
+    // An instrument's name after the surname ("Ms. Secord Vineland Teacher Rating Form"): two protected words in a row (review
+    // round 18, O1). A sheet value among them is hidden by the sheet pass all the same.
+    const bare = (w: string) => w.toLowerCase().replace(/[^\p{L}]/gu, "");
+    let n = all.findIndex((w, i) => FIELD_WORDS.has(bare(w)) || (i > 0 && /^\p{Lu}{2,5}$/u.test(w)) || FORM_WORDS.has(bare(w)) || (i > 0 && i + 1 < all.length && isProtectedTerm(bare(w)) && isProtectedTerm(bare(all[i + 1]))));
     if (n === -1) n = all.length;
     const words = all.slice(0, n);
     while (words.length > 1 && /^(?:de|del|la|y)$/iu.test(words.at(-1)!)) words.pop();
