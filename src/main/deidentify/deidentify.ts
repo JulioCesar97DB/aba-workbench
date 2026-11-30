@@ -288,8 +288,10 @@ function parseAddress(address: string): SheetAddress {
       streetTokens = tokens.map(canonicalAddressWord);
       return;
     }
-    // A unit word as a whole word: "Steinhatchee", "Unity" and "Aptos" are cities, not units (client-sheet review, item 6).
-    if (/^\s*(?:(?:apt|apartment|apto|apartamento|unit|suite|ste)(?![\p{L}])|#)/iu.test(segment)) {
+    // A unit word as a whole word, and a unit after it: a number, or one or two letters alone or before a digit ("Apt 4", "Ste 4B",
+    // "Unit A", "Suite PH1"). "Steinhatchee", "Unity" and "Aptos" are cities, and so are "Ste. Genevieve", "Ste-Agathe" and
+    // "Ste Marie" (client-sheet review, item 6; PR #44 check, F1).
+    if (/^\s*(?:(?:apt|apartment|apto|apartamento|unit|suite|ste)(?![\p{L}])\.?[\s#-]*(?=\p{N}|\p{L}{1,2}(?![\p{L}])|\p{L}{1,2}\p{N})|#)/iu.test(segment)) {
       unit = tokens.slice(1);
       return;
     }

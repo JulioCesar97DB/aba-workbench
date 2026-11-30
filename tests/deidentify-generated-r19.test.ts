@@ -171,7 +171,7 @@ test("generated (round 19, O1 and O2): an instrument in the cell after a relatio
 
 // The client-sheet review (item 6): a sheet city alone ------------------------------------------------------
 test("generated (client-sheet review, item 6): a sheet city is hidden alone, also one that starts with a unit word or is a common word", (t) => {
-  const unitLike = ["Steinhatchee", "Stevenson", "Unity", "Unionville", "Aptos", "Suitland", "Stephens City"];
+  const unitLike = ["Steinhatchee", "Stevenson", "Unity", "Unionville", "Aptos", "Suitland", "Stephens City", "Ste. Genevieve", "Ste-Agathe", "Ste Marie", "Sainte-Agathe"];
   const commonWords = ["Sunrise", "Golden", "Homestead", "Liberty", "Orange", "Hope", "Unity"];
   const others = ["Hialeah", "University Park", "Opa-locka", "Florida City"];
   const frames = ["The family likes {c}.", "{C} clinic", "Moved from {c} in 2024.", "City | {c} | FL", '{"city":"{c}"}', "{c}, FL 34201", "123 Inventada St, Apt 4, {c}, FL 34201"];
@@ -188,7 +188,11 @@ test("generated (client-sheet review, item 6): a sheet city is hidden alone, als
     if (r.text === lower) assert.ok(r.possible.length > 0, lower);
   }
   run(t, "sheet cities in 7 frames", cases);
-  // The unit is still read as a unit.
-  const sheet: ClientSheet = { client: { firstName: "Zzyqa", lastName: "Qqxz", dateOfBirth: "2021-03-11" }, addresses: ["123 Inventada St, Ste 4B, Steinhatchee, FL 34201"] };
-  assert.equal(new Deidentifier(sheet, { today: TODAY }).deidentify("123 Inventada St, Ste 4B").text, "[ADDRESS 1]");
+  // The unit is still read as a unit, after any unit word, whatever the city (PR #44 check, F1: "Ste" starting a city).
+  for (const [unit, city] of [["Ste 4B", "Steinhatchee"], ["Ste. 4B", "Ste. Genevieve"], ["Apt 4", "Ste Marie"], ["Unit A", "Ste-Agathe"], ["Suite PH1", "Miami"], ["Apto. 2B", "Aptos"], ["# 12", "Unity"]]) {
+    const sheet: ClientSheet = { client: { firstName: "Zzyqa", lastName: "Qqxz", dateOfBirth: "2021-03-11" }, addresses: ["123 Inventada St, " + unit + ", " + city + ", FL 34201"] };
+    const engine = new Deidentifier(sheet, { today: TODAY });
+    assert.equal(engine.deidentify("123 Inventada St, " + unit).text, "[ADDRESS 1]", unit);
+    assert.ok(!words(engine.deidentify("Moved from " + city + " in 2024.").text).includes(" " + foldString(city).replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").at(-1) + " "), city);
+  }
 });
