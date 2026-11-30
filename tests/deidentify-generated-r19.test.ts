@@ -168,3 +168,27 @@ test("generated (round 19, O1 and O2): an instrument in the cell after a relatio
   // The particle goes with its surname: "Saint Fleur" and "Saint-Fleur" are hidden whole.
   for (const text of ["Saint Fleur came", "Saint-Fleur came"]) assert.ok(!/Saint|Fleur/u.test(new Deidentifier(SHEET, { today: TODAY }).deidentify(text).text), text);
 });
+
+// The client-sheet review (item 6): a sheet city alone ------------------------------------------------------
+test("generated (client-sheet review, item 6): a sheet city is hidden alone, also one that starts with a unit word or is a common word", (t) => {
+  const unitLike = ["Steinhatchee", "Stevenson", "Unity", "Unionville", "Aptos", "Suitland", "Stephens City"];
+  const commonWords = ["Sunrise", "Golden", "Homestead", "Liberty", "Orange", "Hope", "Unity"];
+  const others = ["Hialeah", "University Park", "Opa-locka", "Florida City"];
+  const frames = ["The family likes {c}.", "{C} clinic", "Moved from {c} in 2024.", "City | {c} | FL", '{"city":"{c}"}', "{c}, FL 34201", "123 Inventada St, Apt 4, {c}, FL 34201"];
+  const cases: Array<() => string | null> = [];
+  for (const city of [...unitLike, ...commonWords, ...others]) {
+    const sheet: ClientSheet = { client: { firstName: "Zzyqa", lastName: "Qqxz", dateOfBirth: "2021-03-11" }, addresses: ["123 Inventada St, Apt 4, " + city + ", FL 34201"] };
+    for (const frame of frames) {
+      const text = frame.replaceAll("{c}", city).replaceAll("{C}", city.toUpperCase());
+      cases.push(() => check(text, (sent) => words(sent).includes(" " + foldString(city).replace(/[^\p{L}\p{N}]+/gu, " ") + " "), sheet));
+    }
+    // In lowercase: hidden, or listed when the city is a common word (the owner's rule for common-word names).
+    const lower = "moved to " + city.toLowerCase();
+    const r = new Deidentifier(sheet, { today: TODAY }).deidentify(lower);
+    if (r.text === lower) assert.ok(r.possible.length > 0, lower);
+  }
+  run(t, "sheet cities in 7 frames", cases);
+  // The unit is still read as a unit.
+  const sheet: ClientSheet = { client: { firstName: "Zzyqa", lastName: "Qqxz", dateOfBirth: "2021-03-11" }, addresses: ["123 Inventada St, Ste 4B, Steinhatchee, FL 34201"] };
+  assert.equal(new Deidentifier(sheet, { today: TODAY }).deidentify("123 Inventada St, Ste 4B").text, "[ADDRESS 1]");
+});
