@@ -12,11 +12,13 @@ import {
   type CasesFolderInfo,
   type CaseSummary,
   type ListedCase,
+  type SyncService,
   type CreateCaseResult,
   type OpenCaseResult,
   type UnreadableFolder,
   type UnreadableReason,
 } from "../shared/api.ts";
+import { errorCode as syncErrorCode } from "./synced-folder.ts";
 import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
 import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData, type StoredPdfSource, type StoredPdfText } from "./case-file.ts";
 import { checkDroppedPdf, copyPdfIntoFolder, findSamePdf, isPdfFile, readChosenPdf, type LoadedPdf } from "./case-pdfs.ts";
@@ -94,6 +96,8 @@ export interface CaseLibraryOptions {
   readPdfText?: ReadPdfText | null;
   /** The reader's version, kept with each PDF's text (PDF_TEXT_EXTRACTOR; tests change it to check a new reader reads again). */
   pdfExtractor?: string;
+  /** The cloud service that syncs a folder (src/main/synced-folder.ts, syncServiceOnDisk); none by default. */
+  syncedWith?: (folder: string) => Promise<SyncService | null>;
 }
 
 type FolderRead = { kind: "case"; data: CaseData } | { kind: "unreadable"; reason: UnreadableReason };
@@ -335,6 +339,7 @@ export class CaseLibrary {
       writeFile: writeFileDurably,
       readPdfText: null,
       pdfExtractor: PDF_TEXT_EXTRACTOR,
+      syncedWith: async () => null,
       ...options,
     };
   }
@@ -354,7 +359,11 @@ export class CaseLibrary {
       this.options.log(`The cases folder could not be checked (${(error as Error).message}).`);
       state = "not-allowed";
     }
-    return { folder, displayPath: folder, isDefault, state };
+    const syncedWith = await this.options.syncedWith(folder).catch((error: unknown) => {
+      this.options.log(`Whether the cases folder is synced could not be checked (${syncErrorCode(error)}).`);
+      return null;
+    });
+    return { folder, displayPath: folder, isDefault, state, syncedWith };
   }
 
   async list(): Promise<CaseList> {

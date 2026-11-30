@@ -111,6 +111,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "startPlanDraft",
       "startPlanReview",
       "startSectionGeneration",
+      "takeSyncedFolderNotice",
     ],
     require: "undefined",
     process: "undefined",

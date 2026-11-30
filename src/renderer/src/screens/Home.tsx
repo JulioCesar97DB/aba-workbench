@@ -2,11 +2,12 @@ import type { TFunction } from "i18next";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { checkCaseLabel, type CaseList, type CaseProgress, type CasesFolderInfo, type CaseSummary, type ClientAge, type Language, type ListedCase, type UnreadableFolder } from "../../../shared/api.ts";
+import { checkCaseLabel, type CaseList, type CaseProgress, type CasesFolderInfo, type CaseSummary, type ClientAge, type Language, type ListedCase, type SyncService, type UnreadableFolder } from "../../../shared/api.ts";
 import { REPORT_SECTIONS } from "../../../shared/report-sections.ts";
 import { useAppInfo } from "../app-info.tsx";
 import { CASE_STEPS, casePath, caseSummaryPath, stepTitle, type CaseStep } from "../case-steps.tsx";
-import { casesFolderProblemText, useShowInFolderLabel } from "../cases-folder.tsx";
+import { casesFolderProblemText, syncedFolderText, useShowInFolderLabel } from "../cases-folder.tsx";
+import { visibleSyncNotice } from "../synced-notice.ts";
 import { Button } from "../components/Button.tsx";
 import { ChoiceCards } from "../components/ChoiceCards.tsx";
 import { Dialog, DialogClose, DialogDescription } from "../components/Dialog.tsx";
@@ -41,15 +42,27 @@ export function Home() {
   const navigate = useNavigate();
   const [state, setState] = useState<ListState>({ status: "loading" });
   const [newCaseOpen, setNewCaseOpen] = useState(false);
+  // The synced-folder notice (owner's decision 8 of the T9 plan): the main process answers it
+  // once per folder and remembers it as shown, so it stays for this visit to Home only. Asked
+  // again whenever the list is (a folder chosen here). Kept when a later answer is null.
+  const [syncNotice, setSyncNotice] = useState<SyncService | null>(null);
   const load = useCallback(() => {
     window.aba.listCases().then(
       (list) => setState({ status: "loaded", list }),
       () => setState({ status: "error" }),
     );
+    window.aba.takeSyncedFolderNotice().then(
+      (service) => {
+        if (service) setSyncNotice(service);
+      },
+      // Only a warning: Home works the same without it.
+      () => undefined,
+    );
   }, []);
   useEffect(load, [load]);
   // "Nuevo caso" is the primary action only while there is no case to continue (§4), and the
   // cases folder works: with it missing, "Elegir otra carpeta" is the screen's one primary (audit L9).
+  const visibleNotice = visibleSyncNotice(syncNotice, state.status === "loaded" ? state.list.folder : null);
   const hasCases = state.status === "loaded" && state.list.cases.length > 0;
   const folderProblem = state.status === "loaded" && hasFolderProblem(state.list.folder);
 
@@ -76,6 +89,7 @@ export function Home() {
     >
       <div className="flex flex-col gap-6">
         <UnsavedChanges />
+        {visibleNotice ? <SyncedFolderNotice service={visibleNotice} /> : null}
         {state.status === "loading" ? (
           <p role="status" className="text-md text-fg-muted">
             {t("home.loading")}
@@ -116,6 +130,17 @@ function UnsavedChanges() {
         </p>
       ))}
     </div>
+  );
+}
+
+/** The cases folder is synced to a cloud account: a warning that blocks nothing, shown once (owner's decision 8 of the T9 plan). */
+function SyncedFolderNotice({ service }: { service: SyncService }) {
+  const { t } = useTranslation();
+  return (
+    // A note, not a live region: it is on the page from the start, read in order at the top of Home.
+    <p role="note" className="max-w-measure rounded-md border border-warning bg-warning-subtle px-3.5 py-2.5 text-md text-warning" data-testid="synced-folder-notice">
+      {syncedFolderText(t, service)}
+    </p>
   );
 }
 

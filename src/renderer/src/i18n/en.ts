@@ -188,6 +188,9 @@ export const en = {
     failed: "Something went wrong. The cases folder did not change.",
     showFailed: "The cases folder could not be shown. It may have been moved, or it is not available.",
     readFailed: "Where your cases are kept could not be checked. Try again in a moment.",
+    /** The cases folder is inside a synced folder (owner's decision 8 of the T9 plan): in Settings, and once on Home. */
+    synced: "This folder syncs with {{service}}: your clients' data is copied to your cloud account. Check whether your agency allows it.",
+    syncedOther: "This folder syncs with a storage service: your clients' data is copied to your cloud account. Check whether your agency allows it.",
   },
   case: {
     loading: "Opening the case…",

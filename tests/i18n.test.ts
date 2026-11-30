@@ -58,6 +58,11 @@ test("strings: say only what the app controls about where cases go", () => {
   // Where the folder is chosen, one plain sentence says a synced folder sends the cases to that service.
   assert.match(en.settings.casesFolderSyncNote, /OneDrive, iCloud, Dropbox or Google Drive/);
   assert.match(es.settings.casesFolderSyncNote, /OneDrive, iCloud, Dropbox o Google Drive/);
+  // The synced-folder warning, in the owner's words (decision 8 of the T9 plan), with tú.
+  assert.equal(
+    es.casesFolder.synced.replace("{{service}}", "OneDrive"),
+    "Esta carpeta se sincroniza con OneDrive: los datos de tus clientes se copian a tu cuenta en la nube. Revisa si tu agencia lo permite.",
+  );
   assert.match(en.settings.casesFolderBody, /sends nothing anywhere/);
 });
 

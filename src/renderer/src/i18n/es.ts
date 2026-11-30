@@ -178,6 +178,8 @@ export const es: Messages = {
     failed: "Algo salió mal. La carpeta de casos no cambió.",
     showFailed: "No se pudo mostrar la carpeta de casos. Puede que se haya movido o que no esté disponible.",
     readFailed: "No se pudo comprobar dónde se guardan tus casos. Vuelve a intentarlo en un momento.",
+    synced: "Esta carpeta se sincroniza con {{service}}: los datos de tus clientes se copian a tu cuenta en la nube. Revisa si tu agencia lo permite.",
+    syncedOther: "Esta carpeta se sincroniza con un servicio de almacenamiento: los datos de tus clientes se copian a tu cuenta en la nube. Revisa si tu agencia lo permite.",
   },
   case: {
     loading: "Abriendo el caso…",
