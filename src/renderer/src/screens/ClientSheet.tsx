@@ -9,10 +9,11 @@ import { Button } from "../components/Button.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { ButtonLink } from "../components/Link.tsx";
 import { TwoWays } from "../components/TwoWays.tsx";
-import { emptyAddress, emptyPerson, formOf, listProblem, sheetText, type AddressForm, type ListField, type PersonForm, type SheetForm } from "../client-sheet-form.ts";
+import { dateOfBirthProblem, emptyAddress, emptyPerson, formOf, listProblem, setDateOfBirth, sheetText, type AddressForm, type ListField, type PersonForm, type SheetForm } from "../client-sheet-form.ts";
 import { useOpenedCase, useSetCaseSources } from "../open-case.tsx";
 import { StepHeader } from "../shell/PageHeader.tsx";
 import { WorkArea } from "../shell/WorkArea.tsx";
+import { dateFieldOrder } from "../format.ts";
 import { useDocumentsEyebrow } from "./Sources.tsx";
 
 /*
@@ -193,6 +194,7 @@ function Field({
   placeholder,
   inputRef,
   autoComplete = "off",
+  problem,
   ...rest
 }: {
   label: string;
@@ -206,6 +208,8 @@ function Field({
   placeholder?: string;
   inputRef?: (element: HTMLInputElement | null) => void;
   autoComplete?: string;
+  /** What is wrong with the value, said under the field (the field is marked invalid). */
+  problem?: string | null;
   min?: string;
   max?: string;
 }) {
@@ -228,14 +232,20 @@ function Field({
         readOnly={readOnly}
         placeholder={placeholder}
         maxLength={type === "text" ? maxLength : undefined}
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={[hint ? `${id}-hint` : "", problem ? `${id}-problem` : ""].filter(Boolean).join(" ") || undefined}
+        aria-invalid={problem ? true : undefined}
         autoComplete={autoComplete}
         spellCheck={false}
         data-testid={testId}
         onChange={(event) => onChange?.(event.target.value)}
-        className="min-h-control w-full rounded-md border border-border-control bg-surface px-3 text-base text-fg read-only:bg-surface-muted read-only:text-fg-muted placeholder:text-fg-muted"
+        className="min-h-control w-full rounded-md border border-border-control bg-surface px-3 text-base text-fg read-only:bg-surface-muted read-only:text-fg-muted placeholder:text-fg-muted aria-invalid:border-danger"
         {...rest}
       />
+      {problem ? (
+        <p id={`${id}-problem`} className="text-sm font-medium text-danger" data-testid={`${testId}-problem`}>
+          {problem}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -277,6 +287,10 @@ function ClientFields({ form, setForm }: { form: SheetForm; setForm: SetForm }) 
   const { t } = useTranslation();
   const client = form.client;
   const set = (key: keyof SheetForm["client"]) => (value: string) => setForm((f) => ({ ...f, client: { ...f.client, [key]: value } }));
+  // The order to type the date in, as the source dates say it (owner's decision T20): the native field follows the computer's region.
+  const order = dateFieldOrder(navigator.language)
+    .map((part) => t(`sources.dateParts.${part}`))
+    .join("/");
   const fullName = fullNameOf({ firstName: client.firstName, lastName: client.lastName, preferredName: client.preferredName });
   return (
     <Section heading={t("clientSheet.clientHeading")}>
@@ -287,7 +301,17 @@ function ClientFields({ form, setForm }: { form: SheetForm; setForm: SetForm }) 
       <Field label={t("clientSheet.fullName")} hint={t("clientSheet.fullNameHint")} value={fullName} placeholder={t("clientSheet.fullNameEmpty")} readOnly testId="sheet-client-full-name" />
       <div className="grid gap-4 @split:grid-cols-2">
         <Field label={t("clientSheet.preferredName")} hint={t("clientSheet.preferredNameHint")} value={client.preferredName} onChange={set("preferredName")} testId="sheet-client-preferred-name" />
-        <Field label={t("clientSheet.dateOfBirth")} type="date" min="1900-01-01" max="2100-12-31" value={client.dateOfBirth} onChange={set("dateOfBirth")} testId="sheet-client-dob" />
+        <Field
+          label={t("clientSheet.dateOfBirth")}
+          hint={t("sources.dateOrder", { order })}
+          type="date"
+          min="1900-01-01"
+          max="2100-12-31"
+          value={client.dateOfBirth}
+          onChange={(value) => setForm((f) => setDateOfBirth(f, value))}
+          problem={dateOfBirthProblem(client.dateOfBirth) ? t("clientSheet.dateOfBirthProblem") : null}
+          testId="sheet-client-dob"
+        />
       </div>
       <LinesField label={t("clientSheet.nicknames")} hint={t("clientSheet.nicknamesHint")} value={client.nicknames} onChange={set("nicknames")} testId="sheet-client-nicknames" />
     </Section>

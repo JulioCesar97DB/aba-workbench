@@ -435,6 +435,11 @@ export function registerIpc(options: {
     return sectionCall(() => options.clientSheet.read(caseId), "The client sheet could not be read.");
   });
 
+  ipcMain.handle(IPC_CHANNELS.countClientSheet, (event, caseId: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.clientSheet.count(caseId), "The client sheet could not be read.");
+  });
+
   ipcMain.handle(IPC_CHANNELS.saveClientSheet, (event, caseId: unknown, sheet: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.failedSaves.save<ClientSheetSaveResult>(caseId, { kind: "client-sheet", text: sheet }), "The client sheet could not be saved.");

@@ -1708,6 +1708,7 @@ export const en = {
     nicknames: "Nicknames",
     nicknamesHint: "One per line.",
     dateOfBirth: "Date of birth",
+    dateOfBirthProblem: "Check the date: the year has 4 digits, from 1900. Meanwhile, the rest of the details keep saving.",
     peopleHeading: "Family and other people",
     caregivers: "Caregivers",
     caregiversHint: "Mother, father, guardians and whoever cares for the client.",

@@ -13,7 +13,6 @@ import {
 } from "../../../shared/sources.ts";
 import { sourceAnswer, useCaseSaves, type SaveState } from "../case-saves.tsx";
 import { bulkPastePath, CASE_STEPS, casePath, clientSheetPath, newTextPath, sourceTextPath, stepTitle } from "../case-steps.tsx";
-import { countSheetValues } from "../../../shared/client-sheet.ts";
 import { useFailedSaveList } from "../case-saves.tsx";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
@@ -343,9 +342,10 @@ function ClientSheetCard({ caseId }: { caseId: string }) {
   const unsaved = useFailedSaveList().some((item) => item.about === "client-sheet" && item.caseId === caseId);
   useEffect(() => {
     let current = true;
-    window.aba.readClientSheet(caseId).then(
+    // Only the count crosses to the window here: the values stay in the main process until the sheet's own screen opens.
+    window.aba.countClientSheet(caseId).then(
       (result) => {
-        if (current && result.outcome === "read") setCount(countSheetValues(result.sheet));
+        if (current && result.outcome === "read") setCount(result.count);
       },
       () => undefined,
     );

@@ -1,5 +1,5 @@
-import type { Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { chmodSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { defaultCasesFolder, expect, firstScreen, goTo, SAMPLE_CASE, seedCase, test } from "./app.ts";
 
@@ -76,18 +76,16 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
   await page.getByTestId("sheet-phones").fill(SHEET.phones.join("\n"));
   await page.getByTestId("sheet-ids").fill(SHEET.ids.join("\n"));
   await page.getByTestId("sheet-ids").blur();
-  await expect(page.getByText("Todo guardado")).toBeVisible();
-
-  // In aba-case.json, in the core's own shape.
-  const stored = caseFile(casesFolder);
-  expect(stored.schemaVersion).toBe(7);
-  expect(stored.clientSheet.sheet).toEqual({
+  // In aba-case.json, in the core's own shape. Polled: "Todo guardado" can still be the status of the save before the last one (review round 1, should-fix 4).
+  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet).toEqual({
     client: { firstName: "Mateo", lastName: "Ficticio Inventado", preferredName: "Teo", dateOfBirth: "2019-03-14" },
     caregivers: [{ firstName: "Ana", lastName: "Inventada", relation: "madre" }],
     addresses: [SHEET.address],
     phones: SHEET.phones,
     ids: SHEET.ids,
   });
+  expect(caseFile(casesFolder).schemaVersion).toBe(7);
+  await expect(page.getByText("Todo guardado")).toBeVisible();
 
   // Closed and opened again: everything is there.
   await app.close();
@@ -137,4 +135,67 @@ test("the client sheet: an address the parts cannot give back is shown whole and
   await page.getByTestId("sheet-phones").blur();
   await expect(page.getByText("Todo guardado")).toBeVisible();
   expect(caseFile(casesFolder).clientSheet.sheet.addresses).toEqual([line]);
+});
+
+async function openSheet(launch: (options?: { language?: "en" | "es" }) => Promise<ElectronApplication>, home: string) {
+  const casesFolder = defaultCasesFolder(home);
+  seedCase(casesFolder);
+  const app = await launch({ language: "es" });
+  const page = await firstScreen(app);
+  await goTo(page, `/cases/${SAMPLE_CASE.id}/sources/client`);
+  await expect(heading(page)).toHaveText("Datos del cliente");
+  return { app, page, casesFolder, caseFolder: path.join(casesFolder, SAMPLE_CASE.label) };
+}
+
+test("the client sheet: a date of birth with a 2-digit year is said under the field, kept as typed, and never stops the rest from saving (review round 1, must-fix 1)", async ({ launch, home }) => {
+  const { page, casesFolder } = await openSheet(launch, home);
+  const dob = page.getByTestId("sheet-client-dob");
+  // The order to type it in, as for a document's date.
+  await expect(page.getByText(/el orden de fechas de tu computadora/)).toBeVisible();
+  await page.getByTestId("sheet-client-first-name").fill("Mateo");
+  // What the native field gives for "03/14/19".
+  await dob.fill("0019-03-14");
+  await expect(page.getByTestId("sheet-client-dob-problem")).toContainText("el año va con 4 dígitos");
+  await expect(dob).toHaveAttribute("aria-invalid", "true");
+  await page.getByTestId("sheet-phones").fill("(305) 555-0142");
+  await page.getByTestId("sheet-phones").blur();
+  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet).toEqual({ client: { firstName: "Mateo" }, phones: ["(305) 555-0142"] });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(dob).toHaveValue("0019-03-14");
+  // Corrected, it saves and the message goes.
+  await dob.fill("2019-03-14");
+  await dob.blur();
+  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet.client.dateOfBirth).toBe("2019-03-14");
+  await expect(page.getByTestId("sheet-client-dob-problem")).toHaveCount(0);
+});
+
+test("the client sheet: a save the disk refuses is kept, comes back in the form after a reload, is said on Documentos, and Try again saves it (review round 1, should-fix 5)", async ({ launch, home }) => {
+  test.skip(process.platform === "win32", "a read-only folder is made with POSIX permissions");
+  const { app, page, casesFolder, caseFolder } = await openSheet(launch, home);
+  chmodSync(caseFolder, 0o555);
+  try {
+    await page.getByTestId("sheet-client-first-name").fill("Mateo");
+    await page.getByTestId("sheet-client-first-name").blur();
+    await expect(page.getByRole("alert")).toContainText("No se pudieron guardar estos datos.");
+    // A reload: the form shows what she typed, not the empty sheet on disk.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
+    await page.waitForEvent("load");
+    await expect(heading(page)).toHaveText("Datos del cliente");
+    await expect(page.getByTestId("sheet-client-first-name")).toHaveValue("Mateo");
+    await expect(page.getByRole("alert")).toBeVisible();
+    // Documentos says a change to the sheet is not saved.
+    await page.getByRole("link", { name: "Volver a Documentos" }).click();
+    await expect(page.getByTestId("client-sheet-card")).toContainText("Hay un cambio sin guardar en estos datos.");
+    await page.getByTestId("client-sheet-open").click();
+    await expect(page.getByTestId("sheet-client-first-name")).toHaveValue("Mateo");
+    chmodSync(caseFolder, 0o755);
+    await page.getByRole("alert").getByRole("button", { name: "Volver a intentar" }).click();
+    await expect.poll(() => caseFile(casesFolder).clientSheet.sheet).toEqual({ client: { firstName: "Mateo" } });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.getByRole("link", { name: "Volver a Documentos" }).click();
+    await expect(page.getByTestId("client-sheet-card")).toContainText("1 dato para ocultar.");
+    await expect(page.getByTestId("client-sheet-card")).not.toContainText("sin guardar");
+  } finally {
+    chmodSync(caseFolder, 0o755);
+  }
 });

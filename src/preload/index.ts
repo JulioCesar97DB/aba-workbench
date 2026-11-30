@@ -71,6 +71,7 @@ const api: AbaApi = {
   saveSessionNotes: (caseId, text) => ipcRenderer.invoke(IPC_CHANNELS.saveSessionNotes, caseId, text),
   startNewSession: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.startNewSession, caseId),
   readClientSheet: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.readClientSheet, caseId),
+  countClientSheet: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.countClientSheet, caseId),
   saveClientSheet: (caseId, sheet) => ipcRenderer.invoke(IPC_CHANNELS.saveClientSheet, caseId, sheet),
   getAiPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.getAiPreferences),
   setModel: (provider, model) => ipcRenderer.invoke(IPC_CHANNELS.setModel, provider, model),

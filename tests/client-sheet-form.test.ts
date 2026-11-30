@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emptyAddress, emptyPerson, formOf, listProblem, sheetOf, sheetText } from "../src/renderer/src/client-sheet-form.ts";
+import { dateOfBirthProblem, emptyAddress, emptyPerson, formOf, listProblem, setDateOfBirth, sheetOf, sheetText } from "../src/renderer/src/client-sheet-form.ts";
+import { sheetInput } from "../src/main/client-sheet.ts";
 import { cleanSheet, type ClientSheet } from "../src/shared/client-sheet.ts";
 
 /* The client sheet's form as data (T9, PR 2). Every value is invented. */
@@ -49,4 +50,29 @@ test("form: lists past their limits are said under the field and saved within th
   const sheet = sheetOf(form);
   assert.equal(sheet.ids?.length, 50);
   assert.equal(sheet.other?.[0].length, 300);
+});
+
+test("form: a date of birth the sheet does not take (a 2-digit year) is never sent; the rest of the sheet saves, with the last date it took (review round 1, must-fix 1)", () => {
+  // What the native field gives for "03/14/19" and for a 3-digit year.
+  for (const typed of ["0019-03-14", "0201-03-14", "1899-12-31"]) {
+    assert.equal(dateOfBirthProblem(typed), true, typed);
+    // A new sheet: no date saved yet, so none is sent.
+    let form = formOf({ client: {} });
+    form = setDateOfBirth({ ...form, client: { ...form.client, firstName: "Mateo" } }, typed);
+    form.phones = "(305) 555-0142";
+    // The field keeps what she typed.
+    assert.equal(form.client.dateOfBirth, typed);
+    const sheet = sheetOf(form);
+    assert.deepEqual(sheet, { client: { firstName: "Mateo" }, phones: ["(305) 555-0142"] });
+    // The main process takes it: nothing blocks the later saves.
+    assert.deepEqual(sheetInput(sheetText(form)), sheet);
+    // With a date already saved, that one stays while the field holds one it does not take.
+    const saved = setDateOfBirth(formOf({ client: { firstName: "Mateo", dateOfBirth: "2019-03-14" } }), typed);
+    assert.equal(sheetOf(saved).client.dateOfBirth, "2019-03-14");
+    // Corrected, the new date is saved; emptied, none is.
+    assert.equal(sheetOf(setDateOfBirth(saved, "2019-03-15")).client.dateOfBirth, "2019-03-15");
+    assert.equal(sheetOf(setDateOfBirth(saved, "")).client.dateOfBirth, undefined);
+  }
+  assert.equal(dateOfBirthProblem(""), false);
+  assert.equal(dateOfBirthProblem("2019-03-14"), false);
 });

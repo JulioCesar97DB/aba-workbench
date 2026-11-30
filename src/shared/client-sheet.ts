@@ -176,6 +176,12 @@ export function splitAddress(line: string): AddressParts | null {
       segments.pop();
     }
   }
+  // A single place with no number ("Miami, FL") is the city: an address typed with no street opens as she typed it.
+  if (segments.length === 1 && !/\d/u.test(segments[0])) {
+    parts.city = segments[0];
+    if (parts.city.includes(",")) return null;
+    return joinAddress(parts) === line ? parts : null;
+  }
   parts.street = segments.shift() ?? "";
   if (segments.length > 0 && UNIT_WORD.test(segments[0])) {
     const unit = segments.shift()!;
@@ -193,6 +199,9 @@ export function splitAddress(line: string): AddressParts | null {
 /* What the interface is answered. */
 
 export type ClientSheetReadResult = { outcome: "read"; sheet: ClientSheet } | { outcome: "case-unavailable" };
+
+/** For the card on Documentos: how many values the sheet holds, never what they are. */
+export type ClientSheetCountResult = { outcome: "read"; count: number } | { outcome: "case-unavailable" };
 
 export type ClientSheetSaveResult =
   | { outcome: "saved"; sheet: ClientSheet }

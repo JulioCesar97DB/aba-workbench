@@ -1,5 +1,5 @@
 import type { GenerationEvent } from "../lib/generation-events.ts";
-import type { ClientSheetReadResult, ClientSheetSaveResult } from "./client-sheet.ts";
+import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResult } from "./client-sheet.ts";
 import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRequestKind } from "./case-map.ts";
 import type { DecidedPart, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
 import type { ReportSectionId } from "./report-sections.ts";
@@ -618,6 +618,8 @@ export interface AbaApi {
    */
   /** The case's sheet. */
   readClientSheet(caseId: string): Promise<ClientSheetReadResult>;
+  /** How many values the sheet holds, for the card on Documentos: no value is sent to the window. */
+  countClientSheet(caseId: string): Promise<ClientSheetCountResult>;
   /** Saves the whole sheet as she types (`sheet`: a ClientSheet as JSON text). */
   saveClientSheet(caseId: string, sheet: string): Promise<ClientSheetSaveResult>;
 
@@ -781,6 +783,7 @@ export const IPC_CHANNELS = {
   saveSessionNotes: "sections:save-notes",
   startNewSession: "sections:new-session",
   readClientSheet: "client-sheet:read",
+  countClientSheet: "client-sheet:count",
   saveClientSheet: "client-sheet:save",
   copySection: "sections:copy",
   readReport: "sections:read-report",

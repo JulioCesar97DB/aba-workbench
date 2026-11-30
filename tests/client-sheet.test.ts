@@ -185,6 +185,9 @@ const ADDRESSES: Array<[AddressParts, string]> = [
   [{ street: "8 Inventada Ave", unit: "apt 4", city: "Doral", state: "", zip: "33178" }, "8 Inventada Ave, apt 4, Doral, 33178"],
   [{ street: "8 Inventada Ave", unit: "", city: "", state: "", zip: "" }, "8 Inventada Ave"],
   [{ ...EMPTY_ADDRESS }, ""],
+  // No street: a single place with no number opens in the city field (review round 1, nit 8).
+  [{ street: "", unit: "", city: "Miami", state: "FL", zip: "" }, "Miami, FL"],
+  [{ street: "", unit: "", city: "Hialeah", state: "FL", zip: "33012" }, "Hialeah, FL 33012"],
 ];
 
 test("address: the parts are written as the one line the core reads, and split back into the same parts", () => {
@@ -350,6 +353,15 @@ test("failed saves: a sheet the disk refuses is kept with what she typed, listed
   assert.deepEqual(failed.list(), []);
   assert.deepEqual(JSON.parse(readFileSync(caseFile, "utf8")).clientSheet.sheet.phones, ["(305) 555-0199"]);
   assertNoValue(logged, "the log");
+});
+
+test("count: the card on Documentos gets how many values the sheet holds, and no value (review round 1, should-fix 3)", async () => {
+  const { service, caseId } = await setup();
+  assert.deepEqual(await service.count(caseId), { outcome: "read", count: 0 });
+  await service.save(caseId, JSON.stringify(SHEET));
+  const counted = await service.count(caseId);
+  assert.deepEqual(counted, { outcome: "read", count: 17 });
+  assertNoValue([JSON.stringify(counted)], "the count");
 });
 
 test("failed saves: a refused sheet is the interface's mistake, never kept; a damaged or newer case is never written to", async () => {

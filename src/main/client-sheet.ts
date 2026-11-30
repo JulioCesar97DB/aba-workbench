@@ -8,6 +8,8 @@ import {
   MAX_SHEET_PEOPLE,
   MAX_SHEET_VALUE_LENGTH,
   type ClientSheet,
+  countSheetValues,
+  type ClientSheetCountResult,
   type ClientSheetReadResult,
   type ClientSheetSaveResult,
 } from "../shared/client-sheet.ts";
@@ -29,8 +31,8 @@ import type { CaseLibrary } from "./cases.ts";
 
 /** Saves closer together than this are one editing pass: one entry in the history. */
 export const SHEET_EDITING_PASS_MS = 10 * 60 * 1000;
-/** Earlier sheets kept. */
-export const MAX_SHEET_HISTORY = 200;
+/** Earlier sheets kept: as many as her standing instructions keep (MAX_HISTORY in instructions.ts). */
+export const MAX_SHEET_HISTORY = 1000;
 
 const TimestampSchema = z.iso.datetime();
 const ValueSchema = z.string().max(MAX_SHEET_VALUE_LENGTH);
@@ -154,6 +156,13 @@ export class ClientSheetService {
     const result = await this.cases.changeCase(caseId, (data) => ({ save: null, value: clientSheetOf(data) }));
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     return { outcome: "read", sheet: result.value };
+  }
+
+  /** How many values the sheet holds: all the card on Documentos needs, so no value crosses to the window for it. */
+  async count(caseId: unknown): Promise<ClientSheetCountResult> {
+    const result = await this.cases.changeCase(caseId, (data) => ({ save: null, value: countSheetValues(clientSheetOf(data)) }));
+    if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
+    return { outcome: "read", count: result.value };
   }
 
   /** Saves the sheet she typed (JSON text): the whole sheet, as the form holds it. */

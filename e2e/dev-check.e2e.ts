@@ -55,6 +55,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "confirmHbiIntro",
       "copyPlanFields",
       "copySection",
+      "countClientSheet",
       "createCase",
       "decidePlanItems",
       "dismissChatGptWelcome",

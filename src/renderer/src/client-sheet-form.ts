@@ -1,6 +1,7 @@
 import {
   cleanSheet,
   EMPTY_ADDRESS,
+  isSheetDate,
   joinAddress,
   MAX_SHEET_LIST,
   MAX_SHEET_PEOPLE,
@@ -36,7 +37,12 @@ export type ListField = "schools" | "phones" | "emails" | "ids" | "other";
 export const LIST_FIELDS: readonly ListField[] = ["schools", "phones", "emails", "ids", "other"];
 
 export interface SheetForm {
-  client: Omit<PersonForm, "key" | "relation"> & { dateOfBirth: string };
+  client: Omit<PersonForm, "key" | "relation"> & {
+    /** What the date field holds, as she typed it: it may not be a date the sheet takes (dateOfBirthProblem). */
+    dateOfBirth: string;
+    /** The last date of birth the sheet takes ("" for none): what is saved while the field holds one it does not. */
+    savedDateOfBirth: string;
+  };
   caregivers: PersonForm[];
   family: PersonForm[];
   professionals: PersonForm[];
@@ -81,7 +87,7 @@ export function formOf(sheet: ClientSheet): SheetForm {
   void _key;
   void _relation;
   return {
-    client: { ...client, dateOfBirth: sheet.client?.dateOfBirth ?? "" },
+    client: { ...client, dateOfBirth: sheet.client?.dateOfBirth ?? "", savedDateOfBirth: sheet.client?.dateOfBirth ?? "" },
     caregivers: (sheet.caregivers ?? []).map(personForm),
     family: (sheet.family ?? []).map(personForm),
     professionals: (sheet.professionals ?? []).map(personForm),
@@ -95,6 +101,21 @@ export function formOf(sheet: ClientSheet): SheetForm {
     ids: lines(sheet.ids),
     other: lines(sheet.other),
   };
+}
+
+/**
+ * Whether the date field holds a date the sheet does not take: the native field gives
+ * "0019-03-14" for a year typed with two digits. Such a date is never sent (the main process
+ * would refuse the whole sheet): the form says so under the field and keeps her text, and the
+ * rest of the sheet saves with the last date it took (setDateOfBirth).
+ */
+export function dateOfBirthProblem(value: string): boolean {
+  return value !== "" && !isSheetDate(value);
+}
+
+/** The form with the date field changed: a date the sheet takes, or an emptied field, becomes the one saved. */
+export function setDateOfBirth(form: SheetForm, value: string): SheetForm {
+  return { ...form, client: { ...form.client, dateOfBirth: value, savedDateOfBirth: dateOfBirthProblem(value) ? form.client.savedDateOfBirth : value } };
 }
 
 /** What may be wrong with a list typed one per line: too many lines, or a line too long. */
@@ -127,7 +148,7 @@ function personOf(form: Omit<PersonForm, "key" | "relation"> & { relation?: stri
 /** The sheet the form holds, clean (shared/client-sheet.ts), as it is saved. */
 export function sheetOf(form: SheetForm): ClientSheet {
   const sheet: ClientSheet = {
-    client: { ...personOf(form.client), dateOfBirth: form.client.dateOfBirth },
+    client: { ...personOf(form.client), dateOfBirth: dateOfBirthProblem(form.client.dateOfBirth) ? form.client.savedDateOfBirth : form.client.dateOfBirth },
     addresses: form.addresses.map((address) => (address.mode === "parts" ? joinAddress(address.parts) : address.line)),
     schools: listOf(form.schools),
     phones: listOf(form.phones),
