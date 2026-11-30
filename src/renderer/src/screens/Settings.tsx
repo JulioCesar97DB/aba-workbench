@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { LANGUAGES, type AiPreferences, type CasesFolderInfo, type DraftingProvider, type Language } from "../../../shared/api.ts";
 import { MODEL_CHOICES } from "../../../shared/models.ts";
 import { useAppInfo } from "../app-info.tsx";
-import { casesFolderProblemText, useShowInFolderLabel } from "../cases-folder.tsx";
+import { casesFolderProblemText, syncedFolderText, useShowInFolderLabel } from "../cases-folder.tsx";
 import { Button } from "../components/Button.tsx";
 import { Select } from "../components/Select.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
@@ -142,6 +142,12 @@ function CasesFolderSection() {
           </dd>
           {problem ? <dd className="max-w-measure text-sm font-medium text-danger">{casesFolderProblemText(t, problem, platform)}</dd> : null}
           {folder.state === "not-created-yet" ? <dd className="text-sm text-fg-muted">{t("casesFolder.notCreatedYet")}</dd> : null}
+          {/* Never blocks: the folder stays usable (owner's decision 8 of the T9 plan). */}
+          {folder.syncedWith ? (
+            <dd className="max-w-measure text-sm font-medium text-warning" data-testid="cases-folder-synced">
+              {syncedFolderText(t, folder.syncedWith)}
+            </dd>
+          ) : null}
         </dl>
       ) : null}
       <div className="flex flex-wrap gap-2">

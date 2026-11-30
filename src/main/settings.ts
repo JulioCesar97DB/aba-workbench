@@ -37,6 +37,11 @@ export interface StoredSettings {
   models?: Partial<Record<ModelProvider, string>>;
   /** The provider she last drafted with, shown next to the generate button. Written once she has drafted. */
   lastProvider?: ModelProvider;
+  /**
+   * The cases folder the synced-folder notice was last shown on Home for (owner's decision 8
+   * of the T9 plan, src/main/synced-folder.ts). Choosing another folder forgets it.
+   */
+  syncNoticeShownFor?: string;
 }
 
 /** Long enough for any real folder, short enough that a hostile file cannot make it a burden. */
@@ -62,6 +67,7 @@ const StoredSettingsSchema = z
       .optional()
       .catch(undefined),
     lastProvider: z.enum(["anthropic", "openai"]).optional().catch(undefined),
+    syncNoticeShownFor: FolderPathSchema.optional().catch(undefined),
   })
   .catch({});
 
@@ -92,6 +98,7 @@ export function readStoredSettings(text: string | null, defaults: StoredSettings
     ...(stored.chatgptWelcomeShown ? { chatgptWelcomeShown: true as const } : {}),
     ...(modelsOf(stored.models) ? { models: modelsOf(stored.models) } : {}),
     ...(stored.lastProvider ? { lastProvider: stored.lastProvider } : {}),
+    ...(stored.syncNoticeShownFor ? { syncNoticeShownFor: stored.syncNoticeShownFor } : {}),
   };
   const record = typeof json === "object" && json !== null && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
   const usedWhole =
@@ -102,6 +109,7 @@ export function readStoredSettings(text: string | null, defaults: StoredSettings
     (record.casesFolder === undefined || stored.casesFolder !== undefined) &&
     (record.chatgptWelcomeShown === undefined || stored.chatgptWelcomeShown !== undefined) &&
     (record.lastProvider === undefined || stored.lastProvider !== undefined) &&
+    (record.syncNoticeShownFor === undefined || stored.syncNoticeShownFor !== undefined) &&
     (record.models === undefined || JSON.stringify(record.models) === JSON.stringify(modelsOf(stored.models) ?? null));
   return { settings, problem: usedWhole ? null : "invalid" };
 }
@@ -119,7 +127,8 @@ export function serializeSettings(settings: StoredSettings): string {
   const welcome = settings.chatgptWelcomeShown ? { chatgptWelcomeShown: true } : {};
   const models = settings.models && Object.keys(settings.models).length > 0 ? { models: settings.models } : {};
   const last = settings.lastProvider ? { lastProvider: settings.lastProvider } : {};
-  return `${JSON.stringify({ version: SETTINGS_FILE_VERSION, language: settings.language, ...body, ...welcome, ...models, ...last }, null, 2)}\n`;
+  const notice = settings.syncNoticeShownFor ? { syncNoticeShownFor: settings.syncNoticeShownFor } : {};
+  return `${JSON.stringify({ version: SETTINGS_FILE_VERSION, language: settings.language, ...body, ...welcome, ...models, ...last, ...notice }, null, 2)}\n`;
 }
 
 /**
@@ -178,7 +187,26 @@ export class SettingsStore {
    */
   async setCasesFolder(folder: string): Promise<StoredSettings> {
     if (!FolderPathSchema.safeParse(folder).success) throw new Error("Refused: not an absolute folder path.");
-    return this.update({ casesFolder: folder });
+    // The synced-folder notice shows again on Home for a synced folder chosen now, unless it is the one it was shown for.
+    const current = await this.get();
+    const forget = current.syncNoticeShownFor !== undefined && current.syncNoticeShownFor !== folder;
+    return this.update({ casesFolder: folder }, forget ? ["syncNoticeShownFor"] : []);
+  }
+
+  /**
+   * Remembers that Home showed the synced-folder notice for `folder`. If the file cannot be
+   * written, it is still remembered for this run and the error is thrown.
+   */
+  async markSyncNoticeShown(folder: string): Promise<StoredSettings> {
+    if (!FolderPathSchema.safeParse(folder).success) throw new Error("Refused: not an absolute folder path.");
+    const current = await this.get();
+    if (current.syncNoticeShownFor === folder) return current;
+    try {
+      return await this.update({ syncNoticeShownFor: folder });
+    } catch (error) {
+      this.current = { ...(this.current ?? current), syncNoticeShownFor: folder };
+      throw error;
+    }
   }
 
   /**
@@ -212,9 +240,11 @@ export class SettingsStore {
     return this.update({ lastProvider: provider });
   }
 
-  private update(change: Partial<StoredSettings>): Promise<StoredSettings> {
+  /** Saves `change`, with the optional fields in `remove` taken out. */
+  private update(change: Partial<StoredSettings>, remove: ("syncNoticeShownFor")[] = []): Promise<StoredSettings> {
     const save = this.queue.then(async () => {
       const next: StoredSettings = { ...(await this.get()), ...change };
+      for (const key of remove) delete next[key];
       await this.write(next);
       this.current = next;
       return next;

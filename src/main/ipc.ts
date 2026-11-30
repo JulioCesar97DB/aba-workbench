@@ -18,6 +18,7 @@ import {
   type SaveClaudeKeyResult,
   type Settings,
   type StartOverResult,
+  type SyncService,
   type StartSectionResult,
   type SectionSaveResult,
   type InstructionsSaveResult,
@@ -31,6 +32,7 @@ import type { FailedSaves, SaveResult } from "./failed-saves.ts";
 import type { ConnectionService } from "./connections.ts";
 import { inspectCasesFolder } from "./cases-folder.ts";
 import { runDevCheckGeneration } from "./dev-check.ts";
+import { takeHomeSyncNotice } from "./synced-folder.ts";
 import { GenerationRegistry, MAX_RUNNING_PER_WINDOW } from "./generations.ts";
 import type { SettingsStore } from "./settings.ts";
 import type { SectionService } from "./sections.ts";
@@ -155,6 +157,18 @@ export function registerIpc(options: {
       return { outcome: "not-saved" };
     }
     return { outcome: "chosen", folder: withoutPath(await options.cases.folderInfo()) };
+  });
+
+  // Home's synced-folder notice, shown once per folder (owner's decision 8 of the T9 plan).
+  ipcMain.handle(IPC_CHANNELS.takeSyncedFolderNotice, async (event): Promise<SyncService | null> => {
+    assertTrusted(event);
+    return takeHomeSyncNotice({
+      folderInfo: () => options.cases.folderInfo(),
+      shownFor: async () => (await options.settings.get()).syncNoticeShownFor,
+      markShown: (folder) => options.settings.markSyncNoticeShown(folder),
+    }).catch((error: unknown) => {
+      throw safeError(error, "The cases folder could not be checked.");
+    });
   });
 
   ipcMain.handle(IPC_CHANNELS.showCasesFolder, async (event): Promise<boolean> => {
@@ -627,5 +641,5 @@ export function safeError(error: unknown, message: string): Error {
 
 /** What the interface gets of the cases folder: the path as display text, never the working one. */
 function withoutPath(info: CasesFolderInfo): CasesFolderInfo {
-  return { displayPath: info.displayPath, isDefault: info.isDefault, state: info.state };
+  return { displayPath: info.displayPath, isDefault: info.isDefault, state: info.state, syncedWith: info.syncedWith };
 }

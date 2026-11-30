@@ -12,6 +12,7 @@ import {
   type CasesFolderInfo,
   type CaseSummary,
   type ListedCase,
+  type SyncService,
   type CreateCaseResult,
   type OpenCaseResult,
   type UnreadableFolder,
@@ -85,6 +86,8 @@ export interface CaseLibraryOptions {
   insideApp?: (folder: string) => Promise<boolean>;
   /** How a data file is saved; tests replace it to make a save fail. */
   writeFile?: (file: string, text: string) => Promise<void>;
+  /** The cloud service that syncs a folder (src/main/synced-folder.ts, syncServiceOnDisk); none by default. */
+  syncedWith?: (folder: string) => Promise<SyncService | null>;
 }
 
 type FolderRead = { kind: "case"; data: CaseData } | { kind: "unreadable"; reason: UnreadableReason };
@@ -316,6 +319,7 @@ export class CaseLibrary {
       platform: process.platform,
       insideApp: async () => false,
       writeFile: writeFileDurably,
+      syncedWith: async () => null,
       ...options,
     };
   }
@@ -335,7 +339,11 @@ export class CaseLibrary {
       this.options.log(`The cases folder could not be checked (${(error as Error).message}).`);
       state = "not-allowed";
     }
-    return { folder, displayPath: folder, isDefault, state };
+    const syncedWith = await this.options.syncedWith(folder).catch((error: unknown) => {
+      this.options.log(`Whether the cases folder is synced could not be checked (${(error as Error).message}).`);
+      return null;
+    });
+    return { folder, displayPath: folder, isDefault, state, syncedWith };
   }
 
   async list(): Promise<CaseList> {

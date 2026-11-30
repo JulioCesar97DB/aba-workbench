@@ -361,7 +361,7 @@ test("cases: create a case, list it, open it; the folder holds only its data fil
   // A fresh library, as after a restart.
   const restarted = library(folder).lib;
   const list = await restarted.list();
-  assert.deepEqual(list.folder, { displayPath: folder, isDefault: false, state: "ready" });
+  assert.deepEqual(list.folder, { displayPath: folder, isDefault: false, state: "ready", syncedWith: null });
   // Listed with how far it is (Home, UX-5): nothing yet.
   assert.deepEqual(list.cases, [
     {
@@ -447,6 +447,31 @@ test("cases: a folder that appears with the chosen name is skipped, never writte
   assert.equal(created.outcome, "created");
   assert.deepEqual(readdirSync(path.join(folder, "Ana")), ["someone-else.txt"]);
   assert.deepEqual(readdirSync(path.join(folder, "Ana 2")), [CASE_FILE_NAME]);
+});
+
+test("cases: the folder's sync service comes with its state; a failure to check it is logged and reads as not synced", async () => {
+  const folder = tempFolder();
+  const asked: string[] = [];
+  const { lib } = library(folder, {
+    syncedWith: async (checked) => {
+      asked.push(checked);
+      return "OneDrive";
+    },
+  });
+  assert.deepEqual((await lib.list()).folder, { displayPath: folder, isDefault: false, state: "ready", syncedWith: "OneDrive" });
+  assert.equal((await lib.folderInfo()).syncedWith, "OneDrive");
+  assert.deepEqual([...new Set(asked)], [folder]);
+  // A folder that is gone can still be inside a synced one: Settings says so.
+  const gone = path.join(folder, "unplugged");
+  assert.equal((await library(gone, { syncedWith: async () => "Dropbox" }).lib.folderInfo()).syncedWith, "Dropbox");
+
+  const failing = library(folder, {
+    syncedWith: async () => {
+      throw new Error("lookup failed");
+    },
+  });
+  assert.equal((await failing.lib.folderInfo()).syncedWith, null);
+  assert.match(failing.logged.join("\n"), /synced could not be checked \(lookup failed\)/);
 });
 
 test("cases: the default folder is made on the first case, one level only", async () => {

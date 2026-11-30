@@ -153,6 +153,47 @@ test("settings store: remembers the cases folder with the language, and refuses 
   assert.deepEqual(await store.setLanguage("es"), { language: "es", casesFolder: folder });
 });
 
+test("settings file: the cases folder the synced-folder notice was shown for is remembered; a bad value is ignored", async () => {
+  const synced = "/Users/anamaria/Library/CloudStorage/OneDrive-Personal/Cases";
+  const shown: StoredSettings = { language: "en", casesFolder: synced, syncNoticeShownFor: synced };
+  assert.deepEqual(readStoredSettings(serializeSettings(shown), DEFAULTS), { settings: shown, problem: null });
+  assert.doesNotMatch(serializeSettings(EN), /syncNoticeShownFor/, "written only once shown");
+  for (const bad of ['"relative"', "true", '""']) {
+    assert.deepEqual(readStoredSettings(`{"version":1,"language":"en","syncNoticeShownFor":${bad}}`, DEFAULTS), { settings: EN, problem: "invalid" }, bad);
+  }
+  const file = tempFile();
+  const store = new SettingsStore(file, () => DEFAULTS, () => undefined);
+  await store.setLanguage("en");
+  await store.markSyncNoticeShown(synced);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { version: 1, language: "en", syncNoticeShownFor: synced });
+  assert.equal((await new SettingsStore(file, () => DEFAULTS, () => undefined).get()).syncNoticeShownFor, synced);
+  await assert.rejects(store.markSyncNoticeShown("relative"), /Refused/);
+});
+
+test("settings file: choosing another cases folder forgets where the synced-folder notice was shown; the same folder keeps it", async () => {
+  const file = tempFile();
+  const first = path.join(path.dirname(file), "OneDrive", "Cases");
+  const other = path.join(path.dirname(file), "Dropbox", "Cases");
+  const store = new SettingsStore(file, () => EN, () => undefined);
+  await store.setCasesFolder(first);
+  await store.markSyncNoticeShown(first);
+  assert.deepEqual(await store.setCasesFolder(first), { language: "en", casesFolder: first, syncNoticeShownFor: first });
+  assert.deepEqual(await store.setCasesFolder(other), { language: "en", casesFolder: other });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { version: 1, language: "en", casesFolder: other });
+  // Back to the first folder: it was forgotten, so Home shows the notice for it again.
+  assert.deepEqual(await store.setCasesFolder(first), { language: "en", casesFolder: first });
+});
+
+test("settings file: the synced-folder notice is remembered for this run when the file cannot be written", async () => {
+  const file = tempFile();
+  mkdirSync(file); // a folder where the file should be: every save fails
+  const folder = path.join(path.dirname(file), "OneDrive", "Cases");
+  const store = new SettingsStore(file, () => EN, () => undefined);
+  await assert.rejects(store.markSyncNoticeShown(folder));
+  assert.equal((await store.get()).syncNoticeShownFor, folder);
+  assert.equal((await store.markSyncNoticeShown(folder)).syncNoticeShownFor, folder, "no second failing save");
+});
+
 test("S3: a settings save cut short in an earlier run leaves no temporary copy after the next start", async () => {
   const file = tempFile(serializeSettings(EN));
   const folder = path.dirname(file);

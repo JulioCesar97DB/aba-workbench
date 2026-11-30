@@ -26,6 +26,7 @@ const api: AbaApi = {
   getCasesFolder: () => ipcRenderer.invoke(IPC_CHANNELS.getCasesFolder),
   chooseCasesFolder: () => ipcRenderer.invoke(IPC_CHANNELS.chooseCasesFolder),
   showCasesFolder: () => ipcRenderer.invoke(IPC_CHANNELS.showCasesFolder),
+  takeSyncedFolderNotice: () => ipcRenderer.invoke(IPC_CHANNELS.takeSyncedFolderNotice),
   listCases: () => ipcRenderer.invoke(IPC_CHANNELS.listCases),
   createCase: (input) => ipcRenderer.invoke(IPC_CHANNELS.createCase, input),
   openCase: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.openCase, caseId),
