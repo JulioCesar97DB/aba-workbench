@@ -52,7 +52,7 @@ import {
 } from "./case-map.ts";
 import { herSectionsOf } from "./case-map-draft.ts";
 import { sessionNotes } from "./case-sections.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { outgoingSourcesOf, preparePlanRequest, preparePlanReviewRequest, type OutgoingSource } from "./outgoing.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
@@ -93,7 +93,7 @@ export function resetPlanFormats(): void {
 }
 
 export interface PlanRunOptions {
-  cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
+  cases: CaseReader;
   caseId: string;
   rulesDir: string;
   providerId: DraftingProvider;

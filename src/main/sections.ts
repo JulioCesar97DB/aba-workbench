@@ -43,7 +43,7 @@ import {
   VersionSchema,
   versionText,
 } from "./case-sections.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import type { InstructionsStore } from "./instructions.ts";
 import { outgoingSourcesOf, prepareJudgeRequest, prepareOutgoingRequest, type PreparedRequest } from "./outgoing.ts";
 import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/judge.ts";
@@ -71,7 +71,7 @@ const EFFORT: Effort = "high";
 const MAX_OUTPUT_TOKENS = 32_000;
 
 export interface SectionServiceOptions {
-  cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
+  cases: CaseReader;
   instructions: Pick<InstructionsStore, "get" | "save">;
   rulesDir: string;
   /** The provider by id; tests pass the mock. */

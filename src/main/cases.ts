@@ -280,6 +280,12 @@ function pdfsOutcome(result: CaseWork<null>, added: string[], problems: Array<{ 
   }
 }
 
+/**
+ * What a service that reads a case and drafts from it needs: its changes, and the PDFs' texts read before a request is prepared
+ * (optional, so tests can give a bare changeCase).
+ */
+export type CaseReader = Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
+
 export class CaseLibrary {
   /** Each case's folder, by id, as last listed, and the cases folder that listing read. */
   private folders = new Map<string, string>();

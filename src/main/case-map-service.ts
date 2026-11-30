@@ -16,7 +16,7 @@ import type { InstructionsStore } from "./instructions.ts";
 import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type ClientItem, type MapCollection } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 
 /*
  * The case map, as the interface reaches it (src/main/ipc.ts): reading it, her changes to
@@ -99,12 +99,12 @@ export interface CaseMapAiOptions {
 }
 
 export class CaseMapService {
-  private readonly cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
+  private readonly cases: CaseReader;
   private readonly ai: CaseMapAiOptions | null;
   private readonly instructions: PlanInstructionsStore | null;
   private readonly writeClipboard: (text: string) => Promise<void> | void;
 
-  constructor(options: { cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">> & Partial<Pick<CaseLibrary, "readPdfTexts">>; ai?: CaseMapAiOptions; instructions?: PlanInstructionsStore; writeClipboard?: (text: string) => Promise<void> | void }) {
+  constructor(options: { cases: CaseReader; ai?: CaseMapAiOptions; instructions?: PlanInstructionsStore; writeClipboard?: (text: string) => Promise<void> | void }) {
     this.cases = options.cases;
     this.ai = options.ai ?? null;
     this.instructions = options.instructions ?? null;

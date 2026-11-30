@@ -9,7 +9,7 @@ import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
 import { applyMapAnswer, caseMapSummary, caseMapView, herMapForPrompt, mapFactsForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
 import { finalVersion, sessionNotes } from "./case-sections.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { outgoingSourcesOf, prepareMapRequest, type OutgoingSource } from "./outgoing.ts";
 import { runDefinitionReview } from "./definition-review.ts";
@@ -50,7 +50,7 @@ export function resetMapFormats(): void {
 }
 
 export interface MapDraftOptions {
-  cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
+  cases: CaseReader;
   caseId: string;
   rulesDir: string;
   providerId: DraftingProvider;
