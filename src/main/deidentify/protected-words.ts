@@ -49,9 +49,29 @@ export function isCalendarWord(folded: string): boolean {
 
 const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL, TIME_UNITS, TABLE_WORDS].join(" ").split(/\s+/u).filter(Boolean));
 
+/** Instruments by their acronym: a citation next to one is of the instrument's authors ("CBCL (Achenbach & Rescorla)"). */
+const INSTRUMENT_ACRONYMS = new Set(
+  `wppsi wisc wais kabc ktea ppvt basc vbmapp ados adir cars gars mchat qabf ablls cbcl aseba asq peak esdm pdms srs vmi fast celf
+  bayley vineland afls efl essentials sib srs abas pls gfta dayc bdi brief conners vabs`.split(/\s+/u),
+);
+export function isInstrumentAcronym(folded: string): boolean {
+  return INSTRUMENT_ACRONYMS.has(folded);
+}
+
 /** Whether a folded word is a term the sound key never hides. */
 export function isProtectedTerm(folded: string): boolean {
   return PROTECTED.has(folded);
+}
+
+/** US states and countries: a word that names one after a capitalized word and a comma is that place ("Atlanta, Georgia"). */
+const STATES_COUNTRIES = new Set(
+  `alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas
+  kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada oklahoma oregon
+  pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming carolina dakota haiti cuba jamaica bahamas venezuela
+  colombia guatemala honduras nicaragua salvador panama peru ecuador brasil brazil dominicana france spain mexico canada`.split(/\s+/u),
+);
+export function isStateOrCountry(folded: string): boolean {
+  return STATES_COUNTRIES.has(folded);
 }
 
 /** Florida and Caribbean places, US states: a multi-word city's word that is itself a place is never hidden alone ("Miami"). */

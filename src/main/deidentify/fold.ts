@@ -30,7 +30,11 @@ const APOSTROPHES = /[\u{2018}\u{2019}\u{02BC}\u{0060}\u{00B4}\u{FF07}]/u;
 const DASHES = /[\u{2010}-\u{2015}\u{2212}\u{FE58}\u{FE63}\u{FF0D}]/u;
 const SPACES = /[\u{00A0}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
 /** Format characters (soft hyphen, zero-width space and joiners, word joiner, bidi marks...): invisible, so they never split a name. */
-const INVISIBLE = /\p{Cf}/u;
+// Private-use and control characters too, other than tab and line breaks: PDF.js gives them for glyphs with no Unicode mapping
+// ("Del" + U+E001 + "mas", a NUL inside a word; review round 16, M7).
+const INVISIBLE = /[\p{Cf}\p{Co}]/u;
+/** A control character other than a tab or a line break (by its code, as the linter wants no control character in a regex). */
+const isControl = (code: number) => code < 9 || (code > 13 && code < 32) || code === 127;
 
 /** The named character references a clinician's pasted text can carry. */
 const ENTITIES: Record<string, string> = {
@@ -76,6 +80,7 @@ const ANY_TAG = /^<\/?([A-Za-z][\w:.-]{0,30})((?:\s+[\w:.@-]+(?:\s*=\s*(?:"[^"\n
 const COMMENT = /^<!--[\s\S]{0,4000}?-->/u;
 const CDATA = /^(?:<!\[CDATA\[|\]\]>)/u;
 const DECLARATION = /^<[?!][^<>\n]{0,200}>/u;
+const CELL_TAGS = new Set(["td", "th", "w:tc"]);
 const BLOCK_TAGS = new Set(["p", "div", "br", "hr", "td", "th", "tr", "table", "thead", "tbody", "tfoot", "li", "ul", "ol", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header", "footer", "img", "center", "caption", "html", "body", "head", "title", "label", "input", "nav", "main", "aside", "figure", "figcaption", "w:p", "w:br", "w:cr", "w:tab", "w:tc", "w:tr", "text:p", "text:h"]);
 /** Paired Markdown emphasis on one line: the delimiters, when a letter or a digit touches one from outside, fold to nothing. */
 const EMPHASIS = /(\*\*|__|~~|\*|_)(?=[^\s*_~])[^\n]{0,80}?[^\s*_~\\]\1/gu;
@@ -103,7 +108,9 @@ const FOLDED = new Map<string, string>();
 /** One character folded: compatibility form, lowercase, accents removed. */
 export function foldChar(ch: string): string {
   const code = ch.charCodeAt(0);
-  // Plain ASCII: only capitals change (and the backtick, an apostrophe).
+  // Plain ASCII: only capitals change (and the backtick, an apostrophe); a control character other than a tab or a line break is
+  // nothing (review round 16, M7).
+  if (ch.length === 1 && isControl(code)) return "";
   if (ch.length === 1 && code < 128) return code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : code === 96 ? "'" : ch;
   const known = FOLDED.get(ch);
   if (known !== undefined) return known;
@@ -122,7 +129,7 @@ function foldUncached(ch: string): string {
   if (APOSTROPHES.test(ch)) return "'";
   if (DASHES.test(ch)) return "-";
   if (SPACES.test(ch)) return " ";
-  if (INVISIBLE.test(ch)) return "";
+  if (INVISIBLE.test(ch) || (ch.length === 1 && isControl(ch.charCodeAt(0)))) return "";
   // A letterlike symbol whose compatibility form is letters ("™", "℠", "℡", "№", "㏇") is no part of a word: a separator
   // ("Thiago™", "Nadège№1"; review round 12, M8). "ª" and "º" stay, for "1º" and "2ª".
   if (LETTERLIKE.test(ch)) return " ";
@@ -267,6 +274,7 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
   let i = 0;
   // Inside a double-quoted run on one line: a JSON string, whose escapes are read.
   let quoted = false;
+  let inQuery = false;
   while (i < original.length) {
     let length: number;
     let folded: string;
@@ -294,8 +302,15 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
       stripped = true;
     } else if (tag) {
       length = tag[0].length;
-      folded = BLOCK_TAGS.has(tag[1].toLowerCase()) ? "\n" : "";
+      // A table cell opens as a PDF row's cell does, " | ", so a cell after a label is read in its context ("<td>Unit</td><td>12C</td>";
+      // review round 16, M10); a row or another block breaks the line.
+      const name = tag[1].toLowerCase();
+      folded = (name === "td" || name === "th" || name === "w:tc") && !tag[0].startsWith("</") ? " | " : BLOCK_TAGS.has(name) && !CELL_TAGS.has(name) ? "\n" : "";
       stripped = true;
+    } else if (c === "+" && inQuery && /[\p{L}\p{N}]/u.test(original[i - 1] ?? "") && /[\p{L}\p{N}]/u.test(original[i + 1] ?? "")) {
+      // A space in a URL's query, in both readings: "?q=15402+NW+7th+Ct" (review round 16, M10).
+      length = 1;
+      folded = " ";
     } else if (emphasis.has(i)) {
       length = 1;
       folded = "";
@@ -313,6 +328,9 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
       from.push(i);
       to.push(i + length);
     }
+    // Inside a URL's query: from a "?" after a link's start, to the next space or quote.
+    if (/[\s"'<>]/u.test(c)) inQuery = false;
+    else if (c === "?" && /(?:https?:\/\/|www\.)\S*$/u.test(original.slice(Math.max(0, i - 200), i))) inQuery = true;
     text += folded;
     i += length;
   }

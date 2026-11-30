@@ -39,7 +39,7 @@ ventura amor caridad felicidad linda bonita perfecto justo modesto inocencio ben
 casto feliz alegre lucero cristal angel trinidad gloria belen fortuna primavera
 dulce armando domingo cuba duque conde marques obispo caballero escudero
 herrero pinto bueno malo parra rubi oliva olivo naranjo manzano cano chico
-`;
+ caro dom mingo`;
 
 export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(`${ENGLISH} ${SPANISH}`.split(/\s+/).filter(Boolean));
 

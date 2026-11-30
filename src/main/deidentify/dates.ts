@@ -101,6 +101,8 @@ const DAY_WORDS = new Map<string, number>();
   // Haitian Creole, the words that are no everyday Spanish or English word ("de", "en", "sis", "set" stay out), with their
   // ordinals in -yèm ("onzyèm"), and Portuguese (review round 13, M5).
   const ht: Array<[string, number]> = [["youn", 1], ["premye", 1], ["twa", 3], ["senk", 5], ["uit", 8], ["wit", 8], ["nef", 9], ["onz", 11], ["douz", 12], ["trez", 13], ["katoz", 14], ["kenz", 15], ["sez", 16], ["diset", 17], ["dizwit", 18], ["diznef", 19], ["venteyen", 21], ["vennde", 22], ["venntwa", 23], ["vennkat", 24], ["vennsenk", 25], ["vennsis", 26], ["vennset", 27], ["vennwit", 28], ["ventwit", 28], ["vennnef", 29], ["trant", 30], ["tranteyen", 31]];
+  // And the short ones that are no English or Spanish day word next to a month: "sèt septanm 2020" (review round 16, M11).
+  for (const [w, d] of [["kat", 4], ["sis", 6], ["set", 7], ["dis", 10], ["ven", 20]] as Array<[string, number]>) ht.push([w, d]);
   // The "vent-" spellings of 21 to 29 too ("ventset", "ventde"; review round 14, M2).
   for (const [w, d] of [["ventyen", 21], ["ventde", 22], ["ventwa", 23], ["ventkat", 24], ["ventsenk", 25], ["ventsis", 26], ["ventset", 27], ["vennset", 27], ["ventnef", 29]] as Array<[string, number]>) ht.push([w, d]);
   for (const [w, d] of ht) DAY_WORDS.set(w, d).set(`${w}yem`, d);

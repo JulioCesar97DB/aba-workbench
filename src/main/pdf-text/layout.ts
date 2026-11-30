@@ -211,7 +211,9 @@ export function layoutPage(pieces: TextPiece[]): { text: string; needsReview: bo
   const singles = tokens.filter((t) => /^\p{L}$/u.test(t)).length;
   // A row of five or more one-character cells: a form with one box per character (its values are read whole by the de-identifier).
   const boxed = text.split("\n").some((line) => line.split(" | ").filter((cell) => cell.trim().length === 1).length >= 5);
-  return { text, needsReview: review.spaced || review.overlapping || boxed || (tokens.length >= 10 && singles / tokens.length > 0.3) };
+  // A glyph PDF.js could not map (a replacement character or a private-use one): a letter may be lost (review round 16, M7).
+  const unmapped = /[\u{FFFD}\p{Co}]/u.test(pieces.map((p) => p.str).join(""));
+  return { text, needsReview: review.spaced || review.overlapping || boxed || unmapped || (tokens.length >= 10 && singles / tokens.length > 0.3) };
 }
 
 /** The text of one page. */

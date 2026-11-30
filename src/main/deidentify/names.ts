@@ -85,6 +85,11 @@ export function peopleOf(sheet: ClientSheet): Person[] {
       const given = [...parts(sheetPerson.firstName), ...(sheetPerson.nicknames ?? []).flatMap(parts), ...parts(sheetPerson.preferredName)];
       const surnames = parts(sheetPerson.lastName);
       for (const word of given) if (!PARTICLES.has(word)) addRole(roles, word, "given");
+      // A nickname of two words written joined or hyphenated: "TiLò", "Ti-Lò" for "Ti Lò" (review round 16, M9).
+      for (const nickname of sheetPerson.nicknames ?? []) {
+        const words = parts(nickname);
+        if (words.length >= 2 && words.join("").length >= 4) addRole(roles, words.join(""), "given");
+      }
       // English and Spanish short forms of a given name ("Lucy" for Lucía, "Andy" for Andrés, "Pepe" for José), and "Mª" or "Ma." for María.
       for (const word of given) for (const short of HYPOCORISTICS[word] ?? []) if (!roles.has(short)) addRole(roles, short, "given");
       // The other way: a sheet short form also hides its long forms and their other short forms ("Joe": "Joseph", "José", "Joey").
@@ -158,7 +163,7 @@ const HYPOCORISTICS: Record<string, string[]> = {
   ezequiel: ["eze", "zeque"], josue: ["joshua", "josh"],
   // English short forms that share no start with the name (review round 14, M6).
   virginia: ["ginny", "gina", "ginia"], georgia: ["georgie", "gia"], mercedes: ["sadie", "meche", "merche"], tamika: ["tammy", "tami", "mika"],
-  rodney: ["roddy"], carolina: ["lina"],
+  rodney: ["roddy"], carolina: ["lina", "caro", "carito", "carol"], domingo: ["mingo", "minguito", "dom"], rosemene: ["rose", "rosie"],
   // English and French short forms (review round 15, M9).
   jeremie: ["jeremy", "jerry", "remi", "remy", "jem"], jeremias: ["jeremy", "jerry", "jemi"], nathanael: ["nate", "nathan"], nathaniel: ["nate", "nathan"],
   altagracia: ["gracie"], gracia: ["gracie"], montserrat: ["montse", "montsy"], nadege: ["nadi"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],

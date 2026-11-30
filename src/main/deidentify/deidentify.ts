@@ -19,7 +19,7 @@ import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
 import { findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
-import { isCalendarWord, isKnownPlace, isProtectedTerm } from "./protected-words.ts";
+import { isCalendarWord, isInstrumentAcronym, isKnownPlace, isProtectedTerm, isStateOrCountry } from "./protected-words.ts";
 import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
 import type { ClientSheet, FoundKind } from "./sheet.ts";
@@ -603,7 +603,7 @@ function titledName(text: string, start: number, end: number): boolean {
 }
 
 /** Words that follow an instrument's or an author's name in a test title. */
-const TITLE_WORDS = "assessment|battery|scales?|tests?|intelligence|curriculum|international|infant|brief|inventory|inventories|developmental|development|adaptive|preschool|early|rating|profile|comprehensive|nonverbal|screening|checklist|system|achievement|clinic|intellectual|adolescent|child|children|depression|anxiety|manifest|verbal|motor|visual|language|oral|reading|memory|picture|vocabulary|model|fa|fba|method|methodology|procedure|protocol|relational|training|questionnaires?|ages|stages";
+const TITLE_WORDS = "assessment|battery|scales?|tests?|intelligence|curriculum|international|infant|brief|inventory|inventories|developmental|development|adaptive|preschool|early|rating|profile|comprehensive|nonverbal|screening|checklist|system|achievement|clinic|intellectual|adolescent|child|children|depression|anxiety|manifest|verbal|motor|visual|language|oral|reading|memory|picture|vocabulary|model|fa|fba|method|methodology|procedure|protocol|relational|training|questionnaires?|ages|stages|spelling|curriculum";
 /** Words before or after a state's or a country's name. */
 const PLACE_BEFORE = /(?:^|[^\p{L}])(?:north|south|west|east|new|el|la|san|santa|state of|estado de)[ \t]+$/iu;
 const PLACE_AFTER = /^[ \t]+(?:medicaid|department|dept\.?|kidcare|beach|state|university|blue|health|county)(?![\p{L}])|^,[ \t]*(?:usa|us|u\.s\.a?\.?|france|haiti|cuba|spain|españa|mexico|méxico|jamaica|canada|colorado|new york|england|uk)(?![\p{L}])/iu;
@@ -611,40 +611,78 @@ const PLACE_AFTER = /^[ \t]+(?:medicaid|department|dept\.?|kidcare|beach|state|u
 const STATE_CODE_AFTER = /^,[ \t]*(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])(?![\p{L}])/u;
 /** A title word, then where a title goes on: another title word, "of" or "for" and a capital, an edition, brackets, or its end. */
 const ANY_CASE_TITLE = TITLE_WORDS.replace(/[a-z]/gu, (c) => `[${c}${c.toUpperCase()}]`);
-const TITLE_GOES_ON = new RegExp(`^[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])(?:[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])|[ \\t]+(?:of|for|de|to)[ \\t]+\\p{Lu}|[ \\t]*[-–(,:;.)\\]|]|[ \\t]+(?:\\d|[IVX]+(?![\\p{L}]))|[ \\t]*$|[ \\t]+\\p{Lu})`, "u");
+const TITLE_GOES_ON = new RegExp(`^[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])(?:[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])|[ \\t]+(?:of|for|de|to)[ \\t]+\\p{Lu}|[ \\t]*[-–(,:;.)\\]|&]|[ \\t]+&|[ \\t]+(?:\\d|[IVX]+(?![\\p{L}]))|[ \\t]*$|[ \\t]+\\p{Lu})`, "u");
 /** Common-word sheet names that are verbs at a sentence's start: "Mark the correct answer". */
 const VERB_NAMES = new Set(["mark", "pat", "rob", "sue", "bill", "chase", "drew", "grant", "will", "may", "hope", "faith"]);
 
+/** Places and names of two words that start or end with a sheet-name word: "Coral Gables", "Santo Domingo", "Johnson & Johnson". */
+const NAMED_PHRASES = new Set([
+  "coral gables", "coral springs", "coral way", "coral reef", "coral terrace", "coral bay", "santo domingo", "san salvador", "el salvador", "carolina pr",
+  "carolina beach", "virginia beach", "virginia gardens", "georgia avenue", "johnson johnson", "johnson county", "mayo clinic", "barton county",
+  "kingston jamaica", "denver colorado", "montana state", "delmas road", "sparrow health",
+]);
+/** Words after a stop-list word that make it the name of an institution, whatever follows: "Mayo Clinic guidelines". */
+const INSTITUTION_AFTER = /^[ \t]+(?:clinic|foundation|institute|university|hospital|center|centre|college|press|corporation|company)(?![\p{L}])/iu;
+/** Before a list of the people present, a list is of people, not of authors: "IEP 2026 team: Mayo, Johnson". */
+const PEOPLE_LIST_BEFORE = /(?:team|present|providers?|attendees?|participants?|signed|signatures?|cc|bcc|members?|staff|equipo|presentes|firmado|firmas|ekip)\b[^.;\n]{0,80}$/iu;
+/** An instrument's name or edition near a citation: "BASC-3 (Reynolds & Kamphaus)", "Motivation Assessment Scale (Durand & Crimmins)". */
+const INSTRUMENT_NEAR = new RegExp(`(?:\\b\\p{Lu}{2,}[\\p{Lu}\\d:]*-(?:\\d|[IVX]+)\\b|(?<![\\p{L}])(?:${ANY_CASE_TITLE})(?![\\p{L}]))`, "u");
+
 /**
- * Whether a stop-list word at [start, end) is used as the test, the author or the place it names (review rounds 14 and 15, S3
- * and S2): before a title that goes on ("Kaufman Assessment Battery", "Denver model", not "Dixon Assessment completed at home") or
- * an edition ("Bayley-4", "Denver II"); in a citation or an author list ("(Durand, 1990)", "Reynolds & Kamphaus", "Cooper, Heron,
- * & Heward, 2020", "Iwata et al. (1994)", "Sattler (2018)", "Dixon, M. R. (2014)", "System by Dixon"); or as a state, a city or a
- * country ("North Carolina", "Florida Medicaid", "Atlanta, Georgia", "Denver, CO", "Kingston, Jamaica").
+ * The year of a citation that the name at [start, end) begins or belongs to, read through other authors, their initials, "&",
+ * "and" and "et al." only: "(Durand, 1990)", "Sattler (2018)", "Skinner's (1957)", "Dixon, M. R. (2014)", "Cooper, Heron, &
+ * Heward, 2020", "Sparrow, S. S., Cicchetti, D. V., & Saulnier, C. A. (2016)"; or a "©" year before it on its line.
  */
-function termInUse(text: string, start: number, end: number): boolean {
-  const before = text.slice(Math.max(0, start - 60), start);
-  const after = text.slice(end, end + 60);
-  const line = text.slice(Math.max(0, text.lastIndexOf("\n", start - 1) + 1), Math.min(text.length, (text.indexOf("\n", end) + 1 || text.length + 1) - 1));
-  const year = /(?<!\d)(?:19|20)\d{2}(?!\d)|et al|\bed\.|\(\d+(?:st|nd|rd|th) ed/u.test(line);
-  if (TITLE_GOES_ON.test(after)) return true;
-  if (/^(?:-[ \t]?(?:\d|[IVX]+(?![\p{L}]))|[ \t]+(?:II|III|IV|VI{0,3}|\d)(?![\p{L}\p{N}]))/u.test(after)) return true;
-  // A citation's "&" and ";" stand between spaces, not in an entity ("&lt;Dixon&gt;" is no citation).
-  if (/^[ \t]*(?:,[ \t]*(?:\d{4}|n\.d\.)|&[ \t]|and[ \t]|et al)/u.test(after) && /(?:\(|;[ \t]|[ \t]&|and)[ \t]*$/u.test(before)) return true;
-  if (/(?:[ \t]&|and)[ \t]*$/u.test(before) && /^[ \t]*,?[ \t]*\d{4}/u.test(after)) return true;
-  if (/\([ \t]*$/u.test(before) && /^[ \t]*,[ \t]*(?:\d{4}|\p{Lu}\p{L}+)/u.test(after)) return true;
-  // An author list: another author with a comma before or after, and a year, "et al." or an edition on the line.
-  if (year && (/\p{Lu}\p{L}+,[ \t]*$/u.test(before) || /^,[ \t]*(?:&[ \t]*|and[ \t]+)?\p{Lu}\p{L}+/u.test(after)) && (/^[ \t]*(?:,|&|and[ \t])/u.test(after) || /(?:,|&|and)[ \t]*$/u.test(before))) return true;
-  if (/^[ \t]+et[ \t]+al\b/u.test(after) || /^[ \t]*\((?:19|20)\d{2}[a-z]?\)/u.test(after) || /^,[ \t]*\p{Lu}\.(?:[ \t]*\p{Lu}\.)*[ \t]*\((?:19|20)\d{2}/u.test(after)) return true;
-  if (/(?:system|test|scales?|battery|inventory|curriculum|profile|model|assessment|program|checklist|training)[ \t]+by[ \t]*$/iu.test(before)) return true;
-  // A month before a year ("Julio 2026", "abril de 2026"), a weekday or a month in a row of them ("Sábado | Domingo").
+function citationYear(text: string, start: number, end: number): number | null {
+  const after = text.slice(end, end + 120);
+  const m = /^(?:['\u{2019}]s)?(?:[ \t]*(?:,|&|and|et al\.?|\p{Lu}\.|\p{Lu}[\p{Ll}'\u{2019}-]+))*?[ \t,]*\(?((?:19|20)\d{2})[a-z]?(?:\/(?:19|20)\d{2})?\)?/u.exec(after);
+  if (m) return Number(m[1]);
+  // An edition instead of a year: a published book ("Cooper, Heron and Heward (3rd ed.)"), read as old enough.
+  if (/^(?:['\u{2019}]s)?(?:[ \t]*(?:,|&|and|et al\.?|\p{Lu}\.|\p{Lu}[\p{Ll}'\u{2019}-]+))*?[ \t,]*\(\d+(?:st|nd|rd|th)[ \t]+ed/u.test(after)) return 0;
+  const before = text.slice(Math.max(0, start - 80), start);
+  const copyright = /©[ \t]*((?:19|20)\d{2})[^\n]{0,70}$/u.exec(before);
+  return copyright ? Number(copyright[1]) : null;
+}
+
+/**
+ * Whether a stop-list word at [start, end) is used as the test, the author or the place it names (review rounds 14 to 16): before
+ * a title that goes on ("Kaufman Assessment Battery", "Denver model", not "Dixon Assessment completed at home") or an edition
+ * ("Bayley-4", "Denver II"); as an institution ("Mayo Clinic"); in a two-word place or name ("Coral Gables", "Santo Domingo");
+ * as an author in a citation that is not hers (a year three or more years back, or an instrument named beside it: "(Durand,
+ * 1990)", "Iwata et al. (1994)", "ASQ:SE-2 (Squires, Bricker, & Twombly)"), never in a list of the people present ("IEP 2026
+ * team: Mayo, Johnson") nor in her citation of a recent report ("(Bayley, 2026)"); or as a state, a city or a country ("North
+ * Carolina", "Denver, CO", "Kingston, Jamaica"). Its windows are bounded, so each test is constant time (review round 16, S1).
+ */
+function termInUse(text: string, start: number, end: number, todayYear: number): boolean {
+  const before = text.slice(Math.max(0, start - 100), start);
+  const after = text.slice(end, end + 100);
   const word = foldString(text.slice(start, end));
+  const prev = /(\p{L}+)[ \t]*&?[ \t]*$/u.exec(before)?.[1];
+  const next = /^[ \t]*&?[ \t]*(\p{L}+)/u.exec(after)?.[1];
+  if ((prev && NAMED_PHRASES.has(`${foldString(prev)} ${word}`)) || (next && NAMED_PHRASES.has(`${word} ${foldString(next)}`))) return true;
+  if (TITLE_GOES_ON.test(after) || INSTITUTION_AFTER.test(after)) return true;
+  if (/^(?:-[ \t]?(?:\d|[IVX]+(?![\p{L}]))|[ \t]+(?:II|III|IV|VI{0,3}|\d)(?![\p{L}\p{N}]))/u.test(after)) return true;
+  if (/(?:system|test|scales?|battery|inventory|curriculum|profile|model|assessment|program|checklist|training)[ \t]+by[ \t]*$/iu.test(before)) return true;
+  // An author.
+  const lineBefore = before.slice(before.lastIndexOf("\n") + 1);
+  if (!PEOPLE_LIST_BEFORE.test(lineBefore)) {
+    const year = citationYear(text, start, end);
+    const near = text.slice(Math.max(0, start - 60), Math.min(text.length, end + 60));
+    // An instrument named by its acronym on either side ("CBCL (Achenbach & Rescorla)").
+    const acronym = [...near.matchAll(/(?<![\p{L}])\p{Lu}{3,}[\p{Lu}\d]*(?![\p{L}])/gu)].some((a) => isInstrumentAcronym(a[0].toLowerCase().replace(/\d+$/u, "")));
+    const cited = year !== null || /\([ \t]*$/u.test(before) || /(?:[ \t]&|and|,)[ \t]*$/u.test(before) || /^[ \t]*(?:&|and|et al)/u.test(after);
+    if (cited && ((year !== null && year <= todayYear - 3) || ((acronym || INSTRUMENT_NEAR.test(near.replace(text.slice(start, end), ""))) && (year === null || year <= todayYear - 3 || /\([^()]*$/u.test(before))))) return true;
+  }
+  // A month before a year ("Julio 2026", "abril de 2026"), a weekday or a month in a row of them ("Sábado | Domingo").
   if (isCalendarWord(word)) {
-    if (/^[ \t]*(?:de[ \t]+|del[ \t]+|,[ \t]*)?\d{4}(?!\d)/u.test(after)) return true;
+    // Not the last of a list of names: "(Delmas, Barton & Mayo, 2026)" is a citation, not May 2026.
+    const listed = /(\p{Lu}\p{L}+)[ \t]*(?:,|&|and)[ \t]*(?:and[ \t]+)?$/u.exec(before);
+    const afterName = listed !== null && !isCalendarWord(foldString(listed[1]));
+    if (!afterName && /^[ \t]*(?:de[ \t]+|del[ \t]+|,[ \t]*)?\d{4}(?!\d)/u.test(after)) return true;
     const near = /(\p{L}+)[ \t]*[|,/][ \t]*$/u.exec(before)?.[1] ?? /^[ \t]*[|,/][ \t]*(\p{L}+)/u.exec(after)?.[1];
     if (near && isCalendarWord(foldString(near))) return true;
   }
-  if (isKnownPlace(word) && (PLACE_BEFORE.test(before) || PLACE_AFTER.test(after) || STATE_CODE_AFTER.test(after) || /\p{Lu}\p{Ll}+,[ \t]*$/u.test(before))) return true;
+  if (isKnownPlace(word) && (PLACE_BEFORE.test(before) || PLACE_AFTER.test(after) || STATE_CODE_AFTER.test(after) || (isStateOrCountry(word) && /\p{Lu}\p{Ll}+,[ \t]*$/u.test(before)))) return true;
   return false;
 }
 
@@ -746,6 +784,9 @@ export class Deidentifier {
   readonly #sheet: ClientSheet;
   readonly #people: Person[];
   readonly #today: Date;
+  get #todayYear(): number {
+    return this.#today.getUTCFullYear();
+  }
   readonly #commonWordNames: "capitalized" | "always";
   readonly #dates: "older-than-a-year" | "all";
   readonly #dob: YMD | null;
@@ -770,6 +811,8 @@ export class Deidentifier {
   /** The sheet's numbered streets with a direction. */
   #laStreets: Array<{ name: string; dir: string; number: string; type: string }> = [];
   /** The distinctive words of the sheet's multi-word cities and "other" values, read by sound for review. */
+  /** The DOB as spreadsheet serials (the 1900 and 1904 systems). */
+  #dobSerials: string[] = [];
   /** The sheet's units of one or two digits: hidden after a unit word only on a line of the same address. */
   #shortUnits: string[] = [];
   #placeWords: Array<{ word: string; kind: "city" | "other" }> = [];
@@ -833,7 +876,9 @@ export class Deidentifier {
       const week = Math.ceil(((thursday.getTime() - Date.UTC(isoYear, 0, 1)) / 86_400_000 + 1) / 7);
       literal(new RegExp(`(?<![\\p{L}\\p{N}])${isoYear}-?w${String(week).padStart(2, "0")}-?${weekday}(?![\\p{L}\\p{N}])`, "gu"), "date");
       const serials = [Math.round((utc - Date.UTC(1899, 11, 30)) / 86_400_000), Math.round((utc - Date.UTC(1904, 0, 1)) / 86_400_000)];
-      literal(new RegExp(`(?<=(?<![\\p{L}])(?:dob|d\\.o\\.b\\.?|birth\\p{L}*|born|nacimiento|nac\\.?|fecha[ \\t]+de[ \\t]+nac\\p{L}*)[^\\p{L}\\p{N}\\n]{0,6})(?:${serials.join("|")})(?![\\p{N}])`, "gu"), "date");
+      // Within a few characters after it, a note in brackets included ("DOB (Excel): 44081"; review round 16, M11).
+      literal(new RegExp(`(?<=(?<![\\p{L}])(?:dob|d\\.o\\.b\\.?|birth\\p{L}*|born|nacimiento|nac\\.?|fecha[ \\t]+de[ \\t]+nac\\p{L}*)(?:[^\\p{L}\\p{N}\\n]|\\([^()\\n]{0,16}\\)){0,8})(?:${serials.join("|")})(?![\\p{N}])`, "gu"), "date");
+      this.#dobSerials = serials.map(String);
       // With a two-digit year the digits are few enough to occur by chance in a score row: hidden in a date's or a label's context only.
       forms([[mm, dd, y2], [dd, mm, y2], [m1, d1, y2], [d1, m1, y2]], { short: true });
     }
@@ -1266,6 +1311,34 @@ export class Deidentifier {
     }
   }
 
+  /**
+   * The DOB as a spreadsheet serial in a table's column under a birth-date header ("Name,DOB⏎A. D.,44081"; review round 16, M11):
+   * comma, semicolon, tab or bar separated, within 50 rows of the header.
+   */
+  #serialColumnCandidates(text: string, candidates: Candidate[]): void {
+    if (this.#dobSerials.length === 0 || !this.#dobSerials.some((s) => text.includes(s))) return;
+    const lines = text.split("\n");
+    let offset = 0;
+    let header: { column: number; separator: RegExp; until: number } | null = null;
+    for (let k = 0; k < lines.length; k++) {
+      const line = lines[k];
+      const separator = /\t/u.test(line) ? /\t/u : /\|/u.test(line) ? /\|/u : /;/u.test(line) ? /;/u : /,/u;
+      const cells = line.split(separator);
+      const column = cells.findIndex((c) => /^[ \t"]*(?:dob|d\.o\.b\.?|date of birth|birth ?date|fecha de nacimiento|f\. ?nac\.?|dat nesans)[ \t"]*$/iu.test(c));
+      if (cells.length >= 2 && column !== -1) header = { column, separator, until: k + 50 };
+      else if (header && k <= header.until) {
+        const parts = line.split(header.separator);
+        const cell = parts[header.column];
+        if (cell !== undefined && this.#dobSerials.includes(cell.trim().replace(/^"|"$/gu, ""))) {
+          const at = offset + parts.slice(0, header.column).reduce((n, p) => n + p.length + 1, 0) + cell.indexOf(cell.trim().replace(/^"|"$/gu, ""));
+          const value = cell.trim().replace(/^"|"$/gu, "");
+          candidates.push(this.#dobCandidate(at, at + value.length, "full", value, 1));
+        }
+      }
+      offset += line.length + 1;
+    }
+  }
+
   /** Every candidate span and every possible one in `text`, read through `folded`. */
   #detect(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     const range = (start: number, end: number) => originalRange(folded, start, end);
@@ -1293,7 +1366,7 @@ export class Deidentifier {
       const ownInitials =
         initialsAfter !== undefined &&
         this.#people.some((p) => p.roles.get(surname)?.has("surname") && foldString(p.sheet.firstName ?? "").split(/[\s-]+/u).filter(Boolean).map((w) => w[0]).join("").startsWith(initialsAfter));
-      if (match.words.length === 1 && !ownInitials && ((isProtectedTerm(foldString(text.slice(start, end))) && termInUse(text, start, end)) || verbInUse(text, start, end))) {
+      if (match.words.length === 1 && !ownInitials && ((isProtectedTerm(foldString(text.slice(start, end))) && termInUse(text, start, end, this.#todayYear)) || verbInUse(text, start, end))) {
         possible.push({ text: text.slice(start, end), start, end, reason: "shared-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
         continue;
       }
@@ -1358,6 +1431,24 @@ export class Deidentifier {
       }
       candidates.push(this.#nameCandidate(part.person, form, start, end, text.slice(start, end), [part.word], true));
     }
+    // A letter lost to "?" or U+FFFD inside a word ("L?rvens", "Ana\u{FFFD}lle"; review round 16, M7): read as any one letter
+    // against the sheet's name words of five letters or more; hidden before a sheet surname or after a label, listed elsewhere.
+    for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}?\u{FFFD}])\p{L}*[?\u{FFFD}][\p{L}?\u{FFFD}]*(?![\p{L}\p{N}])/gu)) {
+      const written = m[0];
+      if (written.length < 5 || !/\p{L}{2}/u.test(written) || (written.match(/[?\u{FFFD}]/gu)?.length ?? 0) > 2) continue;
+      const pattern = new RegExp(`^${[...written].map((ch) => (ch === "?" || ch === "\u{FFFD}" ? "\\p{L}" : escape(ch))).join("")}$`, "u");
+      const person = this.#people.find((p) => p.longWords.some((w) => w.word.length >= 5 && pattern.test(w.word)));
+      if (!person) continue;
+      const role = person.longWords.find((w) => w.word.length >= 5 && pattern.test(w.word))!.role;
+      const [start, end] = range(m.index, m.index + written.length);
+      const nextWord = /^[ \t]+(\p{L}+)/u.exec(folded.text.slice(m.index + written.length, m.index + written.length + 40))?.[1];
+      const labelled = /:[ \t]*$/u.test(folded.text.slice(Math.max(0, m.index - 4), m.index));
+      if ((nextWord && this.#people.some((p) => p.roles.get(nextWord)?.has("surname"))) || labelled) {
+        candidates.push(this.#nameCandidate(person, role === "given" ? "first" : "last", start, end, text.slice(start, end), [written], true));
+      } else {
+        possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(person.group, person.index, role === "given" ? "first" : "last"), kind: person.group, hidden: false });
+      }
+    }
     // A name written in dotted or dashed syllables, two letters or fewer each: "Pe.a.bo.dy", "Jé-ré-mie" (review round 15, M11).
     for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}.\-·])\p{L}{1,3}(?:[.\-·][\p{L}]{1,3}){2,}(?![\p{L}\p{N}])/gu)) {
       const pieces = m[0].split(/[.\-·]/u);
@@ -1390,6 +1481,9 @@ export class Deidentifier {
     // Where a possible sheet value is already listed: one report for overlapping matches.
     const reportedValue = new Uint8Array(text.length);
     for (const match of findSequences(folded, text, this.#sequences).sort((a, b) => b.end - b.start - (a.end - a.start))) {
+      // An ID's label never takes a JSON key with it ({"mrn":"00862-AD"}): the value alone is read by its own sequence, and the
+      // JSON stays JSON (review round 16, S2).
+      if (match.tag === "id" && match.gaps.some((g) => /"[ \t]*:/u.test(g))) continue;
       const [found, foundEnd] = range(match.start, match.end);
       // "(305)555-0142": the opening bracket goes with the number, so the text keeps no lone "(".
       // The same for "[305] 555 0142" and "{305}5550142": the bracket goes with the number, never left to pair with the placeholder's.
@@ -1421,6 +1515,7 @@ export class Deidentifier {
       candidates.push({ start, end, key, kind, source: "sheet", rank: 1, create: () => this.#numberedSlot(key, kind, original) });
     }
     this.#columnCandidates(folded, candidates);
+    this.#serialColumnCandidates(text, candidates);
     this.#dateCandidates(text, folded, candidates, possible);
     this.#maskedCandidates(text, folded, candidates);
     this.#unitLineCandidates(text, folded, candidates);
