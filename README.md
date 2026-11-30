@@ -85,7 +85,7 @@ To uninstall: drag ABA Workbench from Applications to the Trash. Your cases fold
 
 Each case is a folder inside the cases folder: `ABA Workbench` in the user's home folder by default (`~/ABA Workbench` on macOS and Linux, `%USERPROFILE%\ABA Workbench` on Windows), or the folder chosen in Settings. The default is outside Documents on purpose: iCloud's "Desktop & Documents Folders" and OneDrive's folder backup often sync Documents, and the home folder itself is not synced by either (owner's decision, 2026-11-22; sources in [docs/desktop.md](docs/desktop.md#where)). The app makes the default folder when the first case is created, and never makes any other.
 
-ABA Workbench sends nothing anywhere. If the cases folder is one that a cloud service syncs (OneDrive, iCloud, Dropbox, Google Drive), that service copies the cases; Settings says so where the folder is chosen.
+ABA Workbench sends nothing anywhere. If the cases folder is one that a cloud service syncs (OneDrive, iCloud, Dropbox, Google Drive), that service copies the cases; Settings says so where the folder is chosen, and when the folder is inside a synced folder it names the service beside the folder and once on Home, without blocking anything.
 
 ```text
 ABA Workbench/
