@@ -306,6 +306,23 @@ The reader is Mozilla's PDF.js (`pdfjs-dist`, Apache-2.0, pinned to 6.5.438; its
 
 The layout (`src/main/pdf-text/layout.ts`) rebuilds reading order from each piece of text's position: lines top to bottom; a table row on one line with its cells joined by ` | ` (`Communication | 23 | 62 | 57–67 | 1 | Low`), even when a cell wraps onto several lines and the other cells sit between them; a label and its value on one line (`Examinee | Mateo Ficticio`); the lines of a paragraph joined; a blank line between blocks. Letter-spaced pieces ("L u c i a") are joined back into words, using their own letter spacing to tell a letter from a word gap. Charts, pictures and the visual layout are lost.
 
+## The fixed test set
+
+Since 2026-11-30 the bar for the rest of T9 is a fixed test set, not open-ended leak rounds. The "not ready for real client data" notice goes (PR 5) when this set shows 0 leaks of the five fields the owner named and the review screen exists. Run it with:
+
+```sh
+pnpm test:fixed-set
+```
+
+(`tests/deidentify-fixed-set.test.ts`; `pnpm test` runs it too, beside the de-identification tests below, which are the rest of the set.) About two to three minutes, in worker threads.
+
+- **What is in it.** Every attempt review rounds 9 to 19 wrote, by their reviewers and by the fixing worker: their harnesses' scripts were run again with the core instrumented, and every text they sent through it was kept with its sheet, its family and its checker's options. 34,570 attempts in 600 families, in `fixtures/deidentify-fixed-set/round-NN.json.gz` (invented data only). The rounds' over-hiding sweeps (fixture lines against thousands of sheets) and timing texts are not frozen; their score lines are (2,629 lines).
+- **Two paths.** Each attempt goes through the core as pasted text and as PDF text: typeset into an invented PDF (`tests/deidentify-fixed-set/pdf.ts`, a Type0 font whose ToUnicode map carries any character) and read back by the app's reader, PDF.js through `pdfjs-reader.ts`, `layout.ts` and `extract.ts`, so the core sees its page markers, joined paragraphs, " | " rows and page joins. The attempts take three layouts in turn: from the top of a page, cut by a page break after its first line, and in the left column of a two-column page. Neutral running text (header, footer, filler, the right column) holds no digit and no word the core reads as context.
+- **The check.** Each sent text is read by its round's own checker, ported unchanged (`tests/deidentify-fixed-set/rounds/`), so every form the round looked for is looked for again. A hit belongs to one of the five fields when it is a word of the client's or a caregiver's first or last name (also written together, or one letter off), a form of the date of birth, a number, unit, street name or city of the address, or the Medicaid ID (an ID of digits only); other sheet values (nicknames, family, professionals, school, phones, emails, other IDs) are counted, not failed.
+- **What fails.** A value of the five fields that survives and is not listed for her review. A value the core lists (`possible`) is counted for PR 5's screen, which must show it; each listed hit of today is pinned in `fixtures/deidentify-fixed-set/listed.json`, so a hit listed that was not before fails too and that count can only fall. A text the input boundary refuses counts as refused. A score line that changes fails; the rounds' other kept lines (clinical and calendar words, surnames beside instruments) are counted.
+- **Not leaks, decided per attempt** (`why` in the fixtures, counted in the output): an over-hiding probe of a round ("A los 8 me dijo en 2020", "Total 20431": checked as a kept line), a homograph whose word is not the value there ("en abril de 2026", "los domingos"), and a round's one-request concatenation of its attempts (each part is an attempt).
+- No known limit below excuses an unlisted value of the five fields.
+
 ## Known limits
 
 - Round 12: a five-digit sheet house number is hidden without an address word ("15020 responses recorded"), restored exactly. Cultural nicknames with no letters in common with the sheet name ("Fello" for Rafael, "Fafa", "Jojo") are not caught: they go in the sheet's nickname field or the screen's "¿Algo más que ocultar?". An "other" value's distinctive word that is also an everyday word is hidden when capitalized ("Solèy la cho anpil" for "Lakou Ficticia Solèy"), by the rule for its words. A DOB as a spreadsheet serial is read only after a birth word.
