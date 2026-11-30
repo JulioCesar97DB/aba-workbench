@@ -242,15 +242,14 @@ async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequ
 }
 
 /**
- * The text a paragraph change marks, de-identified whole; if that ever changed how its paragraphs split (a value hidden
- * across a blank line), each paragraph alone, so the marked paragraph is still the one she marked.
+ * The text a paragraph change marks, de-identified whole. When that changes how its paragraphs split (a value of the sheet
+ * hidden across a blank line, "Villa-⏎⏎lobos"), the paragraph she marked cannot be told apart in what would be sent, and
+ * de-identifying each paragraph alone would send the halves: the request is not sent (fail closed; full payload sweep, T9 PR 4).
  */
 async function paragraphsSent(privacy: OutgoingPrivacy, text: string): Promise<string> {
   const whole = await privacy.text(text, "The section's text");
   if (splitParagraphs(whole).length === splitParagraphs(text).length) return whole;
-  const parts: string[] = [];
-  for (const paragraph of splitParagraphs(text)) parts.push(await privacy.text(paragraph, "The section's text"));
-  return parts.join("\n\n");
+  throw new PrivacyFailure("deidentify_failed", "A value of the client sheet runs across a paragraph break of the text, so the marked paragraph could not be sent apart; nothing was sent.");
 }
 
 /**

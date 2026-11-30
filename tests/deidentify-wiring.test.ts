@@ -176,6 +176,11 @@ test("fail closed: an engine that fails or times out, a thread that crashes, raw
   }
   // Raw or encoded text: refused whole, with its reason; the screen asks her to paste it as normal text.
   await assert.rejects(prepareOutgoingRequest(input(testPrivacy(SHEET), '<span class="name">Mateo</span> Ficticio')), (error: unknown) => error instanceof PrivacyFailure && error.code === "raw_input" && /raw or encoded/u.test(error.message));
+  // A sheet value across the marked paragraph's break: the paragraph cannot be sent apart, so nothing is sent (never its halves).
+  await assert.rejects(
+    prepareOutgoingRequest({ ...input(testPrivacy(SHEET, TODAY)), request: { kind: "paragraph", currentText: "First paragraph.\n\nFicti-\n\ncio was seen.\n\nLast.", paragraphIndex: 1, request: "shorter" } }),
+    (error: unknown) => error instanceof PrivacyFailure && error.code === "deidentify_failed",
+  );
   // A PDF not read yet (its reading failed or has not run): nothing is sent.
   const data = newCaseData({ id: "6f1c2a3e-0b1d-4c55-9a1e-999999999999", label: "Invented", clientAge: null, now: TODAY });
   const unread = { ...data, sources: [{ id: "6f1c2a3e-0b1d-4c55-9a1e-888888888888", kind: "pdf" as const, type: "vineland-3", file: "v.pdf", bytes: 10, addedAt: TODAY.toISOString(), updatedAt: TODAY.toISOString() }] };

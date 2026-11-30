@@ -199,22 +199,15 @@ export class OutgoingPrivacy {
   }
 
   /**
-   * A text already in placeholder form (what the model wrote, and the problems the checks found in it), de-identified again
-   * around the placeholders this request issued, which stay as they are: a value the model echoes or guesses, or one listed
-   * for her review, is hidden like any other before a repair sends it back. Without the issued placeholders kept apart, the
-   * engine would send each one as a bracketed text of its own ([OTHER n]).
+   * A text already in placeholder form (what the model wrote, and the problems the checks found in it), de-identified again:
+   * a value the model echoes or guesses, or one listed for her review, is hidden like any other before a repair sends it back.
+   * The text is restored, then de-identified whole; a placeholder the request did not issue goes back as [OTHER n].
    */
-  async again(text: string, where = "A repair"): Promise<string> {
-    const issued = this.#map.entries.map((entry) => entry.placeholder).sort((a, b) => b.length - a.length);
-    if (issued.length === 0) return this.text(text, where);
-    const pattern = new RegExp(issued.map((p) => p.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|"), "gu");
-    let out = "";
-    let at = 0;
-    for (const m of text.matchAll(pattern)) {
-      out += (await this.text(text.slice(at, m.index), where)) + m[0];
-      at = m.index + m[0].length;
-    }
-    return out + (await this.text(text.slice(at), where));
+  async again(text: string, where = "A repair", decoded = false): Promise<string> {
+    // Restored first, then de-identified whole: a value keeps its context (a value right beside a placeholder, one inside a
+    // quoted JSON fragment), which de-identifying the pieces between placeholders lost (full payload sweep, T9 PR 4). Restore is
+    // exact and the engine keeps its placeholders, so every issued placeholder comes back the same.
+    return this.text(reidentify(text, decoded ? this.#decoded : this.#map).text, where);
   }
 
   /** A repair's previous answer: JSON value by value (ids kept), or, when it could not be read as JSON, the whole text. */
@@ -226,7 +219,7 @@ export class OutgoingPrivacy {
       return this.again(text, where);
     }
     const walk = async (v: unknown): Promise<unknown> => {
-      if (typeof v === "string") return this.again(v, where);
+      if (typeof v === "string") return isAppId(v) ? v : this.again(v, where, true);
       if (Array.isArray(v)) {
         const out: unknown[] = [];
         for (const item of v) out.push(await walk(item));

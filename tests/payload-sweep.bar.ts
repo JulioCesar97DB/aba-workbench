@@ -6,6 +6,7 @@
  */
 import "./deidentify-fixed-set/quiet-pdfjs.ts";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
@@ -46,6 +47,8 @@ test("payload sweep, full: no unlisted value of the five fields in any request b
   const report = mergeReports(reports);
   report.seconds = Math.round((Date.now() - started) / 1000);
   console.log(describeSweep(report));
+  // Every survivor, for the review (invented data only): PAYLOAD_SWEEP_OUT=<file>.
+  if (process.env.PAYLOAD_SWEEP_OUT) writeFileSync(process.env.PAYLOAD_SWEEP_OUT, JSON.stringify(report, null, 2));
   assert.equal(report.survivors.length, 0, "values of the five fields survived, unlisted");
   assert.equal(report.sequenceSurvivors.length, 0, "the sequence matcher found values of the five fields");
 });

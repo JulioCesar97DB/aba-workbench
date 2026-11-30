@@ -30,7 +30,7 @@ import {
   type OutgoingSource,
   type PreparedRequest,
 } from "../src/main/outgoing.ts";
-import { OutgoingPrivacy, setDeidentifyEngine, type DeidentifyEngineFactory } from "../src/main/outgoing-privacy.ts";
+import { OutgoingPrivacy, PrivacyFailure, setDeidentifyEngine, type DeidentifyEngineFactory } from "../src/main/outgoing-privacy.ts";
 import { fieldsOfHit, fieldsOfToken, sheetValues } from "./deidentify-fixed-set/fields.ts";
 import { loadRound, ROUNDS } from "./deidentify-fixed-set/run.ts";
 import type { Attempt, Field, RoundChecker } from "./deidentify-fixed-set/types.ts";
@@ -409,6 +409,8 @@ export interface SweepReport {
   attempts: { fixedSet: number; generated: number };
   plantings: number;
   requests: number;
+  /** Requests not sent: the input boundary refused a text, or the marked paragraph could not be sent apart (fail closed). */
+  refused: number;
   bodies: number;
   /** Hits of the five fields not listed for her review: must be 0. */
   survivors: SweepSurvivor[];
@@ -463,7 +465,7 @@ export async function runPayloadSweep(
     })),
     ...generated.map((text, i) => ({ source: "generated #" + i, text, sheet: GENERATED_SHEET, today: GENERATED_TODAY, check: generatedHits })),
   ];
-  const report: SweepReport = { kinds: kinds.length, fields: 0, attempts: { fixedSet: fixed.length, generated: generated.length }, plantings: 0, requests: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], controlHits: [], seconds: 0 };
+  const report: SweepReport = { kinds: kinds.length, fields: 0, attempts: { fixedSet: fixed.length, generated: generated.length }, plantings: 0, requests: 0, refused: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], controlHits: [], seconds: 0 };
   report.fields = kinds.reduce((n, k) => n + SWEEP_KINDS[k].length, 0);
   const controls = new Map<string, Map<string, Set<string>>>();
   const controlOf = async (kind: SweepKind, p: Planted) => {
@@ -488,8 +490,11 @@ export async function runPayloadSweep(
     try {
       prepared = await build(kind, (f) => (field === null || f === field ? p.text : NEUTRAL), privacy);
     } catch (error) {
-      // Raw or encoded input is refused whole: nothing is sent, which is not a leak.
-      if ((error as { code?: string }).code === "raw_input") return { bodies: [], listed: [] as readonly string[], refused: true };
+      // Refused (raw or encoded input, a value across the marked paragraph's break): nothing is sent, which is not a leak.
+      if (error instanceof PrivacyFailure) {
+        report.refused++;
+        return { bodies: [], listed: [] as readonly string[], refused: true };
+      }
       throw error;
     }
     return { bodies: await sendCaptured(prepared, kind === "prewarm" ? "prewarm" : "generate"), listed: privacy.listedTexts, refused: false };
@@ -532,7 +537,7 @@ export async function runPayloadSweep(
 
 /** Several reports (one per worker) as one. */
 export function mergeReports(reports: readonly SweepReport[]): SweepReport {
-  const out: SweepReport = { kinds: 0, fields: 0, attempts: { fixedSet: 0, generated: 0 }, plantings: 0, requests: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], controlHits: [], seconds: 0 };
+  const out: SweepReport = { kinds: 0, fields: 0, attempts: { fixedSet: 0, generated: 0 }, plantings: 0, requests: 0, refused: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], controlHits: [], seconds: 0 };
   for (const r of reports) {
     out.kinds = Math.max(out.kinds, r.kinds);
     out.fields = Math.max(out.fields, r.fields);
@@ -540,6 +545,7 @@ export function mergeReports(reports: readonly SweepReport[]): SweepReport {
     out.attempts.generated += r.attempts.generated;
     out.plantings += r.plantings;
     out.requests += r.requests;
+    out.refused += r.refused;
     out.bodies += r.bodies;
     out.listed += r.listed;
     out.survivors.push(...r.survivors);
@@ -559,7 +565,7 @@ export const hideNothing: DeidentifyEngineFactory = () => ({
 export function describeSweep(r: SweepReport): string {
   return [
     "Payload sweep: " + r.kinds + " request kinds, " + r.fields + " input fields, " + (r.attempts.fixedSet + r.attempts.generated) + " attempts (" + r.attempts.fixedSet + " from the fixed set, " + r.attempts.generated + " generated variants)",
-    "  " + r.plantings + " plantings in " + r.requests + " requests, " + r.bodies + " request bodies read (Claude, OpenAI with a key, ChatGPT sign-in), " + r.seconds + " s",
+    "  " + r.plantings + " plantings in " + r.requests + " requests (" + r.refused + " not sent: refused or failed closed), " + r.bodies + " request bodies read (Claude, OpenAI with a key, ChatGPT sign-in), " + r.seconds + " s",
     "  survivors of the five fields, unlisted: " + r.survivors.length + "; by the sequence matcher: " + r.sequenceSurvivors.length + "; listed for her review: " + r.listed,
     "  the app's own text (control bodies), sequence matcher hits: " + (r.controlHits.length ? r.controlHits.slice(0, 10).join("; ") : "none"),
     ...[...r.survivors, ...r.sequenceSurvivors].slice(0, 20).map((s) => "  SURVIVOR " + s.kind + " " + s.route + " " + s.field + " " + s.source + " " + JSON.stringify(s.hits.map((h) => h.hit)) + " sent: " + JSON.stringify(s.sent.slice(0, 200))),
