@@ -7,6 +7,7 @@ import { REPORT_SECTIONS } from "../../../shared/report-sections.ts";
 import { useAppInfo } from "../app-info.tsx";
 import { CASE_STEPS, casePath, caseSummaryPath, stepTitle, type CaseStep } from "../case-steps.tsx";
 import { casesFolderProblemText, syncedFolderText, useShowInFolderLabel } from "../cases-folder.tsx";
+import { visibleSyncNotice } from "../synced-notice.ts";
 import { Button } from "../components/Button.tsx";
 import { ChoiceCards } from "../components/ChoiceCards.tsx";
 import { Dialog, DialogClose, DialogDescription } from "../components/Dialog.tsx";
@@ -61,6 +62,7 @@ export function Home() {
   useEffect(load, [load]);
   // "Nuevo caso" is the primary action only while there is no case to continue (§4), and the
   // cases folder works: with it missing, "Elegir otra carpeta" is the screen's one primary (audit L9).
+  const visibleNotice = visibleSyncNotice(syncNotice, state.status === "loaded" ? state.list.folder : null);
   const hasCases = state.status === "loaded" && state.list.cases.length > 0;
   const folderProblem = state.status === "loaded" && hasFolderProblem(state.list.folder);
 
@@ -87,7 +89,7 @@ export function Home() {
     >
       <div className="flex flex-col gap-6">
         <UnsavedChanges />
-        {syncNotice ? <SyncedFolderNotice service={syncNotice} /> : null}
+        {visibleNotice ? <SyncedFolderNotice service={visibleNotice} /> : null}
         {state.status === "loading" ? (
           <p role="status" className="text-md text-fg-muted">
             {t("home.loading")}
@@ -135,7 +137,8 @@ function UnsavedChanges() {
 function SyncedFolderNotice({ service }: { service: SyncService }) {
   const { t } = useTranslation();
   return (
-    <p role="status" className="max-w-measure rounded-md border border-warning bg-warning-subtle px-3.5 py-2.5 text-md text-warning" data-testid="synced-folder-notice">
+    // A note, not a live region: it is on the page from the start, read in order at the top of Home.
+    <p role="note" className="max-w-measure rounded-md border border-warning bg-warning-subtle px-3.5 py-2.5 text-md text-warning" data-testid="synced-folder-notice">
       {syncedFolderText(t, service)}
     </p>
   );

@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import type { SyncService } from "../src/shared/api.ts";
 import { syncServiceOf, syncServiceOnDisk, takeHomeSyncNotice, type SyncContext } from "../src/main/synced-folder.ts";
+import { visibleSyncNotice } from "../src/renderer/src/synced-notice.ts";
 
 /* Every user name, organization and account below is invented. */
 
@@ -48,6 +49,8 @@ test("synced folder, Windows: OneDrive, Google Drive, Dropbox and iCloud Drive f
     [`${WIN_HOME}\\Dropbox\\Cases`, "Dropbox"],
     [`${WIN_HOME}\\Dropbox (Contoso Therapy)\\Cases`, "Dropbox"],
     [`${WIN_HOME}\\iCloudDrive\\Cases`, "iCloud Drive"],
+    [`${WIN_HOME}\\Box\\Cases`, "Box"],
+    [`${WIN_HOME}\\Boxes\\Cases`, null],
     // Today's default, and folders that only look alike.
     [`${WIN_HOME}\\ABA Workbench`, null],
     [`${WIN_HOME}\\Documents\\OneDrive\\Cases`, null],
@@ -185,5 +188,30 @@ test("Home's notice: a failure to remember it still shows it, and is logged", as
     (message) => logged.push(message),
   );
   assert.equal(service, "OneDrive");
-  assert.match(logged.join("\n"), /could not be saved \(disk full\)/);
+  assert.match(logged.join("\n"), /could not be saved \(error\)/);
+  assert.doesNotMatch(logged.join("\n"), /disk full/, "never the message");
+  const coded: string[] = [];
+  await takeHomeSyncNotice(
+    {
+      folderInfo: async () => ({ folder: "C:\\Users\\Ana\\OneDrive\\Cases", syncedWith: "OneDrive" }),
+      shownFor: async () => undefined,
+      markShown: async () => {
+        throw Object.assign(new Error("EACCES: permission denied, open 'C:\\Users\\Ana\\AppData\\settings.json'"), { code: "EACCES" });
+      },
+    },
+    (message) => coded.push(message),
+  );
+  assert.deepEqual(coded, ["That the synced-folder notice was shown could not be saved (EACCES); it may show again."]);
+});
+
+test("Home's notice on screen: it goes as soon as the folder listed is not synced, a folder chosen on Home included", () => {
+  // Before the list is loaded, the notice the main process gave stands.
+  assert.equal(visibleSyncNotice("OneDrive", null), "OneDrive");
+  // A synced folder that cannot be used (missing, not allowed): Home shows the notice beside its problem.
+  assert.equal(visibleSyncNotice("OneDrive", { syncedWith: "OneDrive" }), "OneDrive");
+  // She chooses a folder that is not synced on Home: the notice's new answer is null, which
+  // Home ignores, but the list now says the folder is not synced.
+  assert.equal(visibleSyncNotice("OneDrive", { syncedWith: null }), null);
+  assert.equal(visibleSyncNotice(null, { syncedWith: "Dropbox" }), null);
+  assert.equal(visibleSyncNotice(null, null), null);
 });

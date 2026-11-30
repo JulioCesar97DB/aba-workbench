@@ -18,6 +18,7 @@ import {
   type UnreadableFolder,
   type UnreadableReason,
 } from "../shared/api.ts";
+import { errorCode as syncErrorCode } from "./synced-folder.ts";
 import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
 import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData } from "./case-file.ts";
 import { checkDroppedPdf, copyPdfIntoFolder, findSamePdf, isPdfFile, readChosenPdf, type LoadedPdf } from "./case-pdfs.ts";
@@ -340,7 +341,7 @@ export class CaseLibrary {
       state = "not-allowed";
     }
     const syncedWith = await this.options.syncedWith(folder).catch((error: unknown) => {
-      this.options.log(`Whether the cases folder is synced could not be checked (${(error as Error).message}).`);
+      this.options.log(`Whether the cases folder is synced could not be checked (${syncErrorCode(error)}).`);
       return null;
     });
     return { folder, displayPath: folder, isDefault, state, syncedWith };

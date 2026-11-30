@@ -471,7 +471,8 @@ test("cases: the folder's sync service comes with its state; a failure to check 
     },
   });
   assert.equal((await failing.lib.folderInfo()).syncedWith, null);
-  assert.match(failing.logged.join("\n"), /synced could not be checked \(lookup failed\)/);
+  assert.match(failing.logged.join("\n"), /synced could not be checked \(error\)/);
+  assert.doesNotMatch(failing.logged.join("\n"), /lookup failed/, "never the message, which can hold a path");
 });
 
 test("cases: the default folder is made on the first case, one level only", async () => {

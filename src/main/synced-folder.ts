@@ -42,9 +42,15 @@ const HOME_FOLDERS: { name: RegExp; service: SyncService; platforms: NodeJS.Plat
   { name: /^(Google Drive|My Drive)$/i, service: "Google Drive", platforms: ["win32", "darwin"] },
   { name: /^Dropbox( \(.+\))?$/i, service: "Dropbox", platforms: ["win32", "darwin"] },
   { name: /^iCloudDrive$/i, service: "iCloud Drive", platforms: ["win32"] },
+  // Box Drive on Windows; on macOS it is a provider in ~/Library/CloudStorage.
+  { name: /^Box$/i, service: "Box", platforms: ["win32"] },
 ];
 
-/** Google Drive for desktop's drive on Windows (G: by default): its folders at the drive's root. */
+/**
+ * Google Drive for desktop's drive on Windows (G: by default): its folders at the drive's
+ * root. Deliberately broad: any drive's root counts (a "D:\My Drive" Google Drive does not
+ * manage reads as synced too), since a false warning costs little and the letter varies.
+ */
 const GOOGLE_DRIVE_ROOT_FOLDERS = /^(My Drive|Shared drives|Mi unidad|Unidades compartidas)$/i;
 
 /** A provider folder in ~/Library/CloudStorage, by the start of its name ("OneDrive-Personal", "GoogleDrive-ana@example.com"). */
@@ -123,6 +129,11 @@ export async function syncServiceOnDisk(folder: string, context: SyncContext, lo
   return syncServiceOf(realFolder, { ...context, home: realHome });
 }
 
+/** An error's code (EACCES, ENOSPC...) for the log, never its message. */
+export function errorCode(error: unknown): string {
+  return (error as NodeJS.ErrnoException | null)?.code ?? "error";
+}
+
 /** What the Home notice needs from the main process (src/main/ipc.ts gives the real ones). */
 export interface SyncNoticeSources {
   folderInfo: () => Promise<{ folder: string; syncedWith: SyncService | null }>;
@@ -143,7 +154,8 @@ export async function takeHomeSyncNotice(sources: SyncNoticeSources, log: (messa
   try {
     await sources.markShown(folder);
   } catch (error) {
-    log(`That the synced-folder notice was shown could not be saved (${(error as Error).message}); it may show again.`);
+    // The code only: the message can hold the account's folder path.
+    log(`That the synced-folder notice was shown could not be saved (${errorCode(error)}); it may show again.`);
   }
   return syncedWith;
 }

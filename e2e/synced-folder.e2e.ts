@@ -130,6 +130,28 @@ test("a synced cases folder: warned in Settings for as long as it is synced, onc
   }
 });
 
+test("a synced folder chosen away on Home: the notice goes with it", async ({ launch, home }) => {
+  const restore = nameOneDriveFolders(home);
+  try {
+    // The synced folder is gone (a missing folder reads the same as macOS refusing access to
+    // cloud storage): Home shows its problem and, beside it, the notice.
+    const { first } = syncedFolders(home);
+    const plain = path.join(home, "Elsewhere", "Cases");
+    mkdirSync(plain, { recursive: true });
+    const app = await launch({ casesFolder: first.folder });
+    const page = await firstScreen(app);
+    await expect(page.getByRole("heading", { name: "Your cases folder cannot be used" })).toBeVisible();
+    await expect(page.getByTestId("synced-folder-notice")).toHaveText(englishText(first.service));
+
+    await stubFolderDialog(app, plain);
+    await page.getByRole("button", { name: "Choose another folder…" }).click();
+    await expect(page.getByRole("heading", { name: "No cases yet" })).toBeVisible();
+    await expect(page.getByTestId("synced-folder-notice")).toHaveCount(0);
+  } finally {
+    restore();
+  }
+});
+
 test("the synced-folder warning in Spanish, with tú, naming the service", async ({ launch, home }) => {
   const restore = nameOneDriveFolders(home);
   try {
