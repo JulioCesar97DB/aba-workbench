@@ -46,8 +46,10 @@ import type { CaseData } from "../src/main/case-file.ts";
 import { planMapInputOf } from "../src/shared/plan.ts";
 import { parsePlanJudgeAnswer, PLAN_JUDGE_PARTS, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeFormat, type PlanJudgeInput, type PlanJudgePart } from "../src/lib/plan-judge.ts";
 import { loadCase, type LoadedCase, type PlanKey } from "./key.ts";
-import { approveMapFromFixture, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture } from "./map-fixture.ts";
+import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, mapProblemsLeft, readMapFixture } from "./map-fixture.ts";
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "./plan-rehearsal.ts";
+import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
+import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
 import { addUsage, RUN_COUNTS, type LaunchCheck, type Usage } from "./results.ts";
 import { fixtureProblems, planStageFindings } from "./plan/checks.ts";
 import { caseInputsHashOf, comparePlanRuns, incompletePlanParts, parseMaxRequests, planBaselineCopy, planCaseMedians, planExitCode, planSummaryMarkdown, PLAN_RESULTS_VERSION, scorePlanRun, type PlanCaseResult, type PlanJudgeRecord, type PlanRequestRecord, type PlanRun, type PlanRunResult } from "./plan/results.ts";
@@ -300,6 +302,9 @@ async function makeCase(page: Page, app: ElectronApplication, loaded: LoadedCase
   const created = (await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), name)) as { outcome: string; case?: { id: string } };
   if (created.outcome !== "created" || !created.case) fail("could not create the case (" + created.outcome + ").");
   const caseId = created.case.id;
+  // Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+  const sheet = fixtureSheet(loaded.folder);
+  if (sheet) await saveFixtureSheet(page, caseId, sheet).catch((error: Error) => fail("could not save the client sheet: " + error.message));
   for (const source of sources) {
     if (source.file.endsWith(".pdf")) {
       const added = (await aba(page, (api, input) => {
@@ -322,8 +327,12 @@ async function makeCase(page: Page, app: ElectronApplication, loaded: LoadedCase
   if (loaded.key.inputs.notes) await aba(page, (api, input) => api.saveSessionNotes((input as { caseId: string }).caseId, (input as { notes: string }).notes), { caseId, notes: loaded.key.inputs.notes });
   const titles = Object.fromEntries(sources.map((source) => [source.id, outgoingSourceTitle({ type: source.type, title: source.title, ...(source.date ? { date: source.date } : {}) } as never)]));
   const fixture = readMapFixture(ROOT, path.join(loaded.folder, (loaded.key.plan as PlanKey).map));
-  await installMapFixtureProvider(app, fixture, titles, rehearse ? PLAN_REHEARSAL_CLAUDE_KEY : MAP_FIXTURE_CLAUDE_KEY);
-  await approveMapFromFixture(page, caseId, !rehearse).catch((error: Error) => fail("the map fixture of " + loaded.key.caseId + ": " + error.message));
+  // The case's own texts (each PDF read first), for the fixture to answer in placeholder form as a model would (T9, PR 4).
+  await aba(page, (api, id) => api.readPdfTexts(id as string), caseId);
+  await installMapFixtureProvider(app, fixture, titles, rehearse ? PLAN_REHEARSAL_CLAUDE_KEY : MAP_FIXTURE_CLAUDE_KEY, caseTexts(home, caseId));
+  await approveMapFromFixture(page, caseId, !rehearse).catch((error: Error) => {
+    const left = mapProblemsLeft(home, caseId);    fail("the map fixture of " + loaded.key.caseId + ": " + error.message + (left.length ? "\n- " + left.slice(0, 10).join("\n- ") : ""));
+  });
   return { caseId, titles };
 }
 
@@ -624,6 +633,7 @@ async function main(label: string, runDir: string, profile: string, home: string
     }
   }
   const caseResults: PlanCaseResult[] = [];
+  const payloadSweep: PayloadSweepRecord | null = rehearse ? { requests: 0, leaks: [] } : null;
   let model: string | null = prior?.model ?? null;
   let rulesVersions: Record<string, string> = prior?.rulesVersions ?? {};
   const checkout = { commit: git("rev-parse", "HEAD"), branch: git("rev-parse", "--abbrev-ref", "HEAD"), dirty: git("status", "--porcelain", "--untracked-files=all", "--", "rules", "src", "eval", "fixtures") !== "" };
@@ -648,6 +658,7 @@ async function main(label: string, runDir: string, profile: string, home: string
     invalidReason,
     ...(partial ? { partial: true } : {}),
     ...(prior ? { fromRun: prior.label } : {}),
+    ...(payloadSweep ? { payloadSweep } : {}),
     cases: caseResults,
   });
   const save = (partial: boolean) => {
@@ -672,7 +683,20 @@ async function main(label: string, runDir: string, profile: string, home: string
     }
     // Every request from here on is counted where it leaves the app, and none goes past the cap.
     await installSendCounter(app.app, maxRequests);
+    // The payload sweep (T9, PR 4): in a rehearsal, every body the fakes get is read for the case's client sheet.
+    let swept: LoadedCase | null = null;
+    const sweepCase = async () => {
+      if (!payloadSweep || !swept) return;
+      await installRequestCapture(app.app);
+      const bodies = await takeCapturedRequests(app.app);
+      const sheet = fixtureSheet(swept.folder);
+      payloadSweep.requests += bodies.length;
+      if (sheet) payloadSweep.leaks.push(...sweepBodies(ROOT, sheet, bodies));
+    };
+    if (payloadSweep) await installRequestCapture(app.app);
     for (const loaded of cases) {
+      await sweepCase();
+      swept = loaded;
       const key = loaded.key.plan as PlanKey;
       const fixtureFile = path.join(loaded.folder, key.map);
       const fixture = readMapFixture(ROOT, fixtureFile).label;
@@ -778,10 +802,17 @@ async function main(label: string, runDir: string, profile: string, home: string
       side.runs.sort((a, b) => a.run - b.run);
       side.medians = planCaseMedians(side.runs);
     }
+    await sweepCase();
   } finally {
     await app.close();
   }
-  return finish(buildRun(false), runDir, cases);
+  const code = finish(buildRun(false), runDir, cases);
+  if (payloadSweep) {
+    console.log(describeSweepRecord(payloadSweep));
+    // A value of the client sheet in a request body fails the mock run.
+    if (payloadSweep.leaks.length > 0 || payloadSweep.requests === 0) return 1;
+  }
+  return code;
 }
 
 let code = 1;

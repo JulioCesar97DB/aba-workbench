@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { checkBannedPatterns, checkShape, CHECK_IDS, type Finding } from "../eval/checks/checks.ts";
+import { deidentifiedOf } from "../eval/results.ts";
+import { sweepBodies } from "../eval/payload-sweep.ts";
 import { adoptRubricWhenRescored, baselineCaseLabel, rejudgedBaselineName, rescoredBaselineNote, reusableBaselineJudge, type SavedBaselineJudge, baselineCopy, caseMedians, compareRuns, exitCodeFor, failsInMost, incompleteParts, keepsEarlierJudge, localPathsIn, medianAnswer, medianScore, noiseOf, normalizeRun, rescoreRun, scoreSection, summaryMarkdown, verdictLine, type CaseRun, type JudgeRecord, type RunResult, type SectionResult } from "../eval/results.ts";
 import { codeScore, keyFactsScore, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS, type CodeItem } from "../eval/rubric.ts";
 import { buildJudgePrompt, JudgeInputSchema, judgeAnswerSchema, parseJudgeAnswer, type JudgeInput } from "../src/lib/judge.ts";
@@ -539,4 +541,28 @@ test("review round 1 (finding 11): a partial run is never compared", () => {
   const done = run([section("medical-necessity", [], { thread: 2 })]);
   assert.equal(compareRuns({ ...done, partial: true }, done).status, "not-compared");
   assert.equal(compareRuns(done, { ...done, partial: true }).status, "not-compared");
+});
+
+test("de-identification (T9, PR 4): each draft records it, and a comparison says when its two sides differ there", () => {
+  const drafted = (deidentified: boolean | undefined) => ({
+    ...section("medical-necessity", [], { thread: 2, "numbers-sourced": 2, style: 1, attribution: 1 }),
+    generation: { seconds: 1, usage: null, servedModel: "m", rulesVersions: {}, ...(deidentified === undefined ? {} : { deidentified }) },
+  });
+  const before = run([drafted(undefined)]);
+  const now = run([drafted(true)]);
+  assert.equal(deidentifiedOf(before), "off", "results from before PR 4 have no record: off");
+  assert.equal(deidentifiedOf(now), "on");
+  assert.equal(deidentifiedOf(runs([[drafted(true)], [drafted(false)]])), "mixed");
+  assert.ok(compareRuns(now, before).notes.some((note) => /^De-identification differs: off in the baseline, on \(every draft's request\) now\./u.test(note)));
+  assert.ok(!compareRuns(now, now).notes.some((note) => note.startsWith("De-identification")), "nothing said when both sides are the same");
+  assert.match(summaryMarkdown(now, null, null), /- De-identification: on \(every draft's request\)\./u);
+});
+
+test("the mock run's payload sweep: a value of the sheet in a body is found; the app's rules text and placeholders are not", () => {
+  const sheet = { client: { firstName: "Sofía", lastName: "Inventada", dateOfBirth: "2017-06-21" }, caregivers: [{ firstName: "Carmen", lastName: "Inventada" }], addresses: ["915 SW 107th Avenue, Unit 12, Sweetwater, FL 33174"], ids: ["8852130496"] };
+  const body = (text: string) => JSON.stringify({ system: [{ type: "text", text: readFileSync("rules/assessment.md", "utf8") }], messages: [{ role: "user", content: [{ type: "text", text }] }] });
+  const root = process.cwd();
+  assert.deepEqual(sweepBodies(root, sheet, [body("[CLIENT] lives with [CAREGIVER 1] at [ADDRESS 1]; Medicaid [ID 1]; born [DOB].")]), []);
+  const found = sweepBodies(root, sheet, [body("Sofia Inventada, DOB 06/21/2017, lives at 915 SW 107th Avenue, Sweetwater. Medicaid 885-213-0496. Her mother C a r m e n.")]);
+  for (const field of ["client-name", "dob", "address", "medicaid", "caregiver-name"]) assert.ok(found.some((leak) => leak.field === field), field + " found: " + JSON.stringify(found.map((l) => l.field + ":" + l.value)));
 });

@@ -79,7 +79,8 @@ export interface SectionResult {
   words: number;
   paragraphs: number;
   markers: Array<{ kind: "missing" | "check"; note: string }>;
-  generation: { seconds: number; usage: Usage | null; servedModel: string | null; rulesVersions: Record<string, string> } | null;
+  /** `deidentified`: whether the draft's request was de-identified (T9, PR 4); absent in results from before. */
+  generation: { seconds: number; usage: Usage | null; servedModel: string | null; rulesVersions: Record<string, string>; deidentified?: boolean | null } | null;
   /** The app's own consistency check after the version, when it ran. */
   consistency: { status: string; items: string[] } | null;
   draftError: string | null;
@@ -169,6 +170,8 @@ export interface RunResult {
   launches: LaunchCheck[];
   /** How many times the windows were checked while the apps ran (every 5 s); each one that found something is also in `launches`. */
   windowChecksDuring: number;
+  /** A mock run's payload sweep (T9, PR 4): request bodies read for the client sheet's five fields, and the values found. */
+  payloadSweep?: { requests: number; leaks: Array<{ field: string; value: string; excerpt: string }> };
   /** False when a window or the Dock icon showed (review S9): such a run is never accepted or compared. */
   valid: boolean;
   invalidReason: string | null;
@@ -485,6 +488,20 @@ export interface Comparison {
 }
 
 /** Compares a run with the last accepted one (already rescored with the current checks: rescoreRun). */
+/**
+ * Whether a run's drafts were de-identified (T9, PR 4): "on" when every draft's request was, "off" when none was (results from
+ * before PR 4 have no record and read as off), "mixed" otherwise; null when nothing was drafted.
+ */
+export function deidentifiedOf(run: RunResult): "on" | "off" | "mixed" | null {
+  const flags = run.cases.flatMap((c) => c.runs.flatMap((r) => r.sections.filter((s) => s.generation !== null).map((s) => s.generation?.deidentified === true)));
+  if (flags.length === 0) return null;
+  return flags.every(Boolean) ? "on" : flags.some(Boolean) ? "mixed" : "off";
+}
+
+function deidentifiedLabel(state: ReturnType<typeof deidentifiedOf>): string {
+  return state === "on" ? "on (every draft's request)" : state === "off" ? "off" : state === "mixed" ? "MIXED (some drafts' requests only)" : "no drafts";
+}
+
 export function compareRuns(current: RunResult, baseline: RunResult): Comparison {
   const comparison: Comparison = { status: "pass", notes: [], codeDrops: [], codeRises: [], newFailures: [], unscored: [], judgeDrops: [], judgeRises: [], judgeNotCompared: [], baselineUnscored: [], checksNotCompared: [] };
   const blockers: string[] = [];
@@ -505,6 +522,11 @@ export function compareRuns(current: RunResult, baseline: RunResult): Comparison
   }
   if (baseline.rescoredFromRubric !== undefined) comparison.notes.push(rescoredBaselineNote(baseline, current));
   if (current.model !== baseline.model) comparison.notes.push(`The drafting model differs: ${baseline.model ?? "unknown"} in the baseline, ${current.model ?? "unknown"} now.`);
+  // T9, PR 4: with de-identification the prompts carry placeholders (and PDF text), so scores may move for that reason alone.
+  const [deidBefore, deidNow] = [deidentifiedOf(baseline), deidentifiedOf(current)];
+  if (deidBefore !== deidNow && deidBefore !== null && deidNow !== null) {
+    comparison.notes.push(`De-identification differs: ${deidentifiedLabel(deidBefore)} in the baseline, ${deidentifiedLabel(deidNow)} now. The requests' texts differ (placeholders in place of the client's details), so a score can move for that reason alone.`);
+  }
   if (current.judgeFormat !== baseline.judgeFormat) comparison.notes.push(`The judge format differs: ${baseline.judgeFormat ?? "none"} in the baseline, ${current.judgeFormat ?? "none"} now.`);
   if (current.judgeSamples !== baseline.judgeSamples) comparison.notes.push(`Judge samples per run differ: ${baseline.judgeSamples} in the baseline, ${current.judgeSamples} now.`);
   if (current.runs !== baseline.runs) {
@@ -673,6 +695,7 @@ export function summaryMarkdown(run: RunResult, comparison: Comparison | null, b
     `- ${plural(run.runs, "run", "runs")} per case, each drafted and judged on its own. Every score below is the median of the runs; an item is unscored when any run could not score it, and a check fails when it fails in most runs.`,
     `- Rubric v${run.rubricVersion}, judge prompt v${run.judgePromptVersion}, checks v${run.checksVersion}, ${plural(run.judgeSamples, "judge sample", "judge samples")} per section in each run (median when more than one); judge format ${run.judgeFormat ?? "none"}; ${run.provider}, ${run.model ?? "model unknown"}; ${run.mode} drafting.`,
     ...(run.fromRun ? [`- ${run.rejudged ? "Every section of every run judged again" : "Judged again only where a run had no answer"} from run ${run.fromRun}'s drafts, checked again with the current checks. The request counts below are both runs together.`] : []),
+    `- De-identification: ${deidentifiedLabel(deidentifiedOf(run))}.${run.payloadSweep ? ` Payload sweep: ${run.payloadSweep.requests} request bodies read for the client sheet's five fields, ${run.payloadSweep.leaks.length} values found.` : ""}`,
     `- Requests: ${run.requests.total} (${run.requests.drafts} drafts, ${run.requests.checks} consistency checks, ${run.requests.judges} judge, ${run.requests.repairs} repairs, ${run.requests.baselineJudges} judging the baseline's drafts again). ${run.startedAt} to ${run.finishedAt}.`,
     `- Judge input: ${judgeInput} tokens, ${judgeUsage?.cacheReadTokens ?? 0} read from the cache.`,
     `- Windows: ${run.launches.filter((launch) => launch.at !== "during").map((launch) => `${launch.role} ${launch.at}: ${launch.visibleWindows} visible, Dock ${launch.dockVisible === null ? "n/a" : launch.dockVisible ? "VISIBLE" : "hidden"}, ${launch.focusedWindows} focused${launch.dialogs && launch.dialogs.length > 0 ? `, ${launch.dialogs.length} dialog(s) asked for` : ""}`).join("; ")}; ${run.windowChecksDuring} checks during the run${run.valid ? ", all clear" : ", NOT clear"}.`,

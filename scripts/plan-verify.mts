@@ -31,8 +31,10 @@ import { outgoingSourceTitle } from "../src/main/outgoing.ts";
 import { caseMapView, planView } from "../src/main/case-map.ts";
 import { planChecks, reviewFindings } from "../src/shared/plan-checks.ts";
 import { planMapInputOf } from "../src/shared/plan.ts";
-import { approveMapFromFixture, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture } from "../eval/map-fixture.ts";
+import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture } from "../eval/map-fixture.ts";
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "../eval/plan-rehearsal.ts";
+import { fixtureSheet, saveFixtureSheet } from "../eval/client-sheet.ts";
+import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests } from "../eval/payload-sweep.ts";
 import type { CaseData } from "../src/main/case-file.ts";
 
 const { values: args } = parseArgs({ options: { rehearse: { type: "boolean", default: false }, "skip-planted": { type: "boolean", default: false } } });
@@ -179,6 +181,9 @@ if (!args.rehearse) {
 const created = await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), "Plan verify, " + CASE + " (invented)");
 if ((created as { outcome: string }).outcome !== "created") fail("could not create the case.");
 const caseId = (created as unknown as { case: { id: string } }).case.id;
+// Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+const sheet = fixtureSheet(caseFolder);
+if (sheet) await saveFixtureSheet(page, caseId, sheet);
 for (const source of sources) {
   if (source.file.endsWith(".pdf")) {
     const added = (await aba(page, (api, input) => {
@@ -200,14 +205,29 @@ for (const source of sources) {
 }
 if (keyJson.inputs?.notes) await aba(page, (api, input) => api.saveSessionNotes((input as { caseId: string }).caseId, (input as { notes: string }).notes), { caseId, notes: keyJson.inputs.notes });
 const titles = Object.fromEntries(sources.map((source) => [source.id, outgoingSourceTitle({ type: source.type, title: source.title, ...(source.date ? { date: source.date } : {}) })]));
-await installMapFixtureProvider(app, fixture, titles, MAP_FIXTURE_CLAUDE_KEY);
+// The case's own texts (each PDF read first), for the fixture to answer in placeholder form as a model would (T9, PR 4).
+await aba(page, (api, id) => api.readPdfTexts(id as string), caseId);
+await installMapFixtureProvider(app, fixture, titles, MAP_FIXTURE_CLAUDE_KEY, caseTexts(home, caseId));
+// The payload sweep (T9, PR 4): every body the fakes get is read for the case's client sheet (outermost, so none is missed).
+if (args.rehearse) await installRequestCapture(app);
 console.log("Giving the case its approved map from the fixture (answered inside the app)…");
 const approved = await approveMapFromFixture(page, caseId, true).catch(async (error: Error) => {
+  // What the checks left, so the fixture can be fixed (invented data only).
+  const left = (() => {
+    try {
+      const folder = readdirSync(path.join(home, "ABA Workbench")).find((name) => name.startsWith("Plan verify"));
+      const data = JSON.parse(readFileSync(path.join(home, "ABA Workbench", folder!, "aba-case.json"), "utf8")) as CaseData;
+      return (data.caseMap?.extractions ?? []).flatMap((record) => (record as { problems?: string[] }).problems ?? []);
+    } catch {
+      return [];
+    }
+  })();
   await cleanUp();
-  fail("the map fixture: " + error.message);
+  fail("the map fixture: " + error.message + (left.length ? "\n- " + left.slice(0, 10).join("\n- ") : ""));
 });
 if (args.rehearse) {
   await installPlanRehearsal(app);
+  await installRequestCapture(app);
   const saved = (await aba(page, (api, key) => api.saveClaudeKey(key as string), PLAN_REHEARSAL_CLAUDE_KEY)) as { outcome: string };
   if (saved.outcome !== "saved") fail("the rehearsal could not connect its fake provider.");
 }
@@ -230,6 +250,13 @@ const change = entry
   ? await run(page, { caseId, provider, action: "change", target: { part: "interventions", itemId: entry.id }, request: "Make it shorter, and name the replacement request it prompts." })
   : null;
 if (change) console.log("  Cambio on " + entry!.id + ": " + change.start + ", " + change.seconds + " s");
+// Case B's requests end here: the planted case below has a sheet of its own (none).
+const sweep = args.rehearse && sheet ? { requests: 0, leaks: [] as ReturnType<typeof sweepBodies> } : null;
+if (sweep && sheet) {
+  const bodies = await takeCapturedRequests(app);
+  sweep.requests = bodies.length;
+  sweep.leaks = sweepBodies(root, sheet, bodies);
+}
 
 // 4. The planted plan, typed in by hand, then the review on its own.
 let plantedResult: Record<string, unknown> | null = null;
@@ -336,6 +363,8 @@ const summary = {
   review: plan.review,
   planted: plantedResult,
   windows: { launch: atLaunch, end: atEnd, stopped: stoppedBecause },
+  deidentified: records.map((record) => (record.generation as { deidentified?: boolean }).deidentified ?? null),
+  ...(sweep ? { payloadSweep: sweep } : {}),
 };
 const outDir = path.join(root, "eval-results", "plan-verify-" + new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(outDir, { recursive: true });
@@ -343,4 +372,5 @@ writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2
 writeFileSync(path.join(outDir, "plan.json"), JSON.stringify(plan, null, 2));
 console.log(JSON.stringify({ ...summary, review: summary.review ? { status: summary.review.status, findings: summary.review.findings.length } : null }, null, 2));
 console.log("Written to " + path.relative(root, outDir) + ".");
-process.exit(stoppedBecause ? 1 : 0);
+if (sweep) console.log(describeSweepRecord(sweep));
+process.exit(stoppedBecause || (sweep && (sweep.leaks.length > 0 || sweep.requests === 0)) ? 1 : 0);

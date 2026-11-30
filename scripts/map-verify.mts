@@ -28,6 +28,8 @@ import { parseArgs } from "node:util";
 import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
 import { definitionWarnings, type CheckedBehavior } from "../src/shared/definition-checks.ts";
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "../eval/rehearsal.ts";
+import { fixtureSheet, saveFixtureSheet } from "../eval/client-sheet.ts";
+import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests } from "../eval/payload-sweep.ts";
 
 const { values: args } = parseArgs({ options: { case: { type: "string", default: "case-b-sofia" }, rehearse: { type: "boolean", default: false }, planted: { type: "string" } } });
 const root = process.cwd();
@@ -124,6 +126,8 @@ const watch = setInterval(() => {
 let provider: "openai" | "anthropic" = "openai";
 if (args.rehearse) {
   await installRehearsalProvider(app);
+  // The payload sweep (T9, PR 4): every body the fake provider gets is read for the case's client sheet.
+  await installRequestCapture(app);
   const saved = await aba(page, (api, key) => api.saveClaudeKey(key as string), REHEARSAL_CLAUDE_KEY);
   if ((saved as { outcome: string }).outcome !== "saved") fail("the rehearsal could not connect its fake provider.");
   provider = "anthropic";
@@ -139,6 +143,9 @@ if (args.rehearse) {
 const created = await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), `Map verify, ${args.case} (invented)`);
 if ((created as { outcome: string }).outcome !== "created") fail(`could not create the case (${JSON.stringify(created)}).`);
 const caseId = (created as unknown as { case: { id: string } }).case.id;
+// Her client sheet, as she fills in the form (T9, PR 4): every request is de-identified with it.
+const sheet = fixtureSheet(caseFolder);
+if (sheet) await saveFixtureSheet(page, caseId, sheet);
 // --planted: the behaviors of the file, typed in by hand as hers, and no sources: only the review runs.
 const planted = args.planted ? (JSON.parse(readFileSync(path.resolve(args.planted), "utf8")) as { behaviors: Array<Record<string, string | string[]>> }).behaviors : null;
 for (const behavior of planted ?? []) {
@@ -203,6 +210,12 @@ const outcome = (await page.evaluate(
 )) as { start: { outcome: string }; events: GenerationUpdateEvent[]; seconds: number };
 
 const atEnd = await windowState(app).catch(() => null);
+const sweep = args.rehearse && sheet ? (() => ({ requests: 0, leaks: [] as ReturnType<typeof sweepBodies> }))() : null;
+if (sweep && sheet) {
+  const bodies = await takeCapturedRequests(app);
+  sweep.requests = bodies.length;
+  sweep.leaks = sweepBodies(root, sheet, bodies);
+}
 const folders = readdirSync(path.join(home, "ABA Workbench"));
 const data = JSON.parse(readFileSync(path.join(home, "ABA Workbench", folders[0], "aba-case.json"), "utf8"));
 await cleanUp();
@@ -261,6 +274,8 @@ const summary = {
     };
   })(),
   windows: { launch: atLaunch, end: atEnd, stopped: stoppedBecause },
+  deidentified: ((map?.extractions ?? []) as Array<{ generation?: { deidentified?: boolean } }>).map((record) => record.generation?.deidentified ?? null),
+  ...(sweep ? { payloadSweep: sweep } : {}),
 };
 const outDir = path.join(root, "eval-results", `map-verify-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 mkdirSync(outDir, { recursive: true });
@@ -268,4 +283,5 @@ writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2
 writeFileSync(path.join(outDir, "case-map.json"), JSON.stringify(map, null, 2));
 console.log(JSON.stringify(summary, null, 2));
 console.log(`Written to ${path.relative(root, outDir)}.`);
-process.exit(stoppedBecause ? 1 : 0);
+if (sweep) console.log(describeSweepRecord(sweep));
+process.exit(stoppedBecause || (sweep && (sweep.leaks.length > 0 || sweep.requests === 0)) ? 1 : 0);

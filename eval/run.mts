@@ -72,6 +72,8 @@ import {
 } from "./results.ts";
 import { NUMBERED_LISTS_ALLOWED, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS } from "./rubric.ts";
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "./rehearsal.ts";
+import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
+import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CASES_DIR = path.join(ROOT, "fixtures", "cases");
@@ -438,6 +440,8 @@ function runGeneration(page: Page, kind: "draft" | "judge", input: { caseId: str
 async function connect(page: Page, app: ElectronApplication, options: Options): Promise<string | null> {
   if (options.rehearse) {
     await installRehearsalProvider(app);
+    // The payload sweep (T9, PR 4): every body the fake provider gets is read for the case's client sheet.
+    await installRequestCapture(app);
     const saved = await aba(page, (api, key) => api.saveClaudeKey(key as string), REHEARSAL_CLAUDE_KEY);
     if ((saved as { outcome: string }).outcome !== "saved") fail(`the rehearsal could not connect its fake provider (${JSON.stringify(saved)}).`);
     return (await aba(page, (api) => api.getAiPreferences())).models.anthropic;
@@ -467,6 +471,9 @@ async function loadIntoApp(page: Page, loaded: LoadedCase, plan: LoadPlan[], nam
   const created = await aba(page, (api, input) => api.createCase(input as { label: string }), { label: name });
   if (created.outcome !== "created") fail(`could not create the case (${created.outcome}).`);
   const caseId = created.case.id;
+  // Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+  const sheet = fixtureSheet(loaded.folder);
+  if (sheet) await saveFixtureSheet(page, caseId, sheet).catch((error: unknown) => fail(`could not save the client sheet (${error instanceof Error ? error.message : String(error)}).`));
   for (const source of plan) {
     if (source.file.endsWith(".pdf")) {
       const bytes = [...readFileSync(path.join(loaded.folder, source.file))];
@@ -775,6 +782,15 @@ async function main(options: Options, home: string, profile: string): Promise<nu
   let judgeModel: string | null = null;
   let rulesVersions: Record<string, string> | null = prior?.drafting.rulesVersions ?? null;
 
+  /** The payload sweep of a mock run (T9, PR 4): every request body the fakes got, read for the case's client sheet. */
+  const payloadSweep: PayloadSweepRecord | null = options.rehearse ? { requests: 0, leaks: [] } : null;
+  const sweepApp = async (app: ElectronApplication, loaded: LoadedCase) => {
+    if (!payloadSweep) return;
+    const bodies = await takeCapturedRequests(app).catch(() => [] as string[]);
+    const sheet = fixtureSheet(loaded.folder);
+    payloadSweep.requests += bodies.length;
+    if (sheet) payloadSweep.leaks.push(...sweepBodies(ROOT, sheet, bodies));
+  };
   /** The run as recorded: the final one, or a partial one saved as the run goes (results.json, resumable with --from-run). */
   const buildRun = (caseList: CaseResult[], versions: Record<string, string> | null, partial = false): RunResult => {
     const judging = checkoutRecord(ROOT);
@@ -810,6 +826,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     invalidReason: invalidReason ?? prior?.invalidReason ?? null,
     ...(prior ? { fromRun: prior.label, rejudged: options.rejudgeAll } : {}),
     ...(partial ? { partial: true } : {}),
+    ...(payloadSweep ? { payloadSweep } : {}),
     cases: caseList,
     };
   };
@@ -868,7 +885,10 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         made.push({ caseId, drafted, texts });
       }
     } finally {
-      if (!priorCase && options.draftCheckout !== ROOT) await closeApp(current.app, "draft", current.stopWatching);
+      if (!priorCase && options.draftCheckout !== ROOT) {
+        await sweepApp(current.app, loaded);
+        await closeApp(current.app, "draft", current.stopWatching);
+      }
     }
 
     /** This case's record from what is drafted and judged so far (the final one, or a partial one saved as it goes). */
@@ -878,7 +898,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         const findings = checkCase(loaded, plan, loadedSources, sectionTexts, examples);
         const sections: SectionResult[] = REPORT_SECTIONS.map(({ id }): SectionResult => {
           const entry = texts.get(id) ?? null;
-          const detail = entry?.detail as { generation?: { usage?: Usage; servedModel?: string; rulesVersions?: Record<string, string> }; consistency?: { status: string; items: string[] } | null } | undefined;
+          const detail = entry?.detail as { generation?: { usage?: Usage; servedModel?: string; rulesVersions?: Record<string, string>; deidentified?: boolean }; consistency?: { status: string; items: string[] } | null } | undefined;
           const mine = findings.filter((finding) => finding.section === id);
           const judge = judgedNow[r]?.get(id) ?? null;
           const before = priorCase?.runs[r].sections.find((section) => section.id === id) ?? null;
@@ -890,7 +910,9 @@ async function main(options: Options, home: string, profile: string): Promise<nu
             words: entry ? countWords(entry.text) : 0,
             paragraphs: entry ? splitParagraphs(entry.text).length : 0,
             markers: entry ? findMarkers(entry.text).map(({ kind, note }) => ({ kind, note })) : [],
-            generation: detail?.generation ? { seconds: drafted.get(id)?.seconds ?? 0, usage: detail.generation.usage ?? null, servedModel: detail.generation.servedModel ?? null, rulesVersions: detail.generation.rulesVersions ?? {} } : null,
+            generation: detail?.generation
+              ? { seconds: drafted.get(id)?.seconds ?? 0, usage: detail.generation.usage ?? null, servedModel: detail.generation.servedModel ?? null, rulesVersions: detail.generation.rulesVersions ?? {}, deidentified: detail.generation.deidentified ?? null }
+              : null,
             consistency: detail?.consistency ? { status: detail.consistency.status, items: detail.consistency.items } : null,
             draftError: drafted.get(id)?.error ?? null,
             findings: mine,
@@ -913,8 +935,10 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     // Judge with this branch's app (the same one when no --draft-app was given).
     if (!priorCase && options.draftCheckout !== ROOT) {
       current = await launch(ROOT, "judge", profile, home);
-      if (options.rehearse) await installRehearsalProvider(current.app);
-      else judgeModel = (await aba(current.page, (api) => api.getAiPreferences())).models.openai;
+      if (options.rehearse) {
+        await installRehearsalProvider(current.app);
+        await installRequestCapture(current.app);
+      } else judgeModel = (await aba(current.page, (api) => api.getAiPreferences())).models.openai;
       for (const { caseId } of made) {
         const opened = await aba(current.page, (api, id) => api.openCase(id as string), caseId);
         if (opened.outcome !== "opened") fail(`the judge app could not open the case (${opened.outcome}).`);
@@ -985,6 +1009,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         baselineFindings.set(loaded.key.caseId, findings);
       }
     } finally {
+      await sweepApp(current.app, loaded);
       await closeApp(current.app, priorCase || options.draftCheckout !== ROOT ? "judge" : "draft", current.stopWatching);
     }
 
@@ -1038,6 +1063,11 @@ async function main(options: Options, home: string, profile: string): Promise<nu
   console.log(`\n${summary.split("\n").slice(0, 3).join("\n")}`);
   if (prior) console.log(`This run made ${requests.total} new requests (${requests.judges} judge, ${requests.repairs} repairs, ${requests.baselineJudges} on the baseline's drafts).`);
   console.log(`\nResults: ${path.relative(ROOT, options.runDir)}/ (results.json, summary.md, drafts/<case>/run-<n>/).`);
+  if (payloadSweep) {
+    console.log(describeSweepRecord(payloadSweep));
+    // A value of the client sheet in a request body fails the mock run, whatever the comparison says.
+    if (payloadSweep.leaks.length > 0 || payloadSweep.requests === 0) return 1;
+  }
   return exitCodeFor(comparison, run);
 }
 
