@@ -146,6 +146,12 @@ test("layout: a two-cell table with prose in both cells (behavior and definition
       ["Property destruction during work", ["Throwing, tearing or breaking materials", "that belong to the school or to others"]],
       ["Verbal protest when asked to work", ["Screaming or saying no more than twice", "within one minute of an instruction"]],
     ],
+    // Definitions that end with a full stop and wrap: a capital after a full stop, as in prose, but no row goes on in lowercase.
+    [
+      ["Physical aggression toward peers", ["Hitting, kicking or pushing another person", "with any part of the body."]],
+      ["Elopement from the classroom", ["Leaving the assigned area without permission", "for more than five seconds."]],
+      ["Property destruction during work", ["Throwing, tearing or breaking materials", "that belong to the school or to others."]],
+    ],
     [
       ["Requests items with two-word phrases", ["Mastered in three consecutive sessions"]],
       ["Follows two-step instructions at home", ["Emerging with partial physical prompts"]],

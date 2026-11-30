@@ -241,8 +241,11 @@ function columnSplit(lines: Line[]): number | null {
   // same line, and a right cell often starts with a capital after a right cell that ended without a full stop (the row above).
   // In two columns of prose most lines go on with a lowercase word, and a capital follows a sentence's end.
   const opens = (text: string) => /^[\p{Lu}\p{N}"“¿¡(]/u.test(text.trim());
+  // Rows start in both cells at once, and a right cell beside a left one seldom goes on in lowercase (a wrapped definition's
+  // second line stands alone); in prose, the right column's lines beside the left one mostly go on in lowercase.
   const rowStarts = aligned.filter((l) => opens(l.cells[0].text) && opens(l.cells[1].text));
-  if (rowStarts.length >= 0.4 * aligned.length) return null;
+  const goesOn = aligned.filter((l) => /^\p{Ll}/u.test(l.cells[1].text.trim()));
+  if (rowStarts.length >= 0.4 * aligned.length && goesOn.length < 0.5 * aligned.length) return null;
   const rightCells = lines
     .flatMap((l) => l.cells.filter((c) => Math.abs(c.x0 - gutter) <= 6))
     .sort((a, b) => b.y - a.y)
