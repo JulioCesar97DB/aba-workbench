@@ -21,6 +21,10 @@ const PATHS = {
   upload: <path d="M8 10.5v-8 M4.5 6 8 2.5 11.5 6 M2.5 10.5v3h11v-3" />,
   stop: <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none" />,
   panel: <path d="M2.5 3h11v10h-11z M10 3v10" />,
+  // The client sheet: kept only on her computer.
+  lock: <path d="M3.5 7.5h9v6h-9z M5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2" />,
+  // "Agregar": a new row (a person, an address).
+  plus: <path d="M8 3v10 M3 8h10" />,
   // "⋯": a row's other actions (layout rule 5).
   more: (
     <g fill="currentColor" stroke="none">

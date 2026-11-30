@@ -62,7 +62,7 @@ const checksOf = (data: CaseData, hbiIntro: string | null = null) => planChecks(
 
 /* Schema 6 and its migration (D5) */
 
-test("schema 6: a version 5 case with a map opens unchanged, with no plan, and is written as version 6 only when next saved", () => {
+test("schema 6: a version 5 case with a map opens unchanged, with no plan, and is written in the current version only when next saved", () => {
   const data = withMap();
   const v5 = { ...JSON.parse(serializeCaseFile(data)), schemaVersion: 5 };
   const read = readCaseFile(JSON.stringify(v5));
@@ -70,19 +70,18 @@ test("schema 6: a version 5 case with a map opens unchanged, with no plan, and i
   assert.equal(read.migratedFrom, 5);
   // Nothing added: the same data, in the current version.
   assert.deepEqual(read.data, { ...v5, schemaVersion: CASE_SCHEMA_VERSION });
-  assert.equal(CASE_SCHEMA_VERSION, 6);
   const plan = planView(read.data);
   for (const part of Object.values(plan.parts)) assert.deepEqual(part.items, []);
   assert.deepEqual(plan.copied, {});
   assert.deepEqual(planSummaryOf(read.data), { decided: 0, total: 0 });
-  // Saved again, it is a version 6 file holding the same map.
+  // Saved again, it is a current-version file holding the same map.
   const text = readableCaseFileText(read.data);
   assert.ok(text);
-  assert.equal(JSON.parse(text).schemaVersion, 6);
+  assert.equal(JSON.parse(text).schemaVersion, CASE_SCHEMA_VERSION);
   assert.deepEqual(JSON.parse(text).caseMap, v5.caseMap);
 });
 
-test("schema 6: a newer file (version 7, a plan this app might not understand) is never read for writing", () => {
+test("schema 6: a newer file (a plan this app might not understand) is never read for writing", () => {
   const text = JSON.stringify({ ...JSON.parse(serializeCaseFile(withMap())), schemaVersion: CASE_SCHEMA_VERSION + 1 });
   assert.deepEqual(readCaseFile(text), { ok: false, problem: "newer-version" });
 });
@@ -703,7 +702,7 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   const opened = await cases.open(caseId);
   assert.ok(opened.outcome === "opened");
   assert.deepEqual(opened.case.plan, { decided: 1, total: 1 });
-  assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, 6);
+  assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, CASE_SCHEMA_VERSION);
 });
 
 test("plan service: what she typed in a plan item is kept when the disk refuses it, listed for its form, and saved by Try again (review of PR 1, finding 7)", async () => {

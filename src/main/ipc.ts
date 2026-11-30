@@ -35,6 +35,8 @@ import { GenerationRegistry, MAX_RUNNING_PER_WINDOW } from "./generations.ts";
 import type { SettingsStore } from "./settings.ts";
 import type { SectionService } from "./sections.ts";
 import type { CaseMapService } from "./case-map-service.ts";
+import type { ClientSheetService } from "./client-sheet.ts";
+import type { ClientSheetSaveResult } from "../shared/client-sheet.ts";
 import { defaultModel } from "../shared/models.ts";
 
 /**
@@ -51,6 +53,8 @@ export function registerIpc(options: {
   sections: SectionService;
   /** The case map (src/main/case-map-service.ts). */
   caseMap: CaseMapService;
+  /** The client sheet (src/main/client-sheet.ts). */
+  clientSheet: ClientSheetService;
   isTrustedSender: (event: IpcMainInvokeEvent) => boolean;
   /** Whether a folder is inside the app's own install folder (src/main/cases-folder.ts, isInsideOnDisk). */
   insideApp: (folder: string) => Promise<boolean>;
@@ -423,6 +427,22 @@ export function registerIpc(options: {
   ipcMain.handle(IPC_CHANNELS.saveSessionNotes, (event, caseId: unknown, text: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.failedSaves.save<NotesSaveResult>(caseId, { kind: "notes", text }), "The notes could not be saved.");
+  });
+
+  // The client sheet: real client data. The fixed messages below are all that is ever logged or answered about a failure.
+  ipcMain.handle(IPC_CHANNELS.readClientSheet, (event, caseId: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.clientSheet.read(caseId), "The client sheet could not be read.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.countClientSheet, (event, caseId: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.clientSheet.count(caseId), "The client sheet could not be read.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.saveClientSheet, (event, caseId: unknown, sheet: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.failedSaves.save<ClientSheetSaveResult>(caseId, { kind: "client-sheet", text: sheet }), "The client sheet could not be saved.");
   });
 
   ipcMain.handle(IPC_CHANNELS.startNewSession, (event, caseId: unknown) => {

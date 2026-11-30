@@ -12,7 +12,8 @@ import {
   type SourceType,
 } from "../../../shared/sources.ts";
 import { sourceAnswer, useCaseSaves, type SaveState } from "../case-saves.tsx";
-import { bulkPastePath, CASE_STEPS, casePath, newTextPath, sourceTextPath, stepTitle } from "../case-steps.tsx";
+import { bulkPastePath, CASE_STEPS, casePath, clientSheetPath, newTextPath, sourceTextPath, stepTitle } from "../case-steps.tsx";
+import { useFailedSaveList } from "../case-saves.tsx";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
 import { Dialog, DialogClose, DialogDescription } from "../components/Dialog.tsx";
@@ -297,6 +298,7 @@ export function SourcesScreen() {
               }}
               ai={{ title: t("sources.aiTitle"), body: t("sources.aiBody") }}
             />
+            <ClientSheetCard caseId={caseId} />
             <Checklist caseId={caseId} adding={adding} onAddPdf={(type) => void choosePdfs(type)} />
           </>
         ) : (
@@ -308,6 +310,7 @@ export function SourcesScreen() {
               hand={{ body: t("sources.handBar") }}
               ai={{ body: t("sources.aiBar", { count: active.length }) }}
             />
+            <ClientSheetCard caseId={caseId} />
             <DocumentList caseId={caseId} active={active} adding={adding} onAddPdf={(type) => void choosePdfs(type)} onRemove={(source) => void remove(source)} />
           </>
         )}
@@ -325,6 +328,48 @@ export function SourcesScreen() {
       </div>
       {dragging ? <DropOverlay /> : null}
     </WorkArea>
+  );
+}
+
+/**
+ * The client sheet's card (T9, PR 2): what the sheet is for, how many values it holds, that
+ * it stays on her computer, and the way to it. Only the count is shown here, never a value.
+ */
+function ClientSheetCard({ caseId }: { caseId: string }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const [count, setCount] = useState<number | null>(null);
+  const unsaved = useFailedSaveList().some((item) => item.about === "client-sheet" && item.caseId === caseId);
+  useEffect(() => {
+    let current = true;
+    // Only the count crosses to the window here: the values stay in the main process until the sheet's own screen opens.
+    window.aba.countClientSheet(caseId).then(
+      (result) => {
+        if (current && result.outcome === "read") setCount(result.count);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [caseId]);
+  const filled = count !== null && count > 0;
+  return (
+    <section aria-labelledby={headingId} data-testid="client-sheet-card" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border-control bg-surface px-4 py-3">
+      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-0.5">
+        <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold">
+          <Icon name="lock" className="text-fg-muted" />
+          {t("clientSheet.cardHeading")}
+        </h2>
+        <p className="text-sm text-fg-muted" data-testid="client-sheet-card-line">
+          {filled ? t("clientSheet.cardCount", { count }) : t("clientSheet.cardEmpty")}
+        </p>
+        {unsaved ? <p className="text-sm font-medium text-danger">{t("clientSheet.cardUnsaved")}</p> : null}
+      </div>
+      <ButtonLink to={clientSheetPath(caseId)} size="sm" className="shrink-0" data-testid="client-sheet-open">
+        {filled ? t("clientSheet.cardOpen") : t("clientSheet.cardFill")}
+      </ButtonLink>
+    </section>
   );
 }
 

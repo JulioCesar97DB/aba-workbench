@@ -22,6 +22,11 @@ export function sourceTextPath(caseId: string, sourceId: string): string {
   return `/cases/${caseId}/sources/text/${sourceId}`;
 }
 
+/** The client sheet: what she types for the app to hide (T9, PR 2). */
+export function clientSheetPath(caseId: string): string {
+  return `/cases/${caseId}/sources/client`;
+}
+
 /** A new pasted text of a type. */
 export function newTextPath(caseId: string, type: string): string {
   return `/cases/${caseId}/sources/new/${type}`;

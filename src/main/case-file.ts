@@ -4,6 +4,7 @@ import { checkSourceTitle, isSourceDate, MAX_SOURCE_TEXT_LENGTH, MAX_SOURCES } f
 import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH } from "../shared/section-text.ts";
 import { MAX_CONSISTENCY_ITEM_LENGTH } from "../lib/rules.ts";
 import { CaseMapSchema } from "./case-map.ts";
+import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
 
 /*
  * A case's data file: aba-case.json, inside the case's folder, next to its PDFs (which
@@ -21,7 +22,11 @@ import { CaseMapSchema } from "./case-map.ts";
  * inside the case map, and the plan's copied marks; a case has them only once she writes a
  * plan. Older apps kept unknown parts losslessly, but they would let her change the map under
  * a plan they cannot see, so the version is raised and "a newer file is never written to"
- * stops them. Later phases add their own keys and raise the version, with a migration.
+ * stops them. Version 7 adds the client sheet (T9, PR 2: src/main/client-sheet.ts), what she
+ * types for the app to hide before anything reaches the AI; every case has one, empty until
+ * she fills it in. An older app would keep it losslessly, but the version is raised so that
+ * an app that does not know the sheet never writes a case whose sheet it cannot show.
+ * Later phases add their own keys and raise the version, with a migration.
  *
  * Rules that keep a user's data safe:
  * - A key this version does not know is kept as it is when the file is saved.
@@ -32,7 +37,7 @@ import { CaseMapSchema } from "./case-map.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 6;
+export const CASE_SCHEMA_VERSION = 7;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
@@ -249,6 +254,8 @@ const CaseFileSchema = z.looseObject({
   sessionNotesArchive: z.array(ArchivedNotesSchema).max(10_000).optional(),
   /** The case map (version 4): absent until she drafts or types one. */
   caseMap: CaseMapSchema.optional(),
+  /** The client sheet (version 7): what she types for the app to hide. Real client data: never logged, never sent. */
+  clientSheet: StoredClientSheetSchema,
 });
 
 /** A case's data, as the app holds it; unknown keys ride along. */
@@ -262,7 +269,8 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * sources, a version 2 file as version 3 with no sections, a version 3 file as version 4
  * with no case map (D7: no map until she drafts or types one), and a version 4 file as
  * version 5 with no section copied (T8: the marks start with the first copy), and a version
- * 5 file as version 6 with no plan (the Plan step's D5: the migration adds nothing); it is
+ * 5 file as version 6 with no plan (the Plan step's D5: the migration adds nothing), and a
+ * version 6 file as version 7 with an empty client sheet (T9, PR 2); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -276,6 +284,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   4: (data) => data,
   // Nothing to add: the plan's parts are optional parts of the case map (D5).
   5: (data) => data,
+  // An empty client sheet. A key "clientSheet" in a version 6 file (none was ever written) is kept and must read as version 7's.
+  6: (data) => ("clientSheet" in data ? data : { ...data, clientSheet: emptyStoredSheet() }),
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";
@@ -426,7 +436,7 @@ function orderedSource(source: StoredSource): Record<string, unknown> {
 
 /** The file's text: the known keys first, in a fixed order, then any others as they were. */
 export function serializeCaseFile(data: CaseData): string {
-  const { schemaVersion, id, label, clientAge, createdAt, updatedAt, files, sources, sessionNotes, sessionNotesArchive, sections, caseMap, ...rest } = data;
+  const { schemaVersion, id, label, clientAge, createdAt, updatedAt, files, sources, sessionNotes, sessionNotesArchive, sections, caseMap, clientSheet, ...rest } = data;
   const ordered = {
     schemaVersion,
     id,
@@ -440,6 +450,7 @@ export function serializeCaseFile(data: CaseData): string {
     ...(sessionNotesArchive ? { sessionNotesArchive } : {}),
     sections,
     ...(caseMap ? { caseMap } : {}),
+    clientSheet,
     ...rest,
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
@@ -471,6 +482,7 @@ export function newCaseData(options: { id: string; label: string; clientAge: Cli
     files: (options.files ?? []).map((file) => ({ ...file })),
     sources: [],
     sections: {},
+    clientSheet: emptyStoredSheet(),
   };
 }
 

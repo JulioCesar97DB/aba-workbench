@@ -299,7 +299,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     () =>
       onRetried((item) => {
         if (item.caseId !== caseId) return;
-        if (item.about === "notes" || item.about === "map") return;
+        if (item.about === "notes" || item.about === "map" || item.about === "client-sheet") return;
         void window.aba.getSection(caseId, section.id).then((result) => {
           if (result.outcome === "read") accept(result.section);
         });

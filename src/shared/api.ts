@@ -1,4 +1,5 @@
 import type { GenerationEvent } from "../lib/generation-events.ts";
+import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResult } from "./client-sheet.ts";
 import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRequestKind } from "./case-map.ts";
 import type { DecidedPart, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
 import type { ReportSectionId } from "./report-sections.ts";
@@ -609,7 +610,18 @@ export interface AbaApi {
   /** The interface put a kept text back in its box: that box's next save is built on it, so it may replace the kept one. */
   failedSaveShown(id: string): Promise<void>;
   /** Runs a change that could not be saved again (a source's, or what was typed in a section, its instructions or the notes). */
-  retryFailedSave(id: string): Promise<SourceSaveResult | SectionSaveResult | NotesSaveResult | InstructionsSaveResult | MapSaveResult>;
+  retryFailedSave(id: string): Promise<SourceSaveResult | SectionSaveResult | NotesSaveResult | InstructionsSaveResult | MapSaveResult | ClientSheetSaveResult>;
+
+  /*
+   * The client sheet (src/shared/client-sheet.ts; T9, PR 2): what she types for the app to
+   * hide. Real client data, kept in the case's file on her disk only; no request uses it yet.
+   */
+  /** The case's sheet. */
+  readClientSheet(caseId: string): Promise<ClientSheetReadResult>;
+  /** How many values the sheet holds, for the card on Documentos: no value is sent to the window. */
+  countClientSheet(caseId: string): Promise<ClientSheetCountResult>;
+  /** Saves the whole sheet as she types (`sheet`: a ClientSheet as JSON text). */
+  saveClientSheet(caseId: string, sheet: string): Promise<ClientSheetSaveResult>;
 
   /*
    * A case's report sections (src/shared/sections.ts). Nothing is ever deleted: every
@@ -770,6 +782,9 @@ export const IPC_CHANNELS = {
   saveSectionInstructions: "sections:save-instructions",
   saveSessionNotes: "sections:save-notes",
   startNewSession: "sections:new-session",
+  readClientSheet: "client-sheet:read",
+  countClientSheet: "client-sheet:count",
+  saveClientSheet: "client-sheet:save",
   copySection: "sections:copy",
   readReport: "sections:read-report",
   judgeSection: "eval:judge-section",
