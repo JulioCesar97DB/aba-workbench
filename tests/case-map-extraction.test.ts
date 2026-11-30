@@ -344,7 +344,7 @@ test("a quote not found word for word gets one repair request about that item on
   assert.equal(model.sent.length, 3);
   const repairTask = model.sent[1].prompt.task;
   assert.match(repairTask, /<previous-answer>/);
-  assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote “the mother said she works nights” is not found word for word/);
+  assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote “ the mother said she works nights” is not found word for word/);
   const previous = repairTask.slice(repairTask.indexOf("<previous-answer>"), repairTask.indexOf("</previous-answer>"));
   assert.match(previous, /"new-1"/);
   assert.doesNotMatch(previous, /Grandmother|Laundromat/, "only the item that failed is quoted");
@@ -442,7 +442,7 @@ test("S1: a value with no ref, a quote too short to prove anything, a number in 
   const has = (pattern: RegExp) => assert.ok(result.problems.some((problem) => pattern.test(problem)), `${pattern} in ${result.problems.join(" | ")}`);
   has(/behaviors\[0\]\.name: a value a source or her text states needs a ref/);
   has(/behaviors\[0\]\.antecedents\[0\]: the number 6, 8 in/);
-  has(/observations\[0\]\.value\.refs\[0\]: the quote “3” is too short/);
+  has(/observations\[0\]\.value\.refs\[0\]: the quote “ 3” is too short/);
   has(/behaviors\[0\]\.offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/);
   assert.deepEqual([...result.failing.get("behaviors")!], [0], "the problems point at the one behavior");
   // With her own thresholds, an AI-drafted offset may take its number from them (D16).
@@ -558,8 +558,8 @@ test("S8: the measure is a fixed list in the schema, and a group's function and 
   (answer.groups as Array<Record<string, unknown>>)[0].function = "attention";
   (answer.groups as Array<Record<string, unknown>>)[0].measure = "duration";
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
-  assert.ok(result.problems.some((problem) => /function attention is not a primary function of “new-1”/.test(problem)));
-  assert.ok(result.problems.some((problem) => /measure duration is not the measure of “new-1”/.test(problem)));
+  assert.ok(result.problems.some((problem) => /function attention is not a primary function of “ new-1”/.test(problem)));
+  assert.ok(result.problems.some((problem) => /measure duration is not the measure of “ new-1”/.test(problem)));
 });
 
 test("a count that is in none of its quotes, a behavior in two groups, and an unknown setting are problems; quotes compare loosely but never by fragments", () => {
@@ -567,12 +567,12 @@ test("a count that is in none of its quotes, a behavior in two groups, and an un
   const answer = behaviorsAnswer(found, []);
   (answer.behaviors as Array<{ baseline: { observations: Array<Record<string, unknown>> } }>)[0].baseline.observations[0].value = claim("4", [ref("o", "Spitting counts: 3 on 11/04")]);
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
-  assert.ok(result.problems.some((problem) => /the number 4 in “4” is not written in any of its quotes/.test(problem)));
+  assert.ok(result.problems.some((problem) => /the number 4 in “ 4” is not written in any of its quotes/.test(problem)));
   (answer.groups as unknown[]).push({ key: "new-9", behaviorKeys: ["new-1"], nature: "Again", function: "escape", measure: "frequency", reason: "" });
   (answer.behaviors as Array<Record<string, unknown>>)[0].settingIds = ["set-9"];
   const again = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
   assert.ok(again.problems.some((problem) => /is in two groups/.test(problem)));
-  assert.ok(again.problems.some((problem) => /“set-9” is not the id of a setting/.test(problem)));
+  assert.ok(again.problems.some((problem) => /“ set-9” is not the id of a setting/.test(problem)));
   // Quotes compare across quote marks, dashes, spaces, case and Markdown (review round 1, S6).
   const loose = behaviorsAnswer(found, []);
   (loose.behaviors as Array<Record<string, unknown>>)[0].consequences = [claim("x", [ref("i", "HE SPITS   and then I have to stop the homework")])];
@@ -936,7 +936,7 @@ test("speed: a score row is one claim on the wire, every number of the row is ch
   assert.deepEqual(checkMapAnswer("map-facts", good, context).problems, []);
   // Without the title, the instrument's number is in no quote: still checked, as when it was its own claim.
   const noTitle = checkMapAnswer("map-facts", withRows([row({}, [ref("v", "Communication | 68 | 2 | Low")])]), context);
-  assert.match(noTitle.problems.join("\n"), /deficits\[0\]\.scores\[0\]: the number 3 in “Vineland-3 · Communication · 68 · 2 · Low” is not written/);
+  assert.match(noTitle.problems.join("\n"), /deficits\[0\]\.scores\[0\]: the number 3 in “ Vineland-3 · Communication · 68 · 2 · Low” is not written/);
   // A score the line does not give: a problem of the row, flagged on the score when stored.
   const wrong = withRows([row({ score: "86" }, [ref("v", "Communication | 68 | 2 | Low"), ref("v", "Vineland-3 Adaptive Behavior Scales")])]);
   const checks = checkMapAnswer("map-facts", wrong, context);
@@ -974,7 +974,7 @@ test("speed: a repair quotes only the values that failed, under their item's key
   assert.deepEqual(previous.behaviors.length, 1, "only the item that failed");
   assert.deepEqual(Object.keys(previous.behaviors[0]), ["key", "examples"], "and of it, only its key and the value that failed");
   assert.deepEqual((previous.behaviors[0].examples as Array<{ value: string }>).map((example) => example.value), ["He spat at his brother at dinner"]);
-  assert.match(task, /behaviors\[0\]\.examples\[1\]\.refs\[0\]: the quote “spat at his brother during dinner” is not found word for word in the source “[^”]+”\. \(item “new-1”\)/);
+  assert.match(task, /behaviors\[0\]\.examples\[1\]\.refs\[0\]: the quote “ spat at his brother during dinner” is not found word for word in the source “ [^”]+”\. \(item “ new-1”\)/);
   assert.match(task, /Leave empty every value and every list that <previous-answer> does not show/);
   const map = stored(caseFile);
   const spitting = map.parts.behaviors.versions[0].content.items[0];
