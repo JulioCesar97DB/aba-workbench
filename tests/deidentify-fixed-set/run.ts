@@ -88,7 +88,19 @@ function check(round: number, index: number, attempt: Attempt, path: Path, input
   const listedKinds = new Set(result.possible.map((p) => (p.kind === "dob" ? "dob" : p.kind === "address" || p.kind === "city" ? "address" : "name")));
   const leaks: Outcome["leaks"] = [];
   let other = 0;
-  for (const hit of keep || attempt.why === "one-request" ? [] : checker.survivors(attempt, sent)) {
+  const survivors = keep || attempt.why === "one-request" ? [] : checker.survivors(attempt, sent);
+  // What the checker still finds once every listed text is masked: a hit listed only by its field must be one of the listed
+  // texts, overlapping it, not another value of the same field elsewhere (review round 1 of PR 3, N3).
+  let maskedSurvivors: Set<string> | null = null;
+  const stillFoundMasked = (hit: string) => {
+    if (maskedSurvivors === null) {
+      let masked = sent;
+      for (const p of result.possible) if (p.text.trim() !== "") masked = masked.split(p.text).join("\u{2591}".repeat([...p.text].length));
+      maskedSurvivors = new Set(checker.survivors(attempt, masked));
+    }
+    return maskedSurvivors.has(hit);
+  };
+  for (const hit of survivors) {
     const fields = fieldsOfHit(hit, checker, values);
     if (fields.length === 0) {
       other++;
@@ -96,7 +108,7 @@ function check(round: number, index: number, attempt: Attempt, path: Path, input
     }
     const key = fold(hit.replace(/^(?:json:|raw:|~|skel:|strip:|split:|num:|#)+/, "").replace(/^win:[^:]+:/, ""));
     const byText = key !== "" && possible.some((p) => p.includes(key) || (key.length >= 5 && p.length >= 4 && key.includes(p)));
-    const byField = checker.label(hit.replace(/^(?:json:|raw:)+/, "")) !== null && fields.every((f) => listedKinds.has(f === "dob" || f === "address" ? f : "name"));
+    const byField = checker.label(hit.replace(/^(?:json:|raw:)+/, "")) !== null && fields.every((f) => listedKinds.has(f === "dob" || f === "address" ? f : "name")) && !stillFoundMasked(hit);
     leaks.push({ hit, fields, listed: byText || byField });
   }
   const overhid = keep && sent !== input;
