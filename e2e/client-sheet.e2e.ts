@@ -77,7 +77,7 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
   await page.getByTestId("sheet-ids").fill(SHEET.ids.join("\n"));
   await page.getByTestId("sheet-ids").blur();
   // In aba-case.json, in the core's own shape. Polled: "Todo guardado" can still be the status of the save before the last one (review round 1, should-fix 4).
-  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet).toEqual({
+  await expect.poll(() => caseFile(casesFolder).clientSheet?.sheet).toEqual({
     client: { firstName: "Mateo", lastName: "Ficticio Inventado", preferredName: "Teo", dateOfBirth: "2019-03-14" },
     caregivers: [{ firstName: "Ana", lastName: "Inventada", relation: "madre" }],
     addresses: [SHEET.address],
@@ -117,8 +117,8 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
   await caregiverAgain.getByRole("button", { name: "Quitar el cuidador 1" }).click();
   await expect(reopened.getByTestId("sheet-add-caregivers")).toBeFocused();
   await expect(reopened.getByText("Todo guardado")).toBeVisible();
-  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet.caregivers).toBeUndefined();
-  expect(caseFile(casesFolder).clientSheet.sheet.client.firstName).toBe("Mateo");
+  await expect.poll(() => caseFile(casesFolder).clientSheet?.sheet.caregivers).toBeUndefined();
+  expect(caseFile(casesFolder).clientSheet?.sheet.client.firstName).toBe("Mateo");
 });
 
 test("the client sheet: an address the parts cannot give back is shown whole and kept as written", async ({ launch, home }) => {
@@ -134,7 +134,7 @@ test("the client sheet: an address the parts cannot give back is shown whole and
   await page.getByTestId("sheet-phones").fill("(305) 555-0199");
   await page.getByTestId("sheet-phones").blur();
   await expect(page.getByText("Todo guardado")).toBeVisible();
-  expect(caseFile(casesFolder).clientSheet.sheet.addresses).toEqual([line]);
+  expect(caseFile(casesFolder).clientSheet?.sheet.addresses).toEqual([line]);
 });
 
 async function openSheet(launch: (options?: { language?: "en" | "es" }) => Promise<ElectronApplication>, home: string) {
@@ -162,13 +162,13 @@ test("the client sheet: a date of birth with a 2-digit year is said under the fi
   await expect(dob).toHaveAttribute("aria-invalid", "true");
   await page.getByTestId("sheet-phones").fill("(305) 555-0142");
   await page.getByTestId("sheet-phones").blur();
-  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet).toEqual({ client: { firstName: "Mateo" }, phones: ["(305) 555-0142"] });
+  await expect.poll(() => caseFile(casesFolder).clientSheet?.sheet).toEqual({ client: { firstName: "Mateo" }, phones: ["(305) 555-0142"] });
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(dob).toHaveValue("0019-03-14");
   // Corrected, it saves and the message goes.
   await dob.fill("2019-03-14");
   await dob.blur();
-  await expect.poll(() => caseFile(casesFolder).clientSheet.sheet.client.dateOfBirth).toBe("2019-03-14");
+  await expect.poll(() => caseFile(casesFolder).clientSheet?.sheet.client.dateOfBirth).toBe("2019-03-14");
   await expect(page.getByTestId("sheet-client-dob-problem")).toHaveCount(0);
 });
 
@@ -193,7 +193,7 @@ test("the client sheet: a save the disk refuses is kept, comes back in the form 
     await expect(page.getByTestId("sheet-client-first-name")).toHaveValue("Mateo");
     chmodSync(caseFolder, 0o755);
     await page.getByRole("alert").getByRole("button", { name: "Volver a intentar" }).click();
-    await expect.poll(() => caseFile(casesFolder).clientSheet.sheet).toEqual({ client: { firstName: "Mateo" } });
+    await expect.poll(() => caseFile(casesFolder).clientSheet?.sheet).toEqual({ client: { firstName: "Mateo" } });
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.getByRole("link", { name: "Volver a Documentos" }).click();
     await expect(page.getByTestId("client-sheet-card")).toContainText("1 dato para ocultar.");

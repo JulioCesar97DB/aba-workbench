@@ -118,7 +118,7 @@ test("folders that are not cases show plainly as unreadable and are never change
   writeFileSync(path.join(casesFolder, "Scans to sort", "notes.txt"), "the user's own file");
   mkdirSync(path.join(casesFolder, "Broken"));
   writeFileSync(path.join(casesFolder, "Broken", "aba-case.json"), "{ half a fi");
-  seedCase(casesFolder, "From the future", { ...SAMPLE_CASE, id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d", schemaVersion: 7, drafts: {} });
+  seedCase(casesFolder, "From the future", { ...SAMPLE_CASE, id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d", schemaVersion: 99, drafts: {} });
   // A copied folder: the same id under a later name.
   seedCase(casesFolder, "M.F. sample case copy", SAMPLE_CASE);
   const before = snapshot(casesFolder);
