@@ -89,6 +89,17 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # The PDF reading process (an Electron utility process per PDF) and the de-identification
+      # worker thread, in real Electron with no window: a fixture read, a scan reported, PDF
+      # bombs stopped, the heap cap and the bare environment, a 2 MB text off the main process.
+      - name: Check the PDF reading process and the de-identification thread
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run --auto-servernum pnpm check:pdf-reader
+          else
+            pnpm check:pdf-reader
+          fi
+
       # Downloads Electron's binary, builds the app and drives its window with
       # Playwright. Linux runners have no display: xvfb-run (preinstalled on the
       # image) gives the window a virtual one.
@@ -109,6 +120,16 @@ jobs:
           # signing in a pull request otherwise); no certificate or secret is involved.
           CSC_FOR_PULL_REQUEST: "true"
         run: pnpm package
+
+      # The same checks on the two entries inside the packaged app's archive (app.asar), as
+      # the installers carry them.
+      - name: Check the PDF reading process in the packaged app
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run --auto-servernum pnpm check:pdf-reader:packaged
+          else
+            pnpm check:pdf-reader:packaged
+          fi
 
       # The same window tests, against the packaged app: it starts from dist/ and finds
       # its rules in its own resources folder.

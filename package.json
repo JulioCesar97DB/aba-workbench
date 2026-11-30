@@ -23,7 +23,9 @@
     "eval": "node eval/run.mts",
     "map-verify": "node scripts/map-verify.mts",
     "plan-verify": "node scripts/plan-verify.mts",
-    "eval-plan": "node eval/plan-run.mts"
+    "eval-plan": "node eval/plan-run.mts",
+    "check:pdf-reader": "install-electron && electron-vite build && vite build --config scripts/check-pdf-reader.vite.config.ts --logLevel warn && electron tmp/check-pdf-reader/bundle/check.mjs",
+    "check:pdf-reader:packaged": "install-electron && vite build --config scripts/check-pdf-reader.vite.config.ts --logLevel warn && electron tmp/check-pdf-reader/bundle/check.mjs --packaged"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
@@ -46,6 +48,7 @@
     "i18next": "27.2.2",
     "jose": "^6.2.18",
     "openai": "^7.62.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "18.0.3",
