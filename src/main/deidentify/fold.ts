@@ -83,8 +83,11 @@ const CDATA = /^(?:<!\[CDATA\[|\]\]>)/u;
 const DECLARATION = /^<[?!][^<>\n]{0,200}>/u;
 const CELL_TAGS = new Set(["td", "th", "w:tc"]);
 const BLOCK_TAGS = new Set(["p", "div", "br", "hr", "td", "th", "tr", "table", "thead", "tbody", "tfoot", "li", "ul", "ol", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header", "footer", "img", "center", "caption", "html", "body", "head", "title", "label", "input", "nav", "main", "aside", "figure", "figcaption", "w:p", "w:br", "w:cr", "w:tab", "w:tc", "w:tr", "text:p", "text:h"]);
-/** Paired Markdown emphasis on one line: the delimiters, when a letter or a digit touches one from outside, fold to nothing. */
-const EMPHASIS = /(\*\*|__|~~|\*|_)(?=[^\s*_~])[^\n]{0,80}?[^\s*_~\\]\1/gu;
+/**
+ * Paired Markdown emphasis on one line (bold italic, highlight and code marks too): the delimiters, when a letter or a digit
+ * touches one from outside, or a hyphen joins it to one ("***Opa***-locka"; the fixed set, 2026-11-30), fold to nothing.
+ */
+const EMPHASIS = /(\*\*\*|\*\*|__|~~|==|\*|_|\x60)(?=[^\s*_~=\x60])[^\n]{0,80}?[^\s*_~=\x60\\]\1/gu;
 /** A backslash escape read anywhere in the plain fold: four hex digits after "u", two after "x" (not a quote or a backslash). */
 const BACKSLASH_HEX = /^\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))/u;
 /** A JSON escape: one character, or a backslash-u escape of four hex digits (a surrogate pair as one). */
@@ -264,11 +267,13 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
   let stripped = false;
   // Markdown emphasis delimiters inside a word, folded to nothing in the plain fold.
   const emphasis = new Set<number>();
-  if (plain && /[*_~]/u.test(original)) {
+  if (plain && /[*_~=\x60]/u.test(original)) {
+    const word = (k: number) => /[\p{L}\p{N}]/u.test(original[k] ?? "");
     for (const m of original.matchAll(EMPHASIS)) {
       const open = m.index;
       const close = m.index + m[0].length - m[1].length;
-      if (!/[\p{L}\p{N}]/u.test(original[open - 1] ?? "") && !/[\p{L}\p{N}]/u.test(original[close + m[1].length] ?? "")) continue;
+      const after = close + m[1].length;
+      if (!word(open - 1) && !word(after) && !(original[open - 1] === "-" && word(open - 2)) && !(original[after] === "-" && word(after + 1))) continue;
       for (let k = 0; k < m[1].length; k++) emphasis.add(open + k).add(close + k);
     }
   }
@@ -317,16 +322,40 @@ function foldPass(original: string, plain: boolean): Folded & { stripped: boolea
       length = original[i + 1] === "\r" ? 3 : 2;
       folded = "";
       stripped = true;
+    } else if (plain && !quoted && c === "\\" && /\p{L}/u.test(original[i - 1] ?? "") && /\p{L}/u.test(original[i + 1] ?? "")) {
+      // A backslash between two letters ("Jan\vier"): nothing in the plain reading, the word read whole; the text reading still reads
+      // it as written, so a Windows path is read both ways (the fixed set, 2026-11-30).
+      length = 1;
+      folded = "";
+      stripped = true;
+    } else if (plain && c === "\u{FFFD}" && /\p{L}/u.test(original[i - 1] ?? "") && /\p{L}/u.test(original[i + 1] ?? "")) {
+      // A replacement character added between two letters: nothing in the plain reading; the text reading keeps it, where it may stand
+      // for a letter PDF.js could not map (review round 16, M7; the fixed set, 2026-11-30).
+      length = 1;
+      folded = "";
+      stripped = true;
+    } else if (plain && quoted && c === '"' && /\p{L}/u.test(original[i - 1] ?? "") && /^"[ \t]*\+[ \t]*"(?=\p{L})/u.test(original.slice(i, i + 12))) {
+      // Two strings joined in code between letters ('"Del" + "mas"'): nothing, the word read whole (the fixed set, 2026-11-30).
+      length = /^"[ \t]*\+[ \t]*"/u.exec(original.slice(i, i + 12))![0].length;
+      folded = "";
+      stripped = true;
     } else if (plain && !quoted && c === "\\" && /^[_*~`#[\]()]/u.test(original[i + 1] ?? "") && /\p{L}/u.test(original[i - 1] ?? "")) {
       // A Markdown escape inside a word ("ABA\_Intake", "Del\_mas"): an escaped underscore between letters is nothing, the word
       // read whole; another escape's backslash is nothing (review round 18, S1).
-      const underscore = original[i + 1] === "_" && /\p{L}/u.test(original[i + 2] ?? "");
+      // An escaped emphasis mark between letters ("Ab\*ril") is nothing too (the fixed set, 2026-11-30).
+      const underscore = /[_*~]/u.test(original[i + 1]) && /\p{L}/u.test(original[i + 2] ?? "");
       length = underscore ? 2 : 1;
       folded = "";
       stripped = true;
     } else if (emphasis.has(i)) {
       length = 1;
       folded = "";
+      stripped = true;
+    } else if (escape && original[i + 1] === "u" && /\p{L}/u.test(escape.value) && /\p{L}/u.test(original[i + escape.length] ?? "")) {
+      // A letter written as a JSON escape glued to the next word (an escaped "e" acute before "Hialeah"): read as written in the plain
+      // reading, and as a word boundary in the text reading, so the word after it is read alone (the fixed set, 2026-11-30).
+      length = escape.length;
+      folded = plain ? foldChar(escape.value) : " ";
       stripped = true;
     } else if (entity) {
       length = entity.length;

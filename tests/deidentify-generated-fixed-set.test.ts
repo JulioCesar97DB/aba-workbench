@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { foldString } from "../src/main/deidentify/fold.ts";
+import { Deidentifier, reidentify, RawInputError, type ClientSheet } from "../src/main/deidentify/index.ts";
+
+/*
+ * The families of the leaks the fixed de-identification set found (tests/deidentify-fixed-set.test.ts, 2026-11-30), generated,
+ * as the review rounds did. Invented people only.
+ */
+
+const TODAY = new Date("2026-11-29T12:00:00Z");
+const SHEET: ClientSheet = {
+  client: { firstName: "Abril", lastName: "Janvier Delmas", dateOfBirth: "2021-01-09" },
+  caregivers: [{ firstName: "Rosemène", lastName: "Saint-Fleur", relation: "mother" }],
+  addresses: ["1458 NW 3rd Street, Unit 12, Hialeah Gardens, FL 33018"],
+};
+const OPA: ClientSheet = { client: { firstName: "Abril", lastName: "Janvier", dateOfBirth: "2020-08-27" }, addresses: ["15402 NW 7th Court, Apt 3D, Opa-locka, FL 33054"] };
+const FLA: ClientSheet = { client: { firstName: "Abril", lastName: "Janvier", dateOfBirth: "2021-01-09" }, addresses: ["1045 NW 9th Avenue, Apt 3D, Florida City, FL 33034"] };
+
+const PLACEHOLDER = /\[[A-Z][A-Z0-9 ]*\]/gu;
+const plain = (sent: string) => foldString(sent.replace(PLACEHOLDER, " ")).replace(/[^\p{L}\p{N}]+/gu, "");
+
+function sent(text: string, sheet: ClientSheet = SHEET) {
+  const engine = new Deidentifier(sheet, { today: TODAY });
+  const r = engine.deidentify(text);
+  assert.equal(reidentify(r.text, engine.map).text, text.normalize("NFC"), "restored exactly: " + JSON.stringify(text));
+  return r;
+}
+function hidden(texts: string[], survives: (s: string) => boolean, sheet: ClientSheet = SHEET): string[] {
+  return texts.filter((t) => survives(sent(t, sheet).text)).map((t) => JSON.stringify(t) + " -> " + JSON.stringify(sent(t, sheet).text));
+}
+
+test("fixed set: a day word before the birthday's month and its day after it never hides the birthday's day ('Reading set' before 'January 9')", (t) => {
+  const texts: string[] = [];
+  for (const before of ["Reading set", "set", "Target set", "sèt", "kat", "sis"]) for (const join of [" ", "\n", "\n\n", " | "]) for (const date of ["January 9", "Jan 9", "Jan. 9th", "enero 9", "janvier 9"]) texts.push(before + join + date);
+  const failed = hidden(texts, (s) => /\b9\b/u.test(s.replace(PLACEHOLDER, " ")));
+  t.diagnostic(texts.length + " texts, " + failed.length + " survived");
+  assert.deepEqual(failed.slice(0, 10), []);
+  // Not the birthday, and counts: as written.
+  for (const kept of ["the 3 January 9 sessions", "January 9 sessions were held"]) assert.equal(sent(kept).text, kept);
+});
+
+test("fixed set: the birth date with a Roman month and a two-digit year is hidden; another date so written stays", (t) => {
+  const texts = ["27 VIII 20", "27 VIII 20.", "Item 27 VIII 20", "(27 VIII 20)", "27 VIII 20 | 3"];
+  const failed = hidden(texts, (s) => /viii/iu.test(s), OPA);
+  t.diagnostic(texts.length + " texts, " + failed.length + " survived");
+  assert.deepEqual(failed, []);
+  for (const kept of ["12 IV 20 trials", "Section 27 VIII 21", "Chapter 3 II 20"]) assert.equal(sent(kept, OPA).text, kept);
+});
+
+test("fixed set: a two-word sheet city's own-place word alone ('Hialeah' of 'Hialeah Gardens') is hidden when capitalized, listed in lowercase", (t) => {
+  const texts = ["moved to Hialeah", "Hialeah | x", "HIALEAH", "Hialeah's clinic", "moved to Hialeah\nGardens", "Hialeah,"];
+  const failed = hidden(texts, (s) => plain(s).includes("hialeah"));
+  t.diagnostic(texts.length + " texts, " + failed.length + " survived");
+  assert.deepEqual(failed, []);
+  assert.ok(sent("the hialeah notes").possible.some((p) => p.text === "hialeah"));
+  // A state in a city's name: its abbreviation is the city, the state alone is not.
+  assert.deepEqual(hidden(["Fla. City, FL", "Fla City", "FLA. CITY"], (s) => /fla/iu.test(s), FLA), []);
+  assert.equal(sent("Florida Medicaid covers 97153.", FLA).text, "Florida Medicaid covers 97153.");
+});
+
+test("fixed set: the sheet's short unit after a unit word alone, and the birth date's serial alone, are listed for her review, not hidden", () => {
+  for (const text of ["Unit 12", "inite 12", "unidad 12"]) {
+    const r = sent(text);
+    assert.equal(r.text, text);
+    assert.ok(r.possible.some((p) => p.kind === "address"), text);
+  }
+  for (const text of ["44205", "| 44205 |", "Total 44205"]) {
+    const r = sent(text, FLA);
+    assert.equal(r.text, text);
+    assert.ok(r.possible.some((p) => p.kind === "dob" && p.text === "44205"), text);
+  }
+  assert.equal(sent("Unit 12 of the curriculum").text, "Unit 12 of the curriculum");
+});
+
+test("fixed set: a hyphenated sheet name or city with Markdown emphasis on a part, a backslash, a replacement character or a code join inside never survives", (t) => {
+  const texts: string[] = [];
+  for (const mark of ["***", "**", "*", "==", "\x60", "__", "~~"]) {
+    texts.push("Notes: " + mark + "Saint" + mark + "-Fleur was present.", "Notes: Saint-" + mark + "Fleur" + mark + " was present.");
+  }
+  const words = ["Janvier", "Delmas", "Rosemène", "Abril"];
+  for (const w of words) for (let k = 1; k < w.length; k++) {
+    texts.push(w.slice(0, k) + "\\" + w.slice(k), w.slice(0, k) + "\\*" + w.slice(k), w.slice(0, k) + "\u{FFFD}" + w.slice(k), '{"n":"' + w.slice(0, k) + '" + "' + w.slice(k) + '"}');
+  }
+  const failed = hidden(texts, (s) => ["saint", "fleur", "janvier", "delmas", "rosemene", "abril"].some((w) => plain(s).includes(w)));
+  t.diagnostic(texts.length + " texts, " + failed.length + " survived");
+  assert.deepEqual(failed.slice(0, 10), []);
+  const opa = ["Notes: ***Opa***-locka was present.", "Notes: ==Opa==-locka was present.", "Notes: Opa-**locka** was present."];
+  assert.deepEqual(hidden(opa, (s) => /opa|locka/iu.test(s), OPA), []);
+  // Ordinary text and a Windows path keep their marks.
+  for (const kept of ["**Note**-taking was done.", "C:\\Clients\\notes.docx", "a == b"]) assert.equal(sent(kept).text, kept);
+});
+
+test("fixed set: a sheet name or city after a letter written as a JSON escape never survives, the JSON valid", (t) => {
+  const texts: string[] = [];
+  const bs = "\\";
+  for (const esc of ["u00e9", "u00f1", "u00e8", "u00ed"]) for (const value of ["Hialeah Gardens", "Janvier", "Rosemène", "Abril"]) texts.push('{"quote":"Mother said:' + bs + esc + value + ' came","k":1}');
+  const failed = hidden(texts, (s) => ["hialeah", "janvier", "rosemene", "abril"].some((w) => plain(s).includes(w)));
+  t.diagnostic(texts.length + " texts, " + failed.length + " survived");
+  assert.deepEqual(failed, []);
+  for (const text of texts) JSON.parse(sent(text).text);
+});
+
+test("fixed set: a surname with a Spanish diminutive ending never survives", (t) => {
+  const texts: string[] = [];
+  for (const name of ["Janvier", "Delmas"]) for (const suffix of ["ito", "ita", "cito", "cita"]) for (const frame of ["{} llegó.", "Los {} vinieron.", "| {} |"]) texts.push(frame.replace("{}", name + suffix));
+  const failed = hidden(texts, (s) => /janvier|delmas/iu.test(s));
+  t.diagnostic(texts.length + " texts, " + failed.length + " survived");
+  assert.deepEqual(failed, []);
+});
+
+test("fixed set: a tag split by a line break inside a word is refused (fail closed)", () => {
+  for (const text of ["Jan<\n>vier", "Jan< \n >vier", "Ab<\r\n/>ril"]) assert.throws(() => new Deidentifier(SHEET, { today: TODAY }).deidentify(text), RawInputError, text);
+  assert.equal(sent("x < y\nand y > z").text, "x < y\nand y > z");
+});

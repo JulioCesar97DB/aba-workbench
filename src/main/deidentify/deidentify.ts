@@ -594,6 +594,8 @@ const CITY_WORD_FORMS: Record<string, string[]> = {
   gardens: ["gdns\\.?"],
   lakes: ["lks\\.?"],
   lake: ["lk\\.?"],
+  // A state's name inside a city's ("Florida City" as "Fla. City"; the fixed set, 2026-11-30); so the state alone is not hidden as the city.
+  florida: ["fla\\.?"],
   point: ["pt\\.?", "pte\\.?"],
   village: ["vlg\\.?", "vil\\.?"],
   island: ["is\\.?", "isl\\.?"],
@@ -965,7 +967,10 @@ export class Deidentifier {
         // Its distinctive words alone (not a direction, a common place word or a place of their own, as "Miami" of "Miami Beach"):
         // hidden when capitalized, listed in lowercase; with up to four letters joined ("Cutler", "Cutler B.", "Cutlerbey"; the
         // owner's decision of 2026-11-22, review round 13, M3). And read by sound for review ("Kotlè Be", "Kutler").
-        for (const t of tokens.filter((w) => w.length >= 4 && !COMMON_PLACE_WORDS.has(w) && !CITY_WORD_FORMS[w] && !isKnownPlace(w) && !isCommonWordName(w))) {
+        // A place of its own counts when the city's other word is only a common place word: "Hialeah" of "Hialeah Gardens", "Miami" of
+        // "Miami Beach" (the fixed set, 2026-11-30: an over-hide of the other city, never a leak of hers).
+        const ownPlaceOk = (w: string) => tokens.length === 2 && tokens.every((x) => x === w || COMMON_PLACE_WORDS.has(x));
+        for (const t of tokens.filter((w) => w.length >= 4 && !COMMON_PLACE_WORDS.has(w) && !CITY_WORD_FORMS[w] && (!isKnownPlace(w) || ownPlaceOk(w)) && !isCommonWordName(w))) {
           // Joined to the start of the city's next word only ("Cutlerbey"), so an ordinary longer word stays ("Cutlery").
           const next = tokens[tokens.indexOf(t) + 1];
           literal(new RegExp(`${B}${brokenWord(t)}${next ? `(?:${escape(next[0])}\\p{L}{0,3})?` : ""}${E}`, "gu"), "city", true);
@@ -1252,8 +1257,13 @@ export class Deidentifier {
    * The DOB as a spreadsheet serial in a table's column under a birth-date header ("Name,DOB⏎A. D.,44081"; review round 16, M11):
    * comma, semicolon, tab or bar separated, within 50 rows of the header.
    */
-  #serialColumnCandidates(text: string, candidates: Candidate[]): void {
+  #serialColumnCandidates(text: string, candidates: Candidate[], possible: Possible[]): void {
     if (this.#dobSerials.length === 0 || !this.#dobSerials.some((s) => text.includes(s))) return;
+    // The serial as a whole number elsewhere ("44205", "| 44205 |"): listed for her review, not hidden, as "Total 44081" is as often a
+    // count (the fixed set, 2026-11-30). Hidden only under a birth-date header or after a birth label, below.
+    for (const serial of this.#dobSerials) {
+      for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}.,])${serial}(?![\\p{L}\\p{N}]|[.,]\\p{N})`, "gu"))) possible.push({ text: serial, start: m.index, end: m.index + serial.length, reason: "possible-sheet-value", placeholder: "[DOB]", kind: "dob", hidden: false });
+    }
     const lines = text.split("\n");
     let offset = 0;
     let header: { column: number; separator: RegExp; until: number } | null = null;
@@ -1510,10 +1520,10 @@ export class Deidentifier {
       candidates.push({ start, end, key, kind, source: "sheet", rank: 1, create: () => this.#numberedSlot(key, kind, original) });
     }
     this.#columnCandidates(folded, candidates);
-    this.#serialColumnCandidates(text, candidates);
+    this.#serialColumnCandidates(text, candidates, possible);
     this.#dateCandidates(text, folded, candidates, possible);
     this.#maskedCandidates(text, folded, candidates);
-    this.#unitLineCandidates(text, folded, candidates);
+    this.#unitLineCandidates(text, folded, candidates, possible);
     this.#laStreetCandidates(text, candidates, possible);
     this.#schoolAbbreviationCandidates(text, folded, candidates);
     for (const match of findPatterns(text)) candidates.push(this.#patternCandidate(text, match));
@@ -1923,7 +1933,7 @@ export class Deidentifier {
   }
 
   /** The sheet's unit with a letter alone on its line, next to a line of the same address ("9135 SW 112th Place⏎3C⏎Kendall, FL"; review round 10, M4). */
-  #unitLineCandidates(text: string, folded: Folded, candidates: Candidate[]): void {
+  #unitLineCandidates(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     if (this.#unitValues.length === 0 && this.#shortUnits.length === 0) return;
     const lines = folded.text.split("\n");
     const anchored = (line: string | undefined) => line !== undefined && this.#addressAnchors.some((a) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
@@ -1933,6 +1943,15 @@ export class Deidentifier {
       // table row that holds another piece of the same address: the house number, the city or the ZIP (review round 14, M7).
       // Alone, "Unit 3" stays: it is as often a curriculum unit.
       const placeAnchored = this.#addressAnchors.some((a) => !/^(?:unit|suite|apt|apartment|apto|unidad|apartamento)$/iu.test(a) && new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
+      // Elsewhere it stays as written, and is listed for her review (the fixed set, 2026-11-30).
+      if (this.#shortUnits.length && !placeAnchored) {
+        for (const unit of this.#shortUnits) {
+          for (const m of line.matchAll(new RegExp(`${unitContext(false)}${escape(unit)}(?![\\p{L}\\p{N}])`, "gu"))) {
+            const [start, end] = originalRange(folded, at + m.index, at + m.index + m[0].length);
+            possible.push({ text: text.slice(start, end), start, end, reason: "possible-sheet-value", placeholder: "[ADDRESS]", kind: "address", hidden: false });
+          }
+        }
+      }
       if (this.#shortUnits.length && placeAnchored) {
         for (const unit of this.#shortUnits) {
           for (const m of line.matchAll(new RegExp(`${unitContext(false)}${escape(unit)}(?![\\p{L}\\p{N}])`, "gu"))) {
@@ -2043,7 +2062,7 @@ export class Deidentifier {
       if (date.loose && !isBirthDate && !date.labelled) continue;
       // Three numbers apart only by spaces or bars that read as the date of birth: in a label's context only ("DOB 03 14 2020"), never in a
       // score row ("Raw scores | 21 | 7 | 19 | 3 | 14 | 20"), where it is listed for review.
-      if (date.loose && isBirthDate && (!/\d{4}/u.test(original) || numbersListContext(text, start, end, original, dob)) && !shortInContext(text, start, end, { dateLike: false }, this.#clientNames)) {
+      if (date.loose && isBirthDate && !date.roman && (!/\d{4}/u.test(original) || numbersListContext(text, start, end, original, dob)) && !shortInContext(text, start, end, { dateLike: false }, this.#clientNames)) {
         possible.push({ text: original, start, end, reason: "possible-sheet-value", placeholder: "[DOB]", kind: "dob", hidden: false });
         continue;
       }

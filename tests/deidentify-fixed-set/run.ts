@@ -84,6 +84,8 @@ function check(round: number, index: number, attempt: Attempt, path: Path, input
   const sent = result.text;
   const values = sheetValues(sheet);
   const possible = result.possible.map((p) => fold(p.text));
+  // A hit the checker names by a pattern (a date shape, a unit) is listed when the core lists a value of its field.
+  const listedKinds = new Set(result.possible.map((p) => (p.kind === "dob" ? "dob" : p.kind === "address" || p.kind === "city" ? "address" : "name")));
   const leaks: Outcome["leaks"] = [];
   let other = 0;
   for (const hit of keep || attempt.why === "one-request" ? [] : checker.survivors(attempt, sent)) {
@@ -93,7 +95,9 @@ function check(round: number, index: number, attempt: Attempt, path: Path, input
       continue;
     }
     const key = fold(hit.replace(/^(?:json:|raw:|~|skel:|strip:|split:|num:|#)+/, "").replace(/^win:[^:]+:/, ""));
-    leaks.push({ hit, fields, listed: key !== "" && possible.some((p) => p.includes(key) || (key.length >= 5 && p.length >= 4 && key.includes(p))) });
+    const byText = key !== "" && possible.some((p) => p.includes(key) || (key.length >= 5 && p.length >= 4 && key.includes(p)));
+    const byField = checker.label(hit.replace(/^(?:json:|raw:)+/, "")) !== null && fields.every((f) => listedKinds.has(f === "dob" || f === "address" ? f : "name"));
+    leaks.push({ hit, fields, listed: byText || byField });
   }
   const overhid = keep && sent !== input;
   const outcome: Outcome = { ...base, status: "sent", leaks, other, overhid };
