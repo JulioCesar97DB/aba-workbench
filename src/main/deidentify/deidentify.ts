@@ -17,11 +17,11 @@
 import { isCommonWordName, isEverydayWord } from "./common-words.ts";
 import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
-import { findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
+import { COMPOUND_PARTICLES, findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
 import { looksRawOrEncoded, RawInputError } from "./raw-input.ts";
 import { isCalendarWord, isKnownPlace, isProtectedTerm } from "./protected-words.ts";
-import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
+import { ADDRESS_WORDS, findAgeDays, findPatterns, FOLDED_TITLE_BEFORE, KREYOL_RELATION_BEFORE, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
 import type { ClientSheet, FoundKind } from "./sheet.ts";
 import { findSequences, type SequenceValue } from "./sequences.ts";
@@ -211,10 +211,17 @@ function tokensOf(value: string): string[] {
   return foldString(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
-/** A word of 4 letters or more, also hyphenated or broken across a line ("Mar-tí", "Mia-⏎mi"). */
+/**
+ * Across a page: a dash or a soft hyphen (folded to nothing) at a line's end, any page furniture, the reader's page marker and
+ * more furniture, then the rest of the word at a line's start (review round 19, M2). The marker is what the PDF reader writes;
+ * the furniture around it is read by lines, whatever their length.
+ */
+const PAGE_BREAK = "(?:-?[ \\t]*\\r?\\n(?:[^\\n]*\\r?\\n){0,8}?[ \\t]*-{3}[ \\t]*page[ \\t]+\\d+[ \\t]+of[ \\t]+\\d+[ \\t]*-{3}[ \\t]*\\r?\\n(?:[^\\n]*\\r?\\n){0,8}?[ \\t]*)";
+
+/** A word of 4 letters or more, also hyphenated or broken across a line or a page ("Mar-tí", "Mia-⏎mi", "Touss-⏎--- Page 3 of 7 ---⏎aint"). */
 function brokenWord(word: string): string {
   if (word.length < 4 || !/^\p{L}+$/u.test(word)) return escape(word);
-  return [...word].map(escape).join("(?:-[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]*\\r?\\n[ \\t]*)?");
+  return [...word].map(escape).join(`(?:-[ \\t]*(?:\\r?\\n[ \\t]*)?|[ \\t]*\\r?\\n[ \\t]*|${PAGE_BREAK})?`);
 }
 
 /** Matches the words of a value with any punctuation, spacing or line break between them; `broken` also takes each word hyphenated. */
@@ -829,6 +836,9 @@ export class Deidentifier {
       // Without its leading zeros, as records print it, when its letters come with it ("471-JD" for "MRN 00471-JD"; review round 15, M8).
       const noZeros = digitsPart.replace(/^0+/u, "");
       if (noZeros !== digitsPart && /\p{L}/u.test(noZeros) && /\p{N}{3}/u.test(noZeros)) sequence(noZeros, "id");
+      // A numeric ID without its leading zeros, as a spreadsheet prints it ("612894" for "Student ID 0612894"), six digits or more:
+      // the sheet's own number, hidden wherever it stands as a whole number (review round 19, M5).
+      if (noZeros !== digitsPart && /^\d{6,}$/u.test(noZeros)) sequence(noZeros, "id");
     }
     for (const address of sheet.addresses ?? []) {
       const line = address.split(",")[0];
@@ -903,6 +913,9 @@ export class Deidentifier {
           // A school's type word before it, Spanish order ("Escuela Arboleda", "el colegio Almendros", "Escuela Arboleda Norte"; review round 10, M10).
           literal(new RegExp(`${B}(?:${SCHOOL_TYPES})${SEPARATOR}(?:(?:${genericWords})${SEPARATOR})*${brokenWord(word)}(?:${SEPARATOR}(?:${core.filter((w) => w !== word).map(brokenWord).join("|") || "(?!)"}))*${E}`, "gu"), "school");
           this.#literals.push({ regex: new RegExp(`${B}${brokenWord(word)}${E}`, "gu"), kind: "school", capitalizedOnly: true, possible: "school-word" });
+          // In any case, plural, possessive or inside a longer word ("the toussaint notes", "The Toussaints' home", "MiniToussaint",
+          // "toussaint_cde_2026.pdf"): listed, never hidden (review round 19).
+          if (word.length >= 6) this.#literals.push({ regex: new RegExp(escape(word), "gu"), kind: "school", capitalizedOnly: false, possible: "school-word" });
         }
       }
       // Its initials, in capitals: "JMES", "JME".
@@ -1264,17 +1277,22 @@ export class Deidentifier {
    * Whether the word at folded [start, end) stands next to another name word of `person` (as written, or the same by sound), or
    * after a Kreyòl relation ("papa l", "manman l", "grann li", with or without a comma).
    */
-  #besideOwnName(folded: Folded, start: number, end: number, person: Person): boolean {
+  #besideOwnName(folded: Folded, start: number, end: number, person: Person, notTitle = false): boolean {
     // A name word of the person as written, the same by sound, or the same by the looser key ("Makis Grifit" for Marcus Griffiths).
     const own = (w: string | undefined) =>
       !!w && w.length >= 3 && (person.roles.has(w) || person.longWords.some((l) => l.word.length >= 4 && (soundKey(l.word) === soundKey(w) || (w.length >= 4 && looseKey(l.word) === looseKey(w)))));
-    const next = /^[ \t]*[,|/;]?[ \t]*(\p{L}+)/u.exec(folded.text.slice(end, end + 40))?.[1];
+    // Across a comma, a bar, a slash, a semicolon or a hyphen ("Sen-Flè" for Saint-Fleur; review round 19, M3).
+    const next = /^[ \t]*[,|/;-]?[ \t]*(\p{L}+)/u.exec(folded.text.slice(end, end + 40))?.[1];
     const before = folded.text.slice(Math.max(0, start - 40), start);
-    const prev = /(\p{L}+)[ \t]*[,|/;]?[ \t]*$/u.exec(before)?.[1];
-    const relation = /(?:^|[^\p{L}])(?:papa|manman|grann|tonton|matant|fre|se|pitit)[ \t]+l[ie]?[ \t]*,?[ \t]*$/u.test(before);
-    // Or after a title or "fanmi": "Madan Dimanch", "Msye Kofman", "fanmi Dimanch".
-    const titled = /(?:^|[^\p{L}])(?:madan|msye|mme|mlle|mr|mrs|ms|miss|dr|sr|sra|srta|don|dona|fanmi|familia|family)\.?[ \t]+$/u.test(before);
-    return own(next) || own(prev) || relation || titled;
+    const prev = /(\p{L}+)[ \t]*[,|/;-]?[ \t]*$/u.exec(before)?.[1];
+    // A Kreyòl relation with "l" or "li" ("manman l", "kouzin li"; review round 19, M3: "kouzin", "kouzen", "bòpè", "bèlmè",
+    // "nyès", "neve").
+    const relation = KREYOL_RELATION_BEFORE.test(before);
+    // Or after a title or "fanmi": "Madan Dimanch", "Msye Kofman", "Doktè Sonye", "fanmi Dimanch" (the titles of TITLED_NAME).
+    const titled = FOLDED_TITLE_BEFORE.test(before);
+    // A match one letter apart is that person beside another of its names or after a relation, never after a title alone
+    // ("Doktè Jeanty" is no Janvier; review round 19).
+    return own(next) || own(prev) || relation || (!notTitle && titled);
   }
 
   /** Every candidate span and every possible one in `text`, read through `folded`. */
@@ -1291,6 +1309,12 @@ export class Deidentifier {
       // A two-letter sheet name that is a Kreyòl, Spanish or French function word ("Li", "La", "De"): hidden with a title, a label,
       // an initial or the full name; alone, even capitalized at a sentence's start ("Li fèt nan Jackson"), listed (review round 15, S3).
       if (match.words.length === 1 && FUNCTION_WORD_NAMES.has(foldString(text.slice(start, end))) && !titledName(text, start, end)) {
+        possible.push({ text: text.slice(start, end), start, end, reason: "common-word-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
+        continue;
+      }
+      // The first word of a compound surname alone ("Saint" of Saint-Fleur): listed, so "Saint Patrick's Day" stays (review round 19, O2).
+      // With a hyphen after it, it is the compound being written ("Saint-" at a line's or a chunk's end): hidden.
+      if (match.words.length === 1 && person.surnames.length > 1 && COMPOUND_PARTICLES.has(foldString(text.slice(start, end))) && !/^[ \t]*[-\u{2010}\u{2011}\u{AD}]/u.test(text.slice(end, end + 3))) {
         possible.push({ text: text.slice(start, end), start, end, reason: "common-word-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
         continue;
       }
@@ -1758,6 +1782,7 @@ export class Deidentifier {
 
   #soundAlikeCandidates(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     const keys = new Map<string, { person: Person; role: "given" | "surname" }>();
+    const gatedKeys = new Map<string, { person: Person; role: "given" | "surname" }>();
     const skeletons = new Map<string, { person: Person; role: "given" | "surname" }>();
     const endings: Array<{ ending: string; person: Person }> = [];
     const givenStarts = this.#people.flatMap((person) => [...person.roles].filter(([, set]) => set.has("given")).map(([w]) => ({ person, said: sayAs(w) })));
@@ -1768,14 +1793,36 @@ export class Deidentifier {
         if (word.length >= 4 && !person.derived.has(word)) loose.push({ key: looseKey(word), word, long: word.length >= 6, near: { person, role } });
         // And without its initial h, as Kreyòl writes it ("Ektò" for Héctor; review round 18, M6).
         if (word.length >= 5 && word.startsWith("h") && !person.derived.has(word)) loose.push({ key: looseKey(word.slice(1)), word, long: word.length >= 6, near: { person, role } });
-        // A sheet word that is a calendar word is a name too ("Dimanch"): its sound reaches "Dimanche" (review round 18, M3).
-        if (word.length < 5 || (isCommonWordName(word) && !isCalendarWord(word))) continue;
+        // A sheet word that is a calendar word is a name too ("Dimanch"): its sound reaches "Dimanche" (review round 18, M3). A
+        // common-word sheet name ("Patience") has its sound key too, gated: a word with it is that name only beside another name
+        // of the person, a title or a relation ("Abril Pasyans Janvye"), and listed alone (review round 19, M3).
+        if (word.length < 5) continue;
+        if (isCommonWordName(word) && !isCalendarWord(word)) {
+          if (!gatedKeys.has(soundKey(word))) gatedKeys.set(soundKey(word), { person, role });
+          continue;
+        }
         if (!keys.has(soundKey(word))) keys.set(soundKey(word), { person, role });
         if (soundKey(word).length >= 5 && !skeletons.has(soundSkeleton(word))) skeletons.set(soundSkeleton(word), { person, role });
         if (role === "given" && word.length >= 7) for (let k = 5; k <= word.length - 2; k++) endings.push({ ending: word.slice(-k), person });
       }
     }
+    // A compound surname written as one word, as Kreyòl writes it ("Senflè" for Saint-Fleur; review round 19, M3).
+    for (const person of this.#people) {
+      const surnames = person.surnameSequence.split(" ").filter(Boolean);
+      for (let k = 0; k + 1 < surnames.length; k++) {
+        const joined = soundKey(surnames[k] + surnames[k + 1]);
+        if (joined.length >= 5 && !keys.has(joined)) keys.set(joined, { person, role: "surname" });
+      }
+    }
     this.#compoundAlikes(text, folded, possible, candidates);
+    // A compound surname with a hyphen, each part in its Kreyòl spelling ("Sen-Flè" for Saint-Fleur): its joined sound.
+    for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}])(\p{L}{2,12})-(\p{L}{2,12})(?![\p{L}\p{N}])/gu)) {
+      const hit = keys.get(soundKey(m[1] + m[2]));
+      if (!hit || hit.role !== "surname" || this.#people.some((p) => p.roles.has(m[1] + m[2]))) continue;
+      const [start, end] = originalRange(folded, m.index, m.index + m[0].length);
+      if (!/^\p{Lu}/u.test(text.slice(start, end))) continue;
+      candidates.push(this.#nameCandidate(hit.person, "last", start, end, text.slice(start, end), [m[1] + m[2]], true));
+    }
     for (const m of folded.text.matchAll(/\p{L}{3,20}/gu)) {
       const word = m[0];
       // A three-letter word is read only beside another name of its person ("Fabyola Bem" for Boehm; review round 18, M6).
@@ -1788,9 +1835,28 @@ export class Deidentifier {
         continue;
       }
       // A calendar word goes on: it may be a sheet name's sound spelling ("Dimanch" for Dimanche; review round 18, M3).
-      if (this.#people.some((p) => p.roles.has(word)) || ((isCommonWordName(word) || isEverydayWord(word)) && !isCalendarWord(word))) continue;
+      // A sheet name with a plural s is read by the name pass ("the Ficticios"), never as a sound spelling of it.
+      if (this.#people.some((p) => p.roles.has(word) || p.roles.has(word.replace(/e?s$/u, "")))) continue;
+      // A title or a relation word is no sound spelling ("Kouzin", "Madan").
+      if (FOLDED_TITLE_BEFORE.test(word + " ") || KREYOL_RELATION_BEFORE.test(word + " l")) continue;
       const [start, end] = originalRange(folded, m.index, m.index + word.length);
       if (!/^\p{Lu}/u.test(text.slice(start, end)) || /[\p{L}\p{N}]/u.test(text[start - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "")) continue;
+      // The gate: an everyday word never matches a sheet name alone. Capitalized beside another name of the person it sounds like,
+      // a title or a relation, it is that name ("Estè Achenbach" for Esther; review round 19, M3).
+      if ((isCommonWordName(word) || isEverydayWord(word)) && !isCalendarWord(word)) {
+        const sk = soundKey(word);
+        const lk0 = looseKey(word);
+        const mine = word.length >= 4 ? loose.find((l) => (l.key === lk0 || soundKey(l.word) === sk) && this.#besideOwnName(folded, m.index, m.index + word.length, l.near.person)) : undefined;
+        if (mine) candidates.push(this.#nameCandidate(mine.near.person, mine.near.role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
+        continue;
+      }
+      // A word with the sound key of a common-word sheet name: that name beside the person, listed alone ("Pasyans").
+      const gated = word.length < 5 ? undefined : gatedKeys.get(soundKey(word));
+      if (gated) {
+        if (this.#besideOwnName(folded, m.index, m.index + word.length, gated.person)) candidates.push(this.#nameCandidate(gated.person, gated.role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
+        else possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(gated.person.group, gated.person.index, gated.role === "given" ? "first" : "last"), kind: gated.person.group, hidden: false });
+        continue;
+      }
       // A stop-list word with the sound key of a sheet name is that name, hidden like any other (review round 18, M3: "Dimanch"
       // for Dimanche); its weaker matches (the skeleton, the looser key) stay noise and are skipped below.
       const protectedWord = isProtectedTerm(word);
@@ -1824,7 +1890,9 @@ export class Deidentifier {
       // person: hidden, also when it is a stop-list word ("Avril Dimanch", "Ektò Kaufman", "Nadin Sekò"; review round 18, M3, M6).
       // The person whose name it sounds like and who stands beside it: of the sheet words with the same looser key, the one next
       // to another name of its person, or after a title.
-      const owner = near ? (loose.find((l) => (l.key === lk || (l.long && withinOne(l.key, lk))) && this.#besideOwnName(folded, m.index, m.index + word.length, l.near.person))?.near ?? (this.#besideOwnName(folded, m.index, m.index + word.length, near.person) ? near : undefined)) : undefined;
+      const beside = (l: { key: string }, person: Person) => this.#besideOwnName(folded, m.index, m.index + word.length, person, l.key !== lk && soundKey(word) !== soundKey((l as { word?: string }).word ?? ""));
+      const nearEntry = near ? loose.find((l) => l.near === near) : undefined;
+      const owner = near ? (loose.find((l) => (l.key === lk || (l.long && withinOne(l.key, lk))) && beside(l, l.near.person))?.near ?? (nearEntry && beside(nearEntry, near.person) ? near : undefined)) : undefined;
       if (owner) {
         candidates.push(this.#nameCandidate(owner.person, owner.role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
         continue;
@@ -2015,7 +2083,9 @@ export class Deidentifier {
 
   #patternCandidate(text: string, match: PatternMatch): Candidate {
     const original = text.slice(match.start, match.end);
-    const key = match.kind === "unlisted-name" ? match.key : valueKey(match.kind, original);
+    // Every kind by its written form, unlisted names too: "Dorvil", "DORVIL" and "Dorvil-Jean", "Dorvil Jean" each restore as
+    // written (review round 19, T1).
+    const key = valueKey(match.kind, original);
     return {
       start: match.start,
       end: match.end,

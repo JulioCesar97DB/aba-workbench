@@ -23,6 +23,7 @@ shepherd mason ward bishop pope church law gay rush bliss blue reed rivers worth
 lamb fisher hunt marsh moss pierce power rose wells weeks wood young sage clay cliff
 glen dale dell grant gil hal lance sandy rusty skip chip sonny buddy kit kitty bunny
 dolly molly polly peg patty sally tammy terry trey harry jimmy billy willy bobby
+constant lord
 `;
 
 const SPANISH = `

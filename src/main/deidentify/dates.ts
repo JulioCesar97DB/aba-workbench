@@ -357,8 +357,12 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
       dayEndingAt(i - 1) !== null ||
       (is(i - 1, "word") && ["de", "jou"].includes(t[i - 1].text) && dayEndingAt(i - 2) !== null) ||
       (is(i - 3, "num") && t[i - 2].kind === "word" && ORDINAL_SUFFIXES.has(t[i - 2].text) && t[i - 1].kind === "word" && ["de", "of"].includes(t[i - 1].text));
-    const dayAfter = is(i + 1, "num") && t[i + 1].text.length <= 2;
-    return (dayBefore && yearRightAfter(i + 1)) || (dayAfter && yearRightAfter(i + 2));
+    // The day after the month, past an abbreviation's period and a "/", "-" or "." between them ("ene. 9, 2021", "ene.09.2021",
+    // "ene./09/2021"; review round 19, M1).
+    let d = i + 1;
+    while (d < n && d <= i + 2 && t[d].kind === "sep" && [".", "/", "-"].includes(t[d].text.trim())) d++;
+    const dayAfter = is(d, "num") && t[d].text.length <= 2;
+    return (dayBefore && yearRightAfter(i + 1)) || (dayAfter && yearRightAfter(d + 1));
   };
   /** A month word that is also an everyday word when written in lowercase ("may", "ago", "set", "jun"): ambiguous then. */
   const lowercaseAt = (i: number): boolean => original !== undefined && !/\p{Lu}/u.test(original[folded.from[t[i].start]] ?? "");
@@ -468,6 +472,8 @@ export function findDates(folded: Folded, today: Date, original?: string): DateM
     }
     const before = k >= 0 ? dayEndingAt(k) : null;
     const yearAfter = (last: number, short: boolean) => {
+      // "ene.09.2021": a period between the day and a four-digit year, when the month was also followed by one (review round 19, M1).
+      if (sepChar(last + 1) === "." && !t[last + 1].gap && is(last + 2, "num") && t[last + 2].text.length === 4 && !t[last + 2].gap && month.last > i) return yearAt(last + 2, false);
       const y = skip(last + 1, ["of", "de", "del", "ano", "in", "en", "do", "em"]);
       return y - last <= 4 ? yearAt(y, short) : null;
     };

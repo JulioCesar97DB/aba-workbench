@@ -55,7 +55,8 @@ const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL, TIME_UNITS, 
 /** Instruments by their acronym: a citation next to one is of the instrument's authors ("CBCL (Achenbach & Rescorla)"). */
 const INSTRUMENT_ACRONYMS = new Set(
   `wppsi wisc wais kabc ktea ppvt basc vbmapp ados adir cars gars mchat qabf ablls cbcl aseba asq peak esdm pdms srs vmi fast celf
-  bayley vineland afls efl essentials sib srs abas pls gfta dayc bdi brief conners vabs`.split(/\s+/u),
+  bayley vineland afls efl essentials sib srs abas pls gfta dayc bdi brief conners vabs
+  asrs ctrf trf spm pddbi briefp scq sdq cdi eowpvt rowpvt kbit`.split(/\s+/u),
 );
 export function isInstrumentAcronym(folded: string): boolean {
   return INSTRUMENT_ACRONYMS.has(folded);
