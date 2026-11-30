@@ -119,7 +119,7 @@ async function build(kind: SweepKind, text: (field: string) => string, privacy: 
     });
   const repair = {
     previousAnswer: JSON.stringify({ caregivers: [{ key: "new-1", role: { value: t("repair-answer"), refs: [{ kind: "source", id: ID.source, quote: t("repair-answer") }], origin: "extracted", check: null } }] }),
-    problems: ['caregivers[0].role.refs[0]: the quote "' + t("repair-problems") + '" is not found word for word in the source "' + t("repair-problems") + '". (item "new-1")'],
+    problems: ["caregivers[0].role.refs[0]: the quote “" + t("repair-problems") + "” is not found word for word in the source “" + t("repair-problems") + "”. (item “new-1”)"],
     whole: false,
   };
   const behaviors = [{ id: ID.behavior, name: t("behaviors"), topographies: [t("behaviors")], definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), examples: [t("behaviors")], nonExamples: [t("behaviors")] }];
@@ -155,7 +155,7 @@ async function build(kind: SweepKind, text: (field: string) => string, privacy: 
       return plan("plan-interventions", { planSoFar: null, change: { request: t("her-change"), item: null, function: "escape" } });
     case "plan-repair":
       return plan("plan-programs", {
-        repair: { previousAnswer: JSON.stringify({ programs: [{ key: "new-1", title: t("repair-answer"), answers: [{ value: t("repair-answer"), refs: [] }] }] }), problems: ["programs[0].answers: the quote \"" + t("repair-problems") + "\" is not word for word in what it cites. (item \"new-1\")"], whole: false },
+        repair: { previousAnswer: JSON.stringify({ programs: [{ key: "new-1", title: t("repair-answer"), answers: [{ value: t("repair-answer"), refs: [] }] }] }), problems: ["programs[0].answers: the quote “" + t("repair-problems") + "” is not word for word in what it cites. (item “new-1”)"], whole: false },
       });
     case "plan-review":
       return preparePlanReviewRequest({ behaviors: [{ id: ID.behavior, name: t("behaviors"), definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), functions: { primary: ["escape"], secondary: [] }, dangerous: false }], plan: { strategies: [{ id: ID.strategy, name: t("plan"), text: t("plan") }], programs: [{ id: ID.item, title: t("plan"), procedure: [t("plan")] }] }, format: "plain-json", rulesDir: RULES_DIR, privacy });

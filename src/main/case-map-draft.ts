@@ -397,7 +397,7 @@ function withItemKeys(problems: readonly string[], answer: MapAnswer): string[] 
     const listed = /^([a-zA-Z]+)\[(\d+)\]/u.exec(problem);
     const items = listed ? lists[listed[1]] : null;
     const key = Array.isArray(items) ? (items[Number(listed![2])] as { key?: unknown } | undefined)?.key : undefined;
-    return typeof key === "string" ? `${problem} (item "${key}")` : problem;
+    return typeof key === "string" ? `${problem} (item “${key}”)` : problem;
   });
 }
 
