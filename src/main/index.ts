@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CaseLibrary } from "./cases.ts";
 import { FailedSaves, runSaves } from "./failed-saves.ts";
+import { ClientSheetService } from "./client-sheet.ts";
 import { createCloseGuard, createQuitWait, SAVE_WAIT_MS, UNSAVED_DIALOG, withTimeout, type UnsavedProblem } from "./close-guard.ts";
 import { ChatGptSession } from "./chatgpt-session.ts";
 import { ConnectionService } from "./connections.ts";
@@ -113,7 +114,9 @@ const cases = new CaseLibrary({
 
 // Changes to sources that could not be saved, kept while the app runs (a reload does not forget them).
 // Section text, instructions and notes go through it too (made below; used only once a save runs).
-const failedSaves = new FailedSaves({ run: runSaves(cases, () => sections, () => caseMap), labelOf: (caseId) => cases.labelOf(caseId) });
+// The client sheet (T9, PR 2): real client data, in the case's file only.
+const clientSheet = new ClientSheetService(cases);
+const failedSaves = new FailedSaves({ run: runSaves(cases, () => sections, () => caseMap, () => clientSheet), labelOf: (caseId) => cases.labelOf(caseId) });
 
 // The AI connections: the Claude key and the ChatGPT sign-in, in credentials.json in the
 // app's own data folder, owner-only (src/main/credentials.ts). The interface is told each
@@ -180,6 +183,7 @@ registerIpc({
   connections,
   sections,
   caseMap,
+  clientSheet,
   isTrustedSender: (event) => mainWindow !== null && event.sender === mainWindow.webContents && isTrustedFrame(event.senderFrame, trustedOrigin),
   insideApp,
   // The evaluation's judge (pnpm eval) only where scripts drive the app: development, hidden.
