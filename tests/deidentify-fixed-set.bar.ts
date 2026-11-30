@@ -8,12 +8,13 @@
  * the date of birth, the address and the Medicaid ID) that the core neither hides nor lists for her review; a listed
  * one is counted for PR 5's review screen, and pinned so that count can only fall. A text the input boundary refuses (raw or encoded) counts as
  * refused, not leaked. The rounds' score lines must come back unchanged (over-hiding); their other lines that should not
- * change (clinical words, calendar words) are counted, not asserted, as the rounds reported them. It prints the counts per family
+ * change (clinical words, calendar words) may change only as pinned today, so new over-hiding fails. It prints the counts per family
  * and per path. Run it with "pnpm test:fixed-set": it is not in "pnpm test" (its name is not *.test.ts), and CI runs it in a job
  * of its own, on Linux (review round 1 of PR 3, M2). The de-identification tests already on dev are the rest of the bar.
  */
 import "./deidentify-fixed-set/quiet-pdfjs.ts";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { test } from "node:test";
@@ -113,6 +114,13 @@ test("fixed set: no value of the five fields survives in pasted text or PDF text
   const pinned = new Set<string>(JSON.parse(readFileSync(new URL("../fixtures/deidentify-fixed-set/listed.json", import.meta.url), "utf8")) as string[]);
   const key = (o: Outcome, hit: string) => "r" + o.round + "#" + o.index + " " + o.path + " " + hit;
   const listedNow = outcomes.flatMap((o) => o.leaks.filter((l) => l.listed).map((l) => key(o, l.hit)));
+  // The kept lines (not score lines) the core changes today, each pinned with the hash of what it sends
+  // (fixtures/deidentify-fixed-set/kept-changed.json; review round 1 of PR 3, S3): a line changed that is not pinned, or changed
+  // otherwise, fails, so new over-hiding fails the bar; a pinned line that comes back unchanged only lowers the count.
+  const keptPins = new Map<string, string>(Object.entries(JSON.parse(readFileSync(new URL("../fixtures/deidentify-fixed-set/kept-changed.json", import.meta.url), "utf8")) as Record<string, string>));
+  const sentHash = (sent: string) => createHash("sha256").update(sent).digest("hex").slice(0, 16);
+  const keptChanged = outcomes.filter((o) => o.overhid && !o.scoreLine);
+  const newlyChanged = keptChanged.filter((o) => keptPins.get("r" + o.round + "#" + o.index + " " + o.path) !== sentHash(o.sent ?? ""));
   const newlyListed = listedNow.filter((k) => !pinned.has(k));
   const leaks = outcomes.filter((o) => o.leaks.some((l) => !l.listed));
   const reasons = new Map<string, number>();
@@ -121,6 +129,7 @@ test("fixed set: no value of the five fields survives in pasted text or PDF text
   for (const p of paths) lines.push("  " + p + ": " + show(byPath.get(p)!));
   for (const [layout, c] of byLayout) lines.push("  pdf, " + layout + " layout: " + show(c));
   lines.push("  not leaks, decided per attempt: " + ([...reasons].map(([r, n]) => n + " " + r).join(", ") || "none"));
+  lines.push("  kept lines changed (over-hiding, pinned): " + keptChanged.length + " of " + keptPins.size + " pinned, " + newlyChanged.length + " new or changed otherwise");
   lines.push("  listed for her review (PR 5's screen must show them): " + listedNow.length + " hits, " + pinned.size + " pinned, " + newlyListed.length + " not pinned");
   for (const p of paths) lines.push("  " + p + " leaks or listed, by field: " + FIELDS.map((f) => f + " " + (byField.get(p + " " + f) ?? 0)).join(", "));
   lines.push("Per family (pasted | pdf):");
@@ -134,8 +143,10 @@ test("fixed set: no value of the five fields survives in pasted text or PDF text
   console.log(lines.join("\n"));
   assert.equal(byPath.get("pdf")!.unread, 0, "every attempt's PDF reads as text");
   for (const k of newlyListed.slice(0, 20)) lines.push("  NEWLY LISTED " + k);
+  for (const o of newlyChanged.slice(0, 20)) lines.push("  NEWLY CHANGED r" + o.round + "#" + o.index + " " + o.path + ": " + JSON.stringify(o.input).slice(0, 200) + " -> " + JSON.stringify(o.sent).slice(0, 200));
   if (newlyListed.length) console.log(newlyListed.slice(0, 20).join("\n"));
   assert.equal(leaks.length, 0, leaks.length + " attempts leaked a value of the five fields, unlisted");
   assert.equal(newlyListed.length, 0, newlyListed.length + " hits are listed for review that were not before");
+  assert.equal(newlyChanged.length, 0, newlyChanged.length + " kept lines are changed that were not, or otherwise than pinned");
   assert.equal(changed.length, 0, changed.length + " score lines changed");
 });
