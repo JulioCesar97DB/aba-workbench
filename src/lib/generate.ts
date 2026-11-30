@@ -67,7 +67,7 @@ export interface PromptGenerationRequest {
 export async function* runPromptGeneration(request: PromptGenerationRequest): AsyncGenerator<GenerationEvent> {
   const { provider, signal, prompt, rulesVersions } = request;
   // Checked before anything is sent: the provider would refuse it anyway, after the upload.
-  const tooLarge = requestTooLargeMessage(provider.id, measureRequest(prompt));
+  const tooLarge = requestTooLargeMessage(provider.id, measureRequest(prompt, request.maxOutputTokens));
   if (tooLarge) {
     yield { type: "error", code: "request_too_large", message: tooLarge, status: null };
     return;

@@ -62,13 +62,13 @@ test("generation: rules that cannot be read give a rules_error that does not nam
 });
 
 test("generation: a request over the provider's limit is refused before anything is sent", async () => {
-  // A PDF's text past what Claude reads in one request (1,000,000 tokens at 3 characters a token).
+  // A PDF's text past what Claude reads in one request (1,000,000 tokens at 3 characters a token, less the request's output room).
   const big = { id: "big", title: "Big report", kind: "text" as const, text: "x".repeat(3_100_000), fromPdf: true as const };
   const events = await collect(runGeneration(request({ provider: providerThatMustNotBeCalled("anthropic"), sources: [big] })));
   assert.equal(events.length, 1);
   const [error] = events;
   assert.equal(error.type === "error" && error.code, "request_too_large");
-  assert.match(error.type === "error" ? error.message : "", /tokens; the model reads up to 1,000,000/);
+  assert.match(error.type === "error" ? error.message : "", /tokens; the model reads up to 968,000 in one request with 32,000 kept for its answer/);
 });
 
 test("generation: an unexpected failure becomes a safe error event; nothing is reported after a cancel", async () => {

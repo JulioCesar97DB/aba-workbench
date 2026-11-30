@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { providerTooLargeMessage } from "../limits.ts";
+import { isContextOverflow, providerTooLargeMessage } from "../limits.ts";
 import { ANTHROPIC_BASE_URL, pinnedFetch, removeEnvHeaders } from "./endpoints.ts";
 import {
   ProviderError,
@@ -150,6 +150,10 @@ export function toProviderError(error: unknown): ProviderError | null {
   }
   // 413 request_too_large: the size check before sending should prevent it (limits.ts).
   if (status === 413) {
+    return new ProviderError("request_too_large", providerTooLargeMessage("anthropic"), status);
+  }
+  // A prompt longer than the context window holds with its output room: a 400 ("prompt is too long"), not a 413.
+  if (error instanceof Anthropic.BadRequestError && isContextOverflow(error.message)) {
     return new ProviderError("request_too_large", providerTooLargeMessage("anthropic"), status);
   }
   if (error instanceof Anthropic.BadRequestError) {

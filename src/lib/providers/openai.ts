@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import { providerTooLargeMessage } from "../limits.ts";
+import { isContextOverflow, providerTooLargeMessage } from "../limits.ts";
 import { OPENAI_BASE_URL, pinnedFetch, removeEnvHeaders } from "./endpoints.ts";
 import {
   ProviderError,
@@ -180,6 +180,10 @@ export function toProviderError(error: unknown, credential: ProviderCredential["
   }
   // A body over the limit: the size check before sending should prevent it (limits.ts).
   if (status === 413) {
+    return new ProviderError("request_too_large", providerTooLargeMessage("openai"), status);
+  }
+  // A prompt longer than the model reads: a 400 that names the context, not a 413 (review round 1 of PR 3, S7).
+  if (error instanceof OpenAI.BadRequestError && isContextOverflow(error.message)) {
     return new ProviderError("request_too_large", providerTooLargeMessage("openai"), status);
   }
   if (error instanceof OpenAI.BadRequestError) {
