@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAnthropicProvider, readUsage } from "../src/lib/providers/anthropic.ts";
-import { collect, options, PDF_BASE64, sseResponse, stubFetch } from "./helpers.ts";
+import { collect, options, sseResponse, stubFetch } from "./helpers.ts";
 
 const usage = { input_tokens: 50, output_tokens: 1, cache_creation_input_tokens: 3000, cache_read_input_tokens: 0 };
 
@@ -50,9 +50,9 @@ test("Claude request: adaptive thinking, effort, fallbacks, two cache breakpoint
     assert.equal(content.at(-1)!.text, "SECTION RULES AND REQUEST");
     assert.equal(content.at(-1)!.cache_control, undefined, "the section request is never cached");
     assert.deepEqual(content.at(-2)!.cache_control, { type: "ephemeral", ttl: "1h" });
-    const pdf = content.find((block) => block.type === "document") as { source: { data: string; media_type: string } };
-    assert.equal(pdf.source.media_type, "application/pdf");
-    assert.equal(pdf.source.data, PDF_BASE64, "the PDF bytes reach the provider unchanged");
+    // A PDF's text arrives as text, marked as read from a PDF; no file is ever attached (T9, PR 3).
+    assert.ok(content.every((block) => block.type === "text"), "no document block");
+    assert.match(String(content.find((block) => String(block.text).includes("Vineland-3 report"))?.text), /format="pdf-text"[\s\S]*Communication \| 23 \| 62/);
   }
 });
 

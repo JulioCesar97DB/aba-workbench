@@ -93,7 +93,7 @@ export function resetPlanFormats(): void {
 }
 
 export interface PlanRunOptions {
-  cases: Pick<CaseLibrary, "changeCase">;
+  cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
   caseId: string;
   rulesDir: string;
   providerId: DraftingProvider;
@@ -118,6 +118,8 @@ function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
 }
 
 async function readCase(options: Pick<PlanRunOptions, "cases" | "caseId">): Promise<{ data: CaseData; folder: string } | null> {
+  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+  await options.cases.readPdfTexts?.(options.caseId);
   const read = await options.cases.changeCase(options.caseId, () => ({ save: null, value: null }));
   return read.kind === "saved" || read.kind === "unchanged" ? { data: read.data, folder: read.folder } : null;
 }
@@ -239,7 +241,7 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
   const mapInput = planMapInputOf(map);
   const blocks = functionBlocks(mapInput);
   const herSections = herSectionsOf(data);
-  const sources = outgoingSourcesOf(data, folder);
+  const sources = outgoingSourcesOf(data);
   const notes = sessionNotes(data);
   const behaviors = map.parts.behaviors.items as unknown as Array<{ id: string; name: { value: string } | null; antecedents?: Array<Record<string, unknown> & { value: string }> }>;
   const live = <T extends { decision: string }>(items: readonly T[]) => items.filter((item) => !isRejected(item));
@@ -255,7 +257,7 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
     notesSession: data.sessionNotes?.startedAt ?? null,
     antecedents: new Map(behaviors.map((behavior) => [behavior.id, behavior.antecedents ?? []])),
     check: {
-      sources: sources.map((source) => ({ id: source.id, text: source.kind === "text" ? source.text : null })),
+      sources: sources.map((source) => ({ id: source.id, text: source.text })),
       sections: herSections,
       notes,
       blocks,

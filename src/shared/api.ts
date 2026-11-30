@@ -599,6 +599,11 @@ export interface AbaApi {
   /** Opens a PDF source's copy in the system's PDF viewer. False when it is not in the folder any more. */
   openSourcePdf(caseId: string, sourceId: string): Promise<boolean>;
   /**
+   * Reads the text of the case's PDFs this version has not read yet (T9, PR 3), or of one PDF again ("Volver a leer el PDF").
+   * Null when the case cannot be used.
+   */
+  readPdfTexts(caseId: string, sourceId?: string): Promise<CaseSources | null>;
+  /**
    * Before the window closes or the app quits, the main process asks the interface to
    * save everything still waiting; `listener` answers once nothing is under way, `ok`
    * false when a change could not be saved (src/main/close-guard.ts). Returns the
@@ -768,6 +773,7 @@ export const IPC_CHANNELS = {
   addDroppedPdf: "sources:add-dropped-pdf",
   addFolderPdf: "sources:add-folder-pdf",
   openSourcePdf: "sources:open-pdf",
+  readPdfTexts: "sources:read-pdf-texts",
   flushSaves: "saves:flush",
   savesFlushed: "saves:flushed",
   listFailedSaves: "saves:list-failed",

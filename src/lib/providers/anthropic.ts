@@ -1,9 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { isPdfPageLimitError, pdfPageLimitMessage, providerTooLargeMessage } from "../limits.ts";
+import { providerTooLargeMessage } from "../limits.ts";
 import { ANTHROPIC_BASE_URL, pinnedFetch, removeEnvHeaders } from "./endpoints.ts";
 import {
   ProviderError,
-  sourceHeader,
   textSourceBlock,
   type GenerateEvent,
   type GenerateOptions,
@@ -65,19 +64,8 @@ function makeClient(apiKey: string, deps: ProviderDeps): Anthropic {
 const CACHE = { type: "ephemeral" as const, ttl: "1h" as const };
 function buildParams(options: GenerateOptions, includeTask = true) {
   const { prompt } = options;
-  const content: Array<Anthropic.Beta.Messages.BetaTextBlockParam | Anthropic.Beta.Messages.BetaRequestDocumentBlock> = [];
-  for (const source of prompt.sources) {
-    if (source.kind === "pdf") {
-      content.push({ type: "text", text: sourceHeader(source) });
-      content.push({
-        type: "document",
-        title: source.title,
-        source: { type: "base64", media_type: "application/pdf", data: source.base64 },
-      });
-    } else {
-      content.push({ type: "text", text: textSourceBlock(source) });
-    }
-  }
+  // Every source is text: a PDF's text is read on her computer, never sent as a file (T9, PR 3).
+  const content: Anthropic.Beta.Messages.BetaTextBlockParam[] = prompt.sources.map((source) => ({ type: "text", text: textSourceBlock(source) }));
   const lastSource = content.at(-1);
   if (lastSource) lastSource.cache_control = CACHE;
   if (includeTask) content.push({ type: "text", text: prompt.task });
@@ -165,11 +153,6 @@ export function toProviderError(error: unknown): ProviderError | null {
     return new ProviderError("request_too_large", providerTooLargeMessage("anthropic"), status);
   }
   if (error instanceof Anthropic.BadRequestError) {
-    // The documentation does not give the wording of the PDF page-limit error; a refusal
-    // shaped like one is explained, with Claude's own words kept (limits.ts).
-    if (isPdfPageLimitError(error.message)) {
-      return new ProviderError("too_many_pdf_pages", pdfPageLimitMessage(error.message), status);
-    }
     return new ProviderError("bad_request", `Anthropic refused the request: ${error.message.slice(0, 300)}`, status);
   }
   return new ProviderError("provider_error", `Anthropic error ${status ?? ""}`.trim(), status);

@@ -3,7 +3,6 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { LARGEST_PDF_FOR, pdfSizeWarning } from "../src/lib/limits.ts";
 import { CASE_FILE_NAME, MAX_CASE_FILE_BYTES, newCaseData, readCaseFile, serializeCaseFile, CASE_SCHEMA_VERSION } from "../src/main/case-file.ts";
 import { pdfFileNames } from "../src/main/case-folder-name.ts";
 import { copyPdfIntoFolder, findSamePdf, writeNewFile } from "../src/main/case-pdfs.ts";
@@ -109,14 +108,6 @@ test("sources: a text's preview shows it without Markdown's marks; the text itse
   assert.equal(stored.kind === "text" ? stored.text : null, pasted);
   const [summary] = caseSources(data, []).sources;
   assert.equal(summary.kind === "text" ? summary.preview : null, textPreview(pasted));
-});
-
-test("sources: a PDF over a provider's size limit is flagged by its size alone", () => {
-  assert.equal(LARGEST_PDF_FOR.openai, 37_500_000);
-  assert.equal(LARGEST_PDF_FOR.anthropic, 96_000_000);
-  assert.equal(pdfSizeWarning(37_500_000), null);
-  assert.equal(pdfSizeWarning(37_500_001), "over-chatgpt");
-  assert.equal(pdfSizeWarning(96_000_001), "over-all");
 });
 
 /* The data file, version 2 */

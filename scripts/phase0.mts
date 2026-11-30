@@ -19,6 +19,8 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runGeneration } from "../src/lib/generate.ts";
 import { measureRequest, requestTooLargeMessage, type RequestSize } from "../src/lib/limits.ts";
+import { extractPdfText } from "../src/main/pdf-text/extract.ts";
+import { pdfjsReader } from "../src/main/pdf-text/pdfjs-reader.ts";
 import { costUsd, generationCostUsd, PRICES_CHECKED_ON } from "../src/lib/pricing.ts";
 import { getProvider, rankModels, toSafeError } from "../src/lib/providers/index.ts";
 import { mockProvider } from "../src/lib/providers/mock.ts";
@@ -85,7 +87,10 @@ async function loadCases(only: string[] | null): Promise<CaseFixture[]> {
         const data = await readFile(file);
         pdfBytes += data.length;
         pdfPages += countPdfPages(data);
-        sources.push({ id: s.id, title: s.title, kind: "pdf", filename: path.basename(s.file), base64: data.toString("base64") });
+        // A PDF is sent as its text, read here as the app reads it (T9, PR 3): never as a file.
+        const read = await extractPdfText(new Uint8Array(data), pdfjsReader);
+        if (read.status !== "text") throw new Error(`${s.file}: no text to send (${read.status}).`);
+        sources.push({ id: s.id, title: s.title, kind: "text", text: read.text, fromPdf: true });
       } else {
         sources.push({ id: s.id, title: s.title, kind: "text", text: await readFile(file, "utf8") });
       }

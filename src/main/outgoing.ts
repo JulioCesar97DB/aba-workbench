@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import type { PromptParts, SourceDocument } from "../lib/providers/types.ts";
 import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type ReviewFormat } from "../lib/definition-review.ts";
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
@@ -8,6 +6,7 @@ import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } 
 import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import type { CaseData } from "./case-file.ts";
+import { PDF_TEXT_EXTRACTOR, sendablePdfText } from "./pdf-sources.ts";
 
 /*
  * Everything the app sends to an AI provider about a case is prepared here, and only
@@ -19,16 +18,13 @@ import type { CaseData } from "./case-file.ts";
  * does, `deidentified` is false and the interface says the app is not ready for real
  * client data wherever it can generate.
  *
- * PDFs are sent as files for now. The owner decided PDFs are never sent to a provider as
- * files; this is acceptable only while the app shows it is not ready for real client
- * data, and the de-identification task replaces it with each PDF's text, extracted and
- * de-identified here.
+ * A PDF is never sent as a file (owner's decision, 2026-11-22; T9, PR 3): its text, read once when
+ * it was added (src/main/pdf-sources.ts), is sent as a text source. A scan, a PDF that could not be
+ * read and one not read yet are not sent at all; a partly scanned one sends its pages with text.
  */
 
-/** A source of the case as it is about to be sent: a pasted text, or a PDF read from the case's folder when needed. */
-export type OutgoingSource =
-  | { id: string; title: string; kind: "text"; text: string }
-  | { id: string; title: string; kind: "pdf"; fileName: string; load: () => Promise<Uint8Array> };
+/** A source of the case as it is about to be sent: a pasted text, or the text read from a PDF ("fromPdf"). */
+export type OutgoingSource = { id: string; title: string; kind: "text"; text: string; fromPdf?: true };
 
 export interface OutgoingInput {
   section: SectionId;
@@ -72,32 +68,31 @@ export function outgoingSourceTitle(source: { type: string; title?: string; date
   return title.replace(/["<>]/g, (char) => (char === '"' ? "'" : char === "<" ? "‹" : "›"));
 }
 
-/** The case's sources that are not removed, ready to be prepared; a PDF is read from `folder` only when it is sent. */
-export function outgoingSourcesOf(data: CaseData, folder: string): OutgoingSource[] {
-  return data.sources
-    .filter((source) => !source.removedAt)
-    .map((source): OutgoingSource => {
-      const title = outgoingSourceTitle(source.kind === "pdf" ? { ...source } : source);
-      if (source.kind === "text") return { id: source.id, title, kind: "text", text: source.text };
-      return { id: source.id, title, kind: "pdf", fileName: source.file, load: () => readFile(path.join(folder, source.file)) };
-    });
+/**
+ * The case's sources that are not removed, ready to be prepared: each pasted text, and each PDF's text as `extractor` read it.
+ * A PDF with nothing to send (a scan, unreadable, not read yet) is left out: the Documents step says why.
+ */
+export function outgoingSourcesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR): OutgoingSource[] {
+  const out: OutgoingSource[] = [];
+  for (const source of data.sources) {
+    if (source.removedAt) continue;
+    const title = outgoingSourceTitle(source.kind === "pdf" ? { ...source } : source);
+    if (source.kind === "text") {
+      out.push({ id: source.id, title, kind: "text", text: source.text });
+      continue;
+    }
+    const text = sendablePdfText(source, extractor);
+    if (text !== null) out.push({ id: source.id, title, kind: "text", text, fromPdf: true });
+  }
+  return out;
 }
 
 /** The identity until de-identification is plugged in: nothing was replaced, so nothing is restored. */
 const restoreNothing = (text: string) => text;
 
-/** Reads the PDFs of a request's sources (only when it is sent) and makes them the provider's documents. */
+/** The provider's documents for a request's sources: text only, never a file. */
 async function loadSources(input: readonly OutgoingSource[]): Promise<SourceDocument[]> {
-  const sources: SourceDocument[] = [];
-  for (const source of input) {
-    if (source.kind === "text") {
-      sources.push({ id: source.id, title: source.title, kind: "text", text: source.text });
-    } else {
-      const bytes = await source.load();
-      sources.push({ id: source.id, title: source.title, kind: "pdf", filename: source.fileName, base64: Buffer.from(bytes).toString("base64") });
-    }
-  }
-  return sources;
+  return input.map((source) => ({ id: source.id, title: source.title, kind: "text", text: source.text, ...(source.fromPdf ? { fromPdf: true as const } : {}) }));
 }
 
 /**

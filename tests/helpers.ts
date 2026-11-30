@@ -25,7 +25,6 @@ export function sseResponse(events: Array<[string, unknown]>): Response {
   return new Response(text, { headers: { "content-type": "text/event-stream" } });
 }
 
-export const PDF_BASE64 = Buffer.from("%PDF-1.4 invented test file").toString("base64");
 
 export function options(model: string): GenerateOptions {
   return {
@@ -39,7 +38,7 @@ export function options(model: string): GenerateOptions {
       task: "SECTION RULES AND REQUEST",
       sources: [
         { id: "cde", title: "CDE notes", kind: "text", text: "CDE text" },
-        { id: "vineland-3", title: "Vineland-3 report", kind: "pdf", filename: "vineland-3.pdf", base64: PDF_BASE64 },
+        { id: "vineland-3", title: "Vineland-3 report", kind: "text", text: "Communication | 23 | 62 | 1 | Low", fromPdf: true },
       ],
     },
   };

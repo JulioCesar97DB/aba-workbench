@@ -8,7 +8,7 @@ import type { CaseSources, SourceSaveResult } from "../src/shared/sources.ts";
 
 const CASE = "3f0c1a2b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
 const SOURCE = "11111111-1111-4111-8111-111111111111";
-const SOURCES = { sources: [], files: [], totalPdfWarning: null, pdfLimits: { chatgpt: 1, claude: 1 }, updatedAt: "2026-11-22T15:00:00.000Z" } as CaseSources;
+const SOURCES = { sources: [], files: [], updatedAt: "2026-11-22T15:00:00.000Z" } as CaseSources;
 const saved: SourceSaveResult = { outcome: "saved", sources: SOURCES, sourceId: SOURCE };
 
 function store(answers: Array<SourceSaveResult | Error>) {

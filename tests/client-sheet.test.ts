@@ -65,13 +65,13 @@ test("schema 7: a version 6 case opens unchanged and gains an empty sheet; it is
   const read = readCaseFile(text);
   assert.ok(read.ok);
   assert.equal(read.migratedFrom, 6);
-  assert.equal(CASE_SCHEMA_VERSION, 7);
+  assert.ok(CASE_SCHEMA_VERSION >= 7);
   // Everything it held, as it was, and an empty sheet with no history.
-  assert.deepEqual(read.data, { ...v6, schemaVersion: 7, clientSheet: { sheet: { client: {} }, history: [] } });
+  assert.deepEqual(read.data, { ...v6, schemaVersion: CASE_SCHEMA_VERSION, clientSheet: { sheet: { client: {} }, history: [] } });
   const again = readableCaseFileText(read.data);
   assert.ok(again);
   const written = JSON.parse(again);
-  assert.equal(written.schemaVersion, 7);
+  assert.equal(written.schemaVersion, CASE_SCHEMA_VERSION);
   const { schemaVersion: _a, clientSheet, ...others } = written;
   const { schemaVersion: _b, ...before } = v6;
   void _a;
@@ -82,7 +82,7 @@ test("schema 7: a version 6 case opens unchanged and gains an empty sheet; it is
 
 test("schema 7: an older app (version 6) refuses a version 7 file, as \"newer\", and so never writes to it", () => {
   const v7 = JSON.parse(serializeCaseFile({ ...newCaseData({ id: ID, label: "Invented case", clientAge: null, now: T0 }) }));
-  assert.equal(v7.schemaVersion, 7);
+  assert.equal(v7.schemaVersion, CASE_SCHEMA_VERSION);
   // The version 6 app's chain: current 6, steps 1 to 5.
   const olderSteps = Object.fromEntries(Object.entries(MIGRATIONS).filter(([step]) => Number(step) < 6));
   assert.deepEqual(migrateCaseData(v7, 6, olderSteps), { ok: false, problem: "newer-version" });
@@ -288,7 +288,7 @@ test("saving: a new case has an empty sheet; a save goes into aba-case.json and 
   setNow(new Date("2026-11-30T10:01:00.000Z"));
   assert.deepEqual(await service.save(caseId, JSON.stringify(SHEET)), { outcome: "saved", sheet: cleanSheet(SHEET) });
   const stored = JSON.parse(readFileSync(caseFile, "utf8"));
-  assert.equal(stored.schemaVersion, 7);
+  assert.equal(stored.schemaVersion, CASE_SCHEMA_VERSION);
   assert.deepEqual(stored.clientSheet, { sheet: cleanSheet(SHEET), updatedAt: "2026-11-30T10:01:00.000Z", history: [] });
   assert.deepEqual(await service.read(caseId), { outcome: "read", sheet: cleanSheet(SHEET) });
   const before = readFileSync(caseFile, "utf8");

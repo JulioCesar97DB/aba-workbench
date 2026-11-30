@@ -5,6 +5,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CaseLibrary } from "./cases.ts";
+import { extractPdfTextIsolated } from "./pdf-text/isolated.ts";
+import { spawnElectronPdfChild } from "./pdf-text/electron-child.ts";
 import { FailedSaves, runSaves } from "./failed-saves.ts";
 import { ClientSheetService } from "./client-sheet.ts";
 import { createCloseGuard, createQuitWait, SAVE_WAIT_MS, UNSAVED_DIALOG, withTimeout, type UnsavedProblem } from "./close-guard.ts";
@@ -105,6 +107,8 @@ async function insideApp(folder: string): Promise<boolean> {
 // The cases, in the folder chosen in Settings or in <home>/ABA Workbench.
 const cases = new CaseLibrary({
   insideApp,
+  // Each PDF's text, read once when it is added, in its own utility process (T9, PR 3; owner's decision, 2026-11-22).
+  readPdfText: (bytes) => extractPdfTextIsolated(bytes, () => spawnElectronPdfChild()),
   location: async () => {
     const fallback = defaultCasesFolder(homeFolder());
     const chosen = (await settings.get()).casesFolder;

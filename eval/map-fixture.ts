@@ -193,7 +193,7 @@ export async function approveMapFromFixture(page: Page, caseId: string, saveKey:
     if (read.outcome !== "read" || !read.map) throw new Error("the case map could not be read back.");
     return read.map;
   };
-  // The app marks what it could not check (a number quoted from a PDF, D32) with a [CHECK]. She
+  // The app marks what it could not check with a [CHECK] (before T9's PR 3, a number quoted from a PDF, D32). She
   // resolves each before she approves: each item with one is saved again with its checks cleared.
   let cleared = 0;
   for (const part of APPROVED_PARTS) {

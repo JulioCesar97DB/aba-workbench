@@ -58,6 +58,7 @@ const api: AbaApi = {
   addDroppedPdf: (caseId, pdf) => ipcRenderer.invoke(IPC_CHANNELS.addDroppedPdf, caseId, pdf),
   addFolderPdf: (caseId, fileName) => ipcRenderer.invoke(IPC_CHANNELS.addFolderPdf, caseId, fileName),
   openSourcePdf: (caseId, sourceId) => ipcRenderer.invoke(IPC_CHANNELS.openSourcePdf, caseId, sourceId),
+  readPdfTexts: (caseId, sourceId) => ipcRenderer.invoke(IPC_CHANNELS.readPdfTexts, caseId, sourceId),
   listFailedSaves: () => ipcRenderer.invoke(IPC_CHANNELS.listFailedSaves),
   retryFailedSave: (id) => ipcRenderer.invoke(IPC_CHANNELS.retryFailedSave, id),
   failedSaveShown: (id) => ipcRenderer.invoke(IPC_CHANNELS.failedSaveShown, id),

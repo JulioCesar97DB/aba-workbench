@@ -38,7 +38,7 @@ export function resetReviewFormats(): void {
 }
 
 export interface DefinitionReviewOptions {
-  cases: Pick<CaseLibrary, "changeCase">;
+  cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
   caseId: string;
   rulesDir: string;
   providerId: DraftingProvider;

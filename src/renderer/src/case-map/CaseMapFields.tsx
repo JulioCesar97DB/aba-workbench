@@ -89,7 +89,7 @@ export function Provenance({ claim, context }: { claim: Pick<Claim<unknown>, "re
     );
   }
   claim.refs.forEach((ref, index) => {
-    // How the app checked the quote (D4): a PDF's is "not checked" yet (D32), one it could not find is flagged.
+    // How the app checked the quote (D4): every source's, a PDF's text included since T9's PR 3; one it could not find is flagged.
     const checked = ref.checked;
     const suffix = checked === "not-checked" ? ` · ${t("caseMap.quote.notChecked")}` : checked === "not-found" ? ` · ${t("caseMap.quote.notFound")}` : "";
     const label = refLabel(t, ref, context) + suffix;

@@ -99,12 +99,12 @@ export interface CaseMapAiOptions {
 }
 
 export class CaseMapService {
-  private readonly cases: Pick<CaseLibrary, "changeCase">;
+  private readonly cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
   private readonly ai: CaseMapAiOptions | null;
   private readonly instructions: PlanInstructionsStore | null;
   private readonly writeClipboard: (text: string) => Promise<void> | void;
 
-  constructor(options: { cases: Pick<CaseLibrary, "changeCase">; ai?: CaseMapAiOptions; instructions?: PlanInstructionsStore; writeClipboard?: (text: string) => Promise<void> | void }) {
+  constructor(options: { cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">> & Partial<Pick<CaseLibrary, "readPdfTexts">>; ai?: CaseMapAiOptions; instructions?: PlanInstructionsStore; writeClipboard?: (text: string) => Promise<void> | void }) {
     this.cases = options.cases;
     this.ai = options.ai ?? null;
     this.instructions = options.instructions ?? null;

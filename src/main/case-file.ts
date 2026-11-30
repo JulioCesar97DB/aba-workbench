@@ -26,6 +26,10 @@ import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
  * types for the app to hide before anything reaches the AI; every case has one, empty until
  * she fills it in. An older app would keep it losslessly, but the version is raised so that
  * an app that does not know the sheet never writes a case whose sheet it cannot show.
+ * Version 8 adds, on a PDF source, its text as the app read it (T9, PR 3: src/main/pdf-sources.ts),
+ * with the reader's version; a PDF of an older file has none and is read again when the case is
+ * used. An older app would keep it losslessly, but the version is raised so that an app that still
+ * sends PDFs as files never writes a case that a newer app reads as text.
  * Later phases add their own keys and raise the version, with a migration.
  *
  * Rules that keep a user's data safe:
@@ -37,7 +41,7 @@ import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 7;
+export const CASE_SCHEMA_VERSION = 8;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
@@ -116,12 +120,34 @@ const TextSourceSchema = z.looseObject({
   text: z.string().max(MAX_SOURCE_TEXT_LENGTH),
 });
 
+/** The most characters of a PDF's text the app keeps: the reader stops there (src/main/pdf-text/extract.ts). */
+export const MAX_PDF_TEXT_LENGTH = 2_000_000;
+const PageListSchema = z.array(z.int().min(1).max(100_000)).max(10_000);
+
+/**
+ * A PDF's text as the app read it (version 8): the reader's version, when, and what it found. A status or a reason a newer
+ * app writes is kept as it is, and read as "not read yet" (src/main/pdf-sources.ts).
+ */
+const StoredPdfTextSchema = z.looseObject({
+  extractor: z.string().min(1).max(200),
+  extractedAt: TimestampSchema,
+  status: z.string().regex(/^[a-z][a-z-]{0,31}$/),
+  text: z.string().max(MAX_PDF_TEXT_LENGTH).optional(),
+  pageCount: z.int().min(0).max(100_000).optional(),
+  pagesWithoutText: PageListSchema.optional(),
+  pagesNeedingReview: PageListSchema.optional(),
+  reason: z.string().regex(/^[a-z][a-z-]{0,31}$/).optional(),
+});
+export type StoredPdfText = z.infer<typeof StoredPdfTextSchema>;
+
 const PdfSourceSchema = z.looseObject({
   ...SourceShape,
   kind: z.literal("pdf"),
   /** The copy's name in the case's folder. */
   file: StoredFileNameSchema,
   bytes: z.int().min(0),
+  /** Its text, once read (version 8). */
+  pdfText: StoredPdfTextSchema.optional(),
 });
 
 const SourceSchema = z.discriminatedUnion("kind", [TextSourceSchema, PdfSourceSchema]);
@@ -270,7 +296,8 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * with no case map (D7: no map until she drafts or types one), and a version 4 file as
  * version 5 with no section copied (T8: the marks start with the first copy), and a version
  * 5 file as version 6 with no plan (the Plan step's D5: the migration adds nothing), and a
- * version 6 file as version 7 with an empty client sheet (T9, PR 2); it is
+ * version 6 file as version 7 with an empty client sheet (T9, PR 2), and a version 7 file as
+ * version 8 with no PDF text yet (T9, PR 3: each PDF is read again when the case is used); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -286,6 +313,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   5: (data) => data,
   // An empty client sheet. A key "clientSheet" in a version 6 file (none was ever written) is kept and must read as version 7's.
   6: (data) => ("clientSheet" in data ? data : { ...data, clientSheet: emptyStoredSheet() }),
+  // Nothing to add: a PDF's text is optional, and read again when the case is used (T9, PR 3).
+  7: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";

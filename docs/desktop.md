@@ -245,8 +245,8 @@ Before anything is sent, `runGeneration` checks the request against its provider
 
 | Provider | Documented limit | What is counted |
 | --- | --- | --- |
-| Claude | 128 MB per Messages request ([request size limits](https://platform.claude.com/docs/en/api/overview#request-size-limits), [PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support)) | The whole request: rules, sources with PDFs as base64, section request. |
-| OpenAI | 50 MB of files per request, each file under 50 MB ([file inputs](https://developers.openai.com/api/docs/guides/file-inputs)) | The PDFs as sent, in base64. The page does not say whether a base64 file counts at its file size or its encoded size, so the stricter reading is used: about 37.5 MB of PDF fills it. The message gives both sizes in that order ("are 40.0 MB; sent to OpenAI they become 53.3 MB, over its 50 MB limit"), so it does not seem to contradict itself. |
+| Claude | 128 MB per Messages request ([request size limits](https://platform.claude.com/docs/en/api/overview#request-size-limits)), and its models' 1M-token context window | The whole request (rules, sources, section request), and its text at 3 characters a token. Every source is text since T9's PR 3: a PDF's text, never the file. |
+| OpenAI | No limit for text input documented beyond the model's context | Not checked before sending; its own "too large" error is explained the same way. |
 
 Megabytes are decimal (1,000,000 bytes); the pages do not say which, and decimal is the smaller.
 

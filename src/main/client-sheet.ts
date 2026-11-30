@@ -146,9 +146,9 @@ export function setClientSheet(data: CaseData, next: ClientSheet, now: string): 
 
 /** Reads and saves a case's sheet, through the case's save queue (CaseLibrary.changeCase). */
 export class ClientSheetService {
-  private readonly cases: Pick<CaseLibrary, "changeCase">;
+  private readonly cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">> & Partial<Pick<CaseLibrary, "readPdfTexts">>;
 
-  constructor(cases: Pick<CaseLibrary, "changeCase">) {
+  constructor(cases: Pick<CaseLibrary, "changeCase"> & Partial<Pick<CaseLibrary, "readPdfTexts">> & Partial<Pick<CaseLibrary, "readPdfTexts">>) {
     this.cases = cases;
   }
 

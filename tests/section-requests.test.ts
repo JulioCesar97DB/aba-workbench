@@ -83,20 +83,19 @@ function input(overrides: Partial<OutgoingInput> = {}): OutgoingInput {
   return { section: "medical-necessity", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, rulesDir: path.join(process.cwd(), "rules"), ...overrides };
 }
 
-test("prepareOutgoingRequest: every source, PDFs read only when sent; not de-identified yet, and nothing to restore", async () => {
-  let reads = 0;
+test("prepareOutgoingRequest: every source as text, a PDF's as its text (never a file); not de-identified yet, and nothing to restore", async () => {
   const prepared = await prepareOutgoingRequest(
     input({
       sources: [
         { id: "t", title: "CDE", kind: "text", text: "Invented." },
-        { id: "p", title: "Vineland-3: v.pdf", kind: "pdf", fileName: "v.pdf", load: async () => (reads++, new TextEncoder().encode("%PDF-1.4 invented")) },
+        { id: "p", title: "Vineland-3: v.pdf", kind: "text", text: "Communication | 23 | 62", fromPdf: true },
       ],
     }),
   );
-  assert.equal(reads, 1);
   assert.equal(prepared.deidentified, false);
   assert.deepEqual(prepared.sourcesUsed, [{ id: "t", title: "CDE" }, { id: "p", title: "Vineland-3: v.pdf" }]);
-  assert.equal(prepared.prompt.sources[1].kind, "pdf");
+  assert.deepEqual(prepared.prompt.sources[1], { id: "p", title: "Vineland-3: v.pdf", kind: "text", text: "Communication | 23 | 62", fromPdf: true });
+  assert.doesNotMatch(JSON.stringify(prepared.prompt), /base64|application\/pdf|%PDF/);
   assert.equal(prepared.restore("[CLIENT] stays"), "[CLIENT] stays");
 });
 

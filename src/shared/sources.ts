@@ -5,7 +5,9 @@
  *
  * A source is either a text the clinician pasted (a CDE, her parent interview notes...)
  * or a PDF copied into the case's folder (a Vineland-3 or BASC-3 score report...). Each
- * has a type from SOURCE_TYPES, and optionally a short title and a date.
+ * has a type from SOURCE_TYPES, and optionally a short title and a date. A PDF is never sent
+ * as a file (owner's decision, 2026-11-22): its text is read once, when it is added, and
+ * kept in the case; that text is what a request sends.
  */
 
 /**
@@ -54,7 +56,7 @@ export const MAX_SOURCE_TEXT_LENGTH = 1_000_000;
 /** The most sources one case holds, removed ones included. */
 export const MAX_SOURCES = 500;
 export const MAX_SOURCE_TITLE_LENGTH = 120;
-/** The largest PDF the app copies into a case: over any provider's limit, so it could never be sent anyway. */
+/** The largest PDF the app copies into a case; the reader reads up to 20 MB of it (src/main/pdf-text/extract.ts). */
 export const MAX_PDF_BYTES = 200_000_000;
 
 export type SourceTitleProblem = "too-long" | "control-characters";
@@ -94,13 +96,21 @@ export function normalizeSourceText(raw: string): string {
   return raw.replace(/\r\n?/g, "\n");
 }
 
+/** Why a PDF's text could not be read: the reader's reasons, and "missing" when the file is no longer in the case's folder. */
+export type PdfUnreadableReason = "not-a-pdf" | "password" | "damaged" | "too-many-pages" | "too-large" | "timed-out" | "crashed" | "missing";
+
 /**
- * Whether a PDF is over what a provider accepts in one request, by its size alone:
- * "over-chatgpt" when OpenAI would refuse it (its 50 MB of files per request counts the
- * base64 text, about 37.5 MB of PDF), "over-all" when Claude would too (128 MB per
- * request, about 96 MB of PDF). Computed in the main process from src/lib/limits.ts.
+ * What the app has of a PDF's text (T9, PR 3; decisions 4 and 5 of item 62):
+ * - "reading": not read yet by this version of the reader (it is read now);
+ * - "text": read; the pages without text (scanned) are named, and only the others are sent;
+ * - "scan": no page has text: never sent; she can paste its text instead;
+ * - "unreadable": never sent, with the reason.
  */
-export type PdfSizeWarning = "over-chatgpt" | "over-all";
+export type PdfTextState =
+  | { state: "reading" }
+  | { state: "text"; pageCount: number; pagesWithoutText: number[]; pagesNeedingReview: number[]; characters: number }
+  | { state: "scan"; pageCount: number }
+  | { state: "unreadable"; reason: PdfUnreadableReason };
 
 interface SourceSummaryBase {
   id: string;
@@ -131,7 +141,8 @@ export type SourceSummary =
       bytes: number;
       /** False when the file is no longer in the case's folder (moved or renamed in Finder or Explorer). */
       present: boolean;
-      sizeWarning: PdfSizeWarning | null;
+      /** Its text, as the app read it: what is sent. */
+      text: PdfTextState;
     });
 
 /** A case's sources and the PDFs in its folder, as the Sources step shows them. */
@@ -140,10 +151,6 @@ export interface CaseSources {
   sources: SourceSummary[];
   /** Every PDF at the top of the case's folder, by name. */
   files: Array<{ name: string; bytes: number; modifiedAt: string }>;
-  /** The PDFs of the case's sources together, when that is over a provider's limit for one request. */
-  totalPdfWarning: PdfSizeWarning | null;
-  /** The largest PDF ChatGPT and Claude take in one request, in bytes, for the warnings' words. */
-  pdfLimits: { chatgpt: number; claude: number };
   updatedAt: string;
 }
 

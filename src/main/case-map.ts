@@ -76,7 +76,7 @@ const RefSchema = z.looseObject({
   version: VersionNumberSchema.optional(),
   session: z.string().max(40).optional(),
   quote: z.string().max(MAP_TEXT_LIMITS.quote).optional(),
-  /** How the app checked the quote (D4): "found", "not-found", or "not-checked" for a PDF (D32). */
+  /** How the app checked the quote (D4): "found", "not-found", or "not-checked" for a source with no text (a PDF's text is checked since T9's PR 3). */
   checked: WordSchema.optional(),
 });
 

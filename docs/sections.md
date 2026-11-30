@@ -137,7 +137,7 @@ Nothing is lost: when she starts a new editing pass (more than 10 minutes after 
 
 Every request about a case is prepared by **one function**, `prepareOutgoingRequest` in `src/main/outgoing.ts`, and nothing else can make one: `runSectionGeneration` takes only what it returns (a value tagged by that function), a unit test fails if any other file builds a section prompt or calls a provider, and `StreamRestorer` applies the request's `restore` to everything that streams back (holding back a `[` that is not closed yet, so a placeholder split across two pieces of the stream is restored whole). De-identification plugs in there: on every piece of text (sources, her sections, instructions, notes, the text being corrected and her request), with its restore map becoming `restore`. Until then, `deidentified` is false, `restore` returns the text as it is, and the interface shows the notice.
 
-**PDFs** are sent as files (base64) for now. The owner decided PDFs are never sent to a provider as files; this is acceptable only while the app shows it is not ready for real client data, and the de-identification task replaces it with each PDF's text, extracted locally and de-identified in `prepareOutgoingRequest`.
+**PDFs** are never sent as files (T9, PR 3): each PDF's text, read on her computer when it was added and kept in the case (`src/main/pdf-sources.ts`), is sent as a text source marked `format="pdf-text"`. A scan, a PDF that could not be read and one not read yet are not sent; a partly scanned one sends its pages with text. De-identification of that text plugs into `prepareOutgoingRequest` in PR 4.
 
 Each request, in this order (`buildSectionPrompt` in `src/lib/rules.ts`):
 
