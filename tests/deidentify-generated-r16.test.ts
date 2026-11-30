@@ -96,8 +96,10 @@ test("generated (round 16, S1): a stop-list sheet name repeated on one long line
     assert.equal(reidentify(result.text, engine.map).text, text);
   }
   t.diagnostic("15,000 and 30,000 on one line: " + timings.map((ms) => Math.round(ms) + " ms").join(", "));
-  // Under 2 s on a developer machine; CI runners get twice that. Doubling the line must not quadruple the time.
-  assert.ok(timings[1] < 4000, "30,000 occurrences took " + Math.round(timings[1]) + " ms");
+  // About 1.2 s on a developer machine (under 4 s allowed); CI runners take up to 3.5 times as long (4.0 to 4.5 s seen on the
+  // Windows runners), so they get 8 s. Doubling the line must not quadruple the time: that is the linear-time check.
+  const limit = process.env.CI ? 8000 : 4000;
+  assert.ok(timings[1] < limit, "30,000 occurrences took " + Math.round(timings[1]) + " ms");
   assert.ok(timings[1] < timings[0] * 3.2, "not linear: " + timings.map(Math.round).join(" -> "));
 });
 
