@@ -45,10 +45,10 @@ export const es: Messages = {
   trial: {
     region: "Versión de prueba",
     label: "Versión de prueba.",
-    bar: "Aún no oculta los datos del cliente antes de enviarlos a la IA.",
+    bar: "Ya oculta lo que anotas en Datos del cliente, pero aún no te muestra qué se envía.",
     more: "Qué significa",
     title: "Todavía no está lista para datos reales de clientes",
-    body: "La app aún no oculta los datos del cliente antes de enviarlos. Usa solo casos inventados hasta que desaparezca este aviso.",
+    body: "La app ya oculta lo que anotas en Datos del cliente antes de enviar, pero todavía no te muestra qué se envía ni te deja revisarlo. Usa solo casos inventados hasta que desaparezca este aviso.",
     close: "Entendido",
   },
   ai: {
@@ -1693,7 +1693,7 @@ export const es: Messages = {
     cardUnsaved: "Hay un cambio sin guardar en estos datos.",
     intro: "Escribe aquí lo que identifica a tu cliente y a su familia. La app usará esta hoja para ocultar esos datos antes de enviar algo a la IA, y para volver a ponerlos cuando llegue la respuesta.",
     privacy: "Esta hoja se guarda solo en tu computadora, en la carpeta del caso. Nunca se envía a la IA ni a ningún otro lugar.",
-    notYet: "Todavía no se usa al enviar: la app empezará a ocultar estos datos en una próxima versión. Hasta entonces, sigue el aviso de arriba.",
+    notYet: "La app oculta estos datos en todo lo que envía a la IA. Hasta que desaparezca el aviso de arriba, usa solo casos inventados.",
     handBar: "Escribe solo lo que quieras ocultar; ningún campo es obligatorio. Se guarda mientras escribes.",
     aiBar: "La IA nunca ve esta hoja: solo la app la usa, en tu computadora.",
     loading: "Abriendo los datos del cliente…",

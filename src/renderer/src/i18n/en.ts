@@ -50,10 +50,10 @@ export const en = {
   trial: {
     region: "Trial version",
     label: "Trial version.",
-    bar: "It does not hide the client's details before sending them to the AI yet.",
+    bar: "It hides what you enter in Client details, but does not show you what is sent yet.",
     more: "What this means",
     title: "Not ready for real client data yet",
-    body: "The app does not hide the client's details before sending yet. Use invented cases only until this notice is gone.",
+    body: "The app hides what you enter in Client details before sending, but does not show you what is sent or let you review it yet. Use invented cases only until this notice is gone.",
     close: "Got it",
   },
   /** The sidebar's line about the AI connections; it links to Settings. */
@@ -1711,7 +1711,7 @@ export const en = {
     cardUnsaved: "A change to these details is not saved.",
     intro: "Write here what identifies your client and their family. The app will use this sheet to hide those details before anything is sent to the AI, and to put them back when the answer arrives.",
     privacy: "This sheet is kept only on your computer, in the case's folder. It is never sent to the AI or anywhere else.",
-    notYet: "It is not used when sending yet: the app will start hiding these details in a coming version. Until then, follow the notice at the top.",
+    notYet: "The app hides these details in everything it sends to the AI. Until the notice at the top is gone, use invented cases only.",
     handBar: "Write only what you want hidden; no field is required. It saves as you type.",
     aiBar: "The AI never sees this sheet: only the app uses it, on your computer.",
     loading: "Opening the client details…",
