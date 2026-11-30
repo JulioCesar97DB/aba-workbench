@@ -15,10 +15,10 @@ This is the core, in the main process (and the PDF reading process), with no scr
 
 ## Status on dev
 
-The core is on dev and nothing calls it yet (T9, PR 1). Every request about a case is already prepared in one place, `src/main/outgoing.ts`, and each one is recorded with `deidentified: false`; the PDFs still go to the provider as files, and the app says above every screen that it is not ready for real client data. The owner accepted the port plan on 2026-11-29:
+The core is on dev and nothing calls it yet (T9, PR 1). The client sheet is in the case (PR 2: schema version 7, the form in Documentos, below), and no request uses it yet. Every request about a case is already prepared in one place, `src/main/outgoing.ts`, and each one is recorded with `deidentified: false`; the PDFs still go to the provider as files, and the app says above every screen that it is not ready for real client data. The owner accepted the port plan on 2026-11-29:
 - **What is hidden:** everything this core hides, wider than her minimum (the client's and caregivers' full names, the date of birth, the address and the Medicaid ID): her agency allows AI only without client data, and her text comes back the same. Full dates older than 12 months are hidden, their year alone is kept.
 - **The next pull requests**, each reviewed with no round limit until nothing slips through:
-  2. the client sheet in the case (a new schema version), with her four fields first;
+  2. the client sheet in the case (a new schema version), with her four fields first (done: see [Where the sheet is kept](#where-the-sheet-is-kept));
   3. PDFs read as text once, when they are added, kept with the case; a scan is never sent: she is asked to paste its text; a PDF with some scanned pages sends the others and names the missing ones; the case map's PDF quotes are then checked like any other;
   4. the wiring: every request of `outgoing.ts` through one `DeidentifyThread`, the sources first in their order (so the cached prefixes stay byte for byte the same), then every other text; prose restored as it streams; a JSON answer (the case map, the definition review, the plan, a Cambio, the plan review) parsed, checked and repaired in placeholders and only then restored string by string, so a repair never sends a real value back; nothing sent if de-identification fails;
   5. the review screen before sending: in full the first time in a case and whenever something new is found, otherwise one line she can open;
@@ -76,6 +76,18 @@ What she fills in for each case (`ClientSheet` in `src/main/deidentify/sheet.ts`
 | `schools` | "José Martí Elementary School" |
 | `addresses`, `phones`, `emails`, `ids` | "4471 SW 12th Terrace, Apt 3, Miami, FL 33135", "(305) 555-0142", the Medicaid number |
 | `other` | anything else, hidden as written: a clinic, a church, a team |
+
+### Where the sheet is kept
+
+In the case's data file, `aba-case.json`, under `clientSheet` (schema version 7; `src/main/client-sheet.ts`, `src/shared/client-sheet.ts`): `sheet`, in the core's own `ClientSheet` shape; `updatedAt`, once she has saved it; and `history`, the earlier sheets, one per editing pass (saves less than 10 minutes apart are one pass), the last 200 kept. A version 6 case reads with an empty sheet and no history, and is written as version 7 only on its next save; an app of version 6 or older reads a version 7 file as from a newer version and never writes to it.
+
+- **It holds real client data and stays on her disk.** It is read only by the sheet's screen and the count on Documentos. Nothing logs it, and no error holds any of it: a sheet the main process refuses gets a fixed message ("Refused: the client sheet is not in the shape the app saves."), never Zod's, which can quote a value. The case folder can still be inside a synced folder (OneDrive, iCloud): the warning for that is a later, separate pull request.
+- **Saved like her notes.** The whole sheet goes as JSON text through the failed saves (`src/main/failed-saves.ts`, kind `"client-sheet"`) and the case's save queue, durably; a save the disk refuses is kept in memory with what she typed, "Volver a intentar" saves it, and after a reload the form shows it again.
+- **Only the core's fields.** The interface sends exactly the core's keys (a strict schema); a key a later version adds to the stored sheet, or to its client, is kept. Each value has its spaces folded and trimmed, empty values, lists and people are left out, and the keys are in a fixed order. At most 300 characters a value, 50 values a list, 30 people a group.
+- **The full name is not stored:** the core builds `[CLIENT FULL NAME]` from the first name (or the preferred name) and the last name, and the form shows it read-only, built the same way (`fullNameOf`).
+- **An address is one line**, as the core reads it. The form asks for the street, the unit, the city, the state and the ZIP code, and stores them joined: "4471 SW 12th Terrace, Apt 3, Miami, FL 33135" (a unit with no unit word gets "Apt"). A stored line is shown in its parts only when they give the very same line back (`splitAddress`); any other line (one with "Florida" and no ZIP, a county, a part with a comma) is shown whole in one "Dirección completa" field and kept as written, never guessed at.
+
+**The form** (`src/renderer/src/screens/ClientSheet.tsx`, `#/cases/<id>/sources/client`) is under Documentos, where a card ("Datos del cliente para ocultar") says what the sheet is for, how many values it holds and that it stays on her computer, never what they are. In order: the client (first name, last names, the full name shown, the name she goes by, nicknames, date of birth); caregivers, family members and professionals (each with first name, last names, relation, the name they go by and nicknames, added and removed one by one); addresses; schools; phones; emails; Medicaid and other IDs; anything else. Lists are one per line. Nothing is required, and the whole sheet saves as she types. The screen says the sheet is never sent and is not used yet; the "not ready for real client data" notice stays until PR 5.
 
 ## What is hidden
 
