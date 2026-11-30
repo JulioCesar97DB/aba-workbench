@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { Deidentifier, DeidentifyThread, looksRawOrEncoded, RawInputError, reidentify, type ClientSheet, type RawReason } from "../src/main/deidentify/index.ts";
 
@@ -12,7 +13,10 @@ import { Deidentifier, DeidentifyThread, looksRawOrEncoded, RawInputError, reide
  * Invented data only: the review rounds' own sheets and attempts.
  */
 
-const ROOT = new URL("..", import.meta.url).pathname;
+// A path on every system ("D:\\a\\..." on Windows, not "/D:/a/...").
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+// Git's file list without a shell, so it runs where cmd.exe is not on the path (the Windows runners).
+const gitFiles = (...args: string[]) => execFileSync("git", ["ls-files", ...args], { cwd: ROOT }).toString().trim().split(/\r?\n/u);
 const TODAY = new Date("2026-11-29T12:00:00Z");
 const U = "\\" + "u";
 const SHEET: ClientSheet = {
@@ -129,7 +133,7 @@ test("raw input: 0 false positives on every fixture, rule, eval file, the app's 
     const result = looksRawOrEncoded(text);
     if (result.raw) flagged.push(where + " " + JSON.stringify(result.samples));
   };
-  const files = execSync("git ls-files rules fixtures eval/baselines eval/RUBRIC.md", { cwd: ROOT }).toString().trim().split("\n").filter((f) => /\.(md|json|txt)$/u.test(f));
+  const files = gitFiles("rules", "fixtures", "eval/baselines", "eval/RUBRIC.md").filter((f) => /\.(md|json|txt)$/u.test(f));
   for (const f of files) {
     const text = readFileSync(ROOT + f, "utf8");
     check(f, text);
@@ -146,7 +150,7 @@ test("raw input: 0 false positives on every fixture, rule, eval file, the app's 
   // for a browser or the clipboard (the OAuth callback page, "Copy for ABA Matrix") are not text it sends.
   const regexSource = /\\[pbsdwSDW]|\(\?[:=!<]|\[\^/u;
   const htmlOutput = new Set(["src/main/oauth-callback.ts", "src/shared/section-text.ts"]);
-  const sources = execSync("git ls-files src e2e/plan-fixture.ts", { cwd: ROOT }).toString().trim().split("\n").filter((f) => /\.tsx?$/u.test(f) && !/^src\/main\/(?:deidentify|pdf-text)\//u.test(f) && !htmlOutput.has(f));
+  const sources = gitFiles("src", "e2e/plan-fixture.ts").filter((f) => /\.tsx?$/u.test(f) && !/^src\/main\/(?:deidentify|pdf-text)\//u.test(f) && !htmlOutput.has(f));
   for (const f of sources) {
     const source = ts.createSourceFile(f, readFileSync(ROOT + f, "utf8"), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node) => {
