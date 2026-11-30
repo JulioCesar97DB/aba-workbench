@@ -5,7 +5,7 @@
  * can check that every error code the app makes has its kind.
  */
 
-export const AI_ERROR_KINDS = ["signIn", "plan", "connection", "busy", "limit", "tooLarge", "notAllowed", "refused", "caseFiles", "appFiles", "other"] as const;
+export const AI_ERROR_KINDS = ["signIn", "plan", "connection", "busy", "limit", "tooLarge", "notAllowed", "refused", "caseFiles", "appFiles", "rawText", "privacy", "pdfNotRead", "other"] as const;
 export type AiErrorKind = (typeof AI_ERROR_KINDS)[number];
 
 /**
@@ -44,6 +44,12 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   // The case's documents could not be read before sending (a section, or the case map's draft).
   prepare_failed: "caseFiles",
   case_unavailable: "caseFiles",
+  // Nothing was sent because the client's details could not be hidden first (T9, PR 4; fail closed, item 62 decision 7):
+  // a text that looks raw or encoded, which she pastes again as normal text; de-identification failing or timing out;
+  // a PDF that has not been read.
+  raw_input: "rawText",
+  deidentify_failed: "privacy",
+  pdf_not_read: "pdfNotRead",
   // A "Cambio" on a plan item that is no longer in the plan (another version is shown).
   item_not_found: "caseFiles",
   // A "Cambio" on an item she edited or decided while it ran (her edit wins), and a review of an empty plan: the plan screen says these in its own words.
@@ -80,5 +86,5 @@ export function aiErrorNeedsSettings(kind: AiErrorKind): boolean {
  * what to do if it is (UX-3 review round 1, B1).
  */
 export function aiErrorCanRetry(kind: AiErrorKind): boolean {
-  return kind === "connection" || kind === "busy" || kind === "limit" || kind === "refused" || kind === "caseFiles" || kind === "other";
+  return kind === "connection" || kind === "busy" || kind === "limit" || kind === "refused" || kind === "caseFiles" || kind === "privacy" || kind === "pdfNotRead" || kind === "other";
 }

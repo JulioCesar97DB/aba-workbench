@@ -18,7 +18,7 @@ import {
   STRATEGY_KINDS,
   type FunctionBlock,
 } from "../shared/plan.ts";
-import { cutText, MIN_QUOTE_WORDS, normalizeForQuote, numbersIn, sameNumber } from "./case-map-extraction.ts";
+import { cutText, MIN_QUOTE_WORDS, normalizeForQuote, numbersIn, placeholderMessage, sameNumber } from "./case-map-extraction.ts";
 
 /*
  * The AI's proposal of the plan (the Plan step, PR 2; owner's decisions D8, D10 to D15, D18):
@@ -290,11 +290,13 @@ export interface PlanCheckContext {
    * for an entry or a replacement she accepted, edited or wrote.
    */
   complete: { covered: ReadonlySet<string> } | null;
+  /** What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): a problem to repair. */
+  placeholders?: (text: string) => readonly string[];
 }
 
 export type QuoteCheck = "found" | "not-found" | "not-checked";
 
-export type PlanProblemCause = "quote-too-short" | "quote-not-found" | "unknown-ref" | "number-not-quoted" | "unknown-link" | "not-in-list" | "empty" | "missing" | "duplicate-key" | "unreadable";
+export type PlanProblemCause = "quote-too-short" | "quote-not-found" | "unknown-ref" | "number-not-quoted" | "unknown-link" | "not-in-list" | "empty" | "missing" | "duplicate-key" | "placeholder" | "unreadable";
 
 /** One item that failed, and the fields of it that failed: what the repair quotes. */
 export interface FailedItem {
@@ -500,6 +502,29 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       required(entry.implementation, "entries", index, entry.strategy, "implementation");
       // The "Implementation:" label is a soft check: the plan's checks show it to her (implementation-label), it is never repaired.
     });
+  }
+  // A placeholder the model invented or garbled (T9, PR 4): the field that holds it fails, and the repair asks for it again.
+  if (context.placeholders) {
+    const textsOf = (value: unknown): string[] =>
+      typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(textsOf) : value !== null && typeof value === "object" ? Object.values(value).flatMap(textsOf) : [];
+    const answerLists = answer as unknown as Record<string, unknown>;
+    for (const list of ANSWER_LISTS[kind]) {
+      const items = Array.isArray(answerLists[list]) ? (answerLists[list] as Array<Record<string, unknown>>) : [];
+      items.forEach((item, index) => {
+        const key = String(item.key ?? item.strategy ?? index);
+        for (const [field, value] of Object.entries(item)) {
+          const found = textsOf(value).flatMap((text) => context.placeholders!(text));
+          if (found.length > 0) fail(list, index, key, field, "placeholder", placeholderMessage(found));
+        }
+      });
+    }
+    const shortfall = (answer as { shortfall?: unknown }).shortfall;
+    const garbled = typeof shortfall === "string" ? context.placeholders(shortfall) : [];
+    if (garbled.length > 0) {
+      result.whole = true;
+      result.problems.push("shortfall: " + placeholderMessage(garbled));
+      result.causes.placeholder = (result.causes.placeholder ?? 0) + 1;
+    }
   }
   result.failed = [...byItem.values()];
   return result;

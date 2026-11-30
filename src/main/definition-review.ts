@@ -9,7 +9,8 @@ import type { CaseData } from "./case-file.ts";
 import { appendMapExtraction, caseMapSummary, caseMapView, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
-import { prepareDefinitionReviewRequest } from "./outgoing.ts";
+import { prepareDefinitionReviewRequest, privacyFor } from "./outgoing.ts";
+import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
 
 /*
@@ -93,17 +94,23 @@ export async function* runDefinitionReview(options: DefinitionReviewOptions): As
   let findings: DefinitionReviewFinding[] = [];
   const problems: string[] = [];
   const started = Date.now();
+  let deidentified = false;
+  /** One de-identification for the review and its plain-JSON resend: the same placeholders, restored in its findings. */
+  let privacy: OutgoingPrivacy | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     yield { type: "map-review", phase: format === "json-schema" ? "reviewing" : "plain-json" };
     let prepared;
     try {
-      prepared = await prepareDefinitionReviewRequest({ behaviors, format, rulesDir: options.rulesDir });
+      privacy ??= privacyFor(data);
+      prepared = await prepareDefinitionReviewRequest({ behaviors, format, rulesDir: options.rulesDir, privacy });
     } catch (error) {
       options.log(`The definitions review could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
-      failure = "prepare_failed";
+      // Not de-identified, so not sent (fail closed): recorded with why.
+      failure = privacyFailureEvent(error)?.code ?? "prepare_failed";
       break;
     }
     rulesVersions = prepared.rulesVersions;
+    deidentified = prepared.deidentified;
     let finished: FinishedText | null = null;
     let error: { code: string; message: string } | null = null;
     let refused = false;
@@ -119,6 +126,7 @@ export async function* runDefinitionReview(options: DefinitionReviewOptions): As
       cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
       outputFormat: format === "json-schema" ? { name: REVIEW_SCHEMA_NAME, schema: reviewAnswerSchema() } : null,
       save: async (text) => text,
+      restore: "none",
     })) {
       if (event.type === "error") error = event;
       else if (event.type === "refusal") refused = true;
@@ -149,7 +157,8 @@ export async function* runDefinitionReview(options: DefinitionReviewOptions): As
       problems.push(...parsed.problems);
       break;
     }
-    findings = parsed.findings;
+    // Read in placeholder form (the ids are the app's), then restored string by string.
+    findings = prepared.privacy.restoreInPlace(parsed.findings);
     if (parsed.dropped > 0) problems.push(`${parsed.dropped} findings named a behavior the review was not sent, or repeated one, and were left out.`);
     break;
   }
@@ -158,13 +167,14 @@ export async function* runDefinitionReview(options: DefinitionReviewOptions): As
     kind: "map-review",
     at: "",
     run: options.run ?? randomUUID(),
-    generation: { provider: options.providerId, requestedModel: options.model, servedModel, effort: EFFORT, rulesVersions, deidentified: false, usage, costUsd: cost },
+    generation: { provider: options.providerId, requestedModel: options.model, servedModel, effort: EFFORT, rulesVersions, deidentified, usage, costUsd: cost },
     format,
     repaired: false,
     problems,
     seconds: { answer: Math.round((Date.now() - started) / 1000) },
     review: { status: failure ? "failed" : "done", failure, behaviorsVersion: part.currentVersion, fingerprints, findings },
   };
+  await (privacy as OutgoingPrivacy | null)?.close();
   const saved = await options.cases.changeCase(options.caseId, (current, _folder, now) => ({ save: appendMapExtraction(current, { ...record, at: now }), value: null }));
   if (saved.kind === "unavailable") {
     yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };

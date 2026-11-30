@@ -5,7 +5,7 @@ import { isPreparedRequest, StreamRestorer, type PreparedRequest } from "./outgo
 
 /** What a finished generation hands over to be saved as a new version. */
 export interface FinishedText {
-  /** The whole text as it arrived, restored to the case's own words. */
+  /** The whole text as it arrived: restored to the case's own words, or in placeholder form when the caller restores it (restore "none"). */
   text: string;
   done: Extract<GenerateEvent, { type: "done" }>;
 }
@@ -33,13 +33,18 @@ export async function* runSectionGeneration<Saved>(options: {
   cacheKey?: string | null;
   /** The answer must be JSON in this schema (the case map's requests, the evaluation's judge). */
   outputFormat?: OutputFormat | null;
+  /**
+   * "stream" (the default): prose, restored as it streams. "none": a JSON answer, handed over in placeholder form, to be
+   * parsed, checked and repaired as it was sent, and restored string by string only after (T9, PR 4).
+   */
+  restore?: "stream" | "none";
   /** Writes the version; null when it wrote nothing because Stop came first. */
   save: (finished: FinishedText) => Promise<Saved | null>;
 }): AsyncGenerator<SectionGenerationEvent<Saved>> {
   // The type system already asks for one; this also refuses anything built elsewhere.
   if (!isPreparedRequest(options.prepared)) throw new Error("A section request must be prepared by prepareOutgoingRequest.");
   const { prepared, signal } = options;
-  const restorer = new StreamRestorer((text) => prepared.restore(text));
+  const restorer = new StreamRestorer(options.restore === "none" ? (text) => text : (text) => prepared.restore(text));
   let text = "";
   let refused = false;
   let done: Extract<GenerateEvent, { type: "done" }> | null = null;

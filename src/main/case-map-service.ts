@@ -10,7 +10,8 @@ import { behaviorsApproved, runPlanChange, runPlanDraft, runPlanReview } from ".
 import { PLAN_JUDGE_SCHEMA_NAME, PlanJudgeInputSchema, planJudgeAnswerSchema } from "../lib/plan-judge.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { caseCacheKey } from "./cache-key.ts";
-import { preparePlanJudgeRequest } from "./outgoing.ts";
+import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./outgoing.ts";
+import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
 import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type ClientItem, type MapCollection } from "../shared/case-map.ts";
@@ -322,10 +323,20 @@ export class CaseMapService {
     };
     const model = (await ai.chosenModel(providerId)) ?? defaultModel(providerId);
     const provider = ai.provider(providerId);
-    const prepared = preparePlanJudgeRequest({ judge, judged });
     const outputFormat = judge.format === "json-schema" ? { name: PLAN_JUDGE_SCHEMA_NAME, schema: planJudgeAnswerSchema(judge.part, judge.items.map((item) => item.id)) } : null;
-    const run = (signal: AbortSignal) =>
-      runSectionGeneration<never>({
+    const run = async function* (signal: AbortSignal): AsyncGenerator<Exclude<GenerationUpdateEvent, { type: "finished" }>> {
+      // De-identified like every request about a case (T9, PR 4); not sent if that fails.
+      let prepared: PreparedRequest;
+      const privacy = privacyFor(data);
+      try {
+        prepared = await preparePlanJudgeRequest({ judge, judged, privacy });
+      } catch (error) {
+        yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case could not be prepared.", status: null };
+        return;
+      } finally {
+        await privacy.close();
+      }
+      yield* runSectionGeneration<never>({
         prepared,
         provider,
         credential,
@@ -339,6 +350,7 @@ export class CaseMapService {
         // Nothing is saved: the evaluation reads the answer from the stream.
         save: async () => null,
       });
+    };
     return { outcome: "ready", run };
   }
 

@@ -406,6 +406,16 @@ export interface CheckContext {
   behaviorIds?: ReadonlySet<string>;
   /** Her own thresholds, as sent (behaviors only): each line takes the place of the default it changes (D16; review of T2, finding 3). */
   instructions?: string;
+  /**
+   * What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): the model invented or
+   * garbled it ([CLIENT NAME], [CAREGIVER 3]). The answer is checked in placeholder form, so each one is a problem to repair.
+   */
+  placeholders?: (text: string) => readonly string[];
+}
+
+/** The problem of a text holding a placeholder that was not sent. */
+export function placeholderMessage(found: readonly string[]): string {
+  return `${found.map((text) => `"${text.slice(0, 60)}"`).join(", ")} is not a placeholder that was sent: write it exactly as the place it comes from writes it, never a placeholder of your own.`;
 }
 
 /** How a ref's quote was checked. */
@@ -549,6 +559,7 @@ export type ProblemCause =
   | "group-rule"
   | "function-both"
   | "too-long"
+  | "placeholder"
   | "unreadable";
 
 const LISTS = ["caregivers", "settings", "deficits", "strengths", "facts", "report", "behaviors", "groups", "risks"] as const;
@@ -584,6 +595,19 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     if (text === null || text.length <= max) return;
     inClaim = true;
     problem(`${where}.${field}`, longMessage(text.length, max), "too-long");
+    inClaim = false;
+    const fields = failedFields.get(holder) ?? new Set<string>();
+    fields.add(field);
+    failedFields.set(holder, fields);
+    fieldProblems++;
+  };
+  /** A text that is not a claim, with a placeholder that was not sent: that text's own problem, repaired alone. */
+  const placeholdersOf = (text: string | null) => (text && context.placeholders ? context.placeholders(text) : []);
+  const textGarbled = (holder: object, field: string, text: string | null, where: string) => {
+    const found = placeholdersOf(text);
+    if (found.length === 0) return;
+    inClaim = true;
+    problem(`${where}.${field}`, placeholderMessage(found), "placeholder");
     inClaim = false;
     const fields = failedFields.get(holder) ?? new Set<string>();
     fields.add(field);
@@ -668,6 +692,10 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   };
   const checkOneClaim = (claim: AnswerClaim, where: string, options: ThresholdOptions) => {
     claim.refs.forEach((ref, index) => checkRef(ref, `${where}.refs[${index}]`));
+    // A placeholder the model invented or garbled, in the value or its check: the value's own problem (T9, PR 4).
+    const texts = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]) : [claim.value];
+    const garbled = [...texts, claim.check].flatMap((text) => placeholdersOf(text));
+    if (garbled.length > 0) problem(`${where}.value`, placeholderMessage(garbled), "placeholder");
     // Longer than its field allows: the value's own problem (owner's decision, 2026-11-23). A score row's fields each have their own limit.
     if (isScoreRow(claim)) {
       for (const field of SCORE_FIELDS) {
@@ -775,6 +803,8 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       item.refs.forEach((ref, at) => checkRef(ref, `report[${index}].refs[${at}]`));
       // A report item is always quoted whole by a repair, so its text over the limit is the item's problem.
       if (item.text.length > TEXT_LIMITS.report) problem(`report[${index}].text`, longMessage(item.text.length, TEXT_LIMITS.report), "too-long");
+      const garbled = placeholdersOf(item.text);
+      if (garbled.length > 0) problem(`report[${index}].text`, placeholderMessage(garbled), "placeholder");
       for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `"${id}" is not one of her sections that were sent.`, "unknown-ref");
     });
     uniqueKeys(facts.caregivers, "caregivers");
@@ -802,9 +832,12 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       behavior.function.evidence.forEach((entry, at) => {
         visitClaim(entry.result, `${where}.function.evidence[${at}].result`);
         textTooLong(entry, "respondent", entry.respondent, TEXT_LIMITS.respondent, `${where}.function.evidence[${at}]`);
+        textGarbled(entry, "respondent", entry.respondent, `${where}.function.evidence[${at}]`);
       });
       textTooLong(behavior.function, "reasoning", behavior.function.reasoning, TEXT_LIMITS.reasoning, `${where}.function`);
       textTooLong(behavior.function, "check", behavior.function.check, TEXT_LIMITS.check, `${where}.function`);
+      textGarbled(behavior.function, "reasoning", behavior.function.reasoning, `${where}.function`);
+      textGarbled(behavior.function, "check", behavior.function.check, `${where}.function`);
       for (const id of behavior.settingIds) if (!context.settingIds.has(id)) problem(`${where}.settingIds`, `"${id}" is not the id of a setting in <map-facts>.`, "unknown-link");
       const both = behavior.function.primary.filter((name) => behavior.function.secondary.includes(name));
       if (both.length > 0) problem(`${where}.function`, `${both.join(", ")} is both primary and secondary.`, "function-both");
@@ -815,6 +848,8 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       const where = `groups[${index}]`;
       textTooLong(group, "nature", group.nature, TEXT_LIMITS.nature, where);
       textTooLong(group, "reason", group.reason, TEXT_LIMITS.reason, where);
+      textGarbled(group, "nature", group.nature, where);
+      textGarbled(group, "reason", group.reason, where);
       for (const key of group.behaviorKeys) {
         if (!named(key)) problem(where, `"${key}" is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
         if (grouped.has(key)) problem(where, `the behavior "${key}" is in two groups (${grouped.get(key)} and ${group.key}).`, "group-rule");
@@ -836,6 +871,11 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     uniqueKeys(found.groups, "groups (keys)");
     uniqueKeys(found.risks, "risks (keys)");
   }
+  // An open item with a placeholder that was not sent: asked again with the whole answer (an open item has no key).
+  (answer as { openItems: ReadonlyArray<{ text: string }> }).openItems.forEach((item, index) => {
+    const garbled = placeholdersOf(item.text);
+    if (garbled.length > 0) problem(`openItems[${index}].text`, placeholderMessage(garbled), "placeholder");
+  });
   return { problems, quotes, numbers, unquotedNumbers, unquotedFields, pdfNumbers, failedClaims, failing, whole, itemLevel, causes, failedValues: failedClaims.size + fieldProblems + itemProblems, failedFields };
 }
 
