@@ -106,6 +106,7 @@ function skeleton(folded: Folded, original: string, mask: Uint8Array, ocr: boole
   const text = folded.text;
   const sk: Skeleton = { chars: "", pos: [], gap: [], marker: [], key: [], real: [] };
   let lastEnd = -1;
+  let lastIndex = -1;
   let sawMarker = false;
   let sawKey = false;
   for (let i = 0; i < text.length; i++) {
@@ -122,7 +123,10 @@ function skeleton(folded: Folded, original: string, mask: Uint8Array, ocr: boole
     const kept = ocr ? (isDigitChar ? ch : OCR_DIGITS[ch]) : MEANINGFUL.test(ch) ? ch : undefined;
     if (kept === undefined) continue;
     const from = folded.from[i];
-    const between = lastEnd === -1 || from <= lastEnd ? "" : original.slice(lastEnd, Math.min(from, lastEnd + 40));
+    // Nothing between them in the fold (a tag, Markdown emphasis or an escape the fold removed: "33<b>18</b>3"): written whole
+    // (review round 15, M1).
+    const written = lastEnd === -1 || from <= lastEnd ? "" : original.slice(lastEnd, Math.min(from, lastEnd + 40));
+    const between = lastIndex !== -1 && i === lastIndex + 1 && /[<>*_~&\\]/u.test(written) ? "" : written;
     sk.chars += kept;
     sk.pos.push(i);
     sk.gap.push(between);
@@ -132,6 +136,7 @@ function skeleton(folded: Folded, original: string, mask: Uint8Array, ocr: boole
     sawMarker = false;
     sawKey = false;
     lastEnd = folded.to[i];
+    lastIndex = i;
   }
   return sk;
 }

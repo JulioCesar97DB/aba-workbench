@@ -135,7 +135,11 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
     };
     for (const m of input.matchAll(new RegExp(`\\\\?\\[[ \\t]*(${known})(?![\\p{L}\\p{N}])${NOT_MORE}${MORE_LABEL_THEN_CLOSE}`, "giu"))) reportFree(m.index, m.index + m[0].length, "missing-bracket");
     for (const m of input.matchAll(new RegExp(`(?<!\\[[\\p{L}\\p{N} '\\u{2019}_\\-#.]*)(?<![\\p{L}\\p{N}])(${known})[ \\t]*\\\\?\\]`, "giu"))) {
-      reportFree(m.index, m.index + m[0].length, "missing-bracket");
+      // The end of her own marker ("[MISSING: DOB]", "[CHECK: DOB]"): her text, not a placeholder missing its bracket (review round 15, S1).
+      const open = input.lastIndexOf("[", m.index);
+      const end = m.index + m[0].length;
+      if (open !== -1 && !input.slice(open + 1, m.index).includes("]") && isAppMarker(input.slice(open + 1, end - 1))) continue;
+      reportFree(m.index, end, "missing-bracket");
     }
     // A bare label followed by a number or more label words: reported.
     for (const m of input.matchAll(new RegExp(`(?<![\\p{L}\\p{N}\\[])(?:${known})(?:[ \\t_\\-#]*\\d+|[ \\t_\\-]+(?:NAME|LAST|FULL|FIRST|INITIALS|NICKNAME|MONTH|DAY|YEAR)\\b)(?![\\p{L}\\p{N}\\]])`, "gu"))) {

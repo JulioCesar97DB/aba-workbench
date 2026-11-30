@@ -28,7 +28,13 @@ miami hialeah homestead doral orlando tampa jacksonville tallahassee gainesville
 pembroke miramar hallandale aventura gables kissimmee ocala
 haiti cuba havana habana domingo dominicana puerto rico jamaica kingston bahamas nassau venezuela caracas colombia bogota guatemala
 honduras nicaragua salvador panama peru ecuador brasil brazil jacmel gonaives haitien jeremie cayes petionville delmas carrefour cibao
-carolina leogane boston paris marseille montreal toronto madrid lisboa santiago coral lakes
+carolina denver kingston leogane boston paris marseille montreal toronto madrid lisboa santiago coral lakes
+`;
+const TIME_UNITS = `
+days weeks months years hours minutes seconds sessions dias semanas meses anos horas minutos sesiones jou semen mwa ane
+`;
+const TABLE_WORDS = `
+score scores grade grades room scaled standard total totals item items rating ratings raw percentile domain subdomain subtest composite
 `;
 const CLINICAL = `
 behavior behaviour behavioral therapy therapist autism autistic speech language occupational physical analysis analyst assessment
@@ -41,7 +47,7 @@ export function isCalendarWord(folded: string): boolean {
   return CALENDAR_WORDS.has(folded);
 }
 
-const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL].join(" ").split(/\s+/u).filter(Boolean));
+const PROTECTED = new Set([INSTRUMENTS, CALENDAR, PLACES, CLINICAL, TIME_UNITS, TABLE_WORDS].join(" ").split(/\s+/u).filter(Boolean));
 
 /** Whether a folded word is a term the sound key never hides. */
 export function isProtectedTerm(folded: string): boolean {

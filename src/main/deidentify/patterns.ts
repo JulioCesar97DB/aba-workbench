@@ -110,6 +110,8 @@ const NOT_NAMES = new Set([
   "male", "female", "mother", "father", "parent", "teacher", "caregiver", "grandmother", "grandfather", "guardian", "self",
   "unknown", "none", "not", "n/a", "na", "spanish", "english", "other", "low", "high", "average", "madre", "padre", "abuela",
   "abuelo", "ninguno", "desconocido", "maestra", "maestro", "both", "parents",
+  // Time units in a rater table: "Days known 60", "Months known 3" (review round 15, S4).
+  "days", "day", "weeks", "week", "months", "month", "years", "year", "hours", "hour", "minutes", "sessions", "session", "dias", "meses", "semanas", "anos",
   // Table headers a label can stand before: "Respondent | Relationship | Score".
   "relationship", "relation", "score", "scores", "rater", "raters", "date", "dates", "respondent", "informant", "name", "names", "age", "grade",
   "role", "comments", "comment", "notes", "total", "result", "results", "standard", "percentile", "level", "domain", "item", "items", "rating",

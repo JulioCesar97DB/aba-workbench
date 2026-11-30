@@ -66,13 +66,21 @@ const LETTERLIKE = /[\u{2100}-\u{214F}\u{33C7}\u{33C2}\u{33D8}\u{33DA}]/u;
 /** Every line break folds to one "\n" (CRLF as one). */
 const LINE_BREAK = /[\n\r\v\f\u{85}\u{2028}\u{2029}]/u;
 /**
- * A real HTML tag, by a closed list of names: its "<name" folds to nothing inside a word (inline) or to a line break (a block),
- * and its ">" to nothing, or to a space after attributes. Its attributes are read as text, so a value in `title`, `alt` or
- * `data-*` is seen by every reader; anything else after "<" is ordinary text ("<Carolina>", "To: <Ana Paz>"; review round 14, M1).
+ * Markup, read two ways (review round 15, M1 to M5). In the plain fold every tag by its syntax, namespaced ones included
+ * ("<span class=…>", "<nobr>", "<o:p>", "<w:t>"), folds to nothing inside a word, or to a line break for a block tag, and so do
+ * comments, CDATA markers and XML declarations; escaped markup ("&lt;b&gt;") is decoded first, and paired Markdown emphasis inside
+ * a word ("**Jéré**mie") folds to nothing. In the text fold markup is text, so a value inside angle brackets or an attribute
+ * ("<Carolina Sarmiento>", title="…") is read. The engine reads both and keeps every span either finds.
  */
-const TAG = /^<\/?([A-Za-z][A-Za-z0-9]{0,9})(\s[^<>\n]{0,400})?\/?>/u;
-const INLINE_TAGS = new Set(["b", "i", "u", "s", "em", "strong", "span", "font", "sup", "sub", "a", "mark", "small", "big", "tt", "code", "abbr", "ins", "del", "wbr"]);
-const BLOCK_TAGS = new Set(["p", "div", "br", "hr", "td", "th", "tr", "table", "thead", "tbody", "tfoot", "li", "ul", "ol", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header", "footer", "img", "center", "caption", "html", "body", "head", "title", "label", "input", "nav", "main", "aside", "figure", "figcaption"]);
+const ANY_TAG = /^<\/?([A-Za-z][\w:.-]{0,30})((?:\s+[\w:.@-]+(?:\s*=\s*(?:"[^"\n]{0,400}"|'[^'\n]{0,400}'|[^\s"'<>=`]{1,200}))?){0,40})\s*\/?>/u;
+const COMMENT = /^<!--[\s\S]{0,4000}?-->/u;
+const CDATA = /^(?:<!\[CDATA\[|\]\]>)/u;
+const DECLARATION = /^<[?!][^<>\n]{0,200}>/u;
+const BLOCK_TAGS = new Set(["p", "div", "br", "hr", "td", "th", "tr", "table", "thead", "tbody", "tfoot", "li", "ul", "ol", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header", "footer", "img", "center", "caption", "html", "body", "head", "title", "label", "input", "nav", "main", "aside", "figure", "figcaption", "w:p", "w:br", "w:cr", "w:tab", "w:tc", "w:tr", "text:p", "text:h"]);
+/** Paired Markdown emphasis on one line: the delimiters, when a letter or a digit touches one from outside, fold to nothing. */
+const EMPHASIS = /(\*\*|__|~~|\*|_)(?=[^\s*_~])[^\n]{0,80}?[^\s*_~\\]\1/gu;
+/** A backslash escape read anywhere in the plain fold: four hex digits after "u", two after "x" (not a quote or a backslash). */
+const BACKSLASH_HEX = /^\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))/u;
 /** A JSON escape: one character, or a backslash-u escape of four hex digits (a surrogate pair as one). */
 const JSON_ESCAPE = /^\\(?:u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(["\\/bfnrt]))/u;
 const ESCAPED: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "", f: "\n", n: "\n", r: "\n", t: "\t" };
@@ -146,13 +154,76 @@ function percentAt(text: string, i: number): { value: string; length: number } |
 }
 
 /** The character an HTML reference at `text[i]` stands for, and its length. */
-function entityAt(text: string, i: number): { value: string; length: number } | null {
+function entityAt(text: string, i: number, depth = 0): { value: string; length: number } | null {
+  const one = entityOnce(text, i);
+  // "&amp;eacute;": an escaped reference, up to two levels (review round 15, M6).
+  if (one && one.value === "&" && depth === 0) {
+    const next = entityAt("&" + text.slice(i + one.length, i + one.length + 12), 0, 1);
+    if (next) return { value: next.value, length: one.length + next.length - 1 };
+  }
+  return one;
+}
+
+function entityOnce(text: string, i: number): { value: string; length: number } | null {
   const m = ENTITY.exec(text.slice(i, i + 12));
-  if (!m) return null;
-  if (m[3] !== undefined) return m[3] in ENTITIES ? { value: ENTITIES[m[3]], length: m[0].length } : null;
-  const code = m[1] !== undefined ? Number(m[1]) : parseInt(m[2], 16);
-  if (!Number.isFinite(code) || code < 32 || code > 0x10ffff) return null;
-  return { value: String.fromCodePoint(code), length: m[0].length };
+  if (m) {
+    if (m[3] !== undefined) return m[3] in ENTITIES ? { value: ENTITIES[m[3]], length: m[0].length } : null;
+    const code = m[1] !== undefined ? Number(m[1]) : parseInt(m[2], 16);
+    if (!Number.isFinite(code) || code < 32 || code > 0x10ffff) return null;
+    return { value: String.fromCodePoint(code), length: m[0].length };
+  }
+  // Without the ";", as HTML allows: a numeric reference, or a legacy name of a letter or a sign ("&eacuter", "&#232ge").
+  const numeric = /^&#(?:(\d{2,7})|[xX]([0-9a-fA-F]{2,6}))/u.exec(text.slice(i, i + 12));
+  if (numeric) {
+    const code = numeric[1] !== undefined ? Number(numeric[1]) : parseInt(numeric[2], 16);
+    return Number.isFinite(code) && code >= 32 && code <= 0x10ffff ? { value: String.fromCodePoint(code), length: numeric[0].length } : null;
+  }
+  const named = /^&([A-Za-z]{2,8})/u.exec(text.slice(i, i + 10));
+  if (!named) return null;
+  for (let k = named[1].length; k >= 2; k--) {
+    const name = named[1].slice(0, k);
+    if (LEGACY.has(name) && name in ENTITIES) return { value: ENTITIES[name], length: k + 1 };
+  }
+  return null;
+}
+
+/** The references HTML reads without a ";": accented letters and the usual signs. */
+const LEGACY = new Set(
+  `amp lt gt quot nbsp copy reg aacute eacute iacute oacute uacute yacute Aacute Eacute Iacute Oacute Uacute Yacute agrave egrave igrave
+  ograve ugrave Agrave Egrave Igrave Ograve Ugrave acirc ecirc icirc ocirc ucirc Acirc Ecirc Icirc Ocirc Ucirc auml euml iuml ouml uuml yuml
+  Auml Euml Iuml Ouml Uuml atilde ntilde otilde Atilde Ntilde Otilde ccedil Ccedil aring Aring aelig AElig oslash Oslash szlig`.split(/\s+/u),
+);
+
+/**
+ * The plain fold's first pass (review round 15, M4, M6): escaped markup ("&lt;b&gt;", "&amp;lt;b&amp;gt;") decoded to its "<" and
+ * ">", and backslash escapes of a code, a "u" and four hex digits or an "x" and two, read anywhere (a Python dict, a log line),
+ * with the position map. Other references are read by the fold itself.
+ */
+function decodeMarkup(original: string): { text: string; from: number[]; to: number[]; changed: boolean } {
+  let text = "";
+  const from: number[] = [];
+  const to: number[] = [];
+  let changed = false;
+  for (let i = 0; i < original.length; ) {
+    const c = original[i];
+    let value: string | null = null;
+    let length = 1;
+    if (c === "&") {
+      const entity = entityAt(original, i);
+      if (entity && (entity.value === "<" || entity.value === ">")) [value, length] = [entity.value, entity.length];
+    } else if (c === "\\") {
+      const m = BACKSLASH_HEX.exec(original.slice(i, i + 6));
+      const code = m ? parseInt(m[1] ?? m[2], 16) : -1;
+      if (m && code >= 32 && code !== 0x22 && code !== 0x5c) [value, length] = [String.fromCharCode(code), m[0].length];
+    }
+    if (value === null) [value, length] = [c, 1];
+    else changed = true;
+    text += value;
+    from.push(i);
+    to.push(i + length);
+    i += length;
+  }
+  return { text, from, to, changed };
 }
 
 /** Folds a string with no position map: for comparing values. */
@@ -160,24 +231,50 @@ export function foldString(text: string): string {
   return fold(text.normalize("NFC")).text;
 }
 
-/** Folds `original` (which should already be NFC) keeping the position map. */
-export function fold(original: string): Folded {
+/**
+ * Folds `original` (which should already be NFC) keeping the position map. `markup: "plain"` (the default) reads the text with
+ * its markup removed; `"text"` reads markup as text. `stripped` says whether the plain fold removed any markup, so whether the
+ * text fold reads anything more.
+ */
+export function fold(original: string, options: { markup?: "plain" | "text" } = {}): Folded & { stripped: boolean } {
+  if ((options.markup ?? "plain") === "text") return { ...foldPass(original, false), stripped: false };
+  const decoded = decodeMarkup(original);
+  const pass = foldPass(decoded.text, true);
+  if (!decoded.changed) return pass;
+  return {
+    text: pass.text,
+    from: pass.from.map((k) => decoded.from[k]),
+    to: pass.to.map((k) => decoded.to[k - 1]),
+    stripped: true,
+  };
+}
+
+function foldPass(original: string, plain: boolean): Folded & { stripped: boolean } {
   let text = "";
   const from: number[] = [];
   const to: number[] = [];
+  let stripped = false;
+  // Markdown emphasis delimiters inside a word, folded to nothing in the plain fold.
+  const emphasis = new Set<number>();
+  if (plain && /[*_~]/u.test(original)) {
+    for (const m of original.matchAll(EMPHASIS)) {
+      const open = m.index;
+      const close = m.index + m[0].length - m[1].length;
+      if (!/[\p{L}\p{N}]/u.test(original[open - 1] ?? "") && !/[\p{L}\p{N}]/u.test(original[close + m[1].length] ?? "")) continue;
+      for (let k = 0; k < m[1].length; k++) emphasis.add(open + k).add(close + k);
+    }
+  }
   let i = 0;
   // Inside a double-quoted run on one line: a JSON string, whose escapes are read.
   let quoted = false;
-  // The index of the ">" that closes the tag being read, and whether it had attributes.
-  let tagClose = -1;
-  let tagSpaced = false;
   while (i < original.length) {
     let length: number;
     let folded: string;
     const c = original[i];
     const escape = quoted && c === "\\" ? jsonEscapeAt(original, i) : null;
-    const found = c === "<" ? TAG.exec(original.slice(i, i + 420)) : null;
-    const tag = found && (INLINE_TAGS.has(found[1].toLowerCase()) || BLOCK_TAGS.has(found[1].toLowerCase())) ? found : null;
+    const window = c === "<" && plain ? original.slice(i, i + 4200) : "";
+    const markup = window ? (COMMENT.exec(window) ?? DECLARATION.exec(window) ?? CDATA.exec(window)) : c === "]" && plain ? CDATA.exec(original.slice(i, i + 3)) : null;
+    const tag = window && !markup ? ANY_TAG.exec(window) : null;
     const entity = escape ?? (c === "&" ? entityAt(original, i) : c === "%" ? percentAt(original, i) : null);
     if (c === "\r" && original[i + 1] === "\n") {
       length = 2;
@@ -191,16 +288,18 @@ export function fold(original: string): Folded {
       // After a letter, "ª" and "º" are no ordinal: a separator ("Ximenaª"); after a digit they stay ("1º", "2ª").
       length = 1;
       folded = " ";
+    } else if (markup) {
+      length = markup[0].length;
+      folded = "";
+      stripped = true;
     } else if (tag) {
-      // Only "<name" (or "</name"): its attributes come next as text, and its ">" is folded on its own.
-      length = tag[0].indexOf(tag[1]) + tag[1].length;
-      folded = INLINE_TAGS.has(tag[1].toLowerCase()) ? "" : "\n";
-      tagClose = i + tag[0].length - 1;
-      tagSpaced = tag[2] !== undefined;
-    } else if (i === tagClose) {
+      length = tag[0].length;
+      folded = BLOCK_TAGS.has(tag[1].toLowerCase()) ? "\n" : "";
+      stripped = true;
+    } else if (emphasis.has(i)) {
       length = 1;
-      folded = tagSpaced ? " " : "";
-      quoted = false;
+      folded = "";
+      stripped = true;
     } else if (entity) {
       length = entity.length;
       folded = [...entity.value].map((ch) => (LINE_BREAK.test(ch) ? "\n" : foldChar(ch))).join("");
@@ -217,7 +316,7 @@ export function fold(original: string): Folded {
     text += folded;
     i += length;
   }
-  return { text, from, to };
+  return { text, from, to, stripped };
 }
 
 /** The original range of the folded range [start, end). */

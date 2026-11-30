@@ -158,7 +158,10 @@ const HYPOCORISTICS: Record<string, string[]> = {
   ezequiel: ["eze", "zeque"], josue: ["joshua", "josh"],
   // English short forms that share no start with the name (review round 14, M6).
   virginia: ["ginny", "gina", "ginia"], georgia: ["georgie", "gia"], mercedes: ["sadie", "meche", "merche"], tamika: ["tammy", "tami", "mika"],
-  rodney: ["roddy"], carolina: ["lina"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
+  rodney: ["roddy"], carolina: ["lina"],
+  // English and French short forms (review round 15, M9).
+  jeremie: ["jeremy", "jerry", "remi", "remy", "jem"], jeremias: ["jeremy", "jerry", "jemi"], nathanael: ["nate", "nathan"], nathaniel: ["nate", "nathan"],
+  altagracia: ["gracie"], gracia: ["gracie"], montserrat: ["montse", "montsy"], nadege: ["nadi"], joaquin: ["joaco", "quino", "joaqui"], xiomara: ["xiomi", "xio"], ruben: ["rube"], dario: ["dari"], yamilet: ["yami"],
   ana: ["anita", "annie"], carmen: ["carmencita", "mencha"], beatriz: ["bea", "betty"], cristina: ["cris", "tina"], ricardo: ["ricky", "rick"],
   // English long forms, so a sheet short form finds them too ("Joe" for "Joseph").
   joseph: ["joe", "joey"], josephine: ["josie", "jo"], michael: ["mike", "mikey", "mick"], william: ["will", "bill", "billy", "liam", "willy"],
@@ -606,6 +609,12 @@ export function findJoinedNames(folded: Folded, original: string, people: Person
           const common = isCommonWordName(word);
           const joined = handle || (leftEdge && rightEdge);
           if (common && !(joined && (upper(s) || withName))) continue;
+          // A common-word name at a CamelCase boundary of an identifier ("mustMarkIn", "PlanCopiedMark"): listed, not hidden, unless
+          // it is in a handle, a site or a file name (review round 15, S5).
+          if (common && !handle && !withName) {
+            out.push({ person, role, surnamePart: role === "surname" ? surnamePart(person, word) : "", word, start: s, end: e, joined: false, spaced: false });
+            continue;
+          }
           // A three-letter name ("Teo") only when clearly joined at both ends; inside a handle, a site or a file name otherwise, reported.
           if (word.length < 4 && !(leftEdge && rightEdge)) {
             if (handle) out.push({ person, role, surnamePart: role === "surname" ? surnamePart(person, word) : "", word, start: s, end: e, joined: false, spaced: false });

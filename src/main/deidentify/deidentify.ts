@@ -592,24 +592,51 @@ const CITY_WORD_FORMS: Record<string, string[]> = {
   city: ["cy\\.?"],
 };
 
+/** Two-letter name words that are function words in Kreyòl, Spanish or French. */
+const FUNCTION_WORD_NAMES = new Set(["li", "la", "le", "de", "se", "mi", "ki", "pa", "ou", "nou", "yo", "an", "a", "e", "o", "y", "lo", "su", "tu", "te", "ne", "en", "du"]);
+
+/** A name with a title or a label before it ("Ms. Li", "Case manager: Li", "<Li>"), or an initial after it ("Li, M."). */
+function titledName(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - 30), start);
+  const after = text.slice(end, end + 6);
+  return /(?:(?<![\p{L}])(?:mr|mrs|ms|mx|miss|dr|sr|sra|srta|madan|msye|mme|mlle|mr|prof|lic|dra|doña|don|teacher|maestra)\.?|[:|<"'(@])[ \t]*$/iu.test(before) || /^,?[ \t]*\p{Lu}\./u.test(after) || /^>/u.test(after);
+}
+
 /** Words that follow an instrument's or an author's name in a test title. */
-const TITLE_WORDS = "assessment|battery|scales?|tests?|intelligence|curriculum|international|infant|brief|inventory|inventories|developmental|development|adaptive|preschool|early|rating|profile|comprehensive|nonverbal|screening|checklist|system|achievement|clinic|intellectual|adolescent|child|children|depression|anxiety|manifest|verbal|motor|visual|language|oral|reading|memory";
+const TITLE_WORDS = "assessment|battery|scales?|tests?|intelligence|curriculum|international|infant|brief|inventory|inventories|developmental|development|adaptive|preschool|early|rating|profile|comprehensive|nonverbal|screening|checklist|system|achievement|clinic|intellectual|adolescent|child|children|depression|anxiety|manifest|verbal|motor|visual|language|oral|reading|memory|picture|vocabulary|model|fa|fba|method|methodology|procedure|protocol|relational|training|questionnaires?|ages|stages";
 /** Words before or after a state's or a country's name. */
 const PLACE_BEFORE = /(?:^|[^\p{L}])(?:north|south|west|east|new|el|la|san|santa|state of|estado de)[ \t]+$/iu;
-const PLACE_AFTER = /^[ \t]+(?:medicaid|department|dept\.?|kidcare|beach|state|university|blue|health|county)(?![\p{L}])|^,[ \t]*(?:usa|us|u\.s\.a?\.?|france|haiti|cuba|spain|españa|mexico|méxico)(?![\p{L}])/iu;
+const PLACE_AFTER = /^[ \t]+(?:medicaid|department|dept\.?|kidcare|beach|state|university|blue|health|county)(?![\p{L}])|^,[ \t]*(?:usa|us|u\.s\.a?\.?|france|haiti|cuba|spain|españa|mexico|méxico|jamaica|canada|colorado|new york|england|uk)(?![\p{L}])/iu;
+/** A US state's code after a comma: "Denver, CO", "Kingston, NY". */
+const STATE_CODE_AFTER = /^,[ \t]*(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])(?![\p{L}])/u;
+/** A title word, then where a title goes on: another title word, "of" or "for" and a capital, an edition, brackets, or its end. */
+const ANY_CASE_TITLE = TITLE_WORDS.replace(/[a-z]/gu, (c) => `[${c}${c.toUpperCase()}]`);
+const TITLE_GOES_ON = new RegExp(`^[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])(?:[ \\t]+(?:${ANY_CASE_TITLE})(?![\\p{L}])|[ \\t]+(?:of|for|de|to)[ \\t]+\\p{Lu}|[ \\t]*[-–(,:;.)\\]|]|[ \\t]+(?:\\d|[IVX]+(?![\\p{L}]))|[ \\t]*$|[ \\t]+\\p{Lu})`, "u");
+/** Common-word sheet names that are verbs at a sentence's start: "Mark the correct answer". */
+const VERB_NAMES = new Set(["mark", "pat", "rob", "sue", "bill", "chase", "drew", "grant", "will", "may", "hope", "faith"]);
 
 /**
- * Whether a stop-list word at [start, end) is used as the test, the author or the place it names: before a title word or an
- * edition ("Kaufman Test", "Bayley-4", "Leiter-3", "WISC-V"), in a citation ("(Durand, 1990)", "Reynolds & Kamphaus",
- * "Kaufman & Kaufman, 2018"), or as a state or a country ("North Carolina", "Florida Medicaid", "Atlanta, Georgia").
+ * Whether a stop-list word at [start, end) is used as the test, the author or the place it names (review rounds 14 and 15, S3
+ * and S2): before a title that goes on ("Kaufman Assessment Battery", "Denver model", not "Dixon Assessment completed at home") or
+ * an edition ("Bayley-4", "Denver II"); in a citation or an author list ("(Durand, 1990)", "Reynolds & Kamphaus", "Cooper, Heron,
+ * & Heward, 2020", "Iwata et al. (1994)", "Sattler (2018)", "Dixon, M. R. (2014)", "System by Dixon"); or as a state, a city or a
+ * country ("North Carolina", "Florida Medicaid", "Atlanta, Georgia", "Denver, CO", "Kingston, Jamaica").
  */
 function termInUse(text: string, start: number, end: number): boolean {
-  const before = text.slice(Math.max(0, start - 30), start);
-  const after = text.slice(end, end + 40);
-  if (new RegExp(`^(?:[ \\t]+(?:${TITLE_WORDS})(?![\\p{L}])|-[ \\t]?(?:\\d|[IVX]+(?![\\p{L}])))`, "iu").test(after)) return true;
-  if (/^[ \t]*(?:,[ \t]*(?:\d{4}|n\.d\.)|&|and[ \t]|et al)/u.test(after) && /(?:\(|;|&|and)[ \t]*$/u.test(before)) return true;
-  if (/(?:&|and)[ \t]*$/u.test(before) && /^[ \t]*,?[ \t]*\d{4}/u.test(after)) return true;
-  if (/^\(\s*$/u.test(before.slice(-2)) && /^[ \t]*,[ \t]*\d{4}/u.test(after)) return true;
+  const before = text.slice(Math.max(0, start - 60), start);
+  const after = text.slice(end, end + 60);
+  const line = text.slice(Math.max(0, text.lastIndexOf("\n", start - 1) + 1), Math.min(text.length, (text.indexOf("\n", end) + 1 || text.length + 1) - 1));
+  const year = /(?<!\d)(?:19|20)\d{2}(?!\d)|et al|\bed\.|\(\d+(?:st|nd|rd|th) ed/u.test(line);
+  if (TITLE_GOES_ON.test(after)) return true;
+  if (/^(?:-[ \t]?(?:\d|[IVX]+(?![\p{L}]))|[ \t]+(?:II|III|IV|VI{0,3}|\d)(?![\p{L}\p{N}]))/u.test(after)) return true;
+  // A citation's "&" and ";" stand between spaces, not in an entity ("&lt;Dixon&gt;" is no citation).
+  if (/^[ \t]*(?:,[ \t]*(?:\d{4}|n\.d\.)|&[ \t]|and[ \t]|et al)/u.test(after) && /(?:\(|;[ \t]|[ \t]&|and)[ \t]*$/u.test(before)) return true;
+  if (/(?:[ \t]&|and)[ \t]*$/u.test(before) && /^[ \t]*,?[ \t]*\d{4}/u.test(after)) return true;
+  if (/\([ \t]*$/u.test(before) && /^[ \t]*,[ \t]*(?:\d{4}|\p{Lu}\p{L}+)/u.test(after)) return true;
+  // An author list: another author with a comma before or after, and a year, "et al." or an edition on the line.
+  if (year && (/\p{Lu}\p{L}+,[ \t]*$/u.test(before) || /^,[ \t]*(?:&[ \t]*|and[ \t]+)?\p{Lu}\p{L}+/u.test(after)) && (/^[ \t]*(?:,|&|and[ \t])/u.test(after) || /(?:,|&|and)[ \t]*$/u.test(before))) return true;
+  if (/^[ \t]+et[ \t]+al\b/u.test(after) || /^[ \t]*\((?:19|20)\d{2}[a-z]?\)/u.test(after) || /^,[ \t]*\p{Lu}\.(?:[ \t]*\p{Lu}\.)*[ \t]*\((?:19|20)\d{2}/u.test(after)) return true;
+  if (/(?:system|test|scales?|battery|inventory|curriculum|profile|model|assessment|program|checklist|training)[ \t]+by[ \t]*$/iu.test(before)) return true;
   // A month before a year ("Julio 2026", "abril de 2026"), a weekday or a month in a row of them ("Sábado | Domingo").
   const word = foldString(text.slice(start, end));
   if (isCalendarWord(word)) {
@@ -617,8 +644,16 @@ function termInUse(text: string, start: number, end: number): boolean {
     const near = /(\p{L}+)[ \t]*[|,/][ \t]*$/u.exec(before)?.[1] ?? /^[ \t]*[|,/][ \t]*(\p{L}+)/u.exec(after)?.[1];
     if (near && isCalendarWord(foldString(near))) return true;
   }
-  if (isKnownPlace(word) && (PLACE_BEFORE.test(before) || PLACE_AFTER.test(after) || /\p{Lu}\p{Ll}+,[ \t]*$/u.test(before))) return true;
+  if (isKnownPlace(word) && (PLACE_BEFORE.test(before) || PLACE_AFTER.test(after) || STATE_CODE_AFTER.test(after) || /\p{Lu}\p{Ll}+,[ \t]*$/u.test(before))) return true;
   return false;
+}
+
+/** A common-word sheet name used as a verb at a sentence's start or after a list mark: "Mark the correct answer". */
+function verbInUse(text: string, start: number, end: number): boolean {
+  if (!VERB_NAMES.has(foldString(text.slice(start, end)))) return false;
+  const before = text.slice(Math.max(0, start - 6), start);
+  const after = text.slice(end, end + 30);
+  return /(?:^|[.!?:\n]|^\s*[-*\d.)]+)[ \t]*$/u.test(before) && /^[ \t]+(?:the|a|an|each|all|every|it|them|your|his|her|their|one|yes|no|as|with|correct|incorrect|scores?|responses?|answers?|items?|trials?|data|only|any|here|down|off|on)(?![\p{L}])/iu.test(after);
 }
 
 /** Degrees whose letters are also a person's initials ("M.S.", "M.A.", "B.S."), dotted or not. */
@@ -831,6 +866,9 @@ export class Deidentifier {
       sequence(id, "id");
       const digitsPart = foldString(id).replace(/[^\p{L}\p{N}]/gu, "").replace(/^\p{L}+/u, "");
       if (digitsPart.length >= 6) sequence(digitsPart, "id");
+      // Without its leading zeros, as records print it, when its letters come with it ("471-JD" for "MRN 00471-JD"; review round 15, M8).
+      const noZeros = digitsPart.replace(/^0+/u, "");
+      if (noZeros !== digitsPart && /\p{L}/u.test(noZeros) && /\p{N}{3}/u.test(noZeros)) sequence(noZeros, "id");
     }
     for (const address of sheet.addresses ?? []) {
       const line = address.split(",")[0];
@@ -844,7 +882,8 @@ export class Deidentifier {
         // A unit of one or two characters only after a home word or "#": "Unit 3" and "Suite 2" are as often a curriculum unit or a clinic's suite.
         // A short unit with a letter ("3C", "B2") is as distinctive as a long one: after any unit word, a table bar or a JSON key (review round 10, M4).
         const digitsOnly = /^\d+$/u.test(unit);
-        if (unit) literal(new RegExp(`${unitContext(unit.length < 3 && digitsOnly)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])`, "gu"), "address");
+        // Not a curriculum's or a book's unit: "Unit 4B of the curriculum" (review round 15, S6).
+        if (unit) literal(new RegExp(`${unitContext(unit.length < 3 && digitsOnly)}${[...unit].map(escape).join("[ \\t.\\-]?")}(?![\\p{L}\\p{N}])(?![ \\t]+(?:of|del?)[ \\t]+(?:the[ \\t]+|el[ \\t]+|la[ \\t]+)?(?:curriculum|curr[ií]culo|program|programa|book|libro|course|curso|module|m[oó]dulo|manual|lesson|plan|series|workbook|textbook))`, "gu"), "address");
         if (unit && !digitsOnly) this.#unitValues.push(unit);
         if (unit && digitsOnly && unit.length < 3) this.#shortUnits.push(unit);
         // Or right before a unit word in brackets: "7C (apartment)".
@@ -1166,12 +1205,69 @@ export class Deidentifier {
     this.#slots.set(key, { placeholder: birthDatePlaceholder(form, n), value: original, kind: "dob" });
   }
 
-  deidentify(input: string): DeidentifyResult {
-    if (input.length > MAX_TEXT_LENGTH) throw new RangeError(`A text to de-identify is limited to ${MAX_TEXT_LENGTH} characters.`);
-    const text = input.normalize("NFC");
-    const folded = fold(text);
-    const candidates: Candidate[] = [];
-    const possible: Possible[] = [];
+  /**
+   * A page laid out in two columns, as a PDF line joins them with " | ": a phone or an ID that wraps from one line's cell to the
+   * same cell on the next line ("(786) 555- | Grade: K⏎0148 | Room 104"; review round 15, M10). Each column is read on its own,
+   * and the value's pieces are hidden on each line, the other column's text left as it is.
+   */
+  #columnCandidates(folded: Folded, candidates: Candidate[]): void {
+    if (!folded.text.includes("|") || !folded.text.includes("\n")) return;
+    const lines: Array<{ start: number; end: number; cells: Array<[number, number]> }> = [];
+    let at = 0;
+    for (const line of folded.text.split("\n")) {
+      const cells: Array<[number, number]> = [];
+      let s = 0;
+      for (let k = 0; k <= line.length; k++) {
+        if (k === line.length || line[k] === "|") {
+          cells.push([at + s, at + k]);
+          s = k + 1;
+        }
+      }
+      lines.push({ start: at, end: at + line.length, cells });
+      at += line.length + 1;
+    }
+    const columns = Math.max(...lines.map((l) => l.cells.length));
+    if (columns < 2) return;
+    const values = this.#sequences.filter((v) => v.tag === "phone" || v.tag === "id");
+    if (values.length === 0) return;
+    for (let c = 0; c < columns; c++) {
+      // The column as a text of its own, each character mapped to its place in the fold.
+      let columnText = "";
+      const at: number[] = [];
+      for (const line of lines) {
+        const cell = line.cells[c];
+        if (!cell) continue;
+        for (let p = cell[0]; p < cell[1]; p++) {
+          columnText += folded.text[p];
+          at.push(p);
+        }
+        // The line's own break (or the text's end), so the reader sees a line break between the pieces.
+        columnText += "\n";
+        at.push(line.end < folded.text.length ? line.end : -1);
+      }
+      // Read as a text of its own: the separators between the pieces are the column's, not the other column's.
+      const column: Folded = { text: columnText, from: [...columnText].map((_, k) => k), to: [...columnText].map((_, k) => k + 1) };
+      for (const match of findSequences(column, columnText, values)) {
+        if (!columnText.slice(match.start, match.end).includes("\n") || match.short) continue;
+        // One piece a line.
+        let s = match.start;
+        for (let k = match.start; k <= match.end; k++) {
+          if (k === match.end || columnText[k] === "\n") {
+            const piece = columnText.slice(s, k).replace(/[^\p{L}\p{N}]+$/u, "");
+            if (piece.trim()) {
+              const first = s + (columnText.slice(s, k).length - columnText.slice(s, k).trimStart().length);
+              const [start, end] = [folded.from[at[first]], folded.to[at[s + piece.length - 1]]];
+              candidates.push({ start, end, key: "", kind: match.tag as NumberedKind, source: "sheet", rank: 1, create: () => {}, piece: true });
+            }
+            s = k + 1;
+          }
+        }
+      }
+    }
+  }
+
+  /** Every candidate span and every possible one in `text`, read through `folded`. */
+  #detect(text: string, folded: Folded, candidates: Candidate[], possible: Possible[]): void {
     const range = (start: number, end: number) => originalRange(folded, start, end);
     const capitalized = (start: number) => /^\p{Lu}/u.test(text.slice(start, start + 2));
 
@@ -1181,11 +1277,23 @@ export class Deidentifier {
     for (const match of findNames(folded, this.#people)) {
       const [start, end] = range(match.start, match.end);
       const { person, form } = match;
+      // A two-letter sheet name that is a Kreyòl, Spanish or French function word ("Li", "La", "De"): hidden with a title, a label,
+      // an initial or the full name; alone, even capitalized at a sentence's start ("Li fèt nan Jackson"), listed (review round 15, S3).
+      if (match.words.length === 1 && FUNCTION_WORD_NAMES.has(foldString(text.slice(start, end))) && !titledName(text, start, end)) {
+        possible.push({ text: text.slice(start, end), start, end, reason: "common-word-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
+        continue;
+      }
       // A degree is no person's initials where a signature writes it (review round 14, S2).
       if (form === "initials" && isCredential(text, start, end)) continue;
       // A sheet name that is also a test, an author, a state or a place, where the text uses it as that: kept and listed
       // ("Kaufman Assessment Battery", "Bayley-4", "(Durand, 1990)", "North Carolina", "Florida Medicaid"; review round 14, S3).
-      if (match.words.length === 1 && isProtectedTerm(foldString(text.slice(start, end))) && termInUse(text, start, end)) {
+      // A reference whose initials are the sheet person's own ("Bayley, G. (2026)" for Georgia Bayley) is that person, not a cited author.
+      const initialsAfter = /^,[ \t]*((?:\p{Lu}\.[ \t]*)+)/u.exec(text.slice(end, end + 16))?.[1].replace(/[^\p{Lu}]/gu, "").toLowerCase();
+      const surname = foldString(text.slice(start, end));
+      const ownInitials =
+        initialsAfter !== undefined &&
+        this.#people.some((p) => p.roles.get(surname)?.has("surname") && foldString(p.sheet.firstName ?? "").split(/[\s-]+/u).filter(Boolean).map((w) => w[0]).join("").startsWith(initialsAfter));
+      if (match.words.length === 1 && !ownInitials && ((isProtectedTerm(foldString(text.slice(start, end))) && termInUse(text, start, end)) || verbInUse(text, start, end))) {
         possible.push({ text: text.slice(start, end), start, end, reason: "shared-name", placeholder: personPlaceholder(person.group, person.index, form), kind: person.group, hidden: false });
         continue;
       }
@@ -1250,6 +1358,18 @@ export class Deidentifier {
       }
       candidates.push(this.#nameCandidate(part.person, form, start, end, text.slice(start, end), [part.word], true));
     }
+    // A name written in dotted or dashed syllables, two letters or fewer each: "Pe.a.bo.dy", "Jé-ré-mie" (review round 15, M11).
+    for (const m of folded.text.matchAll(/(?<![\p{L}\p{N}.\-·])\p{L}{1,3}(?:[.\-·][\p{L}]{1,3}){2,}(?![\p{L}\p{N}])/gu)) {
+      const pieces = m[0].split(/[.\-·]/u);
+      if (pieces.every((p) => p.length === 1)) continue;
+      const word = pieces.join("");
+      if (word.length < 5) continue;
+      const person = this.#people.find((p) => p.longWords.some((w) => w.word === word));
+      if (!person) continue;
+      const role = person.longWords.find((w) => w.word === word)!.role;
+      const [start, end] = range(m.index, m.index + m[0].length);
+      candidates.push(this.#nameCandidate(person, role === "given" ? "first" : "last", start, end, text.slice(start, end), [word], true));
+    }
     this.#nicknameCandidates(text, folded, possible);
     for (const literal of this.#literals) {
       const haystack = literal.original ? text : folded.text;
@@ -1300,6 +1420,7 @@ export class Deidentifier {
       const key = valueKey(kind, original);
       candidates.push({ start, end, key, kind, source: "sheet", rank: 1, create: () => this.#numberedSlot(key, kind, original) });
     }
+    this.#columnCandidates(folded, candidates);
     this.#dateCandidates(text, folded, candidates, possible);
     this.#maskedCandidates(text, folded, candidates);
     this.#unitLineCandidates(text, folded, candidates);
@@ -1321,6 +1442,18 @@ export class Deidentifier {
     }
     this.#schoolShortForms(text, folded, candidates);
     this.#adjacentBirthdays(text, candidates);
+  }
+
+  deidentify(input: string): DeidentifyResult {
+    if (input.length > MAX_TEXT_LENGTH) throw new RangeError(`A text to de-identify is limited to ${MAX_TEXT_LENGTH} characters.`);
+    const text = input.normalize("NFC");
+    const candidates: Candidate[] = [];
+    const possible: Possible[] = [];
+    // The text read with its markup removed, and, when it had any, read again with its markup as text: every span either reading
+    // finds is a candidate (review round 15, M1 to M5).
+    const plain = fold(text);
+    this.#detect(text, plain, candidates, possible);
+    if (plain.stripped) this.#detect(text, fold(text, { markup: "text" }), candidates, possible);
     const accepted = resolve(text, pickDates(candidates));
 
     let out = "";
@@ -1500,14 +1633,32 @@ export class Deidentifier {
    * "Sen-Fle", "Sentfle", "Sainfleur". The French "saint" is "sen" in Kreyòl. Listed, never hidden (review round 14, M4).
    */
   #compoundAlikes(text: string, folded: Folded, possible: Possible[]): void {
-    const saint = (s: string) => s.replace(/^(?:sainte|saint|sain|sant|sent|sen|ste|st)(?=\p{L}{2})/u, "sen");
-    const pairs: Array<{ key: string; joined: string; person: Person; role: "given" | "surname" }> = [];
+    // French name parts as Kreyòl writes them: "saint" as "sen", "Pierre" as "Pyè", "Louis" as "Lwi", "Jean" as "Jan"
+    // (review round 15, M7).
+    const saint = (s: string) =>
+      s
+        .replace(/^(?:sainte|saint|sain|sant|sent|sen|ste|st)(?=\p{L}{2})/u, "sen")
+        .replace(/pierre|pyer|pier/gu, "pye")
+        .replace(/louis|loui|lwis/gu, "lwi")
+        .replace(/jean(?=\p{L})/gu, "jan")
+        .replace(/joseph/gu, "jozef")
+        .replace(/jacques/gu, "jak")
+        .replace(/baptiste/gu, "batis")
+        .replace(/marie/gu, "mari");
+    const pairs: Array<{ key: string; split?: string; joined: string; person: Person | null; role: "given" | "surname" | "city" }> = [];
+    // The sheet's cities of two words too: "Kendal Leyk" for Kendall Lakes.
+    for (const address of this.#sheet.addresses ?? []) {
+      for (const place of address.split(",").slice(1)) {
+        const words = foldString(place).split(/[\s-]+/u).filter((w) => /^\p{L}{3,}$/u.test(w));
+        for (let k = 0; k + 1 < words.length; k++) pairs.push({ key: looseKey(words[k] + words[k + 1]), split: looseKey(words[k].replace(/ll/gu, "l")) + looseKey(words[k + 1].replace(/ll/gu, "l")), joined: words[k] + words[k + 1], person: null, role: "city" });
+      }
+    }
     for (const person of this.#people) {
       for (const [name, role] of [[person.sheet.lastName, "surname"], [person.sheet.firstName, "given"]] as const) {
         const words = name ? foldString(name).split(/[\s-]+/u).filter(Boolean) : [];
         for (let k = 0; k + 1 < words.length; k++) {
           const joined = words[k] + words[k + 1];
-          if (joined.length >= 7) pairs.push({ key: looseKey(saint(joined)), joined, person, role });
+          if (joined.length >= 7) pairs.push({ key: looseKey(saint(joined)), split: looseKey(saint(words[k]).replace(/ll/gu, "l")) + looseKey(saint(words[k + 1]).replace(/ll/gu, "l")), joined, person, role });
         }
       }
     }
@@ -1525,8 +1676,11 @@ export class Deidentifier {
         const endF = run[run.length - 1].index + run[run.length - 1][0].length;
         const [start, end] = originalRange(folded, startF, endF);
         if (!/^\p{Lu}/u.test(text.slice(start, end))) continue;
-        const pair = pairs.find((p) => p.joined !== joined && withinOne(p.key, looseKey(saint(joined))));
-        if (pair) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(pair.person.group, pair.person.index, pair.role === "given" ? "first" : "last"), kind: pair.person.group, hidden: false });
+        // Two words in a row are compared word by word as well: joining them makes letters meet ("Kendal Leyk").
+        const split = run.length === 2 ? looseKey(saint(run[0][0]).replace(/ll/gu, "l")) + looseKey(saint(run[1][0]).replace(/ll/gu, "l")) : null;
+        const pair = pairs.find((p) => p.joined !== joined && (withinOne(p.key, looseKey(saint(joined))) || (split !== null && p.split !== undefined && withinOne(p.split, split))));
+        if (pair && pair.person) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: personPlaceholder(pair.person.group, pair.person.index, pair.role === "given" ? "first" : "last"), kind: pair.person.group, hidden: false });
+        else if (pair) possible.push({ text: text.slice(start, end), start, end, reason: "sound-alike", placeholder: "[CITY]", kind: "city", hidden: false });
       }
     }
   }
