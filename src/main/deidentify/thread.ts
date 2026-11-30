@@ -6,6 +6,7 @@
  */
 import { parentPort, workerData } from "node:worker_threads";
 import { Deidentifier, type DeidentifyOptions } from "./deidentify.ts";
+import { RawInputError } from "./raw-input.ts";
 import type { ClientSheet } from "./sheet.ts";
 
 export interface ThreadRequest {
@@ -20,6 +21,8 @@ parentPort?.on("message", (request: ThreadRequest) => {
   try {
     parentPort?.postMessage({ id: request.id, result: deidentifier.deidentify(request.text) });
   } catch (error) {
-    parentPort?.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
+    // Raw or encoded input: its reasons go with it, so the screen can say why (review round 16, part 2).
+    const raw = error instanceof RawInputError ? { reasons: error.reasons, samples: error.samples } : undefined;
+    parentPort?.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error), raw });
   }
 });

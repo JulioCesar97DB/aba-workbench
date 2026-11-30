@@ -13,11 +13,13 @@
  * the thread: that call and every pending one are rejected and the state is "closed". A closed
  * thread's placeholders are gone with it, so the caller starts a new thread and de-identifies
  * every source of the request again; it never mixes results of two threads. An idle thread
- * never keeps the app's process alive.
+ * never keeps the app's process alive. A text that looks raw or encoded (raw-input.ts) is rejected
+ * with a RawInputError and its reasons; the caller sends nothing of the request.
  */
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import type { DeidentifyOptions, DeidentifyResult } from "./deidentify.ts";
+import { RawInputError, type RawCheck } from "./raw-input.ts";
 import type { ClientSheet } from "./sheet.ts";
 
 export type DeidentifyState = "idle" | "preparing" | "closed";
@@ -55,11 +57,13 @@ export class DeidentifyThread {
     this.#worker = new Worker(script, { workerData: { sheet, options }, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
     // Idle, it never keeps the process alive; it is held only while a call is pending.
     this.#worker.unref();
-    this.#worker.on("message", (message: { id: number; result?: DeidentifyResult; error?: string }) => {
+    this.#worker.on("message", (message: { id: number; result?: DeidentifyResult; error?: string; raw?: Pick<RawCheck, "reasons" | "samples"> }) => {
       const pending = this.#pending.get(message.id);
       if (!pending) return;
       this.#pending.delete(message.id);
-      if (message.error !== undefined) pending.reject(new Error(message.error));
+      // Raw or encoded input is refused as a RawInputError with its reasons; the thread stays open for the other texts.
+      if (message.raw) pending.reject(new RawInputError({ raw: true, ...message.raw }));
+      else if (message.error !== undefined) pending.reject(new Error(message.error));
       else pending.resolve(message.result!);
       this.#settle();
     });

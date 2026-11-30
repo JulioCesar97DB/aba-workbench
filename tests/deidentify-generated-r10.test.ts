@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { foldString } from "../src/main/deidentify/fold.ts";
 import { Deidentifier, reidentify, reidentifyJson, type ClientSheet, type RestoreMap } from "../src/main/deidentify/index.ts";
+import { refusedInput } from "./refused.ts";
 
 /*
  * Review round 10's families (T9, PR 1), generated: each finding with its whole family. Invented people only:
@@ -46,6 +47,7 @@ const isJson = (text: string) => {
 };
 
 function check(text: string, survives: (sent: string) => boolean, json = false, sheet: ClientSheet = SHEET): string | null {
+  if (refusedInput(text)) return null;
   const engine = new Deidentifier(sheet, { today: TODAY });
   const sent = engine.deidentify(text).text;
   const back = reidentify(sent, engine.map);
@@ -58,7 +60,8 @@ function check(text: string, survives: (sent: string) => boolean, json = false, 
 
 function unchanged(lines: string[], sheet: ClientSheet = SHEET): string[] {
   const engine = new Deidentifier(sheet, { today: TODAY });
-  return lines.filter((line) => engine.deidentify(line).text !== line);
+  // A refused line is never sent, so it is not changed either.
+  return lines.filter((line) => !refusedInput(line) && engine.deidentify(line).text !== line);
 }
 
 function run(t: { diagnostic: (s: string) => void }, what: string, cases: Array<() => string | null>): void {

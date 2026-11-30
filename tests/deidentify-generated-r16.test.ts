@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { foldString } from "../src/main/deidentify/fold.ts";
 import { Deidentifier, reidentify, type ClientSheet } from "../src/main/deidentify/index.ts";
+import { refusedInput } from "./refused.ts";
 import { layoutPage } from "../src/main/pdf-text/layout.ts";
 
 /*
@@ -43,6 +44,7 @@ const plainOutside = (sent: string) => foldString(sent.replace(PLACEHOLDER, " ")
 const words = (sent: string) => " " + plainOutside(sent).replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
 
 function check(text: string, survives: (sent: string) => boolean, json = false): string | null {
+  if (refusedInput(text)) return null;
   const engine = new Deidentifier(SHEET, { today: TODAY });
   const sent = engine.deidentify(text).text;
   const back = reidentify(sent, engine.map);
@@ -59,6 +61,7 @@ function check(text: string, survives: (sent: string) => boolean, json = false):
 }
 
 function listed(text: string, word: string): string | null {
+  if (refusedInput(text)) return null;
   const engine = new Deidentifier(SHEET, { today: TODAY });
   const result = engine.deidentify(text);
   if (reidentify(result.text, engine.map).text !== text) return "restored otherwise: " + text;
@@ -68,7 +71,8 @@ function listed(text: string, word: string): string | null {
 
 function unchanged(lines: string[]): string[] {
   const engine = new Deidentifier(SHEET, { today: TODAY });
-  return lines.filter((line) => engine.deidentify(line).text !== line);
+  // A refused line is never sent, so it is not changed either.
+  return lines.filter((line) => !refusedInput(line) && engine.deidentify(line).text !== line);
 }
 
 function run(t: { diagnostic: (s: string) => void }, what: string, cases: Array<() => string | null>): void {

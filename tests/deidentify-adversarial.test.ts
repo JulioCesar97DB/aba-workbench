@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { foldString } from "../src/main/deidentify/fold.ts";
 import { Deidentifier, reidentify } from "../src/main/deidentify/index.ts";
+import { refusedInput } from "./refused.ts";
 import {
   CLINICAL,
   CLINICAL_ROUND2,
@@ -49,6 +50,7 @@ test("adversarial review: nothing identifying survives, clinical text does, ever
   const lost: string[] = [];
   let strings = 0;
   for (const probe of PROBES) {
+    if (refusedInput(probe.text)) continue;
     const engine = new Deidentifier(REVIEW_SHEET, { today: REVIEW_TODAY });
     const result = engine.deidentify(probe.text);
     for (const value of probe.hide) {
@@ -143,6 +145,7 @@ test("review round 4: separators, the ZIP alone, OCR digits, page breaks, Spanis
   let strings = 0;
   for (const [sheet, probes] of [[REVIEW_SHEET, R4_PROBES], [SPANISH_SHEET, R4_SPANISH_PROBES]] as const) {
     for (const probe of probes) {
+      if (refusedInput(probe.text)) continue;
       const engine = new Deidentifier(sheet, { today: REVIEW_TODAY });
       const result = engine.deidentify(probe.text);
       for (const value of probe.hide) {

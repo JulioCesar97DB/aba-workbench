@@ -19,6 +19,7 @@ import { findDates, parseIsoDate, ymdKey, type YMD } from "./dates.ts";
 import { fold, foldString, originalRange, type Folded } from "./fold.ts";
 import { findBrokenNames, findJoinedNames, findNames, findOcrNames, looseKey, peopleOf, soundKey, soundSkeleton, withinOne, type NameForm, type Person } from "./names.ts";
 import { numberInWords, ordinalInWords } from "./number-words.ts";
+import { looksRawOrEncoded, RawInputError } from "./raw-input.ts";
 import { isCalendarWord, isInstrumentAcronym, isKnownPlace, isProtectedTerm, isStateOrCountry } from "./protected-words.ts";
 import { ADDRESS_WORDS, findAgeDays, findPatterns, phoneKey, type PatternMatch } from "./patterns.ts";
 import { birthDatePlaceholder, BRACKETED, looksLikePlaceholder, nicknamePlaceholder, numberedPlaceholder, personPlaceholder, type BirthDateForm, type NumberedKind } from "./placeholders.ts";
@@ -1542,6 +1543,9 @@ export class Deidentifier {
   deidentify(input: string): DeidentifyResult {
     if (input.length > MAX_TEXT_LENGTH) throw new RangeError(`A text to de-identify is limited to ${MAX_TEXT_LENGTH} characters.`);
     const text = input.normalize("NFC");
+    // The input boundary (the owner's decision of 2026-11-29): raw or encoded text is refused whole, and nothing of it is sent.
+    const raw = looksRawOrEncoded(text);
+    if (raw.raw) throw new RawInputError(raw);
     const candidates: Candidate[] = [];
     const possible: Possible[] = [];
     // The text read with its markup removed, and, when it had any, read again with its markup as text: every span either reading
