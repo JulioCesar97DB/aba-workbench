@@ -226,14 +226,14 @@ function HiddenTable({ screen }: { screen: SendScreen }) {
                 <th scope="row" className="px-3 py-2 font-normal">
                   <span className="font-medium">{value.value}</span>
                   {group.values.length === 1 ? <span className="text-fg-muted"> ({t(`sendReview.kinds.${value.kind}`)})</span> : null}
-                  <details className="mt-0.5 text-xs text-fg-muted">
-                    <summary className="w-fit cursor-pointer rounded-sm">{t("sendReview.forms", { count: value.count, forms: value.forms.length })}</summary>
-                    <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                      {value.forms.map((form) => (
-                        <li key={form}>{form}</li>
-                      ))}
-                    </ul>
-                  </details>
+                  {value.forms.length === 1 && value.forms[0] === value.value ? (
+                    <span className="block text-xs text-fg-muted">{t("sendReview.times", { count: value.count })}</span>
+                  ) : (
+                    <details className="mt-0.5 text-xs text-fg-muted">
+                      <summary className="w-fit cursor-pointer rounded-sm">{t("sendReview.formsCount", { count: value.forms.length })}</summary>
+                      <p className="mt-1">{t("sendReview.forms", { count: value.count, forms: value.forms.join(" · ") })}</p>
+                    </details>
+                  )}
                 </th>
                 <td className="px-3 py-2 font-mono text-xs">{value.placeholders.join(", ")}</td>
               </tr>

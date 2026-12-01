@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { mockProvider } from "../src/lib/providers/mock.ts";
 import type { GenerateEvent, GenerateOptions, Provider } from "../src/lib/providers/types.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
-import { newCaseData, readCaseFile, serializeCaseFile, CASE_SCHEMA_VERSION, type CaseData } from "../src/main/case-file.ts";
+import { MIGRATIONS, migrateCaseData, newCaseData, readCaseFile, serializeCaseFile, CASE_SCHEMA_VERSION, type CaseData } from "../src/main/case-file.ts";
 import { prepareOutgoingRequest, outgoingSourcesOf, privacyFor, sourcesKeyOf, type PreparedRequest } from "../src/main/outgoing.ts";
 import { runSectionGeneration } from "../src/main/section-generation.ts";
 import {
@@ -390,7 +390,7 @@ test("schema 9: a version 8 case opens as never confirmed; a confirmation is kep
   assert.ok(again.ok && again.data.sendReview?.found[0] === "c".repeat(64));
   // A value written there by hand is not a hash: the file is damaged, never read as a confirmation.
   assert.equal(readCaseFile(serializeCaseFile({ ...data, sendReview: { ...confirmation, found: ["Valeria"] } })).ok, false);
-  // An older app (version 8) reads a version 9 file as from a newer version.
-  const newer = readCaseFile(JSON.stringify({ ...v8, schemaVersion: 10 }));
-  assert.deepEqual(newer, { ok: false, problem: "newer-version" });
+  // An older app (version 8) reads a version 9 file as from a newer version, and never writes to it.
+  const olderSteps = Object.fromEntries(Object.entries(MIGRATIONS).filter(([step]) => Number(step) < 8));
+  assert.deepEqual(migrateCaseData({ ...v8, schemaVersion: 9 }, 8, olderSteps), { ok: false, problem: "newer-version" });
 });

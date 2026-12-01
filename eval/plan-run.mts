@@ -193,7 +193,8 @@ async function stubDialogs(app: ElectronApplication): Promise<void> {
 
 async function launch(profile: string, home: string) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
-  const app = await electron.launch({ args: [ROOT, "--user-data-dir=" + profile, "--home-folder=" + home, "--hidden"], cwd: ROOT, env });
+  // --send-unreviewed: no one is there to answer the screen before each send in a scripted run (src/main/index.ts).
+  const app = await electron.launch({ args: [ROOT, "--user-data-dir=" + profile, "--home-folder=" + home, "--hidden", "--send-unreviewed"], cwd: ROOT, env });
   await stubDialogs(app);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((window) => window.setIgnoreMouseEvents(true)));
   const page = await app.firstWindow();

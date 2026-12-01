@@ -335,7 +335,8 @@ function watchWindows(app: ElectronApplication, role: LaunchCheck["role"]): () =
 async function launch(checkout: string, role: LaunchCheck["role"], profile: string, home: string): Promise<{ app: ElectronApplication; page: Page; stopWatching: () => void }> {
   // Never point the window at a dev server.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
-  const app = await electron.launch({ args: [checkout, `--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden"], cwd: checkout, env });
+  // --send-unreviewed: no one is there to answer the screen before each send in a scripted run (src/main/index.ts).
+  const app = await electron.launch({ args: [checkout, `--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden", "--send-unreviewed"], cwd: checkout, env });
   running.add(app);
   await stubDialogs(app);
   // The computer's real pointer never reaches the window, as in the window tests.

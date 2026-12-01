@@ -171,7 +171,31 @@ export const FIRST_SCREEN_TIMEOUT_MS = 30_000;
 export async function firstScreen(app: ElectronApplication): Promise<Page> {
   const page = await app.firstWindow();
   await expect(page.locator("#page-title")).toBeVisible({ timeout: FIRST_SCREEN_TIMEOUT_MS });
+  await confirmSendsAutomatically(page);
   return page;
+}
+
+/** The screen before each send while a request waits for her (T9, PR 5). */
+export function waitingSendScreen(page: Page): Locator {
+  return page.locator("[data-testid='send-review'][data-mode='waiting']");
+}
+
+/**
+ * The tests that are not about the screen before each send answer it as she would to send: every value listed for her review
+ * may go as it is, then "Send without identifying details". Playwright runs this whenever the screen is in the way of a step
+ * (addLocatorHandler), in the built and the packaged app alike. The tests of the screen itself turn it off (reviewSendsByHand).
+ */
+async function confirmSendsAutomatically(page: Page): Promise<void> {
+  const screen = waitingSendScreen(page);
+  await page.addLocatorHandler(screen, async () => {
+    for (const button of await screen.getByRole("button", { name: /^(Puede ir tal cual|May go as is)$/ }).all()) await button.click();
+    await screen.getByTestId("send-review-send").click();
+  });
+}
+
+/** For the tests of the screen before each send: it waits for the test's own answer. */
+export async function reviewSendsByHand(page: Page): Promise<void> {
+  await page.removeLocatorHandler(waitingSendScreen(page));
 }
 
 /** The default cases folder for a test's home folder (in the packaged app, the chosen one: see LaunchOptions). */

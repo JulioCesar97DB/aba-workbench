@@ -65,6 +65,10 @@ export const es: Messages = {
     found: "Dato encontrado",
     sentAs: "Se envía como",
     nothingHidden: "No se encontró nada que ocultar.",
+    times_one: "{{count}} vez",
+    times_other: "{{count}} veces",
+    formsCount_one: "{{count}} forma de escribirlo",
+    formsCount_other: "{{count}} formas de escribirlo",
     forms_one: "Escrito {{count}} vez como: {{forms}}",
     forms_other: "Escrito {{count}} veces como: {{forms}}",
     kinds: {

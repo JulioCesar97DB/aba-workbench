@@ -70,6 +70,10 @@ export const en = {
     found: "Detail found",
     sentAs: "Sent as",
     nothingHidden: "Nothing to hide was found.",
+    times_one: "{{count}} time",
+    times_other: "{{count}} times",
+    formsCount_one: "{{count}} way it is written",
+    formsCount_other: "{{count}} ways it is written",
     forms_one: "Written {{count}} time as: {{forms}}",
     forms_other: "Written {{count}} times as: {{forms}}",
     kinds: {
