@@ -161,6 +161,10 @@ test("the client sheet: Agregar puts the focus in the new row even when the clic
     { add: "sheet-add-address", rows: "sheet-address", group: "Dirección 1", first: "sheet-address-street" },
   ];
   for (const [index, { add, rows, group, first }] of cases.entries()) {
+    // The heading shows while the sheet still loads: the script below reaches into the form at
+    // once, so the form must be there and taking typing first.
+    await expect(page.getByTestId("sheet-client-first-name")).toBeEditable();
+    await expect(page.getByTestId(add)).toBeEnabled();
     // Something typed and not saved yet, then the field left, which starts its save: both in
     // one task in the page, so the typing pause's own save (600 ms) can never come first.
     // The click lands right after the save's last render ("Todo guardado", which React does
