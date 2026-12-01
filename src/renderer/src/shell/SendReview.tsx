@@ -47,6 +47,8 @@ export function SendReviewHost() {
   const cancel = () => {
     if (!screen || answering) return;
     setAnswering(true);
+    // Cancelar forgets her "Puede ir tal cual" choices on this screen: the next screen asks again, as one after a sheet change does (review round 2, R2-2).
+    setAsIs(screen.caseId, []);
     void window.aba.answerSendReview(screen.reviewId, { kind: "cancel" }).finally(() => setAnswering(false));
   };
   return (

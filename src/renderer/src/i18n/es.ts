@@ -1146,6 +1146,7 @@ export const es: Messages = {
       rawText: "No se envió nada: un texto del caso parece copiado con su formato o codificado (por ejemplo, HTML, RTF o letras acentuadas que salen mal), y así no se pueden ocultar los datos del cliente. Bórralo y pégalo otra vez como texto normal; los detalles técnicos dicen cuál es.",
       privacy: "No se envió nada: la app no pudo ocultar los datos del cliente antes de enviar. Vuelve a intentarlo; si sigue pasando, cierra y vuelve a abrir ABA Workbench.",
       pdfNotRead: "No se envió nada: la app todavía no pudo leer el texto de un PDF del caso. Revisa los documentos del caso y vuelve a intentarlo.",
+      notReviewed: "No se envió nada: esta solicitud no pasó por la pantalla antes de enviar. Vuelve a intentarlo; si sigue pasando, cierra y vuelve a abrir ABA Workbench.",
       notSent: "No se envió nada: lo cancelaste en la pantalla antes de enviar, o cambiaste lo que se oculta mientras la app esperaba para enviar. Vuelve a pedirlo cuando quieras.",
       other: "Vuelve a intentarlo en un momento.",
     },

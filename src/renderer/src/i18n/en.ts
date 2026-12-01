@@ -1163,6 +1163,7 @@ export const en = {
       rawText: "Nothing was sent: a text of the case looks copied with its formatting or encoded (HTML, RTF, or accented letters that came out wrong), so the client's details cannot be hidden. Delete it and paste it again as plain text; the technical details say which one.",
       privacy: "Nothing was sent: the app could not hide the client's details before sending. Try again; if it keeps happening, quit and reopen ABA Workbench.",
       pdfNotRead: "Nothing was sent: the app has not been able to read the text of a PDF of the case yet. Check the case's documents, then try again.",
+      notReviewed: "Nothing was sent: this request did not come through the screen before sending. Try again; if it keeps happening, quit and reopen ABA Workbench.",
       notSent: "Nothing was sent: you cancelled it on the screen before sending, or changed what is hidden while the app waited to send. Ask again when you are ready.",
       other: "Try again in a moment.",
     },

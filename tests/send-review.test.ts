@@ -455,7 +455,7 @@ test("Ocultar on each kind of listed value: hidden where the row says, or, when 
     if (expected.hide === "cannot" && expected.reason === "name-inside-word") {
       assert.equal(value.hide, null, value.text);
       assert.deepEqual(value.words, ["equivalent"]);
-    } else if (expected.hide === "person") assert.deepEqual(value.hide, { as: "person", placeholder: value.placeholder }, value.text);
+    } else if (expected.hide === "person") assert.equal(value.hide?.as, "person", value.text);
     else assert.deepEqual(value.hide, { as: "other" }, value.text);
 
     const w = await waitingFor(EVERY_REASON_SHEET, [EVERY_REASON_TEXT]);
@@ -478,7 +478,12 @@ test("Ocultar on each kind of listed value: hidden where the row says, or, when 
       const sent = again.prompt.sources[0].text;
       assert.ok(!new RegExp("(?<![\\p{L}\\p{N}])" + value.text + "(?![\\p{L}\\p{N}])", "u").test(sent), value.text);
       // A form of a person's name goes as that person's placeholder, the one the row showed.
-      if (expected.hide === "person") assert.ok(again.privacy.foundValues.some((found) => found.forms.includes(value.text) && found.placeholder.startsWith("[CLIENT")), value.text);
+      if (expected.hide === "person") {
+        const placeholder = value.hide?.as === "person" ? value.hide.placeholder : "";
+        assert.equal(placeholder, "[CLIENT NICKNAME]", value.text);
+        assert.ok(again.privacy.foundValues.some((found) => found.forms.includes(value.text) && found.placeholder === placeholder), value.text);
+        assert.ok(again.prompt.sources[0].text.includes(placeholder), value.text);
+      }
     } finally {
       w.controller.abort();
       await w.events;

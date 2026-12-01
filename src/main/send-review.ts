@@ -17,6 +17,8 @@ import type {
 } from "../shared/send-review.ts";
 import { openEngine, type FoundValue, type ListedFinding, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import type { RestoreMap } from "./deidentify/index.ts";
+import { nicknamePlaceholder } from "./deidentify/placeholders.ts";
+import type { PersonGroup } from "./deidentify/sheet.ts";
 import { MAX_CONFIRMED_HASHES, type ConfirmationStore, type SendConfirmation } from "./send-review-store.ts";
 
 /*
@@ -241,7 +243,12 @@ export function hidePlans(finding: ListedFinding, sheet: ClientSheet, map: Resto
   if (finding.reasons.every((reason) => reason === "name-inside-word")) return [];
   const plans: Array<{ target: HideTarget; shown: NonNullable<ListedValue["hide"]> }> = [];
   const person = finding.reasons.every((reason) => NAME_FORM_REASONS.has(reason)) ? personOf(finding.placeholder, finding.kind, sheet, map) : null;
-  if (person) plans.push({ target: { to: "person", ...person }, shown: { as: "person", placeholder: finding.placeholder } });
+  if (person) {
+    // The placeholder it really goes as: one more nickname of that person, numbered as the core numbers them (review round 2, R2-1).
+    const known = (person.group === "client" ? sheet.client : sheet[person.group]?.[person.index])?.nicknames?.length ?? 0;
+    const placeholder = nicknamePlaceholder(finding.kind as PersonGroup, person.index, known, known + 1);
+    plans.push({ target: { to: "person", ...person }, shown: { as: "person", placeholder } });
+  }
   plans.push({ target: { to: "other" }, shown: { as: "other" } });
   return plans;
 }
@@ -259,8 +266,10 @@ function holdsWord(text: string, value: string): boolean {
 export async function sheetHides(sheet: ClientSheet, value: string, texts: readonly string[], today: Date): Promise<boolean> {
   const lower = value.toLowerCase();
   const relevant = texts.filter((text) => text.toLowerCase().includes(lower));
-  const engine = openEngine(sheet, today);
+  let engine: ReturnType<typeof openEngine> | null = null;
   try {
+    // Inside the try: an engine that cannot start answers "cannot hide", never a save failure (review round 2, R2-3).
+    engine = openEngine(sheet, today);
     for (const text of relevant) {
       const result = await engine.deidentify(text);
       if (result.possible.some((possible) => !possible.hidden && possible.text === value) || holdsWord(result.text, value)) return false;
@@ -269,7 +278,7 @@ export async function sheetHides(sheet: ClientSheet, value: string, texts: reado
   } catch {
     return false;
   } finally {
-    await engine.close().catch(() => undefined);
+    await engine?.close().catch(() => undefined);
   }
 }
 
