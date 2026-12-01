@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BRACKETED, DEFAULT_WORKER_SCRIPT, DeidentifyThread, isLabelLike, labelKey, PLACEHOLDER_WORDS, RawInputError, reidentify, type ClientSheet, type DeidentifyResult, type MapEntry, type RestoreMap, type Unrestored } from "./deidentify/index.ts";
+import { BRACKETED, DEFAULT_WORKER_SCRIPT, DeidentifyThread, isLabelLike, labelKey, PLACEHOLDER_WORDS, RawInputError, reidentify, type ClientSheet, type DeidentifyResult, type MapEntry, type Possible, type RestoreMap, type Unrestored } from "./deidentify/index.ts";
+import type { FoundKind } from "./deidentify/sheet.ts";
+import type { PdfNote } from "../shared/send-review.ts";
 
 /*
  * The de-identification of one request about a case (T9, PR 4; owner's decisions of item 62):
@@ -13,6 +15,37 @@ import { BRACKETED, DEFAULT_WORKER_SCRIPT, DeidentifyThread, isLabelLike, labelK
  * Fail closed (decision 7): any failure of the engine (raw or encoded text, a time-out, a
  * crash) is a PrivacyFailure, and the request is not sent. Nothing here logs a text or a value.
  */
+
+/**
+ * What the screen before sending needs to know about the case a request is about (T9, PR 5): which case, its sheet, what its
+ * sources are (a fingerprint), and its PDFs whose pages are not all sent. Null for a request outside the app (a script).
+ */
+export interface ReviewContext {
+  caseId: string;
+  sheet: ClientSheet;
+  /** A fingerprint of the case's sources as sent: a new, edited, removed or read-again source changes it. */
+  sourcesKey: string;
+  pdfs: PdfNote[];
+}
+
+/** One value hidden in a request, by placeholder: what the screen shows. */
+export interface FoundValue {
+  placeholder: string;
+  value: string;
+  kind: FoundKind;
+  source: "sheet" | "pattern";
+  count: number;
+  forms: string[];
+}
+
+/** One value listed for her review in a request (left as it is), by its text. */
+export interface ListedFinding {
+  text: string;
+  reasons: Possible["reason"][];
+  placeholder: string;
+  kind: FoundKind;
+  count: number;
+}
 
 /** What de-identifies a request's texts: the worker thread in the app; tests and scripts may pass their own. */
 export interface DeidentifyEngine {
@@ -107,6 +140,13 @@ export class OutgoingPrivacy {
   #sources = false;
   #listed = 0;
   readonly #possible: string[] = [];
+  /** Every value hidden, by placeholder, and every value listed for her review, by text: what the screen before sending shows (PR 5). */
+  readonly #hidden = new Map<string, { kind: FoundKind; source: "sheet" | "pattern"; count: number; forms: Set<string> }>();
+  readonly #listedFound = new Map<string, { reasons: Set<Possible["reason"]>; placeholder: string; kind: FoundKind; count: number }>();
+  /** The sources as sent, in order: "Ver el texto tal como se envía". */
+  readonly #sentSources: Array<{ id: string; title: string; text: string }> = [];
+  /** The case the request is about, for the screen before sending; null outside the app. */
+  readonly review: ReviewContext | null;
   /**
    * Placeholders issued when a repair de-identified the model's own text again for a bracketed label it made up ("[CLIENT NAME]"
    * sent back as "[OTHER 1]"): never a placeholder of the case's, so still a problem wherever the model writes it, and never
@@ -116,19 +156,20 @@ export class OutgoingPrivacy {
   /** Every text as sent (placeholder form): a bare label written there is the text's own, never a placeholder the model dropped brackets from. */
   readonly #sent = new Set<string>();
 
-  private constructor(engine: DeidentifyEngine) {
+  private constructor(engine: DeidentifyEngine, review: ReviewContext | null) {
     this.#engine = engine;
+    this.review = review;
   }
 
   /** A new request's de-identification, with the case's sheet and today's date. */
-  static open(sheet: ClientSheet, options: { today?: Date } = {}): OutgoingPrivacy {
+  static open(sheet: ClientSheet, options: { today?: Date; review?: ReviewContext } = {}): OutgoingPrivacy {
     let engine: DeidentifyEngine;
     try {
       engine = engineFactory(sheet, { today: options.today ?? new Date() });
     } catch {
       throw new PrivacyFailure("deidentify_failed", "De-identification could not start.");
     }
-    return new OutgoingPrivacy(engine);
+    return new OutgoingPrivacy(engine, options.review ?? null);
   }
 
   /** Placeholder to value, for restoring what comes back. Stays on her computer. */
@@ -150,7 +191,7 @@ export class OutgoingPrivacy {
     return this.#listed;
   }
 
-  /** The texts listed for her review and sent as they are (each once): what PR 5's screen will show. */
+  /** The texts listed for her review (each once): the screen before sending holds the request until she decides on each (PR 5). */
   get listedTexts(): readonly string[] {
     return this.#possible;
   }
@@ -175,10 +216,22 @@ export class OutgoingPrivacy {
         (result) => {
           this.#map = mergeMaps(this.#map, result.map);
           this.#decoded = { entries: this.#map.entries.map((e) => (e.decoded !== undefined ? { ...e, value: e.decoded } : e)) };
+          for (const f of result.found) {
+            const known = this.#hidden.get(f.placeholder);
+            if (known) {
+              known.count += f.count;
+              for (const form of f.originals) known.forms.add(form);
+            } else this.#hidden.set(f.placeholder, { kind: f.kind, source: f.source, count: f.count, forms: new Set(f.originals) });
+          }
           for (const p of result.possible) {
             if (p.hidden) continue;
             this.#listed++;
             if (!this.#possible.includes(p.text)) this.#possible.push(p.text);
+            const known = this.#listedFound.get(p.text);
+            if (known) {
+              known.reasons.add(p.reason);
+              known.count++;
+            } else this.#listedFound.set(p.text, { reasons: new Set([p.reason]), placeholder: p.placeholder, kind: p.kind, count: 1 });
           }
           return result.text;
         },
@@ -193,6 +246,27 @@ export class OutgoingPrivacy {
       this.#results.set(text, pending);
     }
     return pending;
+  }
+
+  /** Every value hidden in the request so far, with how it was written, and what is sent in its place. */
+  get foundValues(): FoundValue[] {
+    const values = new Map(this.#map.entries.map((entry) => [entry.placeholder, entry.value]));
+    return [...this.#hidden.entries()].map(([placeholder, f]) => ({ placeholder, value: values.get(placeholder) ?? [...f.forms][0] ?? "", kind: f.kind, source: f.source, count: f.count, forms: [...f.forms] }));
+  }
+
+  /** Every value listed for her review in the request so far, with why. */
+  get listedFindings(): ListedFinding[] {
+    return [...this.#listedFound.entries()].map(([text, l]) => ({ text, reasons: [...l.reasons], placeholder: l.placeholder, kind: l.kind, count: l.count }));
+  }
+
+  /** The sources as sent (placeholder form), in order. */
+  get sentSources(): ReadonlyArray<{ id: string; title: string; text: string }> {
+    return this.#sentSources;
+  }
+
+  /** outgoing.ts records each source as it sends it. */
+  recordSource(source: { id: string; title: string; text: string }): void {
+    this.#sentSources.push(source);
   }
 
   /** The same for a text that may be absent. */

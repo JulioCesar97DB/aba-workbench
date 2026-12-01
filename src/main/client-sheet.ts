@@ -165,6 +165,26 @@ export class ClientSheetService {
     return { outcome: "read", count: result.value };
   }
 
+  /**
+   * Changes the sheet from the screen before sending ("Ocultar", "¿Algo más que ocultar?"; T9, PR 5): `change` gets the sheet as
+   * saved and returns the new one, or null when the text cannot be added (then nothing is saved).
+   */
+  async change(caseId: string, change: (sheet: ClientSheet) => ClientSheet | null): Promise<"saved" | "not-added" | "not-saved" | "unavailable"> {
+    let added = true;
+    const result = await this.cases.changeCase(caseId, (data, _folder, now) => {
+      const next = change(clientSheetOf(data));
+      if (next === null) {
+        added = false;
+        return { save: null, value: null };
+      }
+      return { save: setClientSheet(data, cleanSheet(next), now), value: null };
+    });
+    if (!added) return "not-added";
+    if (result.kind === "unavailable") return "unavailable";
+    if (result.kind === "failed") return "not-saved";
+    return "saved";
+  }
+
   /** Saves the sheet she typed (JSON text): the whole sheet, as the form holds it. */
   async save(caseId: unknown, text: unknown): Promise<ClientSheetSaveResult> {
     const sheet = sheetInput(text);

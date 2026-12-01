@@ -28,6 +28,8 @@ import { denyAllPermissions, hardenWebContents } from "./security.ts";
 import { defaultLanguage, SETTINGS_FILE_NAME, SettingsStore } from "./settings.ts";
 import { WINDOW_BACKGROUND } from "../shared/theme.ts";
 import { isTrustedFrame } from "./trust.ts";
+import { installSendReviews, SendReviews } from "./send-review.ts";
+import { CaseConfirmations } from "./send-review-store.ts";
 
 // electron-vite sets ELECTRON_RENDERER_URL in development (its Vite dev server). A packaged
 // app ignores it, so an environment variable cannot point the window at another page.
@@ -182,6 +184,15 @@ const caseMap = new CaseMapService({
   },
 });
 
+/*
+ * The screen before each send (T9, PR 5; src/main/send-review.ts): every request of a case waits for her when something is new.
+ * A development build that a script drives hidden (pnpm eval) may start with --send-unreviewed: nothing is held, as no one is
+ * there to answer. A packaged app ignores it.
+ */
+const sendUnreviewed = resolveJudgeEnabled({ isPackaged: app.isPackaged, hidden }) && app.commandLine.hasSwitch("send-unreviewed");
+const sendReviews = sendUnreviewed ? undefined : new SendReviews({ store: new CaseConfirmations(cases), changeSheet: (caseId, change) => clientSheet.change(caseId, change) });
+installSendReviews(sendReviews ?? null);
+
 registerIpc({
   rulesDir,
   settings,
@@ -195,6 +206,7 @@ registerIpc({
   insideApp,
   // The evaluation's judge (pnpm eval) only where scripts drive the app: development, hidden.
   judgeEnabled: resolveJudgeEnabled({ isPackaged: app.isPackaged, hidden }),
+  sendReviews,
 });
 
 /*

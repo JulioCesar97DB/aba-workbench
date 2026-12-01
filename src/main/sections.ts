@@ -51,6 +51,7 @@ import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/j
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { runSectionGeneration } from "./section-generation.ts";
+import { isPrepareAgain } from "./send-review.ts";
 
 /*
  * The report's sections, as the interface reaches them (src/main/ipc.ts): reading a
@@ -539,6 +540,8 @@ export class SectionService {
         const items = answer === null ? null : parseConsistencyAnswer(answer);
         if (items !== null) consistency = { ...consistency, status: items.length === 0 ? "none" : "found", items, checkedAt: now() };
       } catch (error) {
+        // She changed the sheet on the screen of "Check again": the run is prepared again (src/main/send-review.ts).
+        if (isPrepareAgain(error)) throw error;
         this.log(`The consistency check could not run (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
         // Not de-identified, so not sent (fail closed): the screen says why (review round 1 of PR 4, S4).
         const closed = privacyFailureEvent(error);

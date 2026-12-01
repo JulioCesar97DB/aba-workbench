@@ -2,6 +2,7 @@ import { runPromptGeneration } from "../lib/generate.ts";
 import type { GenerationEvent } from "../lib/generation-events.ts";
 import type { Effort, GenerateEvent, OutputFormat, Provider, ProviderCredential } from "../lib/providers/types.ts";
 import { isPreparedRequest, StreamRestorer, type PreparedRequest } from "./outgoing.ts";
+import { clearToSend, SendHeld } from "./send-review.ts";
 
 /** What a finished generation hands over to be saved as a new version. */
 export interface FinishedText {
@@ -44,6 +45,14 @@ export async function* runSectionGeneration<Saved>(options: {
   // The type system already asks for one; this also refuses anything built elsewhere.
   if (!isPreparedRequest(options.prepared)) throw new Error("A section request must be prepared by prepareOutgoingRequest.");
   const { prepared, signal } = options;
+  // The screen before each send (T9, PR 5): a request goes only once she confirmed it, or when nothing is new since she last did.
+  try {
+    await clearToSend(prepared.privacy, signal);
+  } catch (error) {
+    if (!(error instanceof SendHeld) || error.code === "prepare_again") throw error;
+    yield { type: "error", code: error.code, message: error.message, status: null };
+    return;
+  }
   const restorer = new StreamRestorer(options.restore === "none" ? (text) => text : (text) => prepared.restore(text));
   let text = "";
   let refused = false;

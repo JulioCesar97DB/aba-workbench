@@ -1,0 +1,127 @@
+import type { FoundKind } from "../main/deidentify/sheet.ts";
+
+/*
+ * The screen before each send (T9, PR 5; item 62, decision 6): what the interface is told about
+ * a request the main process prepared, and what she answers. The main process side is
+ * src/main/send-review.ts.
+ *
+ * The screen shows real values (what is hidden, and what is listed for her review): they come
+ * from her own case and stay in her window and her computer. Nothing here is ever sent.
+ */
+
+export type { FoundKind };
+
+/** Who started a request: she pressed a button, or the app sends it on its own (the consistency check, a repair). */
+export type SendStarter = "her" | "app";
+
+/** One value hidden, with every way it was written folded under it. */
+export interface HiddenValue {
+  /** What is sent in its place: "[CLIENT]", "[DOB]". */
+  placeholder: string;
+  /** The value, as it is restored. */
+  value: string;
+  kind: FoundKind;
+  /** "sheet": on the client sheet; "pattern": found by its shape (a phone, a date). */
+  source: "sheet" | "pattern";
+  /** How many times it was replaced. */
+  count: number;
+  /** Each way it was written in the case, as written. */
+  forms: string[];
+}
+
+/** The values of one person (the client, a caregiver, ...), or one value of another kind on its own. */
+export interface HiddenGroup {
+  /** "client", "caregiver 1", or the placeholder for a value of another kind. */
+  key: string;
+  kind: FoundKind;
+  /** What names the group: the person's full name, or the value. */
+  title: string;
+  values: HiddenValue[];
+}
+
+/** Why a value was listed for her review (the core's reasons: docs/deidentification.md). */
+export type ListedReason = "common-word-name" | "name-inside-word" | "school-word" | "other-word" | "possible-nickname" | "sound-alike" | "shared-name" | "split-name" | "possible-sheet-value";
+
+/** A value listed for her review: left as it is unless she hides it, and never sent before she decides. */
+export interface ListedValue {
+  text: string;
+  reasons: ListedReason[];
+  /** The placeholder it would get if hidden. */
+  placeholder: string;
+  kind: FoundKind;
+  count: number;
+}
+
+/** A PDF of the case whose pages are not all sent as read: left out whole, some pages without text, or pages worth a look. */
+export interface PdfNote {
+  sourceId: string;
+  /** Her title for it, or its file name. */
+  name: string;
+  /** "left-out": nothing of it is sent (a scan, unreadable); "partial": pages without text are not sent; "check": pages rebuilt, worth a look. */
+  state: "left-out" | "partial" | "check";
+  pages: number[];
+}
+
+/** Why the full screen shows: the first send of the case, or what is new since her last confirmation. */
+export type ReviewReason = "first" | "sheet" | "sources" | "found" | "listed";
+
+/** A person on the sheet "¿Algo más que ocultar?" can add a name to (as another name they are called by). */
+export interface SheetPersonRef {
+  group: "client" | "caregivers" | "family" | "professionals";
+  index: number;
+  /** Their name and relation, as on the sheet. */
+  label: string;
+}
+
+/** What the screen shows about one request. */
+export interface SendScreen {
+  reviewId: string;
+  caseId: string;
+  startedBy: SendStarter;
+  /** Empty when nothing is new (the one-line summary's "Revisar"). */
+  reasons: ReviewReason[];
+  groups: HiddenGroup[];
+  /** Listed for her review and not yet confirmed: she hides each one or says it may go as it is. */
+  listed: ListedValue[];
+  /** Listed values she already said may go as they are in this case. */
+  confirmedAsIs: ListedValue[];
+  pdfs: PdfNote[];
+  /** The sources sent, in order: "Ver el texto tal como se envía" reads one. */
+  sources: Array<{ id: string; title: string }>;
+  /** How many values are hidden (each value once, however it was written). */
+  hiddenCount: number;
+  people: SheetPersonRef[];
+}
+
+/** What the main process tells the window about the requests of a case. */
+export type SendReviewUpdate =
+  /** The full screen: the request waits for her answer. */
+  | { type: "review"; screen: SendScreen }
+  /** She hid something or added to the sheet: the request is being prepared again. */
+  | { type: "preparing"; reviewId: string; caseId: string }
+  /** The request she was asked about is answered or stopped: the screen closes. */
+  | { type: "closed"; reviewId: string }
+  /** Nothing new: the request went with the one-line summary; its "Revisar" shows this screen. */
+  | { type: "sent"; screen: SendScreen };
+
+/** Where "¿Algo más que ocultar?" or "Ocultar" puts a text on the sheet. */
+export type HideTarget = { to: "other" } | { to: "new-person" } | { to: "person"; group: SheetPersonRef["group"]; index: number };
+
+/** Her answer on the screen. */
+export type SendReviewAnswer =
+  | { kind: "send"; asIs: string[] }
+  | { kind: "cancel" }
+  | { kind: "hide"; text: string; target: HideTarget };
+
+export type SendReviewAnswerResult =
+  | { outcome: "ok" }
+  /** The request is no longer waiting (it was stopped, or answered already). */
+  | { outcome: "not-waiting" }
+  /** "Enviar" with a listed value she has not decided on. */
+  | { outcome: "undecided" }
+  /** The text could not be added to the sheet: empty, too long, or the sheet's list is full. */
+  | { outcome: "not-added" }
+  | { outcome: "not-saved" };
+
+/** One source exactly as it is sent (placeholders in place of what is hidden). */
+export type SentSourceResult = { outcome: "read"; title: string; text: string } | { outcome: "not-found" };

@@ -40,6 +40,24 @@ import type { CaseMapService } from "./case-map-service.ts";
 import type { ClientSheetService } from "./client-sheet.ts";
 import type { ClientSheetSaveResult } from "../shared/client-sheet.ts";
 import { defaultModel } from "../shared/models.ts";
+import { z } from "zod";
+import type { SendReviewAnswer, SendReviewAnswerResult, SentSourceResult } from "../shared/send-review.ts";
+import type { SendReviews } from "./send-review.ts";
+
+/** Her answer on the screen before sending, as the interface sends it: nothing else is accepted. */
+const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("send"), asIs: z.array(z.string().max(2000)).max(10_000) }),
+  z.strictObject({ kind: z.literal("cancel") }),
+  z.strictObject({
+    kind: z.literal("hide"),
+    text: z.string().max(2000),
+    target: z.discriminatedUnion("to", [
+      z.strictObject({ to: z.literal("other") }),
+      z.strictObject({ to: z.literal("new-person") }),
+      z.strictObject({ to: z.literal("person"), group: z.enum(["client", "caregivers", "family", "professionals"]), index: z.int().min(0).max(1000) }),
+    ]),
+  }),
+]);
 
 /**
  * The main-process side of window.aba (src/shared/api.ts). Every handler first checks
@@ -65,6 +83,11 @@ export function registerIpc(options: {
    * (src/main/index.ts). Otherwise its channel is never registered, so the call is refused.
    */
   judgeEnabled?: boolean;
+  /**
+   * The screen before each send (src/main/send-review.ts). Absent only where a script drives the app with no one to answer it
+   * (pnpm eval, a development build started with --hidden and --send-unreviewed): then nothing is held.
+   */
+  sendReviews?: SendReviews;
 }): void {
   const generations = new GenerationRegistry();
   const aiPreferences = async (): Promise<AiPreferences> => {
@@ -561,7 +584,25 @@ export function registerIpc(options: {
     const ready = await sectionCall(prepare, "The request could not be started.");
     if (ready.outcome !== "ready") return { outcome: ready.outcome };
     watch(sender);
-    const result = generations.start(sender.id, generationId, ready.run, (update) => {
+    // Every request of the run waits on the screen before sending when something is new (src/main/send-review.ts); when she
+    // changes the sheet on it, the run is prepared again from the case as it now is.
+    const reviews = options.sendReviews;
+    const run: typeof ready.run = reviews
+      ? (signal) =>
+          reviews.run({
+            owner: sender.id,
+            signal,
+            notify: (update) => {
+              if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.sendReviewUpdate, update);
+            },
+            start: ready.run,
+            again: async () => {
+              const next = await prepare().catch(() => null);
+              return next?.outcome === "ready" ? next.run : null;
+            },
+          })
+      : ready.run;
+    const result = generations.start(sender.id, generationId, run, (update) => {
       if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.generationUpdate, update);
     });
     if (result === "invalid-id") throw new Error("Refused: the generation id is not a new UUID.");
@@ -613,6 +654,22 @@ export function registerIpc(options: {
       return startSectionRun(event, generationId, () => options.caseMap.preparePlanJudge(caseId, provider, input));
     });
   }
+
+  ipcMain.handle(IPC_CHANNELS.answerSendReview, (event, reviewId: unknown, answer: unknown): Promise<SendReviewAnswerResult> => {
+    assertTrusted(event);
+    if (!isGenerationId(reviewId)) throw new Error("Refused: not a review id.");
+    const parsed = SendReviewAnswerSchema.safeParse(answer);
+    if (!parsed.success) throw new Error("Refused: not an answer of the screen before sending.");
+    const reviews = options.sendReviews;
+    if (!reviews) return Promise.resolve({ outcome: "not-waiting" });
+    return sectionCall(() => reviews.answer(event.sender.id, reviewId, parsed.data as SendReviewAnswer), "The answer could not be saved.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.readSentSource, (event, reviewId: unknown, sourceId: unknown): SentSourceResult => {
+    assertTrusted(event);
+    if (!isGenerationId(reviewId) || typeof sourceId !== "string" || sourceId.length > 64) throw new Error("Refused: not a source of a send.");
+    return options.sendReviews?.sentSource(event.sender.id, reviewId, sourceId) ?? { outcome: "not-found" };
+  });
 
   ipcMain.handle(IPC_CHANNELS.cancelGeneration, (event, generationId: unknown): void => {
     assertTrusted(event);
