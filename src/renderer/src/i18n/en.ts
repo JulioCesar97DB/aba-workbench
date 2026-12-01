@@ -1711,7 +1711,7 @@ export const en = {
     cardUnsaved: "A change to these details is not saved.",
     intro: "Write here what identifies your client and their family. The app will use this sheet to hide those details before anything is sent to the AI, and to put them back when the answer arrives.",
     privacy: "This sheet is kept only on your computer, in the case's folder. It is never sent to the AI or anywhere else.",
-    notYet: "The app hides these details in everything it sends to the AI. Until the notice at the top is gone, use invented cases only.",
+    notYet: "The app hides these details in what it sends to the AI. What it cannot yet tell apart safely is sent as it is, and you will soon see it before sending. Until the notice at the top is gone, use invented cases only.",
     handBar: "Write only what you want hidden; no field is required. It saves as you type.",
     aiBar: "The AI never sees this sheet: only the app uses it, on your computer.",
     loading: "Opening the client details…",

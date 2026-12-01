@@ -487,7 +487,6 @@ export interface Comparison {
   checksNotCompared: Array<{ caseId: string; section: ReportSectionId; drafted: number; runs: number }>;
 }
 
-/** Compares a run with the last accepted one (already rescored with the current checks: rescoreRun). */
 /**
  * Whether a run's drafts were de-identified (T9, PR 4): "on" when every draft's request was, "off" when none was (results from
  * before PR 4 have no record and read as off), "mixed" otherwise; null when nothing was drafted.
@@ -502,6 +501,7 @@ function deidentifiedLabel(state: ReturnType<typeof deidentifiedOf>): string {
   return state === "on" ? "on (every draft's request)" : state === "off" ? "off" : state === "mixed" ? "MIXED (some drafts' requests only)" : "no drafts";
 }
 
+/** Compares a run with the last accepted one (already rescored with the current checks: rescoreRun). */
 export function compareRuns(current: RunResult, baseline: RunResult): Comparison {
   const comparison: Comparison = { status: "pass", notes: [], codeDrops: [], codeRises: [], newFailures: [], unscored: [], judgeDrops: [], judgeRises: [], judgeNotCompared: [], baselineUnscored: [], checksNotCompared: [] };
   const blockers: string[] = [];

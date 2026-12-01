@@ -1693,7 +1693,7 @@ export const es: Messages = {
     cardUnsaved: "Hay un cambio sin guardar en estos datos.",
     intro: "Escribe aquí lo que identifica a tu cliente y a su familia. La app usará esta hoja para ocultar esos datos antes de enviar algo a la IA, y para volver a ponerlos cuando llegue la respuesta.",
     privacy: "Esta hoja se guarda solo en tu computadora, en la carpeta del caso. Nunca se envía a la IA ni a ningún otro lugar.",
-    notYet: "La app oculta estos datos en todo lo que envía a la IA. Hasta que desaparezca el aviso de arriba, usa solo casos inventados.",
+    notYet: "La app oculta estos datos en lo que envía a la IA. Lo que aún no puede distinguir con seguridad se envía tal cual, y pronto lo verás antes de enviar. Hasta que desaparezca el aviso de arriba, usa solo casos inventados.",
     handBar: "Escribe solo lo que quieras ocultar; ningún campo es obligatorio. Se guarda mientras escribes.",
     aiBar: "La IA nunca ve esta hoja: solo la app la usa, en tu computadora.",
     loading: "Abriendo los datos del cliente…",
