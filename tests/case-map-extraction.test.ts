@@ -18,7 +18,7 @@ import { saveOwnText } from "../src/main/case-sections.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import { setClientSheet } from "../src/main/client-sheet.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
-import { failingEngine, inProcessEngine, withEngine } from "./privacy-helpers.ts";
+import { countingEngine, failingEngine, inProcessEngine, withEngine } from "./privacy-helpers.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { minutesOfLength } from "../src/shared/case-map.ts";
 
@@ -1531,7 +1531,7 @@ test("de-identified map draft: nothing of the sheet is sent, quotes are checked 
           // The repair: only the value that failed, under its key.
           answer: (options) => {
             assert.match(options.prompt.task, /<previous-answer>/u);
-            assert.match(options.prompt.task, /is not a placeholder that was sent/u);
+            assert.match(options.prompt.task, /reads as a placeholder the sources do not have/u);
             const client = /\[CLIENT(?: FIRST NAME)?\]/u.exec(sentSentence(options, ids.names))?.[0] ?? "[CLIENT]";
             return { client: null, caregivers: [{ key: "new-2", role: claim("Grandmother of " + client, [ref(ids.interview, "Grandmother can attend training")]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() }], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] };
           },
@@ -1560,7 +1560,7 @@ test("de-identified map draft: nothing of the sheet is sent, quotes are checked 
   assert.equal(facts.generation.deidentified, true);
   assert.equal(facts.repaired, true);
   // Recorded restored, and never with the invented placeholder as written (review round 1 of PR 4, M1): the app's marker stands for it.
-  assert.ok(facts.problemsBeforeRepair.some((problem: string) => problem.includes("[CHECK: the AI left a placeholder here]") && problem.includes("is not a placeholder")), "the problem is recorded restored");
+  assert.ok(facts.problemsBeforeRepair.some((problem: string) => problem.includes("[CHECK: the AI left a placeholder here]") && problem.includes("reads as a placeholder the sources do not have")), "the problem is recorded restored");
   assert.ok(!JSON.stringify(map).includes("[CLIENT NAME]"), "no invented placeholder in the saved file");
   assert.deepEqual(facts.problems, []);
 });
@@ -1575,5 +1575,26 @@ test("fail closed, the whole draft: when de-identification fails, or a text is r
     assert.equal(model.sent.length, 0, label + ": nothing was sent");
     const error = events.find((event) => event.type === "error");
     assert.ok(error && error.type === "error" && error.code === code, label + ": " + JSON.stringify(error));
+  }
+});
+
+test("the definitions review closes its de-identification however it ends: stopped during its request, or failed (review r2 of PR 4, N7)", async () => {
+  for (const ending of ["stop", "error"] as const) {
+    const counting = countingEngine();
+    await withEngine(async () => {
+      const { service, caseId } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }], review: ending === "error" ? [{ error: new ProviderError("rate_limited", "Too many requests", 429) }] : [] }));
+      const stop = new AbortController();
+      const ready = await service.prepareDraft(caseId, "anthropic");
+      assert.ok(ready.outcome === "ready");
+      let reviewed = false;
+      for await (const event of ready.run(stop.signal)) {
+        // Stop as she presses it once the review starts: its request is prepared and sent with the signal already aborted.
+        if (event.type === "map-review" && ending === "stop") stop.abort();
+        if (event.type === "map-review-saved") reviewed = true;
+      }
+      assert.equal(reviewed, ending === "error", ending);
+      assert.ok(counting.opened >= 3, ending + ": the facts, the behaviors and the review");
+      assert.equal(counting.closed, counting.opened, ending);
+    }, counting.factory);
   }
 });

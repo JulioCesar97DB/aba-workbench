@@ -9,6 +9,7 @@ import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
+import { PLACEHOLDER_WORDS } from "./deidentify/index.ts";
 import { OutgoingPrivacy, PrivacyFailure } from "./outgoing-privacy.ts";
 
 /*
@@ -275,6 +276,8 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
 /** Characters that open a placeholder the restore reads: brackets of every kind it accepts, and a backslash before one. */
 const OPENERS = "[{<\u{3010}\u{00AB}";
 const CLOSERS = "]}>\u{3011}\u{00BB}";
+/** Every word a placeholder's label is written with: a run of them at the end of a piece may still get its closing bracket. */
+const LABEL_WORDS: readonly string[] = [...PLACEHOLDER_WORDS, "FULL", "LAST", "FIRST", "INITIALS", "NICKNAME", "MONTH", "DAY", "YEAR", "AND", "NAME"];
 
 /**
  * Restores streamed text as it arrives. A placeholder ("[CLIENT]") can be split across
@@ -318,9 +321,33 @@ export class StreamRestorer {
         from = start;
       } else from = text.length - 1;
     }
+    // A label just before it, or at the end, waits too: "CLIENT FULL NAME" may still be followed by "]", and is a placeholder with its
+    // opening bracket missing only when read with it (review round 2 of PR 4, S3).
+    from = Math.min(from, this.#labelTail(text, from));
     // A backslash or opener just before the held stretch belongs with it.
     while (from > 0 && from < text.length && (text[from - 1] === "\\" || OPENERS.includes(text[from - 1]))) from--;
     return from;
+  }
+
+  /** Where a run of label words ("CLIENT FULL NAME", "CAREGIVER 1", "CLI" still being written) ending at upTo starts; upTo when none. */
+  #labelTail(text: string, upTo: number): number {
+    let i = upTo;
+    while (i > 0 && /[ \t_\-#\\]/u.test(text[i - 1])) i--;
+    let start = upTo;
+    let words = 0;
+    while (i > 0 && upTo - i < this.#holdLimit) {
+      let j = i;
+      while (j > 0 && /[\p{L}\p{N}]/u.test(text[j - 1])) j--;
+      if (j === i) break;
+      const word = text.slice(j, i).toUpperCase();
+      const digits = /^\d+$/u.test(word);
+      if (!digits && !LABEL_WORDS.includes(word) && !(i === text.length && LABEL_WORDS.some((label) => label.startsWith(word)))) break;
+      if (!digits) words++;
+      start = j;
+      i = j;
+      while (i > 0 && /[ \t_\-#]/u.test(text[i - 1])) i--;
+    }
+    return words > 0 ? start : upTo;
   }
 
   /** The restored text that can be shown now. */

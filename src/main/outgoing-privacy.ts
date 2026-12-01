@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_WORKER_SCRIPT, DeidentifyThread, RawInputError, reidentify, type ClientSheet, type DeidentifyResult, type MapEntry, type RestoreMap, type Unrestored } from "./deidentify/index.ts";
+import { BRACKETED, DEFAULT_WORKER_SCRIPT, DeidentifyThread, isLabelLike, labelKey, PLACEHOLDER_WORDS, RawInputError, reidentify, type ClientSheet, type DeidentifyResult, type MapEntry, type RestoreMap, type Unrestored } from "./deidentify/index.ts";
 
 /*
  * The de-identification of one request about a case (T9, PR 4; owner's decisions of item 62):
@@ -70,6 +70,16 @@ const BRACKETED_VALUE = /^\s*\\?[[{<\u{3010}\u{00AB}][\s\S]*[\]}>\u{3011}\u{00BB
 /** A stretch that starts with a bracket (or an escaped one). */
 const OPENS_BRACKET = /^\\?[[{<\u{3010}\u{00AB}]/u;
 const OPENS_ANYWHERE = /[[{<\u{3010}\u{00AB}]/u;
+/**
+ * The first words of what reads as a placeholder the model made up: the core's own placeholder words, and the words models use for
+ * one ([CHILD], [CLIENTE], [NOMBRE DEL CLIENTE]). Any other bracketed term in capitals is the text's own ([PECS], [CPT 97153]) and is
+ * left as written (review round 2 of PR 4, S1).
+ */
+const MADE_UP_WORDS = new Set([...PLACEHOLDER_WORDS, "CHILD", "CLIENTE", "NOMBRE", "CUIDADOR", "NINO", "NINA", "PARENT", "MOTHER", "FATHER", "SIBLING", "INSERT", "REDACTED"]);
+/** The words after a label's own that make it another placeholder ("CLIENT FULL NAME", "DOB MONTH AND YEAR"). */
+const LABEL_MORE = /(?:^|\s)(?:FULL|LAST|FIRST|INITIALS|NICKNAME|MONTH|DAY|YEAR)(?:\s|$)/u;
+/** A bracketed stretch in one of the pairs a model writes a placeholder in (not angle brackets, which tags of the text use). */
+const PAIRED = /^(?:\[\[[^\]]*\]\]|\{\{[^}]*\}\}|\{[^}]*\}|\\\[[^\]]*\\\]|\u{3010}[^\u{3011}]*\u{3011}|\u{00AB}[^\u{00BB}]*\u{00BB}|\[[^\]]*\])$/u;
 
 /** An id the app made (randomUUID): never case content, and never de-identified (the core's ID pattern can take one). */
 const APP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -97,6 +107,8 @@ export class OutgoingPrivacy {
    * restored as written (review round 1 of PR 4, M1).
    */
   readonly #invented = new Set<string>();
+  /** Every text as sent (placeholder form): a bare label written there is the text's own, never a placeholder the model dropped brackets from. */
+  readonly #sent: string[] = [];
 
   private constructor(engine: DeidentifyEngine) {
     this.#engine = engine;
@@ -153,6 +165,7 @@ export class OutgoingPrivacy {
             this.#listed++;
             if (!this.#possible.includes(p.text)) this.#possible.push(p.text);
           }
+          this.#sent.push(result.text);
           return result.text;
         },
         (error: unknown) => {
@@ -222,7 +235,8 @@ export class OutgoingPrivacy {
     // quoted JSON fragment), which de-identifying the pieces between placeholders lost (full payload sweep, T9 PR 4). Restore is
     // exact and the engine keeps its placeholders, so every issued placeholder comes back the same.
     const before = new Set(this.#map.entries.map((entry) => entry.placeholder));
-    const sent = await this.text(this.#exactRestore(text, decoded ? this.#decoded : this.#map), where);
+    const map = decoded ? this.#decoded : this.#map;
+    const sent = await this.text(this.#exactRestore(this.#normalized(text, map), map), where);
     for (const entry of this.#map.entries) if (!before.has(entry.placeholder) && BRACKETED_VALUE.test(entry.value)) this.#invented.add(entry.placeholder);
     return sent;
   }
@@ -239,6 +253,21 @@ export class OutgoingPrivacy {
     const byPlaceholder = new Map(entries.map((entry) => [entry.placeholder, entry.value]));
     const pattern = new RegExp(entries.map((entry) => entry.placeholder.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|"), "gu");
     return text.replace(pattern, (placeholder) => byPlaceholder.get(placeholder) ?? placeholder);
+  }
+
+  /**
+   * An issued placeholder written in another pair of brackets ("{CLIENT FULL NAME}", "[CLIENT_FULL_NAME]", "[[CLIENT]]"), as the core
+   * restores it, written as issued, so a repair restores it too rather than sending it back as [OTHER n] (review round 2 of PR 4, N1).
+   * Only in capitals, never in angle brackets and never touching a letter or digit: "<dob>04/17/2020" or "{dob}" is the text's own tag.
+   */
+  #normalized(text: string, map: RestoreMap): string {
+    const byKey = new Map(map.entries.map((entry) => [labelKey(entry.placeholder.slice(1, -1)), entry.placeholder]));
+    return text.replace(BRACKETED, (whole: string, inner: string, offset: number) => {
+      const placeholder = byKey.get(labelKey(inner));
+      if (!placeholder || whole === placeholder || !PAIRED.test(whole) || !isLabelLike(inner) || inner !== inner.toUpperCase()) return whole;
+      if (/[\p{L}\p{N}]/u.test(text[offset - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[offset + whole.length] ?? "")) return whole;
+      return placeholder;
+    });
   }
 
   /** A repair's previous answer: JSON value by value (ids kept), or, when it could not be read as JSON, the whole text. */
@@ -278,28 +307,53 @@ export class OutgoingPrivacy {
     const spans = this.#found(text, map).sort((a, b) => b.start - a.start);
     let marked = text;
     for (const span of spans) marked = marked.slice(0, span.start) + INVENTED_MARK + marked.slice(span.end);
-    return reidentify(marked, map).text;
+    // Without the repair's invented placeholders: whatever of them was not found is still never restored to the label it stood for.
+    return reidentify(marked, this.#issued(map)).text;
   }
 
-  /** Bracketed stretches that are not this request's placeholders, a bracket missing, and the repair's invented placeholders. */
+  /** The map without the placeholders a repair issued for a label the model made up (review round 2 of PR 4, M1). */
+  #issued(map: RestoreMap): RestoreMap {
+    return this.#invented.size === 0 ? map : { entries: map.entries.filter((entry) => !this.#invented.has(entry.placeholder)) };
+  }
+
+  /**
+   * What the model invented or garbled: a placeholder it made up, in any brackets ([CLIENT NAME], and a repair's [OTHER n] written in
+   * any form the core reads, {OTHER 1}, [OTHER_1], <OTHER 1>: none is issued once the repair's are left out of the map, review round 2
+   * of PR 4, M1), one with a bracket missing, and an issued label written bare (S2). A bracketed term of the text's own ([PECS],
+   * [CPT 97153]) is not one (S1).
+   */
   #found(text: string, map: RestoreMap): Unrestored[] {
-    const out = reidentify(text, map).unrestored.filter((u) => u.reason === "missing-bracket" || (u.reason === "unknown-placeholder" && OPENS_BRACKET.test(u.text)));
-    for (const placeholder of this.#invented) {
-      const lower = text.toLowerCase();
-      const wanted = placeholder.toLowerCase();
-      for (let at = lower.indexOf(wanted); at !== -1; at = lower.indexOf(wanted, at + 1)) {
-        const end = at + wanted.length;
-        if (!out.some((u) => at < u.end && u.start < end)) out.push({ text: text.slice(at, end), start: at, end, reason: "unknown-placeholder" });
-      }
-    }
+    const out: Unrestored[] = [];
+    const add = (u: Unrestored) => {
+      if (!out.some((o) => u.start < o.end && o.start < u.end)) out.push(u);
+    };
+    for (const u of reidentify(text, this.#issued(map)).unrestored) if (this.#counts(u)) add(u);
+    // With the repair's placeholders again: one of them with a bracket missing ("OTHER 1]") is garbled like any other.
+    if (this.#invented.size > 0) for (const u of reidentify(text, map).unrestored) if (u.reason !== "unknown-placeholder" && this.#counts(u)) add(u);
     return out.sort((a, b) => a.start - b.start);
+  }
+
+  #counts(u: Unrestored): boolean {
+    if (u.reason === "missing-bracket") return true;
+    const key = labelKey(u.text);
+    if (OPENS_BRACKET.test(u.text)) return u.reason === "unknown-placeholder" && MADE_UP_WORDS.has(key.split(" ")[0]);
+    // Written bare: only an issued label with a number or more label words ("CAREGIVER 1 FULL NAME", "(CLIENT FULL NAME)"), and
+    // only when the request did not send it bare itself: "CLIENT NAME:" heading her form, "The CLIENT was cooperative" (S1, S2).
+    if (!/\d/u.test(key) && !(u.reason === "no-brackets" && LABEL_MORE.test(key))) return false;
+    return !this.#sentBare(u.text);
+  }
+
+  #sentBare(label: string): boolean {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const pattern = new RegExp("(?<![\\p{L}\\p{N}\\[])" + escaped + "(?![\\p{L}\\p{N}\\]])", "u");
+    return this.#sent.some((text) => pattern.test(text));
   }
 
   /**
    * What in a text of the answer looks like a placeholder and is not one this request sent ([CLIENT NAME], [CAREGIVER 3],
    * a bracket missing, or what a repair sent for one the model made up): the model invented or garbled it. In placeholder form,
-   * for the checks: each is a problem to repair. Only what is in brackets counts: a bare label ("CLIENT NAME:" heading a form)
-   * is ordinary text (review round 1 of PR 4, S1).
+   * for the checks: each is a problem to repair. A bare label counts only as #found says ("CLIENT NAME:" heading a form is ordinary
+   * text, review round 1 of PR 4, S1; "CAREGIVER 1 FULL NAME" the request did not send bare is not, review round 2, S2).
    */
   unrestored(text: string): Unrestored[] {
     return this.#found(text, this.#decoded);

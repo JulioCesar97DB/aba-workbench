@@ -413,10 +413,10 @@ export interface CheckContext {
   placeholders?: (text: string) => readonly string[];
 }
 
-/** The problem of a text holding a placeholder that was not sent. */
+/** The problem of a text holding a placeholder the sources do not have (one the model made up, or what a repair sent for it: review round 2 of PR 4, N2). */
 export function placeholderMessage(found: readonly string[]): string {
   // The app's own quotes ("“ …”") are never read as the excerpt's (full payload sweep, T9 PR 4).
-  return `${found.map((text) => `“ ${text.slice(0, 60)}”`).join(", ")} is not a placeholder that was sent: write it exactly as the place it comes from writes it, never a placeholder of your own.`;
+  return `${found.map((text) => `“ ${text.slice(0, 60)}”`).join(", ")} reads as a placeholder the sources do not have: write it exactly as the place it comes from writes it, with a placeholder only as the sources write it, never one of your own.`;
 }
 
 /** How a ref's quote was checked. */
@@ -465,9 +465,17 @@ const plainNumber = (raw: string) => {
  * ("d:12/4/2026"), so a date's "12" is not a count of 12 (review round 1, M7). Markers of
  * the AI's own ([MISSING: …], [CHECK: …]) and placeholders ("[FAMILY 1]") are left out.
  */
+/**
+ * A placeholder as the de-identifier writes one: its first word is one of the core's placeholder words (PLACEHOLDER_WORDS of
+ * src/main/deidentify/placeholders.ts; a test keeps the two lists the same). "[CPT 97153]" and "[SS 85]" are the text's own, and
+ * their numbers are checked like any other (review round 2 of PR 4, N4).
+ */
+export const PLACEHOLDER_SHAPE_WORDS = ["CLIENT", "CAREGIVER", "FAMILY", "PERSON", "NAME", "SCHOOL", "ADDRESS", "CITY", "PHONE", "EMAIL", "ID", "DATE", "OTHER", "DOB"] as const;
+const PLACEHOLDER_SHAPE = new RegExp(String.raw`\[(?:${PLACEHOLDER_SHAPE_WORDS.join("|")})(?: [A-Z0-9]+)*\]`, "gu");
+
 export function numbersIn(text: string): string[] {
   // The checks read texts in placeholder form (T9, PR 4): a placeholder's number ("[FAMILY 1]", "[DATE 2]") is not a number of the text.
-  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(/\[[A-Z][A-Z0-9 ]*\]/gu, " ");
+  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
   const out: string[] = [];
   const rest = withoutMarkers
     .replace(DATE, (_match, month: string, day: string, year: string | undefined) => {

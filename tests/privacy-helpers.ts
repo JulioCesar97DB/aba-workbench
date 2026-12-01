@@ -15,6 +15,26 @@ export const inProcessEngine: DeidentifyEngineFactory = (sheet, options) => {
   };
 };
 
+/** The in-process engine, counting the engines opened and closed: every one a request opens must be closed, however it ends. */
+export function countingEngine(): { factory: DeidentifyEngineFactory; opened: number; closed: number } {
+  const counts = {
+    opened: 0,
+    closed: 0,
+    factory: ((sheet, options) => {
+      counts.opened++;
+      const engine = inProcessEngine(sheet, options);
+      return {
+        deidentify: (text: string) => engine.deidentify(text),
+        close: async () => {
+          counts.closed++;
+          await engine.close();
+        },
+      };
+    }) as DeidentifyEngineFactory,
+  };
+  return counts;
+}
+
 /** An engine whose every call fails as `error` says (a time-out, a crash). */
 export function failingEngine(error: Error): DeidentifyEngineFactory {
   return (): DeidentifyEngine => ({ deidentify: () => Promise.reject(error), close: async () => undefined });

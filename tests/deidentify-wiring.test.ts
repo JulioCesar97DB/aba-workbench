@@ -20,6 +20,8 @@ import { PDF_TEXT_EXTRACTOR } from "../src/main/pdf-sources.ts";
 import { runSectionGeneration } from "../src/main/section-generation.ts";
 import { bodyText, sendCaptured } from "./payload-sweep.ts";
 import { failingEngine, testPrivacy, withEngine } from "./privacy-helpers.ts";
+import { PLACEHOLDER_SHAPE_WORDS } from "../src/lib/case-map-extraction.ts";
+import { PLACEHOLDER_WORDS } from "../src/main/deidentify/index.ts";
 
 const RULES = path.join(process.cwd(), "rules");
 const TODAY = new Date("2026-11-30T12:00:00Z");
@@ -267,4 +269,104 @@ test("checks in placeholder form: a bare form label is text, not a placeholder (
   assert.deepEqual(privacy.unrestored("CLIENT NAME: [CLIENT NAME]").map((u) => u.text), ["[CLIENT NAME]"]);
   assert.deepEqual(numbersIn("Mother: [CAREGIVER 1 FULL NAME]"), []);
   assert.deepEqual(numbersIn("[CAREGIVER 2 FIRST NAME 1] visits 3 times"), ["3"]);
+});
+
+/** Every form the core reads a placeholder in, applied to one: what models do to placeholders (tests/deidentify-adversarial.ts). */
+function placeholderForms(placeholder: string): string[] {
+  const inner = placeholder.slice(1, -1);
+  const [word, n] = inner.split(" ");
+  const title = word[0] + word.slice(1).toLowerCase();
+  return [
+    placeholder, placeholder.toLowerCase(), "[" + title + " " + n + "]", "[" + inner, inner + "]", "{" + inner + "}", "<" + inner + ">", "[" + word + "_" + n + "]", "[" + word + n + "]",
+    "[" + word + "-" + n + "]", "[" + word + " #" + n + "]", "[ " + inner + " ]", "\\[" + inner + "\\]", "\u{3010}" + inner + "\u{3011}", "\u{00AB}" + inner + "\u{00BB}", "[[" + inner + "]]",
+    "{{" + inner + "}}", "[" + inner + "'s]", placeholder + "'s", "**" + placeholder + "**", inner, "(" + inner + ")",
+  ];
+}
+
+test("a repair's [OTHER n], written back in any form the core reads, is a problem and never restores to the label it stood for: in the checks, the saved item and a saved section (review r2, M1)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  const prepared = await prepareOutgoingRequest({ section: "medical-necessity", request: { kind: "draft" }, sources: sources(), herSections: [], instructions: null, notes: null, rulesDir: RULES, privacy });
+  const strategy = "6f1c2a3e-0b1d-4c55-9a1e-555555555555";
+  const previous = await privacy.againJson(JSON.stringify({ entries: [{ strategy, definition: "Praise [CLIENT NAME] at once.", implementation: "Ask [CLIENT FULL NAME] to sit." }] }));
+  const other = /\[OTHER \d+\]/u.exec(previous)?.[0];
+  assert.ok(other, previous);
+  const context: PlanCheckContext = { sources: [], sections: [], notes: "", blocks: [], behaviors: new Map(), strategyIds: new Set([strategy]), stubIds: new Set(), complete: null, placeholders: (text: string) => privacy.unrestored(text).map((u) => u.text) };
+  const raw = (text: string) => /CLIENT NAME|OTHER/iu.test(text) || VALUES.some((value) => text.includes(value));
+  for (const form of placeholderForms(other)) {
+    const text = "Praise " + form + " at once.";
+    const plan = parsePlanAnswer("plan-glossary", JSON.stringify({ entries: [{ strategy, definition: text, implementation: "Ask [CLIENT FULL NAME] to sit." }] }));
+    assert.ok(plan.ok);
+    const checks = checkPlanAnswer("plan-glossary", plan.answer, context);
+    assert.equal(checks.causes.placeholder, 1, form + ": " + checks.problems.join("; "));
+    const saved = privacy.restoreInPlace(plan.answer) as { entries: Array<{ definition: string; implementation: string }> };
+    assert.ok(!raw(saved.entries[0].definition) && saved.entries[0].definition.includes(INVENTED_MARK), form + " saved as " + saved.entries[0].definition);
+    assert.ok(!saved.entries[0].definition.includes("[[") && !saved.entries[0].definition.includes("]]"), form + ": one marker (N3)");
+    assert.equal(saved.entries[0].implementation, "Ask Mateo Ficticio Gómez to sit.");
+    for (const sizes of [[1], [3, 1, 7], [text.length]]) {
+      const section = await streamBack(prepared, text, sizes);
+      assert.ok(!raw(section) && section.includes(INVENTED_MARK), form + " in pieces of " + sizes.join(",") + " saved as " + section);
+    }
+  }
+});
+
+test("bracketed terms of the model's own prose ([PECS], [CPT 97153]) are left as written; only what reads as a made-up placeholder is the marker (review r2, S1)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  await privacy.text(SOURCE);
+  for (const term of ["[ABC]", "[PECS]", "[FBA]", "[BIP]", "[RBT]", "[BCBA]", "[DTT]", "[NET]", "[MAND]", "[TACT]", "[FCT]", "[SD]", "[TBD]", "[TODO]", "[VB-MAPP]", "[ADOS-2]", "[SS 85]", "[CPT 97153]", "[ICD F84.0]"]) {
+    const text = "Use " + term + " daily.";
+    assert.equal(privacy.restore(text), text, term);
+    assert.deepEqual(privacy.unrestored(text), [], term);
+  }
+  for (const made of ["[CLIENT NAME]", "[CAREGIVER 3]", "[NAME]", "[DATE]", "[CHILD]", "[NOMBRE DEL CLIENTE]", "[PARENT 1]"]) assert.equal(privacy.restore("Use " + made + " daily."), "Use " + INVENTED_MARK + " daily.", made);
+});
+
+test("an issued label written bare is a problem unless the request sent it bare itself (review r2, S2)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  const sent = await privacy.text(SOURCE);
+  const issued = [...new Set(sent.match(/\[[A-Z][A-Z0-9 ]*\]/gu) ?? [])].map((p) => p.slice(1, -1)).filter((label) => /\d| (?:FULL|LAST|FIRST|INITIALS|NICKNAME)\b/u.test(label));
+  assert.ok(issued.length >= 2, issued.join(", "));
+  for (const label of issued) {
+    for (const text of ["Mother: " + label + " visits.", "Mother (" + label + ") visits."]) {
+      assert.deepEqual(privacy.unrestored(text).map((u) => u.text), [label], text);
+      assert.ok(!privacy.restore(text).includes(label), text);
+    }
+  }
+  // Her form's own headings, sent bare, stay text.
+  const form = testPrivacy(SHEET, TODAY);
+  await form.text(SOURCE);
+  const formSent = await form.text("Intake form, invented. CAREGIVER 1 heading, then CLIENT NAME: see the file.");
+  assert.ok(formSent.includes("CAREGIVER 1 heading"), formSent);
+  assert.deepEqual(form.unrestored("Under CAREGIVER 1 heading the form is blank; CLIENT NAME: [CLIENT FULL NAME]."), []);
+  assert.deepEqual(form.unrestored("The CLIENT was cooperative."), []);
+});
+
+test("streamed prose: a placeholder missing its opening bracket is read whole however the stream is cut, so a cut label is never saved (review r2, S3)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  await privacy.text(SOURCE);
+  for (const text of ["Then CLIENT FULL NAME] went home.", "Then client full name] went home.", "Then CAREGIVER 1 FULL NAME ] left.", "x CLIENT_FULL_NAME] y", "Then [CLIENT FULL NAME went home.", "Then CLIENT FULL NAME went home.", "CLIENT FULL NAME]"]) {
+    const whole = privacy.restore(text);
+    assert.ok(!/NAME/iu.test(whole), text + " restores as " + whole);
+    for (let cut = 0; cut <= text.length; cut++) {
+      const restorer = new StreamRestorer((t) => privacy.restore(t));
+      assert.equal(restorer.push(text.slice(0, cut)) + restorer.push(text.slice(cut)) + restorer.flush(), whole, JSON.stringify(text) + " cut at " + cut);
+    }
+    const restorer = new StreamRestorer((t) => privacy.restore(t));
+    let shown = "";
+    for (const char of text) shown += restorer.push(char);
+    assert.equal(shown + restorer.flush(), whole, JSON.stringify(text) + " one character at a time");
+  }
+});
+
+test("a repair sends an issued placeholder written in other brackets as issued, so it restores (review r2, N1)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  await privacy.text(SOURCE);
+  const sent = JSON.parse(await privacy.againJson(JSON.stringify({ a: "Ask {CLIENT FULL NAME} and [[CLIENT FULL NAME]] and [CLIENT_FULL_NAME].", b: "{client full name} and x{CLIENT FULL NAME}" }))) as { a: string; b: string };
+  assert.equal(sent.a, "Ask [CLIENT FULL NAME] and [CLIENT FULL NAME] and [CLIENT FULL NAME].");
+  assert.doesNotMatch(sent.b, /\[CLIENT FULL NAME\]/u, "lowercase, or touching a letter: the text's own");
+});
+
+test("numbersIn strips only what is shaped like a placeholder: [CPT 97153] and [SS 85] keep their numbers (review r2, N4)", () => {
+  assert.deepEqual([...PLACEHOLDER_SHAPE_WORDS], [...PLACEHOLDER_WORDS], "the checks' list is the core's");
+  assert.deepEqual(numbersIn("[CPT 97153] and [SS 85]"), ["97153", "85"]);
+  assert.deepEqual(numbersIn("Mother: [CAREGIVER 1 FULL NAME] and [DATE 2]"), []);
 });
