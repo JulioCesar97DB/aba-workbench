@@ -17,9 +17,11 @@ interface State {
   lastSent: Record<string, SendScreen>;
   /** A sent screen she opened with "Revisar". */
   viewing: SendScreen | null;
+  /** Her "Puede ir tal cual" choices on the screens of each case not sent yet: kept when the request is prepared again (review round 1 of PR 5, S2). */
+  asIs: Record<string, readonly string[]>;
 }
 
-let state: State = { waiting: [], preparing: null, lastSent: {}, viewing: null };
+let state: State = { waiting: [], preparing: null, lastSent: {}, viewing: null, asIs: {} };
 const listeners = new Set<() => void>();
 
 function set(next: State): void {
@@ -69,6 +71,11 @@ function subscribe(listener: () => void): () => void {
 export function useSendReviews(): State {
   useEffect(ensureSubscribed, []);
   return useSyncExternalStore(subscribe, () => state);
+}
+
+/** Her "Puede ir tal cual" choices for a case's screen, kept across the screens of a request prepared again. */
+export function setAsIs(caseId: string, texts: readonly string[]): void {
+  set({ ...state, asIs: { ...state.asIs, [caseId]: texts } });
 }
 
 /** "Revisar" on the case's line: shows its last send's screen (null closes it). */

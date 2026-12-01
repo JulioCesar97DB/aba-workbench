@@ -30,6 +30,8 @@ export interface DialogProps {
   finalFocus?: ComponentProps<typeof BaseDialog.Popup>["finalFocus"];
   /** The popup's id, for a button elsewhere that opens it (aria-controls). */
   id?: string;
+  /** A press outside does not close it (Escape still does): for a dialog where closing means an answer, such as a cancel. */
+  keepOnOutsidePress?: boolean;
 }
 
 const popupClasses = {
@@ -44,10 +46,10 @@ const popupClasses = {
     "fixed inset-y-0 right-0 flex w-[min(22rem,calc(100vw-3rem))] flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-5 text-fg shadow-popup transition-transform data-ending-style:translate-x-full data-starting-style:translate-x-full",
 };
 
-export function Dialog({ trigger, title, children, variant = "center", open, onOpenChange, popupClassName, titleHidden, initialFocus, finalFocus, id }: DialogProps) {
+export function Dialog({ trigger, title, children, variant = "center", open, onOpenChange, popupClassName, titleHidden, initialFocus, finalFocus, id, keepOnOutsidePress }: DialogProps) {
   const modal = variant !== "panel";
   return (
-    <BaseDialog.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined} modal={modal}>
+    <BaseDialog.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined} modal={modal} disablePointerDismissal={keepOnOutsidePress}>
       {trigger ? <BaseDialog.Trigger render={trigger} /> : null}
       <BaseDialog.Portal keepMounted={!modal}>
         {modal ? <BaseDialog.Backdrop className="fixed inset-0 bg-backdrop transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" /> : null}

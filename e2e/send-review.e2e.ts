@@ -74,15 +74,17 @@ test("the first send shows the screen; she adds a name, sends to the mock, and t
   const more = screen.getByTestId("send-review-more");
   await more.getByLabel("¿Algo más que ocultar?").fill("Bruna");
   await more.getByRole("combobox", { name: /^Es/ }).click();
-  await page.getByRole("option", { name: "Otra persona" }).click();
+  await page.getByRole("option", { name: "Otra persona (se guarda en Profesionales)" }).click();
   await more.getByRole("button", { name: "Ocultar" }).click();
   await expect(waitingSendScreen(page).getByTestId("send-review-hidden")).toContainText("Bruna");
   const sheet = JSON.parse(readFileSync(caseFile, "utf8")).clientSheet.sheet;
   expect(sheet.professionals).toEqual([{ firstName: "Bruna" }]);
   expect(await messages(app)).toHaveLength(0);
 
-  // "rosa" may go as it is; then she sends.
-  await waitingSendScreen(page).getByRole("button", { name: "Puede ir tal cual" }).click();
+  // "rosa" may go as it is (one label, pressed or not); then she sends.
+  const asIs = waitingSendScreen(page).getByRole("button", { name: "Puede ir tal cual «rosa»" });
+  await asIs.click();
+  await expect(asIs).toHaveAttribute("aria-pressed", "true");
   await waitingSendScreen(page).getByRole("button", { name: "Enviar sin identificar" }).click();
   await expect(waitingSendScreen(page)).toHaveCount(0);
   await expect(page.getByTestId("version-privacy")).toHaveText("Enviado sin identificar", { timeout: 20_000 });
@@ -116,7 +118,7 @@ test("the first send shows the screen; she adds a name, sends to the mock, and t
 test("a new source brings the full screen back; Cancelar sends nothing", async ({ launch, home }) => {
   const { app, page } = await openCase(launch, home);
   await page.getByRole("button", { name: "Redactar con la IA" }).click();
-  await waitingSendScreen(page).getByRole("button", { name: "Puede ir tal cual" }).click();
+  await waitingSendScreen(page).getByRole("button", { name: "Puede ir tal cual «rosa»" }).click();
   await waitingSendScreen(page).getByRole("button", { name: "Enviar sin identificar" }).click();
   await expect(page.getByTestId("version-privacy")).toHaveText("Enviado sin identificar", { timeout: 20_000 });
   expect(await messages(app)).toHaveLength(1);
@@ -131,6 +133,9 @@ test("a new source brings the full screen back; Cancelar sends nothing", async (
   const screen = waitingSendScreen(page);
   await expect(screen).toBeVisible();
   await expect(screen).toContainText("hay documentos nuevos o cambiados");
+  // Her "Puede ir tal cual" on «rosa» holds across a new source: nothing to decide, so "Enviar" is on.
+  await expect(screen.getByTestId("send-review-listed")).toHaveCount(0);
+  await expect(screen.getByTestId("send-review-send")).toBeEnabled();
   await screen.getByRole("button", { name: "Cancelar" }).click();
   await expect(screen).toHaveCount(0);
   await expect(page.getByText("No se envió nada: lo cancelaste en la pantalla antes de enviar")).toBeVisible();

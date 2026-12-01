@@ -50,6 +50,13 @@ export interface ListedValue {
   placeholder: string;
   kind: FoundKind;
   count: number;
+  /**
+   * What "Ocultar" would do: hide it as another name of the person the row names (sent as that person's placeholder), hide it
+   * as another detail everywhere in the case (sent as [OTHER n]), or nothing: a part of a longer word cannot be hidden alone.
+   */
+  hide: { as: "person"; placeholder: string } | { as: "other" } | null;
+  /** For a part of a longer word: the whole words it was found in ("Automatic" for «mati»). */
+  words: string[];
 }
 
 /** A PDF of the case whose pages are not all sent as read: left out whole, some pages without text, or pages worth a look. */
@@ -111,7 +118,9 @@ export type HideTarget = { to: "other" } | { to: "new-person" } | { to: "person"
 export type SendReviewAnswer =
   | { kind: "send"; asIs: string[] }
   | { kind: "cancel" }
-  | { kind: "hide"; text: string; target: HideTarget };
+  | { kind: "hide"; text: string; target: HideTarget }
+  /** "Ocultar" on a value listed for her review: the main process picks where on the sheet it goes, and checks that it is hidden. */
+  | { kind: "hide-listed"; text: string };
 
 export type SendReviewAnswerResult =
   | { outcome: "ok" }
@@ -121,6 +130,8 @@ export type SendReviewAnswerResult =
   | { outcome: "undecided" }
   /** The text could not be added to the sheet: empty, too long, or the sheet's list is full. */
   | { outcome: "not-added" }
+  /** "Ocultar" on a listed value that no change of the sheet hides (a part of a longer word, a number spread over score cells): nothing was written. */
+  | { outcome: "cannot-hide" }
   | { outcome: "not-saved" };
 
 /** One source exactly as it is sent (placeholders in place of what is hidden). */

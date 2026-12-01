@@ -4,12 +4,14 @@
  * she decides, and the app's own requests waiting for her. Invented data only; no request leaves the test.
  */
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { mockProvider } from "../src/lib/providers/mock.ts";
 import type { GenerateEvent, GenerateOptions, Provider } from "../src/lib/providers/types.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
-import { MIGRATIONS, migrateCaseData, newCaseData, readCaseFile, serializeCaseFile, CASE_SCHEMA_VERSION, type CaseData } from "../src/main/case-file.ts";
+import { CASE_FILE_NAME, MIGRATIONS, migrateCaseData, newCaseData, readCaseFile, serializeCaseFile, CASE_SCHEMA_VERSION, type CaseData } from "../src/main/case-file.ts";
 import { prepareOutgoingRequest, outgoingSourcesOf, privacyFor, sourcesKeyOf, type PreparedRequest } from "../src/main/outgoing.ts";
 import { runSectionGeneration } from "../src/main/section-generation.ts";
 import {
@@ -20,11 +22,13 @@ import {
   pendingListed,
   reviewReasons,
   sendKeysOf,
+  SendHeld,
   SendReviews,
   sheetKeyOf,
   type ChangeSheet,
 } from "../src/main/send-review.ts";
-import { MemoryConfirmations } from "../src/main/send-review-store.ts";
+import { CaseConfirmations, MemoryConfirmations } from "../src/main/send-review-store.ts";
+import { CaseLibrary } from "../src/main/cases.ts";
 import type { SendReviewUpdate, SendScreen } from "../src/shared/send-review.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { withEngine } from "./privacy-helpers.ts";
@@ -362,16 +366,19 @@ test("the app's own requests: they go only when nothing is new since her confirm
   }
 });
 
-test("a run no window attached (a script, a test) is not held: there is no one to ask", async () => {
+test("fail closed: with the screen installed, a request whose run no window attached is not sent; with no screen installed (a script, a test) it goes", async () => {
   const { reviews } = gate();
   const { provider, bodies } = capturing();
   const undo = installSendReviews(reviews);
   try {
-    await drain(send(await prepared(caseWith(SHEET)), provider, new AbortController().signal));
-    assert.equal(bodies.length, 1);
+    const out = await drain(send(await prepared(caseWith(SHEET)), provider, new AbortController().signal));
+    assert.equal(bodies.length, 0);
+    assert.ok(out.some((event) => event.type === "error" && event.code === "not_reviewed"));
   } finally {
     undo();
   }
+  await drain(send(await prepared(caseWith(SHEET)), provider, new AbortController().signal));
+  assert.equal(bodies.length, 1);
 });
 
 test("schema 9: a version 8 case opens as never confirmed; a confirmation is kept as hashes; an older app refuses a version 9 case", () => {
@@ -393,4 +400,169 @@ test("schema 9: a version 8 case opens as never confirmed; a confirmation is kep
   // An older app (version 8) reads a version 9 file as from a newer version, and never writes to it.
   const olderSteps = Object.fromEntries(Object.entries(MIGRATIONS).filter(([step]) => Number(step) < 8));
   assert.deepEqual(migrateCaseData({ ...v8, schemaVersion: 9 }, 8, olderSteps), { ok: false, problem: "newer-version" });
+});
+
+/* Review round 1 of PR 5 */
+
+const EVERY_REASON_SHEET: ClientSheet = {
+  client: { firstName: "Mateo", lastName: "Ficticio", dateOfBirth: "2014-03-19" },
+  caregivers: [{ firstName: "Rosa", lastName: "Pérez", relation: "mother" }],
+  family: [{ firstName: "Valeria", lastName: "Ficticio", relation: "sister" }],
+  schools: ["José Martí Elementary School"],
+  other: ["Club Delfines"],
+  addresses: ["102 SW 1st St, Miami, FL 33135"],
+};
+/** One listed value of each kind the core lists (invented): what "Ocultar" must do with each. */
+const EVERY_REASON_TEXT =
+  "Mateo Ficticio, invented. She likes the rosa color. Mat came early. We saw los delfines. The scores are equivalent. Raw scores | 21 | 7 | 19 | 3 | 14 | 20. Receptive | 1 | 0 | 2. Room 33135. Motor skills improved.";
+const EXPECTED: Record<string, { reason: string; hide: "person" | "other" | "cannot" }> = {
+  rosa: { reason: "common-word-name", hide: "other" },
+  Mat: { reason: "possible-nickname", hide: "person" },
+  delfines: { reason: "other-word", hide: "other" },
+  vale: { reason: "name-inside-word", hide: "cannot" },
+  "1 | 0 | 2": { reason: "possible-sheet-value", hide: "cannot" },
+  "33135": { reason: "possible-sheet-value", hide: "other" },
+  Motor: { reason: "sound-alike", hide: "person" },
+};
+
+/** A request of the case waiting on its screen, with a gate of its own. */
+async function waitingFor(sheet: ClientSheet, texts: readonly string[]) {
+  const g = gate(sheet);
+  const { provider, bodies } = capturing();
+  const controller = new AbortController();
+  g.reviews.attach(controller.signal, 1, (update) => g.updates.push(update));
+  const restore = installSendReviews(g.reviews);
+  // "Ocultar" that changed the sheet ends this request with "prepare it again" (outside a window's run, nothing restarts it).
+  const events = drain(send(await prepared(caseWith(sheet, texts)), provider, controller.signal)).catch((error: unknown) => {
+    if (error instanceof SendHeld && error.code === "prepare_again") return [];
+    throw error;
+  });
+  await until(() => g.screens().length === 1);
+  return { ...g, bodies, controller, events, restore, screen: g.screens()[0] };
+}
+
+test("Ocultar on each kind of listed value: hidden where the row says, or, when no change of the sheet can hide it, nothing written and why", async () => {
+  const first = await waitingFor(EVERY_REASON_SHEET, [EVERY_REASON_TEXT]);
+  const listed = first.screen.listed;
+  first.controller.abort();
+  await first.events;
+  first.restore();
+  assert.deepEqual(listed.map((value) => value.text).sort(), Object.keys(EXPECTED).sort());
+  for (const value of listed) {
+    const expected = EXPECTED[value.text];
+    assert.ok(value.reasons.includes(expected.reason as never), value.text);
+    // What the row says "Ocultar" would do.
+    if (expected.hide === "cannot" && expected.reason === "name-inside-word") {
+      assert.equal(value.hide, null, value.text);
+      assert.deepEqual(value.words, ["equivalent"]);
+    } else if (expected.hide === "person") assert.deepEqual(value.hide, { as: "person", placeholder: value.placeholder }, value.text);
+    else assert.deepEqual(value.hide, { as: "other" }, value.text);
+
+    const w = await waitingFor(EVERY_REASON_SHEET, [EVERY_REASON_TEXT]);
+    try {
+      const before = structuredClone(w.state.sheet);
+      const result = await w.reviews.answer(1, w.screen.reviewId, { kind: "hide-listed", text: value.text });
+      if (expected.hide === "cannot") {
+        // Nothing written to her sheet, and the request still waits for her.
+        assert.deepEqual(result, { outcome: "cannot-hide" }, value.text);
+        assert.deepEqual(w.state.sheet, before, value.text);
+        assert.equal(w.reviews.waiting, 1);
+        continue;
+      }
+      assert.deepEqual(result, { outcome: "ok" }, value.text);
+      if (expected.hide === "person") assert.ok(w.state.sheet.client.nicknames?.includes(value.text), value.text);
+      else assert.ok(w.state.sheet.other?.includes(value.text), value.text);
+      // Prepared again with her new sheet: no longer listed, and not in what would be sent.
+      const again = await prepared(caseWith(w.state.sheet, [EVERY_REASON_TEXT]));
+      assert.ok(!again.privacy.listedFindings.some((finding) => finding.text === value.text), value.text);
+      const sent = again.prompt.sources[0].text;
+      assert.ok(!new RegExp("(?<![\\p{L}\\p{N}])" + value.text + "(?![\\p{L}\\p{N}])", "u").test(sent), value.text);
+      // A form of a person's name goes as that person's placeholder, the one the row showed.
+      if (expected.hide === "person") assert.ok(again.privacy.foundValues.some((found) => found.forms.includes(value.text) && found.placeholder.startsWith("[CLIENT")), value.text);
+    } finally {
+      w.controller.abort();
+      await w.events;
+      w.restore();
+    }
+  }
+});
+
+test("her 'Puede ir tal cual' choices hold across a new or changed source, and are asked again only when the sheet changes", async () => {
+  const data = caseWith(SHEET);
+  const keysOf = (r: PreparedRequest) => sendKeysOf(CASE_ID, r.privacy.review!.sheet, r.privacy.review!.sourcesKey, r.privacy.foundValues, r.privacy.listedFindings);
+  const confirmed = confirmationAfter(null, keysOf(await prepared(data)), ["rosa"], "2026-11-30T12:00:00.000Z");
+  const added = keysOf(await prepared(caseWith(SHEET, [SOURCE, "Observation, invented: she wore a rosa shirt."])));
+  assert.ok(reviewReasons(confirmed, added).includes("sources"));
+  assert.deepEqual(pendingListed(confirmed, added), []);
+  // Confirmed with the new source: still let go.
+  assert.ok(confirmationAfter(confirmed, added, [], "2026-11-30T12:00:00.000Z").asIs.includes(added.listed.get("rosa")!));
+  const edited = keysOf(await prepared(caseWith({ ...SHEET, schools: ["Escuela Primaria Inventada"] })));
+  assert.deepEqual(pendingListed(confirmed, edited), ["rosa"]);
+});
+
+test("her confirmation cannot be saved: 'Enviar' answers not-saved, nothing is sent, and the request keeps waiting", async () => {
+  const store = new MemoryConfirmations();
+  const failing = { get: (caseId: string) => store.get(caseId), set: async () => false };
+  const reviews = new SendReviews({ store: failing, changeSheet: async () => "not-saved" });
+  const { provider, bodies } = capturing();
+  const undo = installSendReviews(reviews);
+  const controller = new AbortController();
+  const screens: SendScreen[] = [];
+  try {
+    reviews.attach(controller.signal, 1, (update) => update.type === "review" && screens.push(update.screen));
+    const events = drain(send(await prepared(caseWith(SHEET)), provider, controller.signal));
+    await until(() => screens.length === 1);
+    assert.deepEqual(await reviews.answer(1, screens[0].reviewId, { kind: "send", asIs: ["rosa"] }), { outcome: "not-saved" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(bodies.length, 0);
+    assert.equal(reviews.waiting, 1);
+    controller.abort();
+    await events;
+    assert.equal(bodies.length, 0);
+  } finally {
+    undo();
+  }
+});
+
+test("the confirmation in a real case folder: written and read back as hashes only; a case that cannot be read is never confirmed", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "aba-send-review-"));
+  try {
+    const cases = new CaseLibrary({ location: async () => ({ folder, isDefault: false }), log: () => undefined });
+    const created = await cases.create({ label: "Invented case" });
+    assert.equal(created.outcome, "created");
+    const caseId = created.outcome === "created" ? created.case.id : "";
+    const store = new CaseConfirmations(cases);
+    assert.equal(await store.get(caseId), null);
+    const confirmation = { sheet: "a".repeat(64), sources: "b".repeat(64), found: ["c".repeat(64)], asIs: ["d".repeat(64)], confirmedAt: "2026-11-30T12:00:00.000Z" };
+    assert.equal(await store.set(caseId, confirmation), true);
+    assert.deepEqual(await store.get(caseId), confirmation);
+    const caseFile = path.join(folder, readdirSync(folder)[0], CASE_FILE_NAME);
+    const onDisk = JSON.parse(readFileSync(caseFile, "utf8"));
+    assert.equal(onDisk.schemaVersion, 9);
+    assert.deepEqual(onDisk.sendReview, confirmation);
+    // A case written by a newer app: never read as confirmed, never written to.
+    writeFileSync(caseFile, JSON.stringify({ ...onDisk, schemaVersion: 10 }));
+    const fresh = new CaseConfirmations(new CaseLibrary({ location: async () => ({ folder, isDefault: false }), log: () => undefined }));
+    assert.equal(await fresh.get(caseId), null);
+    assert.equal(await fresh.set(caseId, confirmation), false);
+    assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, 10);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("every IPC start of a request about a case goes through the screen: generations start only through startSectionRun, which runs SendReviews.run", () => {
+  const source = readFileSync(path.join(process.cwd(), "src/main/ipc.ts"), "utf8");
+  // Two starts: the development check's mock generation (about no case) and startSectionRun.
+  const starts = [...source.matchAll(/generations\.start\(/gu)];
+  assert.equal(starts.length, 2);
+  assert.ok(source.slice(source.indexOf("startMockGeneration, (event"), starts[0].index! + 200).includes("runDevCheckGeneration"));
+  const wrapper = source.slice(source.indexOf("const startSectionRun = async"), starts[1].index!);
+  assert.ok(wrapper.includes("reviews.run({"));
+  // Every handler that starts a request about a case calls it.
+  for (const channel of ["startSectionGeneration", "checkSection", "startMapDraft", "startMapReview", "startPlanDraft", "startPlanChange", "startPlanReview", "judgeSection", "judgePlan"]) {
+    const at = source.indexOf(`IPC_CHANNELS.${channel}, (event`);
+    assert.ok(at !== -1, channel);
+    assert.ok(source.slice(at, source.indexOf("});", at)).includes("startSectionRun("), channel);
+  }
 });

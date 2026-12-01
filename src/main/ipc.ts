@@ -48,6 +48,7 @@ import type { SendReviews } from "./send-review.ts";
 const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("send"), asIs: z.array(z.string().max(2000)).max(10_000) }),
   z.strictObject({ kind: z.literal("cancel") }),
+  z.strictObject({ kind: z.literal("hide-listed"), text: z.string().max(2000) }),
   z.strictObject({
     kind: z.literal("hide"),
     text: z.string().max(2000),

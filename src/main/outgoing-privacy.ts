@@ -48,6 +48,22 @@ export interface ListedFinding {
   placeholder: string;
   kind: FoundKind;
   count: number;
+  /** For a value inside a longer word: each whole word it was found in ("Automatic" for "mati"). */
+  words: string[];
+}
+
+/** The whole word around a stretch of a text (letters and digits on both sides). */
+function wordAround(text: string, start: number, end: number): string {
+  let from = start;
+  let to = end;
+  while (from > 0 && /[\p{L}\p{N}\p{M}]/u.test(text[from - 1])) from--;
+  while (to < text.length && /[\p{L}\p{N}\p{M}]/u.test(text[to])) to++;
+  return text.slice(from, to).slice(0, 80);
+}
+
+/** An engine for one check outside a request (the screen's "Ocultar": would this sheet hide that value?). The caller closes it. */
+export function openEngine(sheet: ClientSheet, today: Date): DeidentifyEngine {
+  return engineFactory(sheet, { today });
 }
 
 /** What de-identifies a request's texts: the worker thread in the app; tests and scripts may pass their own. */
@@ -145,7 +161,8 @@ export class OutgoingPrivacy {
   readonly #possible: string[] = [];
   /** Every value hidden, by placeholder, and every value listed for her review, by text: what the screen before sending shows (PR 5). */
   readonly #hidden = new Map<string, { kind: FoundKind; source: "sheet" | "pattern"; count: number; forms: Set<string> }>();
-  readonly #listedFound = new Map<string, { reasons: Set<Possible["reason"]>; placeholder: string; kind: FoundKind; count: number }>();
+  readonly #listedFound = new Map<string, { reasons: Set<Possible["reason"]>; placeholder: string; kind: FoundKind; count: number; words: Set<string> }>();
+  readonly #today: Date;
   /** The sources as sent, in order: "Ver el texto tal como se envía". */
   readonly #sentSources: Array<{ id: string; title: string; text: string }> = [];
   /** The case the request is about, for the screen before sending; null outside the app. */
@@ -159,20 +176,22 @@ export class OutgoingPrivacy {
   /** Every text as sent (placeholder form): a bare label written there is the text's own, never a placeholder the model dropped brackets from. */
   readonly #sent = new Set<string>();
 
-  private constructor(engine: DeidentifyEngine, review: ReviewContext | null) {
+  private constructor(engine: DeidentifyEngine, review: ReviewContext | null, today: Date) {
     this.#engine = engine;
     this.review = review;
+    this.#today = today;
   }
 
   /** A new request's de-identification, with the case's sheet and today's date. */
   static open(sheet: ClientSheet, options: { today?: Date; review?: ReviewContext } = {}): OutgoingPrivacy {
     let engine: DeidentifyEngine;
+    const today = options.today ?? new Date();
     try {
-      engine = engineFactory(sheet, { today: options.today ?? new Date() });
+      engine = engineFactory(sheet, { today });
     } catch {
       throw new PrivacyFailure("deidentify_failed", "De-identification could not start.");
     }
-    return new OutgoingPrivacy(engine, options.review ?? null);
+    return new OutgoingPrivacy(engine, options.review ?? null, today);
   }
 
   /** Placeholder to value, for restoring what comes back. Stays on her computer. */
@@ -230,11 +249,12 @@ export class OutgoingPrivacy {
             if (p.hidden) continue;
             this.#listed++;
             if (!this.#possible.includes(p.text)) this.#possible.push(p.text);
-            const known = this.#listedFound.get(p.text);
-            if (known) {
-              known.reasons.add(p.reason);
-              known.count++;
-            } else this.#listedFound.set(p.text, { reasons: new Set([p.reason]), placeholder: p.placeholder, kind: p.kind, count: 1 });
+            const known = this.#listedFound.get(p.text) ?? { reasons: new Set<Possible["reason"]>(), placeholder: p.placeholder, kind: p.kind, count: 0, words: new Set<string>() };
+            known.reasons.add(p.reason);
+            known.count++;
+            // The whole word it sits in, when it is part of a longer one ("mati" in "Automatic"): the screen names it.
+            if (p.reason === "name-inside-word") known.words.add(wordAround(text, p.start, p.end));
+            this.#listedFound.set(p.text, known);
           }
           return result.text;
         },
@@ -265,7 +285,17 @@ export class OutgoingPrivacy {
 
   /** Every value listed for her review in the request so far, with why. */
   get listedFindings(): ListedFinding[] {
-    return [...this.#listedFound.entries()].map(([text, l]) => ({ text, reasons: [...l.reasons], placeholder: l.placeholder, kind: l.kind, count: l.count }));
+    return [...this.#listedFound.entries()].map(([text, l]) => ({ text, reasons: [...l.reasons], placeholder: l.placeholder, kind: l.kind, count: l.count, words: [...l.words] }));
+  }
+
+  /** Every text of the case the request de-identified, as she wrote it: what "Ocultar" checks a change of the sheet against. Stays on her computer. */
+  get originalTexts(): string[] {
+    return [...this.#results.keys()];
+  }
+
+  /** The date the request's dates were read against. */
+  get today(): Date {
+    return this.#today;
   }
 
   /** The sources as sent (placeholder form), in order. */

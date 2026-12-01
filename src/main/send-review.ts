@@ -15,7 +15,8 @@ import type {
   SentSourceResult,
   SheetPersonRef,
 } from "../shared/send-review.ts";
-import type { FoundValue, ListedFinding, OutgoingPrivacy } from "./outgoing-privacy.ts";
+import { openEngine, type FoundValue, type ListedFinding, type OutgoingPrivacy } from "./outgoing-privacy.ts";
+import type { RestoreMap } from "./deidentify/index.ts";
 import { MAX_CONFIRMED_HASHES, type ConfirmationStore, type SendConfirmation } from "./send-review-store.ts";
 
 /*
@@ -43,7 +44,7 @@ import { MAX_CONFIRMED_HASHES, type ConfirmationStore, type SendConfirmation } f
 type RunEvent = Exclude<GenerationUpdateEvent, { type: "finished" }>;
 
 /** Why a request was not sent from the screen: she cancelled it, or she changed the sheet (it is prepared again, or, for the app's own request, not sent). */
-export type SendHeldCode = "send_cancelled" | "prepare_again" | "sheet_changed";
+export type SendHeldCode = "send_cancelled" | "prepare_again" | "sheet_changed" | "not_reviewed";
 
 export class SendHeld extends Error {
   readonly code: SendHeldCode;
@@ -54,7 +55,9 @@ export class SendHeld extends Error {
         ? "She cancelled the send on the screen before sending, so nothing was sent."
         : code === "prepare_again"
           ? "She changed what is hidden; the request is prepared again."
-          : "She changed what is hidden while the app waited to send its own request, so it was not sent.",
+          : code === "not_reviewed"
+            ? "The request did not come through the screen before sending, so nothing was sent."
+            : "She changed what is hidden while the app waited to send its own request, so it was not sent.",
     );
     this.name = "SendHeld";
     this.code = code;
@@ -121,16 +124,21 @@ export function reviewReasons(confirmation: SendConfirmation | null, keys: SendK
   return reasons;
 }
 
-/** The listed texts she has not decided on: every one when the sheet or the sources changed since her confirmation. */
+/** Whether her "Puede ir tal cual" choices still hold: the same sheet. A new or changed source keeps them (each is the same text of the same case). */
+function sameSheet(confirmation: SendConfirmation | null, keys: SendKeys): confirmation is SendConfirmation {
+  return confirmation !== null && confirmation.sheet === keys.sheet;
+}
+
+/** The listed texts she has not decided on: every one when the sheet changed since her confirmation. */
 export function pendingListed(confirmation: SendConfirmation | null, keys: SendKeys): string[] {
-  const asIs = new Set(sameBasis(confirmation, keys) ? confirmation.asIs : []);
+  const asIs = new Set(sameSheet(confirmation, keys) ? confirmation.asIs : []);
   return [...keys.listed].filter(([, hash]) => !asIs.has(hash)).map(([text]) => text);
 }
 
 /**
  * Her confirmation after she sends from the screen: this sheet and these sources, every value found so far (with what she
  * confirmed before on the same sheet and sources: a request of another kind sends other texts, and they were seen), and the listed
- * values she said may go as they are.
+ * values she said may go as they are (with those she let go before on the same sheet, whatever the sources).
  */
 export function confirmationAfter(previous: SendConfirmation | null, keys: SendKeys, asIs: readonly string[], now: string): SendConfirmation {
   const same = sameBasis(previous, keys);
@@ -143,7 +151,7 @@ export function confirmationAfter(previous: SendConfirmation | null, keys: SendK
     sheet: keys.sheet,
     sources: keys.sources,
     found: union(same ? previous.found : [], keys.found),
-    asIs: union(same ? previous.asIs : [], asIsHashes),
+    asIs: union(sameSheet(previous, keys) ? previous.asIs : [], asIsHashes),
     confirmedAt: now,
   };
 }
@@ -196,8 +204,73 @@ export function hiddenGroups(found: readonly FoundValue[]): HiddenGroup[] {
   return out.sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key, "en", { numeric: true }));
 }
 
-function listedValue(finding: ListedFinding): ListedValue {
-  return { text: finding.text, reasons: [...finding.reasons], placeholder: finding.placeholder, kind: finding.kind, count: finding.count };
+function listedValue(finding: ListedFinding, hide: ListedValue["hide"]): ListedValue {
+  return { text: finding.text, reasons: [...finding.reasons], placeholder: finding.placeholder, kind: finding.kind, count: finding.count, hide, words: [...finding.words] };
+}
+
+/* "Ocultar" on a value listed for her review */
+
+const PERSON_GROUP_OF: Partial<Record<FoundKind, SheetPersonRef["group"]>> = { client: "client", caregiver: "caregivers", family: "family", professional: "professionals" };
+/**
+ * The reasons that make a listed value a form of one person's name: added as another name of that person, it is hidden as that
+ * person's placeholder, the one the screen shows. A sheet name in lowercase that is a common word ("rosa") is not: the core leaves a
+ * person's common-word names in lowercase alone, so only "other" hides it (measured, T9 PR 5 review round 1).
+ */
+const NAME_FORM_REASONS: ReadonlySet<string> = new Set(["possible-nickname", "sound-alike"]);
+
+const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/gu, " ").trim();
+
+/** The sheet's person a placeholder names ("[CAREGIVER 1]": the caregiver whose name the request restores it as), or null. */
+export function personOf(placeholder: string, kind: FoundKind, sheet: ClientSheet, map: RestoreMap): { group: SheetPersonRef["group"]; index: number } | null {
+  const group = PERSON_GROUP_OF[kind];
+  if (!group) return null;
+  if (group === "client") return { group, index: 0 };
+  const label = PERSON_LABEL.exec(placeholder.replace(/^\[|\]$/gu, ""))?.[0];
+  if (!label) return null;
+  const values = new Set(map.entries.filter((entry) => PERSON_LABEL.exec(entry.placeholder.replace(/^\[|\]$/gu, ""))?.[0] === label).map((entry) => folded(entry.value)));
+  const index = (sheet[group] ?? []).findIndex((person) => [person.firstName, person.lastName, person.preferredName, fullNameOf(person), ...(person.nicknames ?? [])].some((name) => name && values.has(folded(name))));
+  return index === -1 ? null : { group, index };
+}
+
+/**
+ * Where "Ocultar" may put a listed value on the sheet, best first: as another name of the person the row names (a form of that
+ * person's name), then as another detail of the case. None for a part of a longer word: the core hides whole words only, so no
+ * change of the sheet hides "mati" in "Automatic" (review round 1 of PR 5, M1).
+ */
+export function hidePlans(finding: ListedFinding, sheet: ClientSheet, map: RestoreMap): Array<{ target: HideTarget; shown: NonNullable<ListedValue["hide"]> }> {
+  if (finding.reasons.every((reason) => reason === "name-inside-word")) return [];
+  const plans: Array<{ target: HideTarget; shown: NonNullable<ListedValue["hide"]> }> = [];
+  const person = finding.reasons.every((reason) => NAME_FORM_REASONS.has(reason)) ? personOf(finding.placeholder, finding.kind, sheet, map) : null;
+  if (person) plans.push({ target: { to: "person", ...person }, shown: { as: "person", placeholder: finding.placeholder } });
+  plans.push({ target: { to: "other" }, shown: { as: "other" } });
+  return plans;
+}
+
+/** Whether a text holds `value` as a word of its own (letters and digits around it are another word). */
+function holdsWord(text: string, value: string): boolean {
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "u").test(text);
+}
+
+/**
+ * Whether `sheet` hides `value` in every text of the request that holds it: it is no longer listed, and no longer there as a word.
+ * Checked with the request's own engine before anything is written to her sheet, so "Ocultar" never adds what hides nothing.
+ */
+export async function sheetHides(sheet: ClientSheet, value: string, texts: readonly string[], today: Date): Promise<boolean> {
+  const lower = value.toLowerCase();
+  const relevant = texts.filter((text) => text.toLowerCase().includes(lower));
+  const engine = openEngine(sheet, today);
+  try {
+    for (const text of relevant) {
+      const result = await engine.deidentify(text);
+      if (result.possible.some((possible) => !possible.hidden && possible.text === value) || holdsWord(result.text, value)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await engine.close().catch(() => undefined);
+  }
 }
 
 /** The people "¿Algo más que ocultar?" can add a name to, as the sheet names them. */
@@ -265,8 +338,10 @@ interface Waiting {
   owner: number;
   caseId: string;
   keys: SendKeys;
-  confirmation: SendConfirmation | null;
   pending: string[];
+  /** What "Ocultar" on a listed value needs: the request's sheet, restore map, texts as written, date and listed values. */
+  privacy: OutgoingPrivacy;
+  sheet: ClientSheet;
   resolve: (answer: Answer) => void;
 }
 
@@ -345,7 +420,9 @@ export class SendReviews {
   async clear(privacy: OutgoingPrivacy, signal: AbortSignal): Promise<void> {
     const run = this.#runs.get(signal);
     const review = privacy.review;
-    if (!run || !review) return;
+    // Fail closed (review round 1 of PR 5, S3): with the screen in the app, a request about a case goes only through it. One whose run
+    // no window attached, or with no case to review, is a path that skipped the screen: nothing is sent.
+    if (!run || !review) throw new SendHeld("not_reviewed");
     const startedBy: SendStarter = run.sends === 0 ? "her" : "app";
     const found = privacy.foundValues;
     const listed = privacy.listedFindings;
@@ -360,8 +437,8 @@ export class SendReviews {
       startedBy,
       reasons,
       groups: hiddenGroups(found),
-      listed: listed.filter((value) => pending.has(value.text)).map(listedValue),
-      confirmedAsIs: listed.filter((value) => !pending.has(value.text)).map(listedValue),
+      listed: listed.filter((value) => pending.has(value.text)).map((value) => listedValue(value, hidePlans(value, review.sheet, privacy.map)[0]?.shown ?? null)),
+      confirmedAsIs: listed.filter((value) => !pending.has(value.text)).map((value) => listedValue(value, null)),
       pdfs: review.pdfs,
       sources: privacy.sentSources.map(({ id, title }) => ({ id, title })),
       hiddenCount: new Set(found.map((value) => value.kind + SEPARATOR + value.key)).size,
@@ -382,8 +459,9 @@ export class SendReviews {
         owner: run.owner,
         caseId: review.caseId,
         keys,
-        confirmation,
         pending: [...pending],
+        privacy,
+        sheet: review.sheet,
         resolve: (value) => {
           signal.removeEventListener("abort", stop);
           resolve(value);
@@ -419,18 +497,41 @@ export class SendReviews {
     if (answer.kind === "send") {
       const asIs = new Set(answer.asIs);
       if (waiting.pending.some((text) => !asIs.has(text))) return { outcome: "undecided" };
-      const saved = await this.#store.set(waiting.caseId, confirmationAfter(waiting.confirmation, waiting.keys, answer.asIs, this.#now()));
+      // Read again now: another request of the case may have been confirmed while this one waited (review round 1 of PR 5, N7).
+      const latest = await this.#store.get(waiting.caseId);
+      const saved = await this.#store.set(waiting.caseId, confirmationAfter(latest, waiting.keys, answer.asIs, this.#now()));
       if (!saved) return { outcome: "not-saved" };
       // Answered twice while the save ran: the first answer counts.
       if (!this.#waiting.has(reviewId)) return { outcome: "not-waiting" };
       waiting.resolve({ kind: "send", asIs: answer.asIs });
       return { outcome: "ok" };
     }
+    if (answer.kind === "hide-listed") return this.#hideListed(reviewId, waiting, answer.text);
     const changed = await this.#changeSheet(waiting.caseId, (sheet) => addToSheet(sheet, answer.text, answer.target));
     if (changed !== "saved") return { outcome: changed === "not-added" ? "not-added" : "not-saved" };
     if (!this.#waiting.has(reviewId)) return { outcome: "not-waiting" };
     waiting.resolve({ kind: "changed" });
     return { outcome: "ok" };
+  }
+
+  /**
+   * "Ocultar" on a listed value: the first place on the sheet that really hides it in the request's texts (checked with the engine),
+   * then the request is prepared again. When none does (a part of a longer word, a number spread over score cells), nothing is
+   * written and the screen says why (review round 1 of PR 5, M1).
+   */
+  async #hideListed(reviewId: string, waiting: Waiting, text: string): Promise<SendReviewAnswerResult> {
+    const finding = waiting.privacy.listedFindings.find((value) => value.text === text && waiting.pending.includes(value.text));
+    if (!finding) return { outcome: "cannot-hide" };
+    for (const plan of hidePlans(finding, waiting.sheet, waiting.privacy.map)) {
+      const next = addToSheet(waiting.sheet, finding.text, plan.target);
+      if (!next || !(await sheetHides(next, finding.text, waiting.privacy.originalTexts, waiting.privacy.today))) continue;
+      const changed = await this.#changeSheet(waiting.caseId, (sheet) => addToSheet(sheet, finding.text, plan.target));
+      if (changed !== "saved") return { outcome: changed === "not-added" ? "not-added" : "not-saved" };
+      if (!this.#waiting.has(reviewId)) return { outcome: "not-waiting" };
+      waiting.resolve({ kind: "changed" });
+      return { outcome: "ok" };
+    }
+    return { outcome: "cannot-hide" };
   }
 
   /** One source of a send exactly as it is sent ("Ver el texto tal como se envía"), for the window that was shown it. */

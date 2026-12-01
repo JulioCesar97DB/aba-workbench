@@ -188,7 +188,8 @@ export function waitingSendScreen(page: Page): Locator {
 async function confirmSendsAutomatically(page: Page): Promise<void> {
   const screen = waitingSendScreen(page);
   await page.addLocatorHandler(screen, async () => {
-    for (const button of await screen.getByRole("button", { name: /^(Puede ir tal cual|May go as is)$/ }).all()) await button.click();
+    // Only the values not let go yet: her choices are kept when a request is prepared again.
+    for (const button of await screen.getByRole("button", { name: /^(Puede ir tal cual|“.*” may go as is)/, pressed: false }).all()) await button.click();
     await screen.getByTestId("send-review-send").click();
   });
 }

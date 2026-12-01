@@ -5,7 +5,7 @@ import { Button } from "../components/Button.tsx";
 import { Dialog, DialogDescription } from "../components/Dialog.tsx";
 import { Select } from "../components/Select.tsx";
 import { TextField } from "../components/TextField.tsx";
-import { useSendReviews, viewSent } from "../send-review.tsx";
+import { setAsIs, useSendReviews, viewSent } from "../send-review.tsx";
 
 /*
  * The screen before each send (T9, PR 5; item 62, decision 6; the approved mockup "Antes de enviar
@@ -40,7 +40,7 @@ export function PrivacyBar({ caseId }: { caseId: string | null }) {
 /** The screen itself, mounted once (AppShell). */
 export function SendReviewHost() {
   const { t } = useTranslation();
-  const { waiting, preparing, viewing } = useSendReviews();
+  const { waiting, preparing, viewing, asIs } = useSendReviews();
   const screen = waiting[0] ?? null;
   const open = screen !== null || preparing !== null || viewing !== null;
   const [answering, setAnswering] = useState(false);
@@ -53,6 +53,8 @@ export function SendReviewHost() {
     <Dialog
       variant="wide"
       open={open}
+      // A press outside the screen of a waiting request does nothing: only Escape or "Cancelar" cancels it (review round 1 of PR 5, N6).
+      keepOnOutsidePress={screen !== null}
       onOpenChange={(next) => {
         if (next) return;
         // Escape or the backdrop: a waiting request is cancelled; one being prepared again keeps going.
@@ -62,11 +64,11 @@ export function SendReviewHost() {
       title={screen || preparing ? t("sendReview.title") : t("sendReview.titleSent")}
     >
       {screen ? (
-        <ReviewBody key={screen.reviewId} screen={screen} mode="waiting" answering={answering} setAnswering={setAnswering} onCancel={cancel} />
+        <ReviewBody key={screen.reviewId} screen={screen} mode="waiting" asIs={asIs[screen.caseId] ?? []} answering={answering} setAnswering={setAnswering} onCancel={cancel} />
       ) : preparing ? (
         <Preparing />
       ) : viewing ? (
-        <ReviewBody key={viewing.reviewId} screen={viewing} mode="sent" answering={false} setAnswering={() => undefined} onCancel={() => viewSent(null)} />
+        <ReviewBody key={viewing.reviewId} screen={viewing} mode="sent" asIs={[]} answering={false} setAnswering={() => undefined} onCancel={() => viewSent(null)} />
       ) : null}
     </Dialog>
   );
@@ -86,18 +88,21 @@ function Preparing() {
 function ReviewBody({
   screen,
   mode,
+  asIs: chosen,
   answering,
   setAnswering,
   onCancel,
 }: {
   screen: SendScreen;
   mode: "waiting" | "sent";
+  /** Her "Puede ir tal cual" choices in this case so far, kept when the request is prepared again. */
+  asIs: readonly string[];
   answering: boolean;
   setAnswering: (answering: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [asIs, setAsIs] = useState<ReadonlySet<string>>(new Set());
+  const asIs: ReadonlySet<string> = new Set(chosen);
   const [error, setError] = useState<string | null>(null);
   const hintId = useId();
   const intro = useRef<HTMLParagraphElement>(null);
@@ -113,7 +118,9 @@ function ReviewBody({
     try {
       const result = await window.aba.answerSendReview(screen.reviewId, value);
       if (result.outcome === "undecided") setError(t("sendReview.undecided"));
+      else if (result.outcome === "cannot-hide" && value.kind === "hide-listed") setError(t("sendReview.check.cannotHide", { value: value.text }));
       else if (result.outcome === "not-added") setError(t("sendReview.more.notAdded"));
+      else if (result.outcome === "ok" && value.kind === "send") setAsIs(screen.caseId, []);
       else if (result.outcome === "not-saved") setError(value.kind === "send" ? t("sendReview.notSaved") : t("sendReview.more.notSaved"));
       return result.outcome;
     } catch {
@@ -143,15 +150,8 @@ function ReviewBody({
           listed={screen.listed}
           asIs={asIs}
           disabled={answering}
-          onHide={(text) => void hide(text, { to: "other" })}
-          onToggle={(text) =>
-            setAsIs((current) => {
-              const next = new Set(current);
-              if (next.has(text)) next.delete(text);
-              else next.add(text);
-              return next;
-            })
-          }
+          onHide={(text) => void answer({ kind: "hide-listed", text })}
+          onToggle={(text) => setAsIs(screen.caseId, asIs.has(text) ? [...asIs].filter((value) => value !== text) : [...asIs, text])}
         />
       ) : null}
       {screen.confirmedAsIs.length > 0 ? <p className="text-sm text-fg-muted">{t("sendReview.check.confirmed", { values: screen.confirmedAsIs.map((value) => `«${value.text}»`).join(", ") })}</p> : null}
@@ -245,7 +245,11 @@ function HiddenTable({ screen }: { screen: SendScreen }) {
   );
 }
 
-/** "Revisar": each value listed for her review, grouped by value, with why; she hides it or lets it go as it is. */
+/**
+ * "Revisar": each value listed for her review, grouped by value, with why and what "Ocultar" would send in its place; she hides it
+ * or lets it go as it is. A part of a longer word cannot be hidden alone: the screen names the word and says so (review round 1 of
+ * PR 5, M1).
+ */
 function ListedSection({ listed, asIs, disabled, onHide, onToggle }: { listed: ListedValue[]; asIs: ReadonlySet<string>; disabled: boolean; onHide: (text: string) => void; onToggle: (text: string) => void }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -258,19 +262,26 @@ function ListedSection({ listed, asIs, disabled, onHide, onToggle }: { listed: L
       <ul className="flex flex-col divide-y divide-border">
         {listed.map((value) => {
           const chosen = asIs.has(value.text);
+          const why = value.reasons.map((reason) => t(`sendReview.check.reasons.${reason}`)).join("; ");
+          const ifHidden = value.hide === null ? null : value.hide.as === "person" ? t("sendReview.check.sentAsPerson", { placeholder: value.hide.placeholder }) : t("sendReview.check.sentAsOther");
           return (
             <li key={value.text} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
               <div className="mr-auto min-w-0">
                 <p className="font-medium">«{value.text}»</p>
                 <p className="text-xs text-fg-muted">
-                  {value.reasons.map((reason) => t(`sendReview.check.reasons.${reason}`)).join("; ")} · {t("sendReview.check.sentAs", { placeholder: value.placeholder })}
+                  {why}
+                  {ifHidden ? ` · ${ifHidden}` : null}
                 </p>
+                {value.hide === null ? <p className="max-w-measure text-xs text-fg-muted">{t("sendReview.check.insideWord", { words: value.words.map((word) => `«${word}»`).join(", ") })}</p> : null}
               </div>
-              <Button size="sm" disabled={disabled} onClick={() => onHide(value.text)}>
-                {t("sendReview.check.hide")}
-              </Button>
-              <Button size="sm" aria-pressed={chosen} disabled={disabled} onClick={() => onToggle(value.text)} className={chosen ? "border-accent" : undefined}>
-                {chosen ? `✓ ${t("sendReview.check.asIsChosen")}` : t("sendReview.check.asIs")}
+              {value.hide !== null ? (
+                <Button size="sm" aria-label={t("sendReview.check.hideValue", { value: value.text })} disabled={disabled} onClick={() => onHide(value.text)}>
+                  {t("sendReview.check.hide")}
+                </Button>
+              ) : null}
+              <Button size="sm" aria-pressed={chosen} aria-label={t("sendReview.check.asIsValue", { value: value.text })} disabled={disabled} onClick={() => onToggle(value.text)} className={chosen ? "border-accent bg-accent-subtle" : undefined}>
+                {chosen ? <span aria-hidden="true">✓</span> : null}
+                {t("sendReview.check.asIs")}
               </Button>
             </li>
           );

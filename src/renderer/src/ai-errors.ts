@@ -55,6 +55,8 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   send_cancelled: "notSent",
   sheet_changed: "notSent",
   prepare_again: "notSent",
+  // A request that did not come through the screen before sending (a path that skipped it): nothing was sent, as when hiding fails.
+  not_reviewed: "privacy",
   // A "Cambio" on a plan item that is no longer in the plan (another version is shown).
   item_not_found: "caseFiles",
   // A "Cambio" on an item she edited or decided while it ran (her edit wins), and a review of an empty plan: the plan screen says these in its own words.
