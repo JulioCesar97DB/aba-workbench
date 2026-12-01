@@ -13,6 +13,7 @@ import { TrialBar } from "./TrialBar.tsx";
 import { isNotesOf, NotesPanel, OpenNotesContext, type NotesControl } from "./NotesPanel.tsx";
 import { useFailedSaveList } from "../case-saves.tsx";
 import { Eyebrow } from "./WorkArea.tsx";
+import { ANNOUNCE_DELAY_MS, SLOW_OPEN_ANNOUNCE_MS } from "./announcer-timing.ts";
 
 /*
  * The frame of every screen, rendered once for the whole app: the dark sidebar on the
@@ -188,24 +189,27 @@ function NarrowBar({ sidebar, caseId }: { sidebar: ReactNode; caseId: string | n
  * sidebar), puts focus on the new screen's title rather than leaving it nowhere.
  * `waiting`: the case in the address is still being opened. Its screen (and the sidebar)
  * comes once it is open, so both wait for it: otherwise a case slower to open than the
- * timer below is announced as "Opening the case…" and the focus stays on the old link.
+ * delay is announced as "Opening the case…" and the focus stays on the old link. A case
+ * still opening after SLOW_OPEN_ANNOUNCE_MS has its loading screen announced and focused,
+ * so the announcer is never silent; its own screen is announced when it opens.
  */
 function RouteAnnouncer({ waiting }: { waiting: boolean }) {
   const location = useLocation();
   const region = useRef<HTMLParagraphElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    if (waiting) return;
     if (first.current) {
-      first.current = false;
+      if (!waiting) first.current = false;
       return;
     }
-    // After the new screen's header has set the title, and after any panel has closed.
-    const timer = setTimeout(() => {
-      if (region.current) region.current.textContent = document.title;
-      const focused = document.activeElement;
-      if (!focused || focused === document.body || !focused.isConnected) focusPageTitle();
-    }, 100);
+    const timer = setTimeout(
+      () => {
+        if (region.current) region.current.textContent = document.title;
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || !focused.isConnected) focusPageTitle();
+      },
+      waiting ? SLOW_OPEN_ANNOUNCE_MS : ANNOUNCE_DELAY_MS,
+    );
     return () => clearTimeout(timer);
   }, [location.pathname, waiting]);
   return <p ref={region} aria-live="polite" className="sr-only" />;

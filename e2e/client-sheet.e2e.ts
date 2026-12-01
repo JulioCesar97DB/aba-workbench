@@ -57,12 +57,15 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
   // A caregiver, from the keyboard: "Agregar un cuidador" puts the focus in the new row.
   await page.getByTestId("sheet-add-caregivers").focus();
   await page.keyboard.press("Enter");
-  // One Enter adds one row. Checked first: the focus check below failed twice in CI (runs
-  // 46380136097 on macOS, 46501425745 on Windows) and never here, so a next failure says
-  // whether a second row took the focus or the one row never got it.
-  await expect(page.getByTestId("sheet-caregivers-person")).toHaveCount(1);
+  // One Enter adds one row. Checked before and after the focus: the focus check failed twice
+  // in CI (runs 46380136097 on macOS, 46501425745 on Windows) and never locally, so a next
+  // failure says whether a second row (even one added late) took the focus or the one row
+  // never got it.
+  const caregiverRows = page.getByTestId("sheet-caregivers-person");
+  await expect(caregiverRows).toHaveCount(1);
   const caregiver = page.getByRole("group", { name: "Cuidador 1" });
   await expect(caregiver.getByTestId("sheet-person-first-name")).toBeFocused();
+  await expect(caregiverRows).toHaveCount(1);
   await page.keyboard.type(SHEET.caregiver.firstName);
   await caregiver.getByTestId("sheet-person-last-name").fill(SHEET.caregiver.lastName);
   await caregiver.getByTestId("sheet-person-relation").fill(SHEET.caregiver.relation);

@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import type { AbaApi } from "../src/shared/api.ts";
 import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
+import { ANNOUNCE_DELAY_MS, SLOW_OPEN_ANNOUNCE_MS } from "../src/renderer/src/shell/announcer-timing.ts";
 import { defaultCasesFolder, expect, firstScreen, goTo, holdAnswers, newCaseButton, resize, SAMPLE_CASE, seedCase, test } from "./app.ts";
 
 /*
@@ -373,14 +374,35 @@ test("a case slow to open is announced and focused once it is open, not while it
   const release = await holdAnswers(app, "cases:open");
   await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
   await expect(heading(page)).toHaveText("Opening the case…");
-  // Past the announcer's 100 ms: the screen shown while the case opens would have been announced by now.
-  await page.waitForTimeout(500);
+  // Well past the announcer's usual delay, still before its slow-open fallback: the screen
+  // shown while the case opens would have been announced by now.
+  const quiet = ANNOUNCE_DELAY_MS + 400;
+  expect(quiet).toBeLessThan(SLOW_OPEN_ANNOUNCE_MS);
+  await page.waitForTimeout(quiet);
   expect(await announced()).toEqual([]);
   await release();
   await expect(heading(page)).toHaveText("Case summary");
   await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
   await expect(heading(page)).toBeFocused();
   expect(await announced()).toEqual(["Case summary · ABA Workbench"]);
+});
+
+test("a case that does not open for a long time has its loading screen announced and focused, then its own screen once open", async ({ launch, home }) => {
+  seedCase(defaultCasesFolder(home));
+  const app = await launch();
+  const page = await openApp(app);
+  const announced = await recordAnnouncements(page);
+  // A read that stalls (a network or synced folder): the main process sets no time limit.
+  const release = await holdAnswers(app, "cases:open");
+  await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
+  await expect(announcement(page)).toHaveText("Opening the case… · ABA Workbench", { timeout: SLOW_OPEN_ANNOUNCE_MS + 5_000 });
+  await expect(heading(page)).toHaveText("Opening the case…");
+  await expect(heading(page)).toBeFocused();
+  await release();
+  await expect(heading(page)).toHaveText("Case summary");
+  await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
+  await expect(heading(page)).toBeFocused();
+  expect(await announced()).toEqual(["Opening the case… · ABA Workbench", "Case summary · ABA Workbench"]);
 });
 
 test("the frame: the trial line is on every screen; the header and the rail stay put while a long section scrolls", async ({ launch, home }) => {
