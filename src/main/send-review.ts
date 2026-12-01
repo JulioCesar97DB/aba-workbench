@@ -94,7 +94,7 @@ export function sendKeysOf(caseId: string, sheet: ClientSheet, sourcesKey: strin
   return {
     sheet: sheetKeyOf(sheet),
     sources: sourcesKey,
-    found: [...new Set(found.map((value) => valueHash(caseId, "found", value.kind + SEPARATOR + value.value)))],
+    found: [...new Set(found.map((value) => valueHash(caseId, "found", value.kind + SEPARATOR + value.key)))],
     listed: new Map(listed.map((value) => [value.text, valueHash(caseId, "listed", value.text)])),
   };
 }
@@ -152,29 +152,43 @@ export function confirmationAfter(previous: SendConfirmation | null, keys: SendK
 
 const PERSON_KINDS: ReadonlySet<FoundKind> = new Set(["client", "caregiver", "family", "professional", "unlisted-name"]);
 const KIND_ORDER: readonly FoundKind[] = ["client", "caregiver", "family", "professional", "unlisted-name", "dob", "address", "city", "school", "phone", "email", "id", "date", "other"];
-/** The words after a person's own in a placeholder: "[CAREGIVER 1 LAST NAME]" is caregiver 1's. */
-const LABEL_TAIL = /\s+(?:FULL NAME|LAST NAME|FIRST NAME|INITIALS|NICKNAME|NAME)$/u;
+/** A person's own words in a placeholder: "[CAREGIVER 1 LAST NAME]" is caregiver 1's, "[CLIENT FIRST NAME 1]" the client's. */
+const PERSON_LABEL = /^[A-Z]+(?: \d+)?/u;
 
 /** The person a placeholder belongs to ("CLIENT", "CAREGIVER 1"), or the placeholder itself for a value of another kind. */
 function groupKeyOf(value: FoundValue): string {
   if (!PERSON_KINDS.has(value.kind)) return value.placeholder;
-  let inner = value.placeholder.replace(/^\[|\]$/gu, "");
-  while (LABEL_TAIL.test(inner)) inner = inner.replace(LABEL_TAIL, "");
-  return inner;
+  const inner = value.placeholder.replace(/^\[|\]$/gu, "");
+  return PERSON_LABEL.exec(inner)?.[0] ?? inner;
 }
 
-/** The values hidden, grouped by person and value; every written form folded under its value. */
+/**
+ * The values hidden, grouped by person and value; every written form folded under its value (a value with a placeholder of its own
+ * for one way of writing it, "VALERIA FICTICIA" as [CLIENT FULL NAME 1], is one row with both).
+ */
 export function hiddenGroups(found: readonly FoundValue[]): HiddenGroup[] {
   const groups = new Map<string, HiddenGroup>();
+  const rows = new Map<string, HiddenGroup["values"][number]>();
   for (const value of found) {
     const key = groupKeyOf(value);
     const group = groups.get(key) ?? { key, kind: value.kind, title: "", values: [] };
-    group.values.push({ placeholder: value.placeholder, value: value.value, kind: value.kind, source: value.source, count: value.count, forms: [...value.forms].sort() });
     groups.set(key, group);
+    const rowKey = [key, value.kind, value.key].join(SEPARATOR);
+    const row = rows.get(rowKey);
+    if (row) {
+      row.placeholders.push(value.placeholder);
+      row.count += value.count;
+      row.forms = [...new Set([...row.forms, ...value.forms])].sort();
+      if (row.value === row.value.toUpperCase() && value.value !== value.value.toUpperCase()) row.value = value.value;
+      continue;
+    }
+    const added = { placeholders: [value.placeholder], value: value.value, kind: value.kind, source: value.source, count: value.count, forms: [...value.forms].sort() };
+    rows.set(rowKey, added);
+    group.values.push(added);
   }
   const out = [...groups.values()];
   for (const group of out) {
-    group.values.sort((a, b) => b.value.length - a.value.length || a.placeholder.localeCompare(b.placeholder));
+    group.values.sort((a, b) => b.value.length - a.value.length || a.placeholders[0].localeCompare(b.placeholders[0]));
     // The person's longest name (the full name when it was found), or the value.
     group.title = group.values[0]?.value ?? "";
   }
@@ -350,7 +364,7 @@ export class SendReviews {
       confirmedAsIs: listed.filter((value) => !pending.has(value.text)).map(listedValue),
       pdfs: review.pdfs,
       sources: privacy.sentSources.map(({ id, title }) => ({ id, title })),
-      hiddenCount: found.length,
+      hiddenCount: new Set(found.map((value) => value.kind + SEPARATOR + value.key)).size,
       people: sheetPeople(review.sheet),
     };
     this.#keep(reviewId, run.owner, privacy.sentSources);

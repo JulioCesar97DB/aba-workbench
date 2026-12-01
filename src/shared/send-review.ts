@@ -16,8 +16,8 @@ export type SendStarter = "her" | "app";
 
 /** One value hidden, with every way it was written folded under it. */
 export interface HiddenValue {
-  /** What is sent in its place: "[CLIENT]", "[DOB]". */
-  placeholder: string;
+  /** What is sent in its place: "[CLIENT]", "[DOB]"; more than one when a way of writing it has its own ("[CLIENT FULL NAME 1]" for it in capitals). */
+  placeholders: string[];
   /** The value, as it is restored. */
   value: string;
   kind: FoundKind;

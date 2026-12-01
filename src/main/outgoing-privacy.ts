@@ -31,7 +31,10 @@ export interface ReviewContext {
 /** One value hidden in a request, by placeholder: what the screen shows. */
 export interface FoundValue {
   placeholder: string;
+  /** The value as the screen shows it. */
   value: string;
+  /** The value as her confirmation knows it: the same in every request however it was written there (case and spaces ignored). */
+  key: string;
   kind: FoundKind;
   source: "sheet" | "pattern";
   count: number;
@@ -251,7 +254,13 @@ export class OutgoingPrivacy {
   /** Every value hidden in the request so far, with how it was written, and what is sent in its place. */
   get foundValues(): FoundValue[] {
     const values = new Map(this.#map.entries.map((entry) => [entry.placeholder, entry.value]));
-    return [...this.#hidden.entries()].map(([placeholder, f]) => ({ placeholder, value: values.get(placeholder) ?? [...f.forms][0] ?? "", kind: f.kind, source: f.source, count: f.count, forms: [...f.forms] }));
+    return [...this.#hidden.entries()].map(([placeholder, f]) => {
+      const forms = [...f.forms];
+      // Shown as it is usually written: a form in capitals ("VALERIA FICTICIA", a heading) only when it is the only one.
+      const restored = values.get(placeholder) ?? forms[0] ?? "";
+      const shown = restored === restored.toUpperCase() ? (forms.find((form) => form !== form.toUpperCase()) ?? restored) : restored;
+      return { placeholder, value: shown, key: restored.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim(), kind: f.kind, source: f.source, count: f.count, forms };
+    });
   }
 
   /** Every value listed for her review in the request so far, with why. */
