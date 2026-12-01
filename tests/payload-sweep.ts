@@ -10,6 +10,7 @@
  * the same in both, and is read once, in the control.
  * Used by tests/payload-sweep.test.ts and by the evaluation's mock run (eval/run.mts). Invented data only.
  */
+import { fileURLToPath } from "node:url";
 import { runPromptGeneration } from "../src/lib/generate.ts";
 import { createAnthropicProvider } from "../src/lib/providers/anthropic.ts";
 import { createOpenAIProvider } from "../src/lib/providers/openai.ts";
@@ -48,7 +49,8 @@ import { checker as r19 } from "./deidentify-fixed-set/rounds/r19.ts";
 import { inProcessEngine } from "./privacy-helpers.ts";
 
 const CHECKERS = new Map<number, RoundChecker>([r09, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19].map((c) => [c.round, c]));
-const RULES_DIR = new URL("../rules", import.meta.url).pathname;
+// fileURLToPath, not .pathname: on Windows a URL's pathname is "/D:/…", which path functions read as "D:\D:\…" (CI, windows-2025).
+const RULES_DIR = fileURLToPath(new URL("../rules", import.meta.url));
 
 /* Every request kind, and the input fields each one takes */
 
