@@ -370,3 +370,38 @@ test("numbersIn strips only what is shaped like a placeholder: [CPT 97153] and [
   assert.deepEqual(numbersIn("[CPT 97153] and [SS 85]"), ["97153", "85"]);
   assert.deepEqual(numbersIn("Mother: [CAREGIVER 1 FULL NAME] and [DATE 2]"), []);
 });
+
+test("a bare issued label the model keeps after a repair is still a problem: what a repair sends back is not what the request sent from the case (review r3, S1)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  const sent = await privacy.text(SOURCE);
+  const label = /\[(CAREGIVER 1 FULL NAME|CAREGIVER 1[^\]]*)\]/u.exec(sent)?.[1];
+  assert.ok(label, sent);
+  const strategy = "6f1c2a3e-0b1d-4c55-9a1e-555555555555";
+  const context: PlanCheckContext = { sources: [{ id: "s", title: "Interview", text: sent }] as never, sections: [], notes: "", blocks: [], behaviors: new Map(), strategyIds: new Set([strategy]), stubIds: new Set(), complete: null, placeholders: (text: string) => privacy.unrestored(text).map((u) => u.text) };
+  const answer = JSON.stringify({ entries: [{ strategy, definition: "Mother: " + label + " visits.", implementation: "Praise at once." }] });
+  const first = parsePlanAnswer("plan-glossary", answer);
+  assert.ok(first.ok);
+  const problems = checkPlanAnswer("plan-glossary", first.answer, context).problems;
+  assert.equal(problems.length, 1, problems.join("; "));
+  // The repair sends the previous answer and its problem, both holding the bare label; the model keeps it.
+  await privacy.againJson(answer);
+  await privacy.again(problems.join("\n"));
+  const kept = parsePlanAnswer("plan-glossary", answer);
+  assert.ok(kept.ok);
+  assert.equal(checkPlanAnswer("plan-glossary", kept.answer, context).problems.length, 1, "still a problem after the repair");
+  const saved = privacy.restoreInPlace(kept.answer) as { entries: Array<{ definition: string }> };
+  assert.equal(saved.entries[0].definition, "Mother: " + INVENTED_MARK + " visits.");
+});
+
+test("a bracketed phrase with a word of its own stays as written; one made only of placeholder words is the marker (review r3, S2)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  await privacy.text(SOURCE);
+  for (const phrase of ["[CAREGIVER TRAINING]", "[Caregiver training]", "[PARENT TRAINING]", "[FAMILY GOALS]", "[Family training]", "[SIBLING PLAY]", "[CHILD-LED]", "[CLIENT-CENTERED]", "[PERSON-CENTERED]", "[SCHOOL-BASED]", "[DATE OF SERVICE]", "[MOTHER]", "[Child-directed play]"]) {
+    const text = "Use " + phrase + " daily.";
+    assert.equal(privacy.restore(text), text, phrase);
+    assert.deepEqual(privacy.unrestored(text), [], phrase);
+  }
+  for (const made of ["[NAME]", "[DATE]", "[SCHOOL]", "[PHONE]", "[ID]", "[ID 3]", "[CHILD]", "[CLIENTE]", "[NIÑO]", "[REDACTED]", "[CLIENT NAME]", "[CAREGIVER 3]", "[NOMBRE DEL CLIENTE]", "[PARENT 1]", "[Client's name]", "[name of child]"]) {
+    assert.equal(privacy.restore("Use " + made + " daily."), "Use " + INVENTED_MARK + " daily.", made);
+  }
+});

@@ -75,7 +75,13 @@ const OPENS_ANYWHERE = /[[{<\u{3010}\u{00AB}]/u;
  * one ([CHILD], [CLIENTE], [NOMBRE DEL CLIENTE]). Any other bracketed term in capitals is the text's own ([PECS], [CPT 97153]) and is
  * left as written (review round 2 of PR 4, S1).
  */
-const MADE_UP_WORDS = new Set([...PLACEHOLDER_WORDS, "CHILD", "CLIENTE", "NOMBRE", "CUIDADOR", "NINO", "NINA", "PARENT", "MOTHER", "FATHER", "SIBLING", "INSERT", "REDACTED"]);
+const MADE_UP_WORDS = new Set([...PLACEHOLDER_WORDS, "CHILD", "CLIENTE", "NOMBRE", "CUIDADOR", "NINO", "NINA", "PARENT", "INSERT", "REDACTED"]);
+/**
+ * Every word a made-up placeholder is written with: placeholder and label words, a possessive's S, OF ("[name of child]"), the Spanish
+ * DE, DEL, LA, EL, and numbers. A bracketed phrase with any other word is the text's own ("[CAREGIVER TRAINING]", "[FAMILY GOALS]",
+ * "[DATE OF SERVICE]"; review round 3 of PR 4, S2).
+ */
+const MADE_UP_LABEL_WORDS = new Set([...MADE_UP_WORDS, "FULL", "LAST", "FIRST", "INITIALS", "NICKNAME", "MONTH", "DAY", "YEAR", "AND", "NAME", "S", "OF", "DE", "DEL", "LA", "EL"]);
 /** The words after a label's own that make it another placeholder ("CLIENT FULL NAME", "DOB MONTH AND YEAR"). */
 const LABEL_MORE = /(?:^|\s)(?:FULL|LAST|FIRST|INITIALS|NICKNAME|MONTH|DAY|YEAR)(?:\s|$)/u;
 /** A bracketed stretch in one of the pairs a model writes a placeholder in (not angle brackets, which tags of the text use). */
@@ -108,7 +114,7 @@ export class OutgoingPrivacy {
    */
   readonly #invented = new Set<string>();
   /** Every text as sent (placeholder form): a bare label written there is the text's own, never a placeholder the model dropped brackets from. */
-  readonly #sent: string[] = [];
+  readonly #sent = new Set<string>();
 
   private constructor(engine: DeidentifyEngine) {
     this.#engine = engine;
@@ -149,8 +155,17 @@ export class OutgoingPrivacy {
     return this.#possible;
   }
 
-  /** One text, de-identified. `where` names it in the reason, never its content. */
-  text(text: string, where = "a text of the case"): Promise<string> {
+  /**
+   * One text of the case, de-identified. `where` names it in the reason, never its content. What it sends is what the request sent
+   * from the case: a bare label there is the text's own (#sentBare); what a repair sends back (again) is not (review round 3, S1).
+   */
+  async text(text: string, where = "a text of the case"): Promise<string> {
+    const sent = await this.#deidentify(text, where);
+    this.#sent.add(sent);
+    return sent;
+  }
+
+  #deidentify(text: string, where: string): Promise<string> {
     if (this.#failure) return Promise.reject(this.#failure);
     if (this.#closed) return Promise.reject(new PrivacyFailure("deidentify_failed", "De-identification was closed before the request was ready."));
     if (text === "" || isAppId(text)) return Promise.resolve(text);
@@ -165,7 +180,6 @@ export class OutgoingPrivacy {
             this.#listed++;
             if (!this.#possible.includes(p.text)) this.#possible.push(p.text);
           }
-          this.#sent.push(result.text);
           return result.text;
         },
         (error: unknown) => {
@@ -236,7 +250,7 @@ export class OutgoingPrivacy {
     // exact and the engine keeps its placeholders, so every issued placeholder comes back the same.
     const before = new Set(this.#map.entries.map((entry) => entry.placeholder));
     const map = decoded ? this.#decoded : this.#map;
-    const sent = await this.text(this.#exactRestore(this.#normalized(text, map), map), where);
+    const sent = await this.#deidentify(this.#exactRestore(this.#normalized(text, map), map), where);
     for (const entry of this.#map.entries) if (!before.has(entry.placeholder) && BRACKETED_VALUE.test(entry.value)) this.#invented.add(entry.placeholder);
     return sent;
   }
@@ -336,7 +350,10 @@ export class OutgoingPrivacy {
   #counts(u: Unrestored): boolean {
     if (u.reason === "missing-bracket") return true;
     const key = labelKey(u.text);
-    if (OPENS_BRACKET.test(u.text)) return u.reason === "unknown-placeholder" && MADE_UP_WORDS.has(key.split(" ")[0]);
+    if (OPENS_BRACKET.test(u.text)) {
+      const words = key.split(" ");
+      return u.reason === "unknown-placeholder" && MADE_UP_WORDS.has(words[0]) && words.every((word) => /^\d+$/u.test(word) || MADE_UP_LABEL_WORDS.has(word));
+    }
     // Written bare: only an issued label with a number or more label words ("CAREGIVER 1 FULL NAME", "(CLIENT FULL NAME)"), and
     // only when the request did not send it bare itself: "CLIENT NAME:" heading her form, "The CLIENT was cooperative" (S1, S2).
     if (!/\d/u.test(key) && !(u.reason === "no-brackets" && LABEL_MORE.test(key))) return false;
@@ -346,7 +363,7 @@ export class OutgoingPrivacy {
   #sentBare(label: string): boolean {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp("(?<![\\p{L}\\p{N}\\[])" + escaped + "(?![\\p{L}\\p{N}\\]])", "u");
-    return this.#sent.some((text) => pattern.test(text));
+    return [...this.#sent].some((text) => pattern.test(text));
   }
 
   /**
