@@ -24,7 +24,8 @@
  *   pnpm eval --accept <name>           also save this run as eval/baselines/<name>/ (paths stripped; refused if dirty or invalid)
  *   pnpm eval --label <text>            names the run's folder
  *   pnpm eval --no-build                use the apps as they are built (default: pnpm build in each checkout first)
- *   pnpm eval --from-run <run folder>   take that run's drafts: check them again, and judge only where there is no answer from this judge
+ *   pnpm eval --from-run <run folder>   take that run's drafts: check them again, and judge only where there is no answer from this judge;
+ *                                       a case a partial run (stopped by a failure) had not finished is drafted now
  *   pnpm eval --rejudge <run folder>    take that run's drafts: check them again, and judge every section again
  *   pnpm eval --runs <n>                run each case n times (1, 3 or 5; default 3) and compare the medians
  *   pnpm eval --judge-samples <n>       judge each section n times in each run (default 1: the runs are the samples)
@@ -188,7 +189,8 @@ function selectedCases(prior: RunResult | null): LoadedCase[] {
     .map((entry) => entry.name)
     .sort();
   // --from-run and --rejudge take that run's cases unless --cases names some.
-  const wanted = args.cases ? args.cases.split(",").map((name) => name.trim()) : prior ? prior.cases.map((c) => c.caseId) : all;
+  // A partial run (stopped before its end) also takes the cases it had not reached: they are drafted now (resume).
+  const wanted = args.cases ? args.cases.split(",").map((name) => name.trim()) : prior && !prior.partial ? prior.cases.map((c) => c.caseId) : all;
   for (const name of wanted) if (!all.includes(name)) fail(`no case ${name} with a key in fixtures/cases (cases: ${all.join(", ")}).`);
   return wanted.map((name) => loadCase(path.join(CASES_DIR, name)));
 }
@@ -860,7 +862,9 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     console.log(`\n${loaded.key.caseId}`);
     const plan = sourcePlan(loaded);
     const loadedSources = new Set([...plan.map((source) => source.id), ...(loaded.key.inputs.notes ? ["notes"] : [])]);
-    const priorCase = prior ? (prior.cases.find((c) => c.caseId === loaded.key.caseId) ?? fail(`the run ${prior.label} has no case ${loaded.key.caseId}.`)) : null;
+    // A case a partial run had not finished drafting is drafted now, in full (its drafts were never saved).
+    const priorCase = prior ? (prior.cases.find((c) => c.caseId === loaded.key.caseId) ?? (prior.partial ? null : fail(`the run ${prior.label} has no case ${loaded.key.caseId}.`))) : null;
+    if (prior && !priorCase) console.log(`  not in run ${prior.label} (it stopped before): drafted now`);
     const baseCase = baseline?.run.cases.find((c) => c.caseId === loaded.key.caseId) ?? null;
     const runCount = priorCase ? priorCase.runs.length : options.runs;
     const runName = (r: number) => (runCount > 1 ? `run ${r + 1} ` : "");
