@@ -14,6 +14,7 @@ import { useLanguage } from "../language.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
 import { dismissPlanRun, isRunning, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
 import { programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
+import { failedLine } from "../ai-errors-line.ts";
 
 /*
  * The plan's AI way (the Plan step, PR 2): "Proponer el plan con la IA" (Beta, D32), its
@@ -354,7 +355,7 @@ export function PlanReviewLine({ caseId, plan }: { caseId: string; plan: PlanVie
   const [refused, setRefused] = useState<string | null>(null);
   // Nothing to review in an empty plan (review of PR 2, nit 11).
   const empty = (["strategies", "interventions", "programs", "glossary"] as const).every((part) => plan.parts[part].items.every((item) => item.decision === "rejected"));
-  const status = !review ? t("planStep.ai.reviewNone") : review.status === "failed" ? t("planStep.ai.reviewFailed") : t("planStep.ai.reviewDone", { count: review.findings.length, when: formatDateTime(language, review.at) });
+  const status = !review ? t("planStep.ai.reviewNone") : review.status === "failed" ? failedLine(t("planStep.ai.reviewFailed"), review.failure, t) : t("planStep.ai.reviewDone", { count: review.findings.length, when: formatDateTime(language, review.at) });
   return (
     <div className="flex flex-col items-start gap-1.5" data-testid="plan-review-line">
       <p className={review?.status === "failed" ? "text-sm text-warning" : "text-sm"}>{status}</p>

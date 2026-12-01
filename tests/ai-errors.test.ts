@@ -88,3 +88,16 @@ test("Try again is offered only where sending the same request again can work (U
   // A way out in Settings is never also a retry: one button, the one that can work.
   for (const kind of AI_ERROR_KINDS) assert.ok(!(aiErrorCanRetry(kind) && aiErrorNeedsSettings(kind)), kind);
 });
+
+test("a review or check that failed closed says why (review r1 of PR 4, S4)", async () => {
+  const { failedClosedKind } = await import("../src/renderer/src/ai-errors.ts");
+  const { failedLine } = await import("../src/renderer/src/ai-errors-line.ts");
+  assert.equal(failedClosedKind("raw_input"), "rawText");
+  assert.equal(failedClosedKind("deidentify_failed"), "privacy");
+  assert.equal(failedClosedKind("pdf_not_read"), "pdfNotRead");
+  assert.equal(failedClosedKind("rate_limited"), null);
+  assert.equal(failedClosedKind(null), null);
+  const t = ((key: string) => (key === "section.failedWhy.rawText" ? es.section.failedWhy.rawText : key)) as never;
+  assert.equal(failedLine("No se pudo.", "raw_input", t), "No se pudo. " + es.section.failedWhy.rawText);
+  assert.equal(failedLine("No se pudo.", "rate_limited", t), "No se pudo.");
+});

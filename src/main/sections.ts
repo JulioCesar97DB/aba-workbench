@@ -540,6 +540,9 @@ export class SectionService {
         if (items !== null) consistency = { ...consistency, status: items.length === 0 ? "none" : "found", items, checkedAt: now() };
       } catch (error) {
         this.log(`The consistency check could not run (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
+        // Not de-identified, so not sent (fail closed): the screen says why (review round 1 of PR 4, S4).
+        const closed = privacyFailureEvent(error);
+        if (closed) consistency = { ...consistency, failure: closed.code };
       }
     }
     if (args.signal.aborted) return { outcome: "not-saved" };

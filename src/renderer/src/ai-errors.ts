@@ -69,6 +69,15 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   chatgpt_unsupported: "other",
 };
 
+/**
+ * The sentence for a request that sent nothing because the client's details could not be hidden first (raw text, a failure, a
+ * PDF not read), or null for any other failure: what a failed review or consistency check says about why (review r1 of PR 4, S4).
+ */
+export function failedClosedKind(code: string | null | undefined): Extract<AiErrorKind, "rawText" | "privacy" | "pdfNotRead"> | null {
+  const kind = code ? aiErrorKind(code) : null;
+  return kind === "rawText" || kind === "privacy" || kind === "pdfNotRead" ? kind : null;
+}
+
 export function aiErrorKind(code: string): AiErrorKind {
   return Object.hasOwn(AI_ERROR_CODES, code) ? AI_ERROR_CODES[code] : "other";
 }

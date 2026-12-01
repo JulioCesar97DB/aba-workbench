@@ -40,6 +40,7 @@ import { canImproveFromEditor, changedParagraphs, copiedLead, improveFromEditorV
 import { sourceName, sourceNameLang } from "../source-labels.tsx";
 import { Mono, StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
+import { failedLine } from "../ai-errors-line.ts";
 
 /*
  * One section of the report (#/cases/<id>/report/<section id>), as in the owner's proposal
@@ -1757,7 +1758,7 @@ function BeforeApprove({
         ) : (
           <CheckItem tone="neutral">
             <span className="text-fg-muted">
-              {consistency?.status === "nothing-to-compare" ? t("section.consistencyNothing") : consistency?.status === "failed" ? t("section.consistencyFailed") : t("section.consistencyNotChecked")}
+              {consistency?.status === "nothing-to-compare" ? t("section.consistencyNothing") : consistency?.status === "failed" ? failedLine(t("section.consistencyFailed"), consistency.failure, t) : t("section.consistencyNotChecked")}
             </span>
             {recheck}
           </CheckItem>
