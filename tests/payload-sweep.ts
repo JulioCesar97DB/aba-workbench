@@ -69,8 +69,8 @@ export const SWEEP_KINDS = {
   "plan-change-block": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "her-change"],
   "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems"],
   "plan-review": ["behaviors", "plan"],
-  judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "repair-answer"],
-  "plan-judge": ["case-map", "plan", "case-notes", "repair-answer"],
+  judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "payer-facts", "repair-answer", "repair-problems"],
+  "plan-judge": ["case-map", "plan", "case-notes", "expectations", "repair-answer", "repair-problems"],
   prewarm: ["source-text", "source-title"],
 } as const;
 export type SweepKind = keyof typeof SWEEP_KINDS;
@@ -166,14 +166,14 @@ async function build(kind: SweepKind, text: (field: string) => string, privacy: 
         expectations: [t("expectations")],
         keyFacts: [{ id: "k1", fact: t("key-facts") }],
         caseNotes: [t("case-notes")],
-        payerFacts: [],
+        payerFacts: [t("payer-facts")],
         format: "plain-json",
-        repair: { previousAnswer: t("repair-answer"), problems: ["items: missing"] },
+        repair: { previousAnswer: t("repair-answer"), problems: ["items: " + t("repair-problems")] },
       };
       return prepareJudgeRequest({ section: "medical-necessity", judge, sections: [{ id: "medical-necessity", text: t("sections") }, { id: "background-information", text: t("sections") }], sources, notes: t("notes"), instructions: t("instructions"), privacy });
     }
     case "plan-judge": {
-      const judge: PlanJudgeInput = { rubricVersion: "1", part: "programs", items: [{ id: "p1", title: "Programs", anchors: { "2": "All right.", "1": "Some.", "0": "None." } }], expectations: [], caseNotes: [t("case-notes")], format: "plain-json", repair: { previousAnswer: t("repair-answer"), problems: ["items: missing"] } };
+      const judge: PlanJudgeInput = { rubricVersion: "1", part: "programs", items: [{ id: "p1", title: "Programs", anchors: { "2": "All right.", "1": "Some.", "0": "None." } }], expectations: [t("expectations")], caseNotes: [t("case-notes")], format: "plain-json", repair: { previousAnswer: t("repair-answer"), problems: ["items: " + t("repair-problems")] } };
       return preparePlanJudgeRequest({ judge, judged: { map: caseMap.split(t("case-map")).join(t("case-map")), plan: JSON.stringify({ programs: [{ id: ID.item, title: t("plan"), definition: t("plan") }] }) }, privacy });
     }
   }
@@ -304,6 +304,29 @@ export function sequenceHits(sheet: ClientSheet, sent: string, listed: readonly 
     .map((m) => ({ hit: m.tag + ":" + folded.text.slice(m.start, m.end), fields: [m.tag as Field], listed: false }));
 }
 
+/**
+ * A third reader, independent of the engine (review round 1 of PR 4, S5): every character that is not a letter or a digit is
+ * removed from what a body adds (folded, placeholders and listed texts taken out first), and each value of the five fields of
+ * five characters or more (each name word and the names written together, the date of birth's digit forms, the address's
+ * numbers and words, the Medicaid ID) is looked for as a plain substring. No separator, however long or odd, stands between.
+ */
+export function strippedHits(sheet: ClientSheet, sent: string, listed: readonly string[]): Hit[] {
+  let text = sent.replace(/\[[A-Z][A-Z0-9 ]*\]/gu, " ");
+  for (const p of listed) if (p.trim() !== "") text = text.split(p).join(" ");
+  const stripped = foldString(text).replace(/[^\p{L}\p{N}]+/gu, "");
+  const v = sheetValues(sheet);
+  const values: Array<{ value: string; field: Field }> = [
+    ...v.people.flatMap((person) => person.forms.map((value) => ({ value, field: person.field }))),
+    ...v.dob.map((value) => ({ value, field: "dob" as Field })),
+    ...v.medicaid.map((value) => ({ value, field: "medicaid" as Field })),
+    ...v.addressNumbers.filter((n) => n.length >= 5).map((value) => ({ value, field: "address" as Field })),
+    ...v.addressForms.map((value) => ({ value, field: "address" as Field })),
+  ].filter((entry) => entry.value.length >= 5);
+  const out: Hit[] = [];
+  for (const { value, field } of values) if (stripped.includes(value) && !out.some((h) => h.hit === field + ":" + value)) out.push({ hit: field + ":" + value, fields: [field], listed: false });
+  return out;
+}
+
 /* The attempts */
 
 export interface SweepAttempt {
@@ -416,8 +439,10 @@ export interface SweepReport {
   survivors: SweepSurvivor[];
   /** Hits listed for her review (sent as they are until PR 5's screen). */
   listed: number;
-  /** Hits of the independent reading (the sequence matcher), unlisted: must be 0. */
+  /** Hits of the old engine's sequence matcher, unlisted: must be 0. */
   sequenceSurvivors: SweepSurvivor[];
+  /** Hits of the stripped reader (independent of the engine), unlisted: must be 0. */
+  strippedSurvivors: SweepSurvivor[];
   /** The control bodies' own hits (the app's text): reported. */
   controlHits: string[];
   seconds: number;
@@ -465,7 +490,7 @@ export async function runPayloadSweep(
     })),
     ...generated.map((text, i) => ({ source: "generated #" + i, text, sheet: GENERATED_SHEET, today: GENERATED_TODAY, check: generatedHits })),
   ];
-  const report: SweepReport = { kinds: kinds.length, fields: 0, attempts: { fixedSet: fixed.length, generated: generated.length }, plantings: 0, requests: 0, refused: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], controlHits: [], seconds: 0 };
+  const report: SweepReport = { kinds: kinds.length, fields: 0, attempts: { fixedSet: fixed.length, generated: generated.length }, plantings: 0, requests: 0, refused: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], strippedSurvivors: [], controlHits: [], seconds: 0 };
   report.fields = kinds.reduce((n, k) => n + SWEEP_KINDS[k].length, 0);
   const controls = new Map<string, Map<string, Set<string>>>();
   const controlOf = async (kind: SweepKind, p: Planted) => {
@@ -512,8 +537,9 @@ export async function runPayloadSweep(
         const hits = p.check(added, sent.listed);
         report.listed += hits.filter((h) => h.listed).length;
         const sequence = sequenceHits(p.sheet, added, sent.listed);
+        const stripped = strippedHits(p.sheet, added, sent.listed);
         const unlisted = hits.filter((h) => !h.listed);
-        if (unlisted.length === 0 && sequence.length === 0) continue;
+        if (unlisted.length === 0 && sequence.length === 0 && stripped.length === 0) continue;
         // Named field by field.
         for (const field of SWEEP_KINDS[kind]) {
           const alone = await one(kind, p, field);
@@ -521,8 +547,10 @@ export async function runPayloadSweep(
             const a = addedText(bodyText(b.body), control.get(route) ?? new Set());
             const h = p.check(a, alone.listed).filter((x) => !x.listed);
             const s = sequenceHits(p.sheet, a, alone.listed);
+            const x = strippedHits(p.sheet, a, alone.listed);
             if (h.length) report.survivors.push({ kind, route, source: p.source, field, hits: h, sent: a.slice(0, 600) });
             if (s.length) report.sequenceSurvivors.push({ kind, route, source: p.source, field, hits: s, sent: a.slice(0, 600) });
+            if (x.length) report.strippedSurvivors.push({ kind, route, source: p.source, field, hits: x, sent: a.slice(0, 600) });
           }
         }
       }
@@ -537,7 +565,7 @@ export async function runPayloadSweep(
 
 /** Several reports (one per worker) as one. */
 export function mergeReports(reports: readonly SweepReport[]): SweepReport {
-  const out: SweepReport = { kinds: 0, fields: 0, attempts: { fixedSet: 0, generated: 0 }, plantings: 0, requests: 0, refused: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], controlHits: [], seconds: 0 };
+  const out: SweepReport = { kinds: 0, fields: 0, attempts: { fixedSet: 0, generated: 0 }, plantings: 0, requests: 0, refused: 0, bodies: 0, survivors: [], listed: 0, sequenceSurvivors: [], strippedSurvivors: [], controlHits: [], seconds: 0 };
   for (const r of reports) {
     out.kinds = Math.max(out.kinds, r.kinds);
     out.fields = Math.max(out.fields, r.fields);
@@ -550,6 +578,7 @@ export function mergeReports(reports: readonly SweepReport[]): SweepReport {
     out.listed += r.listed;
     out.survivors.push(...r.survivors);
     out.sequenceSurvivors.push(...r.sequenceSurvivors);
+    out.strippedSurvivors.push(...r.strippedSurvivors);
     for (const h of r.controlHits) if (!out.controlHits.includes(h)) out.controlHits.push(h);
   }
   return out;
@@ -566,9 +595,9 @@ export function describeSweep(r: SweepReport): string {
   return [
     "Payload sweep: " + r.kinds + " request kinds, " + r.fields + " input fields, " + (r.attempts.fixedSet + r.attempts.generated) + " attempts (" + r.attempts.fixedSet + " from the fixed set, " + r.attempts.generated + " generated variants)",
     "  " + r.plantings + " plantings in " + r.requests + " requests (" + r.refused + " not sent: refused or failed closed), " + r.bodies + " request bodies read (Claude, OpenAI with a key, ChatGPT sign-in), " + r.seconds + " s",
-    "  survivors of the five fields, unlisted: " + r.survivors.length + "; by the sequence matcher: " + r.sequenceSurvivors.length + "; listed for her review: " + r.listed,
+    "  survivors of the five fields, unlisted: " + r.survivors.length + "; by the sequence matcher: " + r.sequenceSurvivors.length + "; by the stripped reader: " + r.strippedSurvivors.length + "; listed for her review: " + r.listed,
     "  the app's own text (control bodies), sequence matcher hits: " + (r.controlHits.length ? r.controlHits.slice(0, 10).join("; ") : "none"),
-    ...[...r.survivors, ...r.sequenceSurvivors].slice(0, 20).map((s) => "  SURVIVOR " + s.kind + " " + s.route + " " + s.field + " " + s.source + " " + JSON.stringify(s.hits.map((h) => h.hit)) + " sent: " + JSON.stringify(s.sent.slice(0, 200))),
+    ...[...r.survivors, ...r.sequenceSurvivors, ...r.strippedSurvivors].slice(0, 20).map((s) => "  SURVIVOR " + s.kind + " " + s.route + " " + s.field + " " + s.source + " " + JSON.stringify(s.hits.map((h) => h.hit)) + " sent: " + JSON.stringify(s.sent.slice(0, 200))),
   ].join("\n");
 }
 

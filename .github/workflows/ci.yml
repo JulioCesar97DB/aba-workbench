@@ -51,6 +51,11 @@ jobs:
       - name: Fixed de-identification set
         run: pnpm test:fixed-set
 
+      # Every request kind, field and route of the wiring (T9, PR 4), on a fixed sample of the fixed set and the generated
+      # variants; the whole set is pnpm test:payload-sweep, run by each leak-review round (review round 1 of PR 4, S7).
+      - name: Payload sweep (CI sample)
+        run: pnpm test:payload-sweep:ci
+
   checks:
     name: Checks (${{ matrix.os }})
     strategy:
