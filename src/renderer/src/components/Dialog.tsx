@@ -4,7 +4,7 @@ import { cn } from "./cn.ts";
 
 /*
  * A modal dialog (Base UI: focus moves into it and stays there, Escape and the backdrop
- * close it, focus returns to the trigger). Three shapes: "center", a small message box;
+ * close it, focus returns to the trigger). Four shapes: "center", a small message box; "wide", a larger one;
  * "sheet", a panel from the left edge (the navigation on a narrow window); and "panel", a
  * light panel from the right edge that leaves the screen usable beside it (today's notes):
  * it is not modal, so a press outside it closes it and still reaches what was pressed, and
@@ -17,7 +17,7 @@ export interface DialogProps {
   trigger?: ReactElement;
   title: ReactNode;
   children: ReactNode;
-  variant?: "center" | "sheet" | "panel";
+  variant?: "center" | "wide" | "sheet" | "panel";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /** Extra classes for the popup (the sheet sets its own surface). */
@@ -30,21 +30,26 @@ export interface DialogProps {
   finalFocus?: ComponentProps<typeof BaseDialog.Popup>["finalFocus"];
   /** The popup's id, for a button elsewhere that opens it (aria-controls). */
   id?: string;
+  /** A press outside does not close it (Escape still does): for a dialog where closing means an answer, such as a cancel. */
+  keepOnOutsidePress?: boolean;
 }
 
 const popupClasses = {
   center:
     "fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-border bg-surface p-5 text-fg shadow-popup transition-[opacity,scale] data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
+  // A larger box for a screen with a table (the screen before sending).
+  wide:
+    "fixed top-1/2 left-1/2 flex w-[min(52rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-surface p-6 text-fg shadow-popup transition-[opacity,scale] data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
   sheet:
     "fixed inset-y-0 left-0 flex w-[min(20rem,calc(100vw-3rem))] flex-col overflow-hidden shadow-popup transition-transform data-ending-style:-translate-x-full data-starting-style:-translate-x-full",
   panel:
     "fixed inset-y-0 right-0 flex w-[min(22rem,calc(100vw-3rem))] flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-5 text-fg shadow-popup transition-transform data-ending-style:translate-x-full data-starting-style:translate-x-full",
 };
 
-export function Dialog({ trigger, title, children, variant = "center", open, onOpenChange, popupClassName, titleHidden, initialFocus, finalFocus, id }: DialogProps) {
+export function Dialog({ trigger, title, children, variant = "center", open, onOpenChange, popupClassName, titleHidden, initialFocus, finalFocus, id, keepOnOutsidePress }: DialogProps) {
   const modal = variant !== "panel";
   return (
-    <BaseDialog.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined} modal={modal}>
+    <BaseDialog.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined} modal={modal} disablePointerDismissal={keepOnOutsidePress}>
       {trigger ? <BaseDialog.Trigger render={trigger} /> : null}
       <BaseDialog.Portal keepMounted={!modal}>
         {modal ? <BaseDialog.Backdrop className="fixed inset-0 bg-backdrop transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" /> : null}

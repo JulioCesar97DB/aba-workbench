@@ -4,7 +4,8 @@
  * Sign in with ChatGPT), with leak attempts planted in every input field. The request bodies are then read for the five fields
  * the owner named (the client's and the caregivers' names, the date of birth, the address, the Medicaid ID):
  * - by each fixed set round's own checker (tests/deidentify-fixed-set/rounds/), with the bar's rules for what a hit is and when
- *   it is only listed for her review (values listed for review are sent as they are until PR 5's screen; counted apart);
+ *   it is only listed for her review (counted apart: such a value is never sent before she confirms it on the screen before
+ *   sending, T9 PR 5, which heldUntilConfirmed below checks on every kind and route);
  * - by the old engine's sequence matcher (src/main/deidentify/sequences.ts), an independent reading of the same bodies.
  * Only what a request adds to a control request with neutral text in every field is read: the app's own text (its rules) is
  * the same in both, and is read once, in the control.
@@ -32,6 +33,10 @@ import {
   type PreparedRequest,
 } from "../src/main/outgoing.ts";
 import { OutgoingPrivacy, PrivacyFailure, setDeidentifyEngine, type DeidentifyEngineFactory } from "../src/main/outgoing-privacy.ts";
+import { runSectionGeneration } from "../src/main/section-generation.ts";
+import { installSendReviews, SendReviews } from "../src/main/send-review.ts";
+import { MemoryConfirmations } from "../src/main/send-review-store.ts";
+import type { SendScreen } from "../src/shared/send-review.ts";
 import { fieldsOfHit, fieldsOfToken, sheetValues } from "./deidentify-fixed-set/fields.ts";
 import { loadRound, ROUNDS } from "./deidentify-fixed-set/run.ts";
 import type { Attempt, Field, RoundChecker } from "./deidentify-fixed-set/types.ts";
@@ -214,6 +219,74 @@ export async function sendCaptured(prepared: PreparedRequest, mode: "generate" |
     for await (const event of events) void event;
   }
   return out;
+}
+
+/*
+ * The screen before sending (T9, PR 5): a value listed for her review is never sent until she confirms it. Every kind of request
+ * is built with such a value in every field and sent the way the app sends it (runSectionGeneration, through the screen's gate,
+ * on every route): while the screen waits, nothing reaches the stub; once she says the value may go as it is, the request goes.
+ */
+
+/** The sheet and the text of that case: "rosa" in lowercase, a caregiver's name that is a common word, is listed, not hidden. */
+export const LISTED_SHEET: ClientSheet = { client: { firstName: "Valeria", lastName: "Ficticia" }, caregivers: [{ firstName: "Rosa", lastName: "Pérez", relation: "mother" }] };
+export const LISTED_TEXT = "Valeria likes the rosa color; her mother Rosa Pérez agrees.";
+export const LISTED_VALUE = "rosa";
+
+export interface HeldReport {
+  kind: SweepKind;
+  route: string;
+  /** What the screen listed for her review. */
+  listed: string[];
+  /** Bodies the stub got while the screen waited. */
+  whileWaiting: number;
+  /** Bodies it got once she confirmed, and whether the listed value was in them (it was held, not dropped). */
+  afterConfirming: number;
+  listedSent: boolean;
+}
+
+export async function heldUntilConfirmed(kinds: readonly SweepKind[] = KIND_NAMES): Promise<HeldReport[]> {
+  const undo = setDeidentifyEngine(inProcessEngine);
+  const reports: HeldReport[] = [];
+  try {
+    for (const kind of kinds) {
+      // The app never sends a prewarm: its sources go with every request.
+      if (kind === "prewarm") continue;
+      for (const route of ROUTES) {
+        const store = new MemoryConfirmations();
+        const reviews = new SendReviews({ store, changeSheet: async () => "not-saved" });
+        const restore = installSendReviews(reviews);
+        try {
+          const bodies: string[] = [];
+          const fetch = (async (_input: unknown, init?: RequestInit) => {
+            if (typeof init?.body === "string") bodies.push(init.body);
+            return new Response(JSON.stringify({ error: { type: "invalid_request_error", message: "captured by the payload sweep" } }), { status: 400, headers: { "content-type": "application/json" } });
+          }) as typeof globalThis.fetch;
+          const privacy = OutgoingPrivacy.open(LISTED_SHEET, { today: GENERATED_TODAY, review: { caseId: "5b6f0f8e-2d7a-4c1e-9b3a-7e2f4d6c8a10", sheet: LISTED_SHEET, sourcesKey: "0".repeat(64), pdfs: [] } });
+          const prepared = await build(kind, () => LISTED_TEXT, privacy);
+          const controller = new AbortController();
+          const screens: SendScreen[] = [];
+          reviews.attach(controller.signal, 1, (update) => {
+            if (update.type === "review") screens.push(update.screen);
+          });
+          const run = (async () => {
+            for await (const event of runSectionGeneration({ prepared, provider: route.provider(fetch), credential: route.credential, model: route.model, effort: "high", maxOutputTokens: 16_000, section: "sweep", signal: controller.signal, save: async () => null, restore: "none" })) void event;
+          })();
+          for (let i = 0; i < 500 && screens.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+          const whileWaiting = bodies.length;
+          const listed = screens[0]?.listed.map((value) => value.text) ?? [];
+          if (screens[0]) await reviews.answer(1, screens[0].reviewId, { kind: "send", asIs: listed });
+          await run;
+          await privacy.close();
+          reports.push({ kind, route: route.name, listed, whileWaiting, afterConfirming: bodies.length - whileWaiting, listedSent: bodies.slice(whileWaiting).some((body) => bodyText(body).includes(LISTED_VALUE)) });
+        } finally {
+          restore();
+        }
+      }
+    }
+  } finally {
+    undo();
+  }
+  return reports;
 }
 
 /** Every string a body holds (its JSON decoded), one per line: what the provider reads. */

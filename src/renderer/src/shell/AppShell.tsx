@@ -9,7 +9,7 @@ import { OpenCaseContext, PatchOpenedCaseContext, SetCaseSourcesContext, useCase
 import { Button } from "../components/Button.tsx";
 import { Dialog, DialogClose } from "../components/Dialog.tsx";
 import { AppSidebar, CaseSidebar } from "./Sidebar.tsx";
-import { TrialBar } from "./TrialBar.tsx";
+import { PrivacyBar, SendReviewHost } from "./SendReview.tsx";
 import { isNotesOf, NotesPanel, OpenNotesContext, type NotesControl } from "./NotesPanel.tsx";
 import { useFailedSaveList } from "../case-saves.tsx";
 import { Eyebrow } from "./WorkArea.tsx";
@@ -19,8 +19,9 @@ import { Eyebrow } from "./WorkArea.tsx";
  * left and the working area (each screen's header, content and right rail) on the right.
  * Inside a case the sidebar shows the case; elsewhere, the app's screens. Below
  * --breakpoint-sidebar the sidebar leaves the screen: a dark bar with a Menu button takes
- * its place and opens it as a panel. Above the working area, one slim line says the app is
- * not ready for real client data. Nothing here scrolls: each screen's WorkArea scrolls its
+ * its place and opens it as a panel. Above the working area, one quiet line says what is sent
+ * to the AI goes without identifying details, and in a case how many were hidden in its last
+ * send ("Revisar" shows that send); the screen before each send is mounted here too. Nothing here scrolls: each screen's WorkArea scrolls its
  * own content and rail, and the sidebar its own list.
  */
 export function AppShell() {
@@ -69,7 +70,7 @@ export function AppShell() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <NarrowBar sidebar={sidebar} caseId={openedId} />
-        <TrialBar />
+        <PrivacyBar caseId={openedId} />
         <div className="@container flex min-h-0 flex-1 flex-col">
           <Outlet />
         </div>
@@ -85,6 +86,7 @@ export function AppShell() {
           opener={notesOpener}
         />
       ) : null}
+      <SendReviewHost />
       <RouteAnnouncer />
     </div>
     </PatchOpenedCaseContext>

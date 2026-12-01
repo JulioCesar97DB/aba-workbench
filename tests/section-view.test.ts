@@ -23,6 +23,7 @@ function version(number: number, kind: SectionVersion["kind"], basedOn: number |
     model: kind === "hers" || kind === "edited" ? null : "gpt-5",
     provider: kind === "hers" || kind === "edited" ? null : "openai",
     costUsd: null,
+    deidentified: null,
     sourcesUsed: [],
     consistency: null,
     checkCostUsd: null,

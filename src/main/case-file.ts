@@ -5,6 +5,7 @@ import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH } from ".
 import { MAX_CONSISTENCY_ITEM_LENGTH } from "../lib/rules.ts";
 import { CaseMapSchema } from "./case-map.ts";
 import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
+import { StoredSendReviewSchema } from "./send-review-store.ts";
 
 /*
  * A case's data file: aba-case.json, inside the case's folder, next to its PDFs (which
@@ -30,6 +31,11 @@ import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
  * with the reader's version; a PDF of an older file has none and is read again when the case is
  * used. An older app would keep it losslessly, but the version is raised so that an app that still
  * sends PDFs as files never writes a case that a newer app reads as text.
+ * Version 9 adds her confirmation on the screen before sending (T9, PR 5: src/main/send-review.ts),
+ * which a case has only once she first confirmed a send: fingerprints of the sheet and the sources
+ * and hashes of what was found, never a value. A version 8 case reads as never confirmed. The
+ * version is raised so that an app with no screen before sending never writes to a case whose
+ * sends she confirms.
  * Later phases add their own keys and raise the version, with a migration.
  *
  * Rules that keep a user's data safe:
@@ -41,7 +47,7 @@ import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 8;
+export const CASE_SCHEMA_VERSION = 9;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
@@ -287,6 +293,8 @@ const CaseFileSchema = z.looseObject({
   caseMap: CaseMapSchema.optional(),
   /** The client sheet (version 7): what she types for the app to hide. Real client data: never logged, never sent. */
   clientSheet: StoredClientSheetSchema,
+  /** Her last confirmation on the screen before sending (version 9): hashes only. Absent until she first confirms a send. */
+  sendReview: StoredSendReviewSchema.optional(),
 });
 
 /** A case's data, as the app holds it; unknown keys ride along. */
@@ -302,7 +310,8 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * version 5 with no section copied (T8: the marks start with the first copy), and a version
  * 5 file as version 6 with no plan (the Plan step's D5: the migration adds nothing), and a
  * version 6 file as version 7 with an empty client sheet (T9, PR 2), and a version 7 file as
- * version 8 with no PDF text yet (T9, PR 3: each PDF is read again when the case is used); it is
+ * version 8 with no PDF text yet (T9, PR 3: each PDF is read again when the case is used), and a
+ * version 8 file as version 9 never confirmed (T9, PR 5: the screen before sending shows in full); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -320,6 +329,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   6: (data) => ("clientSheet" in data ? data : { ...data, clientSheet: emptyStoredSheet() }),
   // Nothing to add: a PDF's text is optional, and read again when the case is used (T9, PR 3).
   7: (data) => data,
+  // Nothing to add: a case with no confirmation shows the screen before sending in full at its next send (T9, PR 5).
+  8: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";
@@ -470,7 +481,7 @@ function orderedSource(source: StoredSource): Record<string, unknown> {
 
 /** The file's text: the known keys first, in a fixed order, then any others as they were. */
 export function serializeCaseFile(data: CaseData): string {
-  const { schemaVersion, id, label, clientAge, createdAt, updatedAt, files, sources, sessionNotes, sessionNotesArchive, sections, caseMap, clientSheet, ...rest } = data;
+  const { schemaVersion, id, label, clientAge, createdAt, updatedAt, files, sources, sessionNotes, sessionNotesArchive, sections, caseMap, clientSheet, sendReview, ...rest } = data;
   const ordered = {
     schemaVersion,
     id,
@@ -485,6 +496,7 @@ export function serializeCaseFile(data: CaseData): string {
     sections,
     ...(caseMap ? { caseMap } : {}),
     clientSheet,
+    ...(sendReview ? { sendReview } : {}),
     ...rest,
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
