@@ -467,7 +467,7 @@ const plainNumber = (raw: string) => {
  */
 export function numbersIn(text: string): string[] {
   // The checks read texts in placeholder form (T9, PR 4): a placeholder's number ("[FAMILY 1]", "[DATE 2]") is not a number of the text.
-  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(/\[[A-Z][A-Z]*(?: [A-Z]+)* \d+\]/gu, " ");
+  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(/\[[A-Z][A-Z0-9 ]*\]/gu, " ");
   const out: string[] = [];
   const rest = withoutMarkers
     .replace(DATE, (_match, month: string, day: string, year: string | undefined) => {

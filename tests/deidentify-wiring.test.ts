@@ -14,7 +14,8 @@ import type { GenerateEvent, Provider } from "../src/lib/providers/types.ts";
 import { DeidentifyThread, type ClientSheet } from "../src/main/deidentify/index.ts";
 import { newCaseData } from "../src/main/case-file.ts";
 import { prepareMapRequest, prepareOutgoingRequest, outgoingSourcesOf, StreamRestorer, type OutgoingSource } from "../src/main/outgoing.ts";
-import { OutgoingPrivacy, PrivacyFailure, setDeidentifyEngine } from "../src/main/outgoing-privacy.ts";
+import { INVENTED_MARK, OutgoingPrivacy, PrivacyFailure, setDeidentifyEngine } from "../src/main/outgoing-privacy.ts";
+import { numbersIn } from "../src/lib/case-map-extraction.ts";
 import { PDF_TEXT_EXTRACTOR } from "../src/main/pdf-sources.ts";
 import { runSectionGeneration } from "../src/main/section-generation.ts";
 import { bodyText, sendCaptured } from "./payload-sweep.ts";
@@ -231,4 +232,28 @@ test("JSON checks in placeholder form: a quote is found as sent, a placeholder t
   const planChecks = checkPlanAnswer("plan-glossary", plan.answer, planContext);
   assert.equal(planChecks.causes.placeholder, 1, planChecks.problems.join("; "));
   assert.deepEqual([...planChecks.failed[0].fields], ["implementation"]);
+});
+
+test("an invented placeholder never reaches her: a repair's [OTHER n] for it is still a problem, and restores as the app's marker (review r1, M1)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  await privacy.text(SOURCE);
+  const previous = await privacy.againJson(JSON.stringify({ entries: [{ definition: "Praise [CLIENT NAME] at once." }] }));
+  const sent = (JSON.parse(previous) as { entries: Array<{ definition: string }> }).entries[0].definition;
+  const other = /\[OTHER \d+\]/u.exec(sent)?.[0];
+  assert.ok(other, sent);
+  // The repair kept what it was shown: still a problem, never restored as written.
+  assert.deepEqual(privacy.unrestored("Praise " + other + " at once.").map((u) => u.text), [other]);
+  assert.equal(privacy.restoreInPlace({ d: "Praise " + other + " at once." }).d, "Praise " + INVENTED_MARK + " at once.");
+  // Prose too: an invented or broken placeholder is shown as the marker, the real ones restored.
+  assert.equal(privacy.restore("[CLIENT] met [CLIENT NAME] and [CAREGIVER 9]."), "Mateo met " + INVENTED_MARK + " and " + INVENTED_MARK + ".");
+});
+
+test("checks in placeholder form: a bare form label is text, not a placeholder (S1); a placeholder's inner number is not the text's (S2)", async () => {
+  const privacy = testPrivacy(SHEET, TODAY);
+  await privacy.text(SOURCE);
+  assert.deepEqual(privacy.unrestored("The CLIENT was cooperative during intake."), []);
+  assert.deepEqual(privacy.unrestored("CLIENT NAME: [CLIENT FULL NAME]"), []);
+  assert.deepEqual(privacy.unrestored("CLIENT NAME: [CLIENT NAME]").map((u) => u.text), ["[CLIENT NAME]"]);
+  assert.deepEqual(numbersIn("Mother: [CAREGIVER 1 FULL NAME]"), []);
+  assert.deepEqual(numbersIn("[CAREGIVER 2 FIRST NAME 1] visits 3 times"), ["3"]);
 });

@@ -63,6 +63,14 @@ export function privacyFailureEvent(error: unknown): { type: "error"; code: Priv
   return error instanceof PrivacyFailure ? { type: "error", code: error.code, message: error.message, status: null } : null;
 }
 
+/** What a placeholder the model invented or garbled becomes when restored: the app's own marker, which she resolves (M1). */
+export const INVENTED_MARK = "[CHECK: the AI left a placeholder here]";
+/** A value that is a bracketed label as written (what the engine sends as [OTHER n]). */
+const BRACKETED_VALUE = /^\s*\\?[[{<\u{3010}\u{00AB}][\s\S]*[\]}>\u{3011}\u{00BB}]\s*$/u;
+/** A stretch that starts with a bracket (or an escaped one). */
+const OPENS_BRACKET = /^\\?[[{<\u{3010}\u{00AB}]/u;
+const OPENS_ANYWHERE = /[[{<\u{3010}\u{00AB}]/u;
+
 /** An id the app made (randomUUID): never case content, and never de-identified (the core's ID pattern can take one). */
 const APP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 export function isAppId(text: string): boolean {
@@ -83,6 +91,12 @@ export class OutgoingPrivacy {
   #sources = false;
   #listed = 0;
   readonly #possible: string[] = [];
+  /**
+   * Placeholders issued when a repair de-identified the model's own text again for a bracketed label it made up ("[CLIENT NAME]"
+   * sent back as "[OTHER 1]"): never a placeholder of the case's, so still a problem wherever the model writes it, and never
+   * restored as written (review round 1 of PR 4, M1).
+   */
+  readonly #invented = new Set<string>();
 
   private constructor(engine: DeidentifyEngine) {
     this.#engine = engine;
@@ -207,7 +221,10 @@ export class OutgoingPrivacy {
     // Restored first, then de-identified whole: a value keeps its context (a value right beside a placeholder, one inside a
     // quoted JSON fragment), which de-identifying the pieces between placeholders lost (full payload sweep, T9 PR 4). Restore is
     // exact and the engine keeps its placeholders, so every issued placeholder comes back the same.
-    return this.text(reidentify(text, decoded ? this.#decoded : this.#map).text, where);
+    const before = new Set(this.#map.entries.map((entry) => entry.placeholder));
+    const sent = await this.text(reidentify(text, decoded ? this.#decoded : this.#map).text, where);
+    for (const entry of this.#map.entries) if (!before.has(entry.placeholder) && BRACKETED_VALUE.test(entry.value)) this.#invented.add(entry.placeholder);
+    return sent;
   }
 
   /** A repair's previous answer: JSON value by value (ids kept), or, when it could not be read as JSON, the whole text. */
@@ -235,23 +252,50 @@ export class OutgoingPrivacy {
     return JSON.stringify(await walk(value));
   }
 
-  /** What the model wrote, with the placeholders put back. */
+  /**
+   * What the model wrote, with the placeholders put back. A placeholder it invented or garbled (in brackets, or with a bracket
+   * missing) is never shown to her as written: it becomes the app's marker INVENTED_MARK, which she resolves like any [CHECK].
+   */
   restore(text: string): string {
-    return reidentify(text, this.#map).text;
+    return this.#restoreClean(text, this.#map);
+  }
+
+  #restoreClean(text: string, map: RestoreMap): string {
+    const spans = this.#found(text, map).sort((a, b) => b.start - a.start);
+    let marked = text;
+    for (const span of spans) marked = marked.slice(0, span.start) + INVENTED_MARK + marked.slice(span.end);
+    return reidentify(marked, map).text;
+  }
+
+  /** Bracketed stretches that are not this request's placeholders, a bracket missing, and the repair's invented placeholders. */
+  #found(text: string, map: RestoreMap): Unrestored[] {
+    const out = reidentify(text, map).unrestored.filter((u) => u.reason === "missing-bracket" || (u.reason === "unknown-placeholder" && OPENS_BRACKET.test(u.text)));
+    for (const placeholder of this.#invented) {
+      const lower = text.toLowerCase();
+      const wanted = placeholder.toLowerCase();
+      for (let at = lower.indexOf(wanted); at !== -1; at = lower.indexOf(wanted, at + 1)) {
+        const end = at + wanted.length;
+        if (!out.some((u) => at < u.end && u.start < end)) out.push({ text: text.slice(at, end), start: at, end, reason: "unknown-placeholder" });
+      }
+    }
+    return out.sort((a, b) => a.start - b.start);
   }
 
   /**
    * What in a text of the answer looks like a placeholder and is not one this request sent ([CLIENT NAME], [CAREGIVER 3],
-   * a bracket missing): the model invented or garbled it. In placeholder form, for the checks: each is a problem to repair.
+   * a bracket missing, or what a repair sent for one the model made up): the model invented or garbled it. In placeholder form,
+   * for the checks: each is a problem to repair. Only what is in brackets counts: a bare label ("CLIENT NAME:" heading a form)
+   * is ordinary text (review round 1 of PR 4, S1).
    */
   unrestored(text: string): Unrestored[] {
-    return reidentify(text, this.#decoded).unrestored;
+    return this.#found(text, this.#decoded);
   }
 
   /**
    * A parsed answer restored in place, string by string (its objects stay the same objects, so what the checks found about
-   * each still holds): each string with the values as JSON decodes them; a string that is exactly the placeholder of a bare
-   * JSON number comes back as that number's text. Keys are ids and field names, and stay as they are.
+   * each still holds): each string with the values as JSON decodes them, a placeholder invented or garbled made the app's marker;
+   * a string that is exactly the placeholder of a bare JSON number comes back as that number's text (a string: the answer's schema
+   * holds strings). A key that holds a placeholder is restored too, in its place.
    */
   restoreInPlace<T>(value: T): T {
     const one = (text: string): string => {
@@ -259,7 +303,7 @@ export class OutgoingPrivacy {
         const bare = this.#map.entries.find((e) => e.unquote && e.placeholder.toUpperCase() === text.toUpperCase());
         if (bare) return bare.value;
       }
-      return reidentify(text, this.#decoded).text;
+      return this.#restoreClean(text, this.#decoded);
     };
     const walk = (v: unknown): unknown => {
       if (typeof v === "string") return one(v);
@@ -268,7 +312,11 @@ export class OutgoingPrivacy {
         return v;
       }
       if (v !== null && typeof v === "object") {
-        for (const [key, entry] of Object.entries(v)) (v as Record<string, unknown>)[key] = walk(entry);
+        const node = v as Record<string, unknown>;
+        const keys = Object.keys(node);
+        const entries = keys.map((key) => [OPENS_ANYWHERE.test(key) ? one(key) : key, walk(node[key])] as const);
+        if (entries.some(([key], i) => key !== keys[i])) for (const key of keys) delete node[key];
+        for (const [key, entry] of entries) node[key] = entry;
         return v;
       }
       return v;
