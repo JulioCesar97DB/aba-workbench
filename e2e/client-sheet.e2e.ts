@@ -6,8 +6,8 @@ import { defaultCasesFolder, expect, firstScreen, goTo, SAMPLE_CASE, seedCase, t
 /*
  * The client sheet (T9, PR 2) as she meets it, in Spanish: the card on Documentos, the form
  * filled in from the keyboard and the mouse, saved as she types, and kept when the app is
- * closed and the case opened again. Every value is invented. Nothing is sent: the sheet is
- * not wired to any request yet, and the not-ready notice stays.
+ * closed and the case opened again. Every value is invented. Nothing is sent from this screen,
+ * and the trial notice is gone (T9, PR 5): a quiet line says what is sent.
  */
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
