@@ -97,70 +97,75 @@ export async function* runDefinitionReview(options: DefinitionReviewOptions): As
   let deidentified = false;
   /** One de-identification for the review and its plain-JSON resend: the same placeholders, restored in its findings. */
   let privacy: OutgoingPrivacy | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    yield { type: "map-review", phase: format === "json-schema" ? "reviewing" : "plain-json" };
-    let prepared;
-    try {
-      privacy ??= privacyFor(data);
-      prepared = await prepareDefinitionReviewRequest({ behaviors, format, rulesDir: options.rulesDir, privacy });
-    } catch (error) {
-      options.log(`The definitions review could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
-      // Not de-identified, so not sent (fail closed): recorded with why.
-      failure = privacyFailureEvent(error)?.code ?? "prepare_failed";
+  // Ended however the loop ends: a Stop, a throw or the record (review round 1 of PR 4, S3).
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      yield { type: "map-review", phase: format === "json-schema" ? "reviewing" : "plain-json" };
+      let prepared;
+      try {
+        privacy ??= privacyFor(data);
+        prepared = await prepareDefinitionReviewRequest({ behaviors, format, rulesDir: options.rulesDir, privacy });
+      } catch (error) {
+        options.log(`The definitions review could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
+        // Not de-identified, so not sent (fail closed): recorded with why.
+        failure = privacyFailureEvent(error)?.code ?? "prepare_failed";
+        break;
+      }
+      rulesVersions = prepared.rulesVersions;
+      deidentified = prepared.deidentified;
+      let finished: FinishedText | null = null;
+      let error: { code: string; message: string } | null = null;
+      let refused = false;
+      for await (const event of runSectionGeneration<FinishedText>({
+        prepared,
+        provider: options.provider,
+        credential: options.credential,
+        model: options.model,
+        effort: EFFORT,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        section: "case-map:map-review",
+        signal: options.signal,
+        cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
+        outputFormat: format === "json-schema" ? { name: REVIEW_SCHEMA_NAME, schema: reviewAnswerSchema() } : null,
+        save: async (text) => text,
+        restore: "none",
+      })) {
+        if (event.type === "error") error = event;
+        else if (event.type === "refusal") refused = true;
+        else if (event.type === "done") {
+          usage = addUsage(usage, event.usage);
+          servedModel = event.servedModel;
+          const spent = generationCostUsd(event.servedModel, event.usage, event.attempts);
+          cost = cost === null || spent === null ? null : cost + spent;
+        } else if (event.type === "saved") finished = event.result;
+      }
+      if (options.signal.aborted) return;
+      if (error && format === "json-schema" && attempt === 0 && refusedFormat(error)) {
+        format = "plain-json";
+        formats.set(options.providerId, "plain-json");
+        continue;
+      }
+      if (error) {
+        failure = error.code || "error";
+        break;
+      }
+      if (refused || !finished) {
+        failure = refused ? "refused" : "incomplete";
+        break;
+      }
+      const parsed = parseReviewAnswer(finished.text, ids);
+      if (!parsed.ok) {
+        failure = "unreadable_answer";
+        problems.push(...parsed.problems);
+        break;
+      }
+      // Read in placeholder form (the ids are the app's), then restored string by string.
+      findings = prepared.privacy.restoreInPlace(parsed.findings);
+      if (parsed.dropped > 0) problems.push(`${parsed.dropped} findings named a behavior the review was not sent, or repeated one, and were left out.`);
       break;
     }
-    rulesVersions = prepared.rulesVersions;
-    deidentified = prepared.deidentified;
-    let finished: FinishedText | null = null;
-    let error: { code: string; message: string } | null = null;
-    let refused = false;
-    for await (const event of runSectionGeneration<FinishedText>({
-      prepared,
-      provider: options.provider,
-      credential: options.credential,
-      model: options.model,
-      effort: EFFORT,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-      section: "case-map:map-review",
-      signal: options.signal,
-      cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
-      outputFormat: format === "json-schema" ? { name: REVIEW_SCHEMA_NAME, schema: reviewAnswerSchema() } : null,
-      save: async (text) => text,
-      restore: "none",
-    })) {
-      if (event.type === "error") error = event;
-      else if (event.type === "refusal") refused = true;
-      else if (event.type === "done") {
-        usage = addUsage(usage, event.usage);
-        servedModel = event.servedModel;
-        const spent = generationCostUsd(event.servedModel, event.usage, event.attempts);
-        cost = cost === null || spent === null ? null : cost + spent;
-      } else if (event.type === "saved") finished = event.result;
-    }
-    if (options.signal.aborted) return;
-    if (error && format === "json-schema" && attempt === 0 && refusedFormat(error)) {
-      format = "plain-json";
-      formats.set(options.providerId, "plain-json");
-      continue;
-    }
-    if (error) {
-      failure = error.code || "error";
-      break;
-    }
-    if (refused || !finished) {
-      failure = refused ? "refused" : "incomplete";
-      break;
-    }
-    const parsed = parseReviewAnswer(finished.text, ids);
-    if (!parsed.ok) {
-      failure = "unreadable_answer";
-      problems.push(...parsed.problems);
-      break;
-    }
-    // Read in placeholder form (the ids are the app's), then restored string by string.
-    findings = prepared.privacy.restoreInPlace(parsed.findings);
-    if (parsed.dropped > 0) problems.push(`${parsed.dropped} findings named a behavior the review was not sent, or repeated one, and were left out.`);
-    break;
+  } finally {
+    await (privacy as OutgoingPrivacy | null)?.close();
   }
   const record: MapExtractionRecord = {
     id: randomUUID(),
@@ -174,7 +179,6 @@ export async function* runDefinitionReview(options: DefinitionReviewOptions): As
     seconds: { answer: Math.round((Date.now() - started) / 1000) },
     review: { status: failure ? "failed" : "done", failure, behaviorsVersion: part.currentVersion, fingerprints, findings },
   };
-  await (privacy as OutgoingPrivacy | null)?.close();
   const saved = await options.cases.changeCase(options.caseId, (current, _folder, now) => ({ save: appendMapExtraction(current, { ...record, at: now }), value: null }));
   if (saved.kind === "unavailable") {
     yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };

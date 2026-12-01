@@ -1559,7 +1559,9 @@ test("de-identified map draft: nothing of the sheet is sent, quotes are checked 
   const facts = map.extractions.find((record: { kind: string }) => record.kind === "map-facts");
   assert.equal(facts.generation.deidentified, true);
   assert.equal(facts.repaired, true);
-  assert.ok(facts.problemsBeforeRepair.some((problem: string) => problem.includes("[CLIENT NAME]") && problem.includes("is not a placeholder")), "the problem is recorded restored");
+  // Recorded restored, and never with the invented placeholder as written (review round 1 of PR 4, M1): the app's marker stands for it.
+  assert.ok(facts.problemsBeforeRepair.some((problem: string) => problem.includes("[CHECK: the AI left a placeholder here]") && problem.includes("is not a placeholder")), "the problem is recorded restored");
+  assert.ok(!JSON.stringify(map).includes("[CLIENT NAME]"), "no invented placeholder in the saved file");
   assert.deepEqual(facts.problems, []);
 });
 

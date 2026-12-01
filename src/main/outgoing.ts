@@ -122,9 +122,12 @@ export function outgoingSourcesOf(data: CaseData, extractor: string = PDF_TEXT_E
  */
 async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSource[]): Promise<SourceDocument[]> {
   const out: SourceDocument[] = [];
-  for (const source of input) {
-    const title = await privacy.text(source.title, "The title of a document");
-    const text = await privacy.text(source.text, `The document "${source.title}"`);
+  for (const [index, source] of input.entries()) {
+    // Named in a reason by its place and its type (the app's own words), never by her title or a file name, which can hold a
+    // client's name (review round 1 of PR 4, S8).
+    const where = `Document ${index + 1} (${source.title.split(/: | \(/u)[0]})`;
+    const title = await privacy.text(source.title, `The title of document ${index + 1}`);
+    const text = await privacy.text(source.text, where);
     out.push({ id: source.id, title, kind: "text", text, ...(source.fromPdf ? { fromPdf: true as const } : {}) });
   }
   privacy.markSourcesDone();
