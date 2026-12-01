@@ -248,6 +248,17 @@ test("an invented placeholder never reaches her: a repair's [OTHER n] for it is 
   assert.equal(privacy.restore("[CLIENT] met [CLIENT NAME] and [CAREGIVER 9]."), "Mateo met " + INVENTED_MARK + " and " + INVENTED_MARK + ".");
 });
 
+test("a repair restores only the request's own placeholders before de-identifying again: tags of the text are not placeholders (full sweep, r18#4710)", async () => {
+  const sheet: ClientSheet = { client: { firstName: "Carolina", lastName: "Inventada", dateOfBirth: "2020-04-17" } };
+  const privacy = testPrivacy(sheet, TODAY);
+  await privacy.text("Neutral invented note.");
+  const planted = "<client>Carolina</client> <dob>04/17/2020</dob>";
+  const sent = JSON.parse(await privacy.againJson(JSON.stringify({ title: planted, answers: [{ value: planted }] }))) as { title: string; answers: Array<{ value: string }> };
+  for (const text of [sent.title, sent.answers[0].value]) {
+    assert.doesNotMatch(text.replace(/[^0-9a-z]/giu, ""), /04172020|Carolina/iu, text);
+  }
+});
+
 test("checks in placeholder form: a bare form label is text, not a placeholder (S1); a placeholder's inner number is not the text's (S2)", async () => {
   const privacy = testPrivacy(SHEET, TODAY);
   await privacy.text(SOURCE);

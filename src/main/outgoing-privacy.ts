@@ -222,9 +222,23 @@ export class OutgoingPrivacy {
     // quoted JSON fragment), which de-identifying the pieces between placeholders lost (full payload sweep, T9 PR 4). Restore is
     // exact and the engine keeps its placeholders, so every issued placeholder comes back the same.
     const before = new Set(this.#map.entries.map((entry) => entry.placeholder));
-    const sent = await this.text(reidentify(text, decoded ? this.#decoded : this.#map).text, where);
+    const sent = await this.text(this.#exactRestore(text, decoded ? this.#decoded : this.#map), where);
     for (const entry of this.#map.entries) if (!before.has(entry.placeholder) && BRACKETED_VALUE.test(entry.value)) this.#invented.add(entry.placeholder);
     return sent;
+  }
+
+  /**
+   * Only this request's placeholders, exactly as issued, put back: what again() de-identifies again. The general restore also reads
+   * what models do to a placeholder ("<client>", "{DOB}"), and would turn tags of the text itself into values ("<dob>04/17/2020"
+   * read as "04/17/202004/17/2020"), which the engine could then not read whole (full payload sweep's stripped reader, review
+   * round 1 of PR 4). A variant left as written is bracketed text, sent as [OTHER n].
+   */
+  #exactRestore(text: string, map: RestoreMap): string {
+    const entries = [...map.entries].sort((a, b) => b.placeholder.length - a.placeholder.length);
+    if (entries.length === 0) return text;
+    const byPlaceholder = new Map(entries.map((entry) => [entry.placeholder, entry.value]));
+    const pattern = new RegExp(entries.map((entry) => entry.placeholder.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|"), "gu");
+    return text.replace(pattern, (placeholder) => byPlaceholder.get(placeholder) ?? placeholder);
   }
 
   /** A repair's previous answer: JSON value by value (ids kept), or, when it could not be read as JSON, the whole text. */
