@@ -538,6 +538,11 @@
                   "kind": "source",
                   "id": "vineland-3",
                   "quote": "Communication 23 62 57–67 1 Low"
+                },
+                {
+                  "kind": "source",
+                  "id": "vineland-3",
+                  "quote": "Vineland Adaptive Behavior Scales, Third Edition (Vineland-3)"
                 }
               ],
               "origin": "extracted",
@@ -629,6 +634,11 @@
                   "kind": "source",
                   "id": "vineland-3",
                   "quote": "Daily Living Skills 25 70 65–75 2 Low"
+                },
+                {
+                  "kind": "source",
+                  "id": "vineland-3",
+                  "quote": "Vineland Adaptive Behavior Scales, Third Edition (Vineland-3)"
                 }
               ],
               "origin": "extracted",
@@ -715,6 +725,11 @@
                   "kind": "source",
                   "id": "vineland-3",
                   "quote": "Socialization 21 64 59–69 — Low"
+                },
+                {
+                  "kind": "source",
+                  "id": "vineland-3",
+                  "quote": "Vineland Adaptive Behavior Scales, Third Edition (Vineland-3)"
                 }
               ],
               "origin": "extracted",
