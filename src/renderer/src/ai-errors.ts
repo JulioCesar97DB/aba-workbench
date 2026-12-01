@@ -5,7 +5,7 @@
  * can check that every error code the app makes has its kind.
  */
 
-export const AI_ERROR_KINDS = ["signIn", "plan", "connection", "busy", "limit", "tooLarge", "notAllowed", "refused", "caseFiles", "appFiles", "rawText", "privacy", "pdfNotRead", "other"] as const;
+export const AI_ERROR_KINDS = ["signIn", "plan", "connection", "busy", "limit", "tooLarge", "notAllowed", "refused", "caseFiles", "appFiles", "rawText", "privacy", "pdfNotRead", "notSent", "other"] as const;
 export type AiErrorKind = (typeof AI_ERROR_KINDS)[number];
 
 /**
@@ -50,6 +50,11 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   raw_input: "rawText",
   deidentify_failed: "privacy",
   pdf_not_read: "pdfNotRead",
+  // Nothing was sent from the screen before sending (T9, PR 5): she cancelled it, or changed what is hidden while the app waited
+  // to send its own request; "prepare_again" never reaches the screen (the request is prepared again at once).
+  send_cancelled: "notSent",
+  sheet_changed: "notSent",
+  prepare_again: "notSent",
   // A "Cambio" on a plan item that is no longer in the plan (another version is shown).
   item_not_found: "caseFiles",
   // A "Cambio" on an item she edited or decided while it ran (her edit wins), and a review of an empty plan: the plan screen says these in its own words.
@@ -73,9 +78,9 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
  * The sentence for a request that sent nothing because the client's details could not be hidden first (raw text, a failure, a
  * PDF not read), or null for any other failure: what a failed review or consistency check says about why (review r1 of PR 4, S4).
  */
-export function failedClosedKind(code: string | null | undefined): Extract<AiErrorKind, "rawText" | "privacy" | "pdfNotRead"> | null {
+export function failedClosedKind(code: string | null | undefined): Extract<AiErrorKind, "rawText" | "privacy" | "pdfNotRead" | "notSent"> | null {
   const kind = code ? aiErrorKind(code) : null;
-  return kind === "rawText" || kind === "privacy" || kind === "pdfNotRead" ? kind : null;
+  return kind === "rawText" || kind === "privacy" || kind === "pdfNotRead" || kind === "notSent" ? kind : null;
 }
 
 export function aiErrorKind(code: string): AiErrorKind {
@@ -95,5 +100,5 @@ export function aiErrorNeedsSettings(kind: AiErrorKind): boolean {
  * what to do if it is (UX-3 review round 1, B1).
  */
 export function aiErrorCanRetry(kind: AiErrorKind): boolean {
-  return kind === "connection" || kind === "busy" || kind === "limit" || kind === "refused" || kind === "caseFiles" || kind === "privacy" || kind === "pdfNotRead" || kind === "other";
+  return kind === "connection" || kind === "busy" || kind === "limit" || kind === "refused" || kind === "caseFiles" || kind === "privacy" || kind === "pdfNotRead" || kind === "notSent" || kind === "other";
 }

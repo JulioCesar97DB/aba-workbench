@@ -348,6 +348,8 @@ export interface MapPartVersionInfo {
   createdAt: string;
   updatedAt: string | null;
   basedOn: number | null;
+  /** For a version the AI made: whether the client's details were hidden before its request (T9); null for hers. */
+  deidentified: boolean | null;
   /** Items in it, and groups for the behaviors part. */
   itemCount: number;
   groupCount: number;

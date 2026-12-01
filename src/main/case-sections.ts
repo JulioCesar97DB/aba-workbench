@@ -116,6 +116,7 @@ function versionView(version: StoredVersion, context: ReadonlyArray<{ id: string
     model: generation?.servedModel ?? null,
     provider: provider === "anthropic" || provider === "openai" || provider === "mock" ? provider : null,
     costUsd: generation?.costUsd ?? null,
+    deidentified: generation ? generation.deidentified : null,
     sourcesUsed: generation?.sourcesUsed.map(({ id, title }) => ({ id, title })) ?? [],
     consistency: version.consistency ? consistencyView(version.consistency, context) : null,
     checkCostUsd: version.consistency && (version.consistency.costUsd !== null || (version.consistency.earlierCostUsd ?? 0) > 0) ? checksCost(version) : null,

@@ -517,15 +517,29 @@ function groupView(group: StoredItem) {
   return { ...filled, editedAt: typeof group.editedAt === "string" ? group.editedAt : null } as MapPartView["groups"][number];
 }
 
+/**
+ * Whether the client's details were hidden before the request that made a version (T9, PR 5: each version shows its flag), from
+ * its request's record; null for a version she made, or one whose record is gone.
+ */
+function versionPrivacy(data: WithCaseMap): (version: { extraction?: string }) => boolean | null {
+  const flags = new Map((data.caseMap?.extractions ?? []).map((record) => [record.id, (record as { generation?: { deidentified?: unknown } }).generation?.deidentified]));
+  return (version) => {
+    const flag = version.extraction ? flags.get(version.extraction) : undefined;
+    return typeof flag === "boolean" ? flag : null;
+  };
+}
+
 export function mapPartView(data: WithCaseMap, part: MapPartId): MapPartView {
   const stored = storedPart(data, part);
   const current = currentPartVersion(stored);
+  const deidentified = versionPrivacy(data);
   const versions: MapPartVersionInfo[] = stored.versions.map((version) => ({
     number: version.number,
     kind: versionKind(version.kind),
     createdAt: version.createdAt,
     updatedAt: version.updatedAt ?? null,
     basedOn: version.basedOn ?? null,
+    deidentified: deidentified(version),
     itemCount: version.content.items.length,
     groupCount: version.content.groups?.length ?? 0,
   }));
@@ -1010,6 +1024,7 @@ function planEdited(data: WithCaseMap, part: PartId, item: StoredItem, now: stri
 export function planPartView<P extends PlanPartId>(data: WithCaseMap, part: P): PlanPartView<P> {
   const stored = storedPart(data, part);
   const current = currentPartVersion(stored);
+  const deidentified = versionPrivacy(data);
   return {
     id: part,
     currentVersion: current?.number ?? null,
@@ -1020,6 +1035,7 @@ export function planPartView<P extends PlanPartId>(data: WithCaseMap, part: P): 
       createdAt: version.createdAt,
       updatedAt: version.updatedAt ?? null,
       basedOn: version.basedOn ?? null,
+      deidentified: deidentified(version),
       itemCount: version.content.items.length,
       groupCount: 0,
     })),

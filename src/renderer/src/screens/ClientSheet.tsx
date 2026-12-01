@@ -129,7 +129,7 @@ function SheetEditor({ caseId, sheet, header }: { caseId: string; sheet: ClientS
           <p data-testid="client-sheet-privacy" className="flex max-w-reading items-start gap-2 rounded-md border border-border-control bg-surface-muted px-3.5 py-2.5 text-md">
             <Icon name="lock" className="mt-0.5 shrink-0 text-fg-muted" />
             <span>
-              <strong className="font-semibold">{t("clientSheet.privacy")}</strong> {t("clientSheet.notYet")}
+              <strong className="font-semibold">{t("clientSheet.privacy")}</strong> {t("clientSheet.beforeSending")}
             </span>
           </p>
           <TwoWays layout="bar" active="hand" hand={{ body: t("clientSheet.handBar") }} ai={{ body: t("clientSheet.aiBar") }} />
