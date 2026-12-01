@@ -154,6 +154,42 @@ async function openSheet(launch: (options?: { language?: "en" | "es" }) => Promi
   return { app, page, casesFolder, caseFolder: path.join(casesFolder, SAMPLE_CASE.label) };
 }
 
+test("the client sheet: Agregar puts the focus in the new row even when the click comes as a save starts (CI runs 46380136097, 46501425745)", async ({ launch, home }) => {
+  const { page } = await openSheet(launch, home);
+  const cases = [
+    { add: "sheet-add-caregivers", rows: "sheet-caregivers-person", group: "Cuidador 1", first: "sheet-person-first-name" },
+    { add: "sheet-add-address", rows: "sheet-address", group: "Dirección 1", first: "sheet-address-street" },
+  ];
+  for (const [index, { add, rows, group, first }] of cases.entries()) {
+    // Something typed and not saved yet: leaving the field starts its save.
+    await page.getByTestId("sheet-client-first-name").fill(`Mateo ${index}`);
+    // The click lands right after the save's last render ("Todo guardado", which React does
+    // not handle as urgent) is on screen and before React has run that render's effects: it
+    // runs them first when it handles the click, and they must not use up the new row's focus
+    // before the row exists.
+    await page.evaluate((addId) => {
+      const page = globalThis as unknown as {
+        document: { querySelector(selector: string): { textContent: string; focus(): void; click(): void } };
+        MutationObserver: new (callback: () => void) => { observe(target: unknown, options: object): void; disconnect(): void };
+      };
+      const button = page.document.querySelector(`[data-testid="${addId}"]`);
+      const header = page.document.querySelector("[data-region='header']");
+      let saving = false;
+      const observer = new page.MutationObserver(() => {
+        if (header.textContent.includes("Guardando…")) saving = true;
+        else if (saving && header.textContent.includes("Todo guardado")) {
+          observer.disconnect();
+          button.click();
+        }
+      });
+      observer.observe(header, { childList: true, characterData: true, subtree: true });
+      button.focus();
+    }, add);
+    await expect(page.getByTestId(rows)).toHaveCount(1);
+    await expect(page.getByRole("group", { name: group }).getByTestId(first)).toBeFocused();
+  }
+});
+
 test("the client sheet: a date of birth with a 2-digit year is said under the field, kept as typed, and never stops the rest from saving (review round 1, must-fix 1)", async ({ launch, home }) => {
   const { page, casesFolder } = await openSheet(launch, home);
   const dob = page.getByTestId("sheet-client-dob");
