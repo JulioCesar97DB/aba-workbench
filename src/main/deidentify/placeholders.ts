@@ -113,4 +113,6 @@ export const PLACEHOLDER_INSTRUCTIONS = [
   "Wherever you mention one of these details, write its placeholder exactly as it appears in the sources, square brackets included: do not change its words, number or case, and do not invent new ones.",
   "Never write a placeholder in parentheses or without its square brackets: only a placeholder in square brackets is replaced by the real detail; anything else is shown as written.",
   "[OTHER n] stands for bracketed text in the sources; keep it as it is.",
+  // T9 PR 6's evaluation: told nothing about [CLIENT], the model wrote "[MISSING: child's first name ...]" in every section.
+  "[CLIENT] is the child's first name: wherever the rules call for the child's name or first name, write [CLIENT]; it is never missing. [CLIENT FULL NAME] is the child's full name, which the rules never allow in the text.",
 ].join(" ");

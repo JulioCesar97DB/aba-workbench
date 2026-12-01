@@ -12,6 +12,7 @@ import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
 import { PLACEHOLDER_WORDS } from "./deidentify/index.ts";
+import { PLACEHOLDER_INSTRUCTIONS } from "./deidentify/placeholders.ts";
 import { OutgoingPrivacy, PrivacyFailure } from "./outgoing-privacy.ts";
 
 /*
@@ -107,10 +108,20 @@ export function pdfNotesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTO
 /** A request with the texts it sent, in placeholder form: what the checks of its answer read. */
 export type PreparedWith<Sent> = PreparedRequest & { readonly sent: Sent };
 
+/**
+ * Every de-identified request tells the model what its placeholders are (PLACEHOLDER_INSTRUCTIONS), at the end of the system
+ * text: the same words in every request, so the cached prefix stays byte for byte the same. Without them the model never wrote
+ * the child's name (T9 PR 6's evaluation: "[MISSING: child's first name ...]" in 52 of 54 drafts).
+ */
+export function withPlaceholderInstructions(prompt: PromptParts): PromptParts {
+  return { ...prompt, system: prompt.system.trimEnd() + "\n\n" + PLACEHOLDER_INSTRUCTIONS };
+}
+
 function preparedOf<Sent>(privacy: OutgoingPrivacy, parts: { prompt: PromptParts; rulesVersions: Record<string, string>; sourcesUsed: ReadonlyArray<{ id: string; title: string }>; sent: Sent }): PreparedWith<Sent> {
   return {
     [prepared]: true,
     ...parts,
+    prompt: withPlaceholderInstructions(parts.prompt),
     deidentified: true,
     privacy,
     restore: (text: string) => privacy.restore(text),

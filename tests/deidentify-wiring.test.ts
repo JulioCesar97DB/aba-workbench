@@ -22,6 +22,7 @@ import { bodyText, sendCaptured } from "./payload-sweep.ts";
 import { failingEngine, testPrivacy, withEngine } from "./privacy-helpers.ts";
 import { PLACEHOLDER_SHAPE_WORDS } from "../src/lib/case-map-extraction.ts";
 import { PLACEHOLDER_WORDS } from "../src/main/deidentify/index.ts";
+import { PLACEHOLDER_INSTRUCTIONS } from "../src/main/deidentify/placeholders.ts";
 
 const RULES = path.join(process.cwd(), "rules");
 const TODAY = new Date("2026-11-30T12:00:00Z");
@@ -404,4 +405,14 @@ test("a bracketed phrase with a word of its own stays as written; one made only 
   for (const made of ["[NAME]", "[DATE]", "[SCHOOL]", "[PHONE]", "[ID]", "[ID 3]", "[CHILD]", "[CLIENTE]", "[NIÑO]", "[REDACTED]", "[CLIENT NAME]", "[CAREGIVER 3]", "[NOMBRE DEL CLIENTE]", "[PARENT 1]", "[Client's name]", "[name of child]"]) {
     assert.equal(privacy.restore("Use " + made + " daily."), "Use " + INVENTED_MARK + " daily.", made);
   }
+});
+
+test("the model is told what the placeholders are, [CLIENT] as the child's first name, in every request kind and on every route (T9 PR 6)", async () => {
+  const section = await prepareOutgoingRequest({ section: "medical-necessity", request: { kind: "draft" }, sources: sources(), herSections: [], instructions: null, notes: null, rulesDir: RULES, privacy: testPrivacy(SHEET, TODAY) });
+  const map = await prepareMapRequest({ kind: "map-behaviors", sources: sources(), herSections: [], herMap: null, instructions: null, notes: null, mapFacts: null, format: "plain-json", repair: null, rulesDir: RULES, privacy: testPrivacy(SHEET, TODAY) });
+  for (const [kind, prepared] of [["section", section], ["map", map]] as const) {
+    assert.ok(prepared.prompt.system.endsWith(PLACEHOLDER_INSTRUCTIONS), kind + ": the instructions end the system text (the cached prefix stays the same)");
+    assert.match(prepared.prompt.system, /\[CLIENT\] is the child's first name/u, kind);
+  }
+  for (const { route, body } of await sendCaptured(section)) assert.match(bodyText(body), /\[CLIENT\] is the child's first name: wherever the rules call for the child's name or first name, write \[CLIENT\]/u, route);
 });
