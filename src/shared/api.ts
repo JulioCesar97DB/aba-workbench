@@ -635,7 +635,7 @@ export interface AbaApi {
 
   /*
    * The client sheet (src/shared/client-sheet.ts; T9, PR 2): what she types for the app to
-   * hide. Real client data, kept in the case's file on her disk only; no request uses it yet.
+   * hide. Real client data, kept in the case's file on her disk only; every request of the case is de-identified with it (T9, PR 4).
    */
   /** The case's sheet. */
   readClientSheet(caseId: string): Promise<ClientSheetReadResult>;

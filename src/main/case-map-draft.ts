@@ -11,7 +11,8 @@ import { applyMapAnswer, caseMapSummary, caseMapView, herMapForPrompt, mapFactsF
 import { finalVersion, sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
-import { outgoingSourcesOf, prepareMapRequest, type OutgoingSource } from "./outgoing.ts";
+import { outgoingSourcesOf, prepareMapRequest, privacyFor, type OutgoingSource } from "./outgoing.ts";
+import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runDefinitionReview } from "./definition-review.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
 
@@ -99,8 +100,9 @@ export function herSectionsOf(data: CaseData) {
 }
 
 async function readCase(options: MapDraftOptions): Promise<{ data: CaseData; folder: string } | null> {
-  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
-  await options.cases.readPdfTexts?.(options.caseId);
+  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3). A reading that fails
+  // leaves the PDF unread, and the request then sends nothing (T9, PR 4: fail closed).
+  await options.cases.readPdfTexts?.(options.caseId).catch(() => null);
   const read = await options.cases.changeCase(options.caseId, () => ({ save: null, value: null }));
   return read.kind === "saved" || read.kind === "unchanged" ? { data: read.data, folder: read.folder } : null;
 }
@@ -167,10 +169,35 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
   yield* runDefinitionReview({ ...options, run });
 }
 
-/** One request of the draft, with its plain-JSON resend and its one repair. Null when it failed (the error is reported). */
+/**
+ * One request of the draft, with its plain-JSON resend and its one repair, under one de-identification (T9, PR 4): the same
+ * placeholders for every try, its engine ended when the request is done. Null when it failed (the error is reported); a
+ * request that could not be de-identified sends nothing and says why.
+ */
 async function* request(options: MapDraftOptions, kind: MapRequestKind, data: CaseData): AsyncGenerator<RunEvent, RequestOutcome | null> {
+  let privacy: OutgoingPrivacy;
+  let sources: OutgoingSource[];
+  try {
+    privacy = privacyFor(data);
+  } catch (error) {
+    yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
+    return null;
+  }
+  try {
+    sources = outgoingSourcesOf(data);
+    return yield* requestWith(options, kind, data, privacy, sources);
+  } catch (error) {
+    const event = privacyFailureEvent(error);
+    if (!event) throw error;
+    yield event;
+    return null;
+  } finally {
+    await privacy.close();
+  }
+}
+
+async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data: CaseData, privacy: OutgoingPrivacy, sources: OutgoingSource[]): AsyncGenerator<RunEvent, RequestOutcome | null> {
   const herSections = herSectionsOf(data);
-  const sources: OutgoingSource[] = outgoingSourcesOf(data);
   const facts = kind === "map-behaviors" ? mapFactsForPrompt(data) : null;
   const herMap = herMapForPrompt(data, PARTS_OF_REQUEST[kind]);
   const notes = sessionNotes(data);
@@ -203,13 +230,15 @@ async function* request(options: MapDraftOptions, kind: MapRequestKind, data: Ca
   let servedModel = options.model;
   let rulesVersions: Record<string, string> = {};
   let deidentified: unknown = null;
+  // The answer passed its checks (or is saved with its flags) in placeholder form: only now is it restored, string by string,
+  // in place, so what the checks found about each value still holds (T9, PR 4).
   const outcome = (answer: MapAnswer, checks: CheckResult, repairUsed: boolean): RequestOutcome => ({
-    answer,
-    checks,
+    answer: privacy.restoreInPlace(answer),
+    checks: { ...checks, problems: checks.problems.map((problem) => privacy.restore(problem)) },
     format,
     repaired: repair !== null,
     repairUsed,
-    problemsBeforeRepair,
+    problemsBeforeRepair: problemsBeforeRepair.map((problem) => privacy.restore(problem)),
     repairScope,
     repairCauses,
     repairValues,
@@ -246,21 +275,30 @@ async function* request(options: MapDraftOptions, kind: MapRequestKind, data: Ca
         format,
         repair,
         rulesDir: options.rulesDir,
+        privacy,
       });
     } catch (error) {
       options.log(`A case map request could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
       if (first) return outcome(first.answer, first.checks, false);
-      yield { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
+      // Not de-identified, so not sent (fail closed): the screen says why.
+      yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
       return null;
     }
     rulesVersions = prepared.rulesVersions;
     deidentified = prepared.deidentified;
+    // The checks read exactly what was sent: the sources, her sections, her notes and her instructions in placeholder form.
+    const sent = prepared.sent;
+    context.sources = sent.sources.map((source) => ({ id: source.id, title: source.title, text: source.text }));
+    context.sections = sent.herSections;
+    context.notes = sent.notes;
+    context.instructions = kind === "map-behaviors" ? (sent.instructions ?? "") : "";
+    context.placeholders = (text) => privacy.unrestored(text).map((found) => found.text);
     let finished: FinishedText | null = null;
     let failure: { code: string; message: string; status: number | null } | null = null;
     let characters = 0;
     let reported = 0;
     // A first answer is read item by item as it arrives; a repair is small and is not.
-    const preview = repair === null ? new ArrivingItems(kind, context, convert, savedOf(data)) : null;
+    const preview = repair === null ? new ArrivingItems(kind, context, convert, savedOf(data), privacy) : null;
     for await (const event of runSectionGeneration<FinishedText>({
       prepared,
       provider: options.provider,
@@ -273,6 +311,8 @@ async function* request(options: MapDraftOptions, kind: MapRequestKind, data: Ca
       cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
       outputFormat: format === "json-schema" ? { name: MAP_SCHEMA_NAMES[kind], schema: mapAnswerSchema(kind) } : null,
       save: async (text) => text,
+      // JSON: parsed, checked and repaired in placeholder form, restored only after.
+      restore: "none",
     })) {
       if (event.type === "text") {
         characters += event.delta.length;
@@ -357,7 +397,7 @@ function withItemKeys(problems: readonly string[], answer: MapAnswer): string[] 
     const listed = /^([a-zA-Z]+)\[(\d+)\]/u.exec(problem);
     const items = listed ? lists[listed[1]] : null;
     const key = Array.isArray(items) ? (items[Number(listed![2])] as { key?: unknown } | undefined)?.key : undefined;
-    return typeof key === "string" ? `${problem} (item "${key}")` : problem;
+    return typeof key === "string" ? `${problem} (item “ ${key}”)` : problem;
   });
 }
 
@@ -421,12 +461,14 @@ class ArrivingItems {
   readonly #context: CheckContext & { behaviorIds: ReadonlySet<string> };
   readonly #convert: ConvertContext;
   readonly #saved: SavedItems;
+  readonly #privacy: OutgoingPrivacy;
   /** The behaviors' keys arrived so far: a risk that arrives after them may name them. */
   readonly #behaviorKeys = new Set<string>();
   arrived = 0;
   shown = 0;
 
-  constructor(kind: MapRequestKind, context: CheckContext & { behaviorIds: ReadonlySet<string> }, convert: ConvertContext, saved: SavedItems) {
+  constructor(kind: MapRequestKind, context: CheckContext & { behaviorIds: ReadonlySet<string> }, convert: ConvertContext, saved: SavedItems, privacy: OutgoingPrivacy) {
+    this.#privacy = privacy;
     this.#kind = kind;
     this.#context = context;
     this.#convert = convert;
@@ -464,7 +506,8 @@ class ArrivingItems {
     const behaviorIds = new Set([...this.#context.behaviorIds, ...this.#behaviorKeys]);
     const checks = checkMapAnswer(this.#kind, parsed.answer, { ...this.#context, behaviorIds });
     if (checks.problems.length > 0) return null;
-    const parts = toAnswerParts(this.#kind, parsed.answer, checks, { ...this.#convert, behaviorIds });
+    // Checked in placeholder form, shown restored: each item on its own.
+    const parts = toAnswerParts(this.#kind, this.#privacy.restoreInPlace(parsed.answer), checks, { ...this.#convert, behaviorIds });
     const item = parts[part]?.items[0];
     if (!item) return null;
     // Open items are joined to the saved ones, never in place of one.

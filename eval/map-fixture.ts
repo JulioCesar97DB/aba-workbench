@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
 
@@ -47,13 +47,13 @@ export function readMapFixture(root: string, file: string): MapFixture {
  * in case.json) turned into the case's own id, found by the source's title in the request.
  * `titles` maps each fixture source id to the title the app gives that source.
  */
-export async function installMapFixtureProvider(app: ElectronApplication, fixture: MapFixture, titles: Record<string, string>, claudeKey: string): Promise<void> {
+export async function installMapFixtureProvider(app: ElectronApplication, fixture: MapFixture, titles: Record<string, string>, claudeKey: string, realTexts: Record<string, string> = {}): Promise<void> {
   await app.evaluate(
     (_electron, setup) => {
-      const g = globalThis as unknown as { fetch: typeof fetch; mapFixture?: { answers: Record<string, unknown>; titles: Record<string, string> } };
+      const g = globalThis as unknown as { fetch: typeof fetch; mapFixture?: { answers: Record<string, unknown>; titles: Record<string, string>; realTexts: Record<string, string> } };
       // A later run of the same app replaces the answers and titles; the wrapper is installed once.
       const first = !g.mapFixture;
-      g.mapFixture = { answers: setup.answers as Record<string, unknown>, titles: setup.titles };
+      g.mapFixture = { answers: setup.answers as Record<string, unknown>, titles: setup.titles, realTexts: setup.realTexts };
       if (!first) return;
       // Read at each request, never captured: a later case of the same app brings its own answers and titles.
       const current = () => g.mapFixture!;
@@ -79,7 +79,50 @@ export async function installMapFixtureProvider(app: ElectronApplication, fixtur
           if (!id) throw new Error(`The map fixture names a source the case does not send: ${fixtureId}.`);
           return id;
         };
+        // The request is de-identified (T9, PR 4): the fixture answers as a model would, in placeholder form. Each text as sent
+        // is read against the case's own text (a placeholder stands for whatever the real text has in its place), which gives
+        // the value of each placeholder; the fixture's strings are then written with the placeholders.
+        const values = new Map<string, string>();
+        const learn = (sent: string, real: string) => {
+          const parts = sent.split(/(\[[A-Z][A-Z0-9 ]*\])/u);
+          const literals = parts.filter((_, i) => i % 2 === 0);
+          const placeholders = parts.filter((_, i) => i % 2 === 1);
+          if (placeholders.length === 0 || !real.startsWith(literals[0])) return;
+          let budget = 20000;
+          const ends: number[] = [literals[0].length];
+          const starts: number[] = [0];
+          const place = (i: number): boolean => {
+            if (--budget < 0) return false;
+            if (i === literals.length) return ends[i - 1] === real.length;
+            const literal = literals[i];
+            const last = i === literals.length - 1;
+            for (let p = real.indexOf(literal, ends[i - 1] + 1); p !== -1; p = real.indexOf(literal, p + 1)) {
+              if (last && p + literal.length !== real.length) continue;
+              starts[i] = p;
+              ends[i] = p + literal.length;
+              if (place(i + 1)) return true;
+              if (literal === "") break;
+            }
+            return false;
+          };
+          if (!place(1)) return;
+          placeholders.forEach((placeholder, i) => {
+            const value = real.slice(ends[i], starts[i + 1]);
+            if (value.trim() !== "" && !values.has(value)) values.set(value, placeholder);
+          });
+        };
+        const real = current().realTexts;
+        for (const text of texts) {
+          for (const m of text.matchAll(/<source id="([^"]+)"[^>]*>\n([\s\S]*?)\n<\/source>/gu)) if (real[m[1]] !== undefined) learn(m[2], real[m[1]].normalize("NFC").trim());
+          const notes = /<session-notes>\n([\s\S]*?)\n<\/session-notes>/u.exec(text);
+          if (notes && real.notes !== undefined) learn(notes[1], real.notes.normalize("NFC").trim());
+        }
+        const ordered = [...values].sort((a, b) => b[0].length - a[0].length);
+        const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+        const patterns = ordered.map(([value, placeholder]) => ({ placeholder, re: new RegExp((/^[\p{L}\p{N}]/u.test(value) ? "(?<![\\p{L}\\p{N}])" : "") + escape(value) + (/[\p{L}\p{N}]$/u.test(value) ? "(?![\\p{L}\\p{N}])" : ""), "gu") }));
+        const asSent = (text: string) => patterns.reduce((out, { placeholder, re }) => out.replace(re, () => placeholder), text.normalize("NFC"));
         const walk = (value: unknown): unknown => {
+          if (typeof value === "string") return asSent(value);
           if (Array.isArray(value)) return value.map(walk);
           if (typeof value !== "object" || value === null) return value;
           const node = value as Record<string, unknown>;
@@ -128,8 +171,43 @@ export async function installMapFixtureProvider(app: ElectronApplication, fixtur
         return previous(input, init);
       }) as typeof fetch;
     },
-    { answers: fixture.answers, titles, claudeKey, refuseOthers: claudeKey === MAP_FIXTURE_CLAUDE_KEY },
+    { answers: fixture.answers, titles, claudeKey, refuseOthers: claudeKey === MAP_FIXTURE_CLAUDE_KEY, realTexts },
   );
+}
+
+/**
+ * The case's own texts, by source id (and "notes"), as the app holds them in its data file in `home`: what the map fixture's fake
+ * reads each de-identified request against (T9, PR 4). A PDF's text as the app read it.
+ */
+export function caseTexts(home: string, caseId: string): Record<string, string> {
+  const root = path.join(home, "ABA Workbench");
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const file = path.join(root, entry.name, "aba-case.json");
+    if (!entry.isDirectory() || !existsSync(file)) continue;
+    const data = JSON.parse(readFileSync(file, "utf8")) as { id: string; sources?: Array<{ id: string; kind: string; text?: string; removedAt?: string; pdfText?: { status?: string; text?: string } }>; sessionNotes?: { text?: string } };
+    if (data.id !== caseId) continue;
+    const out: Record<string, string> = {};
+    for (const source of data.sources ?? []) {
+      if (source.removedAt) continue;
+      const text = source.kind === "text" ? source.text : source.pdfText?.status === "text" ? source.pdfText.text : undefined;
+      if (typeof text === "string") out[source.id] = text;
+    }
+    if (typeof data.sessionNotes?.text === "string") out.notes = data.sessionNotes.text;
+    return out;
+  }
+  throw new Error("the case " + caseId + " is not in the home folder.");
+}
+
+/** The problems the app's checks left in the case's map requests (from its data file in `home`), to fix a fixture by. */
+export function mapProblemsLeft(home: string, caseId: string): string[] {
+  const root = path.join(home, "ABA Workbench");
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const file = path.join(root, entry.name, "aba-case.json");
+    if (!entry.isDirectory() || !existsSync(file)) continue;
+    const data = JSON.parse(readFileSync(file, "utf8")) as { id: string; caseMap?: { extractions?: Array<{ problems?: string[] }> } };
+    if (data.id === caseId) return (data.caseMap?.extractions ?? []).flatMap((record) => record.problems ?? []);
+  }
+  return [];
 }
 
 /** Runs one generation-like request through window.aba and waits for its "finished". */

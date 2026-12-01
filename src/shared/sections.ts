@@ -65,6 +65,8 @@ export interface ConsistencyResult {
   items: string[];
   /** Her sections changed since the check (another version approved or written): it may no longer hold. */
   stale: boolean;
+  /** Why a check that failed sent nothing, when it failed closed ("raw_input", "deidentify_failed", "pdf_not_read"; T9, PR 4). */
+  failure?: string;
 }
 
 export interface SectionSummary {

@@ -17,6 +17,7 @@ import { CaseLibrary } from "../src/main/cases.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { functionBlocks, planMapInputOf, type PlanView } from "../src/shared/plan.ts";
 import { reviewedBeforeEdit } from "../src/shared/plan-review.ts";
+import { countingEngine, withEngine } from "./privacy-helpers.ts";
 
 /*
  * The AI's plan (the Plan step, PR 2) with a fake provider: the schemas (strict, no unions),
@@ -896,4 +897,24 @@ test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and
   const { prompt, rulesVersions } = await buildPlanPrompt({ kind: "plan-interventions", ...base });
   assert.equal(rulesVersions.plan, "4");
   assert.match(prompt.task, /every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence/);
+});
+
+test("a plan review closes its de-identification however it ends: stopped during its request, or failed (review r2 of PR 4, N7)", async () => {
+  const counting = countingEngine();
+  await withEngine(async () => {
+    const stop = new AbortController();
+    const { service, caseId } = await setup((found) => ({ ...full(found), review: [{ answer: reviewAnswer() }, { before: async () => stop.abort(), answer: reviewAnswer() }, { error: new ProviderError("connection_failed", "dropped") }] }));
+    await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+    assert.ok(counting.opened > 0);
+    assert.equal(counting.closed, counting.opened, "the draft's");
+    const ready = await service.preparePlanReview(caseId, "anthropic");
+    assert.ok(ready.outcome === "ready");
+    const opened = counting.opened;
+    for await (const event of ready.run(stop.signal)) void event;
+    assert.ok(counting.opened > opened, "the stopped review opened one");
+    assert.equal(counting.closed, counting.opened, "Stop");
+    const events = await drain(await service.preparePlanReview(caseId, "anthropic"));
+    assert.ok(events.some((event) => event.type === "plan-review-saved" && event.status === "failed"));
+    assert.equal(counting.closed, counting.opened, "a failed request");
+  }, counting.factory);
 });

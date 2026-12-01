@@ -38,6 +38,8 @@ export interface PlanRequestRecord {
   problems: number;
   servedModel: string | null;
   usage: unknown;
+  /** Whether the request was de-identified (T9, PR 4); absent in results from before. */
+  deidentified?: boolean | null;
 }
 
 export interface PlanRun {
@@ -126,12 +128,25 @@ export interface PlanComparison {
 
 const spread = (runs: readonly PlanRun[], item: string) => runs.map((run) => run.scores[item] ?? "–").join("·");
 
+/**
+ * Whether a run's plan requests were de-identified (T9, PR 4): "on" when every one was, "off" when none was (results from before
+ * PR 4 have no record and read as off), "mixed" otherwise; null when there is none.
+ */
+export function planDeidentifiedOf(run: PlanRunResult): "on" | "off" | "mixed" | null {
+  const flags = run.cases.flatMap((c) => c.runs.flatMap((r) => r.requests.map((request) => request.deidentified === true)));
+  if (flags.length === 0) return null;
+  return flags.every(Boolean) ? "on" : flags.some(Boolean) ? "mixed" : "off";
+}
+
 /** Compares two plan runs on their medians, item by item and case by case. */
 export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult): PlanComparison {
   const out: PlanComparison = { verdict: "no-regression", reasons: [], regressions: [], judgeChanges: [], notCompared: [], notes: [] };
   if (current.rubricVersion !== baseline.rubricVersion) return { ...out, verdict: "not-compared", reasons: ["plan rubric version " + baseline.rubricVersion + " → " + current.rubricVersion] };
   if (current.provider.startsWith("rehearsal") !== baseline.provider.startsWith("rehearsal")) return { ...out, verdict: "not-compared", reasons: ["a rehearsal and a real run"] };
   if (current.runs !== baseline.runs) out.notes.push("The baseline has " + baseline.runs + " runs per case and this run " + current.runs + ": each side is compared on its own medians.");
+  // T9, PR 4: with de-identification the requests carry placeholders (and PDF text), so a score can move for that reason alone.
+  const [deidBefore, deidNow] = [planDeidentifiedOf(baseline), planDeidentifiedOf(current)];
+  if (deidBefore !== null && deidNow !== null && deidBefore !== deidNow) out.notes.push("De-identification differs: " + deidBefore + " in the baseline, " + deidNow + " now. The requests' texts differ (placeholders in place of the client's details), so a score can move for that reason alone.");
   for (const side of current.cases) {
     const base = baseline.cases.find((candidate) => candidate.caseId === side.caseId);
     if (!base) {
@@ -222,6 +237,7 @@ export function planSummaryMarkdown(run: PlanRunResult, comparison: PlanComparis
   lines.push("Plan rubric v" + run.rubricVersion + ", plan judge v" + run.judgePromptVersion + ", " + run.runs + " run(s) per case, " + run.provider + (run.model ? ", " + run.model : "") + ". Commit " + run.checkout.commit.slice(0, 12) + " (" + run.checkout.branch + (run.checkout.dirty ? ", dirty" : "") + "). Rules: " + Object.entries(run.rulesVersions).map(([id, version]) => id + " v" + version).join(", ") + ".");
   if (run.offline) lines.push("", "An offline rescore of " + run.fromRun + ": its stored plans and judge answers, checked and scored again with commit " + run.checkout.commit.slice(0, 12) + ". No request.");
   lines.push("", "Requests: " + run.requests.total + " (" + run.requests.plan + " plan, " + run.requests.repairs + " repairs, " + run.requests.judges + " judge, " + run.requests.judgeRepairs + " judge repairs). Wall time " + Math.round(run.wallSeconds / 60) + " min.");
+  lines.push("", "De-identification: " + (planDeidentifiedOf(run) ?? "no plan requests") + ".");
   if (comparison && comparison.regressions.length > 0) {
     lines.push("", "## Regressions", "");
     for (const entry of comparison.regressions) lines.push("- " + entry.caseId + " · " + entry.item + ": " + (entry.from ?? "–") + " → " + (entry.to ?? "unscored") + " (runs " + entry.runs + ")");

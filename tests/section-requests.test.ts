@@ -6,6 +6,8 @@ import { mockProvider } from "../src/lib/providers/mock.ts";
 import type { GenerateEvent, Provider } from "../src/lib/providers/types.ts";
 import { buildSectionPrompt, loadSectionShape, quoteForPrompt, SECTIONS, type SectionId } from "../src/lib/rules.ts";
 import { prepareOutgoingRequest, outgoingSourceTitle, StreamRestorer, type OutgoingInput } from "../src/main/outgoing.ts";
+import type { OutgoingPrivacy } from "../src/main/outgoing-privacy.ts";
+import { testPrivacy } from "./privacy-helpers.ts";
 import { runSectionGeneration, type SectionGenerationEvent } from "../src/main/section-generation.ts";
 import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
 import { GenerationRegistry } from "../src/main/generations.ts";
@@ -79,11 +81,11 @@ test("a source is named to the model by its type, title and date, never able to 
   assert.equal(outgoingSourceTitle({ type: "a-newer-type" }), "Other document");
 });
 
-function input(overrides: Partial<OutgoingInput> = {}): OutgoingInput {
-  return { section: "medical-necessity", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, rulesDir: path.join(process.cwd(), "rules"), ...overrides };
+function input(overrides: Partial<OutgoingInput> = {}): OutgoingInput & { privacy: OutgoingPrivacy } {
+  return { section: "medical-necessity", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, rulesDir: path.join(process.cwd(), "rules"), privacy: testPrivacy(), ...overrides };
 }
 
-test("prepareOutgoingRequest: every source as text, a PDF's as its text (never a file); not de-identified yet, and nothing to restore", async () => {
+test("prepareOutgoingRequest: every source as text, a PDF's as its text (never a file); de-identified, an empty sheet with nothing to restore", async () => {
   const prepared = await prepareOutgoingRequest(
     input({
       sources: [
@@ -92,11 +94,13 @@ test("prepareOutgoingRequest: every source as text, a PDF's as its text (never a
       ],
     }),
   );
-  assert.equal(prepared.deidentified, false);
+  assert.equal(prepared.deidentified, true);
   assert.deepEqual(prepared.sourcesUsed, [{ id: "t", title: "CDE" }, { id: "p", title: "Vineland-3: v.pdf" }]);
   assert.deepEqual(prepared.prompt.sources[1], { id: "p", title: "Vineland-3: v.pdf", kind: "text", text: "Communication | 23 | 62", fromPdf: true });
   assert.doesNotMatch(JSON.stringify(prepared.prompt), /base64|application\/pdf|%PDF/);
-  assert.equal(prepared.restore("[CLIENT] stays"), "[CLIENT] stays");
+  // Nothing was hidden: a placeholder the model writes was never issued, so it is shown as the app's marker, never as written (review r1, M1).
+  assert.equal(prepared.restore("plain text stays"), "plain text stays");
+  assert.equal(prepared.restore("[CLIENT] stays"), "[CHECK: the AI left a placeholder here] stays");
 });
 
 test("StreamRestorer holds back an unclosed bracket until it closes, then restores it whole", () => {

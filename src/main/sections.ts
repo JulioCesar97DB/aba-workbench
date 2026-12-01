@@ -45,7 +45,8 @@ import {
 } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { outgoingSourcesOf, prepareJudgeRequest, prepareOutgoingRequest, type PreparedRequest } from "./outgoing.ts";
+import { outgoingSourcesOf, prepareJudgeRequest, prepareOutgoingRequest, privacyFor, type PreparedRequest } from "./outgoing.ts";
+import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/judge.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
@@ -313,10 +314,15 @@ export class SectionService {
       let prepared: PreparedRequest;
       try {
         const instructions = await this.options.instructions.get(id);
-        prepared = await prepareJudgeRequest({ section: id, judge, sections, sources: outgoingSourcesOf(data), notes: sessionNotes(data), instructions });
+        const privacy = privacyFor(data);
+        try {
+          prepared = await prepareJudgeRequest({ section: id, judge, sections, sources: outgoingSourcesOf(data), notes: sessionNotes(data), instructions, privacy });
+        } finally {
+          await privacy.close();
+        }
       } catch (error) {
         this.log(`A judge request could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
-        yield { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
+        yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
         return;
       }
       const outputFormat =
@@ -354,15 +360,23 @@ export class SectionService {
 
   private async prepare(data: CaseData, folder: string, id: ReportSectionId, request: SectionRequest, instructions: string): Promise<{ prepared: PreparedRequest; context: Array<{ id: string; version: number }> }> {
     const context = contextSections(data, id);
-    const prepared = await prepareOutgoingRequest({
-      section: id,
-      request,
-      sources: outgoingSourcesOf(data),
-      herSections: context.map(({ title, text }) => ({ title, text })),
-      instructions,
-      notes: sessionNotes(data),
-      rulesDir: this.options.rulesDir,
-    });
+    // One de-identification for the request; its engine ends once the request is ready, its restore map stays with it.
+    const privacy = privacyFor(data);
+    let prepared: PreparedRequest;
+    try {
+      prepared = await prepareOutgoingRequest({
+        section: id,
+        request,
+        sources: outgoingSourcesOf(data),
+        herSections: context.map(({ title, text }) => ({ title, text })),
+        instructions,
+        notes: sessionNotes(data),
+        rulesDir: this.options.rulesDir,
+        privacy,
+      });
+    } finally {
+      await privacy.close();
+    }
     return { prepared, context: context.map(({ id: sectionId, version }) => ({ id: sectionId, version })) };
   }
 
@@ -393,7 +407,8 @@ export class SectionService {
       built = await this.prepare(args.data, args.folder, id, promptRequest, instructions);
     } catch (error) {
       this.log(`A section request could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
-      yield { type: "error", code: "prepare_failed", message: "The case's sources or the writing rules could not be read.", status: null };
+      // Not de-identified, so not sent (fail closed): the screen says why.
+      yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources or the writing rules could not be read.", status: null };
       return;
     }
     const provider = this.options.provider(args.providerId);
@@ -525,6 +540,9 @@ export class SectionService {
         if (items !== null) consistency = { ...consistency, status: items.length === 0 ? "none" : "found", items, checkedAt: now() };
       } catch (error) {
         this.log(`The consistency check could not run (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
+        // Not de-identified, so not sent (fail closed): the screen says why (review round 1 of PR 4, S4).
+        const closed = privacyFailureEvent(error);
+        if (closed) consistency = { ...consistency, failure: closed.code };
       }
     }
     if (args.signal.aborted) return { outcome: "not-saved" };

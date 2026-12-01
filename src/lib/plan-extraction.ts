@@ -18,7 +18,7 @@ import {
   STRATEGY_KINDS,
   type FunctionBlock,
 } from "../shared/plan.ts";
-import { cutText, MIN_QUOTE_WORDS, normalizeForQuote, numbersIn, sameNumber } from "./case-map-extraction.ts";
+import { cutText, MIN_QUOTE_WORDS, normalizeForQuote, numbersIn, placeholderMessage, sameNumber } from "./case-map-extraction.ts";
 
 /*
  * The AI's proposal of the plan (the Plan step, PR 2; owner's decisions D8, D10 to D15, D18):
@@ -290,11 +290,13 @@ export interface PlanCheckContext {
    * for an entry or a replacement she accepted, edited or wrote.
    */
   complete: { covered: ReadonlySet<string> } | null;
+  /** What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): a problem to repair. */
+  placeholders?: (text: string) => readonly string[];
 }
 
 export type QuoteCheck = "found" | "not-found" | "not-checked";
 
-export type PlanProblemCause = "quote-too-short" | "quote-not-found" | "unknown-ref" | "number-not-quoted" | "unknown-link" | "not-in-list" | "empty" | "missing" | "duplicate-key" | "unreadable";
+export type PlanProblemCause = "quote-too-short" | "quote-not-found" | "unknown-ref" | "number-not-quoted" | "unknown-link" | "not-in-list" | "empty" | "missing" | "duplicate-key" | "placeholder" | "unreadable";
 
 /** One item that failed, and the fields of it that failed: what the repair quotes. */
 export interface FailedItem {
@@ -335,7 +337,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
   const result: PlanCheckResult = { problems: [], quotes: new Map(), numbers: new Set(), failed: [], whole: false, causes: {} };
   const byItem = new Map<string, FailedItem>();
   const fail = (list: string, index: number, key: string, field: string, cause: PlanProblemCause, message: string) => {
-    result.problems.push(list + "[" + index + "]." + field + ": " + message + ' (item "' + key + '")');
+    result.problems.push(list + "[" + index + "]." + field + ": " + message + ' (item “ ' + key + '”)');
     result.causes[cause] = (result.causes[cause] ?? 0) + 1;
     const id = list + ":" + index;
     const item = byItem.get(id) ?? { list, index, key, fields: new Set<string>() };
@@ -360,7 +362,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       const place = placeOf(ref);
       if (place === undefined) {
         result.quotes.set(ref, "not-found");
-        fail(list, index, key, field, "unknown-ref", "the ref names " + ref.kind + ' "' + ref.id + '", which was not sent.');
+        fail(list, index, key, field, "unknown-ref", "the ref names " + ref.kind + ' “ ' + ref.id + '”, which was not sent.');
         continue;
       }
       if (place === null) {
@@ -370,12 +372,12 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       }
       if (!quoteLongEnough(ref.quote)) {
         result.quotes.set(ref, "not-found");
-        fail(list, index, key, field, "quote-too-short", 'the quote "' + cutText(ref.quote, 60) + '" is shorter than three words.');
+        fail(list, index, key, field, "quote-too-short", 'the quote “ ' + cutText(ref.quote, 60) + '” is shorter than three words.');
         continue;
       }
       if (!containsQuote(place, ref.quote)) {
         result.quotes.set(ref, "not-found");
-        fail(list, index, key, field, "quote-not-found", 'the quote "' + cutText(ref.quote, 80) + '" is not word for word in what it cites.');
+        fail(list, index, key, field, "quote-not-found", 'the quote “ ' + cutText(ref.quote, 80) + '” is not word for word in what it cites.');
         continue;
       }
       result.quotes.set(ref, "found");
@@ -393,7 +395,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
   const uniqueKey = (key: string) => {
     if (keysSeen.has(key)) {
       result.whole = true;
-      result.problems.push('The key "' + key + '" is used twice: every key is unique within the answer.');
+      result.problems.push('The key “ ' + key + '” is used twice: every key is unique within the answer.');
       result.causes["duplicate-key"] = (result.causes["duplicate-key"] ?? 0) + 1;
     }
     keysSeen.add(key);
@@ -418,7 +420,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       if (strategy.kind === "antecedent" && !strategy.functions.some((fn) => blockOf(fn))) fail("strategies", index, strategy.key, "functions", "not-in-list", "an antecedent strategy names at least one function block of <plan-blocks>.");
       strategy.tracesTo.forEach((trace) => {
         const behavior = context.behaviors.get(trace.behavior);
-        if (!behavior) fail("strategies", index, strategy.key, "tracesTo", "unknown-link", 'tracesTo names "' + cutText(trace.behavior, 60) + '", which is not a behavior id of <case-map>.');
+        if (!behavior) fail("strategies", index, strategy.key, "tracesTo", "unknown-link", 'tracesTo names “ ' + cutText(trace.behavior, 60) + '”, which is not a behavior id of <case-map>.');
         // An antecedent not copied word for word is a soft check: it is kept, marked for her (TRACE_CHECK), and never repaired.
       });
     });
@@ -429,13 +431,13 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       const block = blockOf(entry.function);
       if (!block) return fail("management", index, entry.key, "function", "not-in-list", "the function " + entry.function + " has no block in <plan-blocks>.");
       if (entry.kind === "maladaptive") {
-        if (!block.units.some((unit) => unit.key === entry.unit)) fail("management", index, entry.key, "unit", "unknown-link", 'the unit "' + cutText(entry.unit, 60) + '" is not a unit key of the ' + entry.function + " block.");
+        if (!block.units.some((unit) => unit.key === entry.unit)) fail("management", index, entry.key, "unit", "unknown-link", 'the unit “ ' + cutText(entry.unit, 60) + '” is not a unit key of the ' + entry.function + " block.");
         else if (units.has(entry.function + ":" + entry.unit)) fail("management", index, entry.key, "unit", "unknown-link", "the unit " + entry.unit + " already has an entry in this block: one entry per behavior or group.");
         units.add(entry.function + ":" + entry.unit);
       } else if (units.has(entry.function + ":positive")) fail("management", index, entry.key, "kind", "not-in-list", "the " + entry.function + " block already has its Positive paragraph.");
       else units.add(entry.function + ":positive");
       for (const strategyKey of entry.strategyKeys) {
-        if (!strategyKeys.has(strategyKey) && !context.strategyIds.has(strategyKey)) fail("management", index, entry.key, "strategyKeys", "unknown-link", 'strategyKeys names "' + cutText(strategyKey, 60) + '", which is no strategy of the answer or of <plan-so-far>.');
+        if (!strategyKeys.has(strategyKey) && !context.strategyIds.has(strategyKey)) fail("management", index, entry.key, "strategyKeys", "unknown-link", 'strategyKeys names “ ' + cutText(strategyKey, 60) + '”, which is no strategy of the answer or of <plan-so-far>.');
       }
     });
     found.replacements.forEach((replacement, index) => {
@@ -493,13 +495,36 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
     const found = answer as GlossaryAnswer;
     const seen = new Set<string>();
     found.entries.forEach((entry, index) => {
-      if (!context.strategyIds.has(entry.strategy)) fail("entries", index, entry.strategy, "strategy", "unknown-link", 'strategy "' + cutText(entry.strategy, 60) + '" is not a strategy id of <plan-so-far>.');
+      if (!context.strategyIds.has(entry.strategy)) fail("entries", index, entry.strategy, "strategy", "unknown-link", 'strategy “ ' + cutText(entry.strategy, 60) + '” is not a strategy id of <plan-so-far>.');
       else if (seen.has(entry.strategy)) fail("entries", index, entry.strategy, "strategy", "unknown-link", "this strategy already has an entry: one entry per strategy.");
       seen.add(entry.strategy);
       required(entry.definition, "entries", index, entry.strategy, "definition");
       required(entry.implementation, "entries", index, entry.strategy, "implementation");
       // The "Implementation:" label is a soft check: the plan's checks show it to her (implementation-label), it is never repaired.
     });
+  }
+  // A placeholder the model invented or garbled (T9, PR 4): the field that holds it fails, and the repair asks for it again.
+  if (context.placeholders) {
+    const textsOf = (value: unknown): string[] =>
+      typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(textsOf) : value !== null && typeof value === "object" ? Object.values(value).flatMap(textsOf) : [];
+    const answerLists = answer as unknown as Record<string, unknown>;
+    for (const list of ANSWER_LISTS[kind]) {
+      const items = Array.isArray(answerLists[list]) ? (answerLists[list] as Array<Record<string, unknown>>) : [];
+      items.forEach((item, index) => {
+        const key = String(item.key ?? item.strategy ?? index);
+        for (const [field, value] of Object.entries(item)) {
+          const found = textsOf(value).flatMap((text) => context.placeholders!(text));
+          if (found.length > 0) fail(list, index, key, field, "placeholder", placeholderMessage(found));
+        }
+      });
+    }
+    const shortfall = (answer as { shortfall?: unknown }).shortfall;
+    const garbled = typeof shortfall === "string" ? context.placeholders(shortfall) : [];
+    if (garbled.length > 0) {
+      result.whole = true;
+      result.problems.push("shortfall: " + placeholderMessage(garbled));
+      result.causes.placeholder = (result.causes.placeholder ?? 0) + 1;
+    }
   }
   result.failed = [...byItem.values()];
   return result;

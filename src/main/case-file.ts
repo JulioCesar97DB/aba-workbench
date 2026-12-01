@@ -227,6 +227,8 @@ const StoredVersionSchema = z.looseObject({
       /** What the earlier checks of this version cost and used, before "Check again" replaced them (kept in the totals). */
       earlierCostUsd: z.number().min(0).optional(),
       earlierUsage: UsageRecordSchema.optional(),
+      /** Why a check that failed sent nothing, when it failed closed (T9, PR 4: "raw_input", "deidentify_failed", "pdf_not_read"). */
+      failure: z.string().max(64).optional(),
     })
     .optional(),
 });

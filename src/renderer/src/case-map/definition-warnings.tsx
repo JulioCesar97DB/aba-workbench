@@ -8,6 +8,7 @@ import { Eyebrow } from "../shell/WorkArea.tsx";
 import { shownFindings, type WarningLine, type WarningPart } from "./warnings.ts";
 import { reviewOffered } from "./draft-state.ts";
 import { isDrafting, startMapReview, stopMapDraft, useMapDraft, useMapReview } from "./draft.ts";
+import { failedLine } from "../ai-errors-line.ts";
 
 /*
  * The checks before QA (T3, owner's decisions of 2026-11-28), on each behavior, where the map
@@ -84,7 +85,7 @@ export function ReviewStatus({ caseId, map }: { caseId: string; map: CaseMapView
       <Eyebrow className="text-fg-muted">{t("caseMap.qa.heading")}</Eyebrow>
       {running || review !== null ? (
         <p className={review?.status === "failed" && !running ? "text-sm text-warning" : "text-sm"}>
-          {running ? t("caseMap.qa.reviewing") : review?.status === "failed" ? t("caseMap.qa.reviewFailed") : t("caseMap.qa.reviewed", { count: shownFindings(review, new Set(map.parts.behaviors.items.map((item) => item.id))).length, when })}
+          {running ? t("caseMap.qa.reviewing") : review?.status === "failed" ? failedLine(t("caseMap.qa.reviewFailed"), review.failure, t) : t("caseMap.qa.reviewed", { count: shownFindings(review, new Set(map.parts.behaviors.items.map((item) => item.id))).length, when })}
         </p>
       ) : null}
       {run?.phase === "done" && run.outcome === "stopped" ? <p className="text-sm text-fg-muted">{t("caseMap.qa.reviewStopped")}</p> : null}

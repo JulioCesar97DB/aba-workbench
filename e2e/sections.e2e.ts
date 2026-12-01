@@ -188,7 +188,8 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   // The copy is marked in the case (owner's decision T8): the version copied, and when.
   expect(stored.copiedVersion).toBe(3);
   expect(Date.parse(stored.copiedAt)).toBeGreaterThan(0);
-  expect(stored.versions[0].generation.deidentified).toBe(false);
+  // Every request about a case is de-identified (T9, PR 4), an empty client sheet included.
+  expect(stored.versions[0].generation.deidentified).toBe(true);
   expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(8);
   // Every request went to the faked Claude: the draft and two changes (no check: no other section of hers yet).
   const log = await draftingStubLog(app);

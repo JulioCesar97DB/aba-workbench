@@ -16,6 +16,9 @@ import { CaseMapService } from "../src/main/case-map-service.ts";
 import { resetReviewFormats } from "../src/main/definition-review.ts";
 import { saveOwnText } from "../src/main/case-sections.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
+import { setClientSheet } from "../src/main/client-sheet.ts";
+import type { ClientSheet } from "../src/main/deidentify/index.ts";
+import { countingEngine, failingEngine, inProcessEngine, withEngine } from "./privacy-helpers.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { minutesOfLength } from "../src/shared/case-map.ts";
 
@@ -126,7 +129,8 @@ function unionCount(schema: unknown): number {
 }
 
 interface Turn {
-  answer?: Answer | string;
+  /** The answer, or one made from what the request sent (its sources in placeholder form). */
+  answer?: Answer | string | ((options: GenerateOptions) => Answer);
   error?: ProviderError;
 }
 
@@ -155,7 +159,8 @@ function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn
       const turn = (options.prompt.task.includes("Map request: case facts") ? script.facts : script.behaviors).shift();
       if (!turn) throw new ProviderError("internal_error", "no scripted turn");
       if (turn.error) throw turn.error;
-      const text = typeof turn.answer === "string" ? turn.answer : JSON.stringify(turn.answer);
+      const answer = typeof turn.answer === "function" ? turn.answer(options) : turn.answer;
+      const text = typeof answer === "string" ? answer : JSON.stringify(answer);
       yield { type: "status", phase: "writing" };
       for (const piece of text.match(/.{1,400}/gsu) ?? []) yield { type: "text", delta: piece };
       yield { type: "done", complete: true, stopReason: "end_turn", servedModel: options.model, usage: { uncachedInputTokens: 100, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 50, reasoningTokens: null }, attempts: null };
@@ -164,7 +169,7 @@ function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn
   return { provider, sent, reviews };
 }
 
-async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean } = {}) {
+async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string; names: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean; sheet?: ClientSheet; namesSource?: string } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), "aba-map-draft-test-"));
   folders.push(folder);
   let n = 0;
@@ -184,7 +189,9 @@ async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[]
   if (options.herSection) {
     await cases.changeCase(caseId, (data, _folder, now) => ({ save: saveOwnText(data, "medical-necessity", options.herSection!, null, now)!.data, value: null }));
   }
-  const ids = { obs: obs.sourceId, interview: interview.sourceId, pdf: pdfId };
+  if (options.sheet) await cases.changeCase(caseId, (data, _folder, now) => ({ save: setClientSheet(data, options.sheet!, now), value: null }));
+  const names = options.namesSource ? await cases.addTextSource(caseId, { type: "parent-interview", text: options.namesSource }) : null;
+  const ids = { obs: obs.sourceId, interview: interview.sourceId, pdf: pdfId, names: names?.outcome === "saved" ? names.sourceId : "" };
   const model = scriptedModel(typeof script === "function" ? script(ids) : script, { claudeUnions: options.claudeUnions });
   const service = new CaseMapService({
     cases,
@@ -337,7 +344,7 @@ test("a quote not found word for word gets one repair request about that item on
   assert.equal(model.sent.length, 3);
   const repairTask = model.sent[1].prompt.task;
   assert.match(repairTask, /<previous-answer>/);
-  assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote "the mother said she works nights" is not found word for word/);
+  assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote “ the mother said she works nights” is not found word for word/);
   const previous = repairTask.slice(repairTask.indexOf("<previous-answer>"), repairTask.indexOf("</previous-answer>"));
   assert.match(previous, /"new-1"/);
   assert.doesNotMatch(previous, /Grandmother|Laundromat/, "only the item that failed is quoted");
@@ -435,7 +442,7 @@ test("S1: a value with no ref, a quote too short to prove anything, a number in 
   const has = (pattern: RegExp) => assert.ok(result.problems.some((problem) => pattern.test(problem)), `${pattern} in ${result.problems.join(" | ")}`);
   has(/behaviors\[0\]\.name: a value a source or her text states needs a ref/);
   has(/behaviors\[0\]\.antecedents\[0\]: the number 6, 8 in/);
-  has(/observations\[0\]\.value\.refs\[0\]: the quote "3" is too short/);
+  has(/observations\[0\]\.value\.refs\[0\]: the quote “ 3” is too short/);
   has(/behaviors\[0\]\.offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/);
   assert.deepEqual([...result.failing.get("behaviors")!], [0], "the problems point at the one behavior");
   // With her own thresholds, an AI-drafted offset may take its number from them (D16).
@@ -551,8 +558,8 @@ test("S8: the measure is a fixed list in the schema, and a group's function and 
   (answer.groups as Array<Record<string, unknown>>)[0].function = "attention";
   (answer.groups as Array<Record<string, unknown>>)[0].measure = "duration";
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
-  assert.ok(result.problems.some((problem) => /function attention is not a primary function of "new-1"/.test(problem)));
-  assert.ok(result.problems.some((problem) => /measure duration is not the measure of "new-1"/.test(problem)));
+  assert.ok(result.problems.some((problem) => /function attention is not a primary function of “ new-1”/.test(problem)));
+  assert.ok(result.problems.some((problem) => /measure duration is not the measure of “ new-1”/.test(problem)));
 });
 
 test("a count that is in none of its quotes, a behavior in two groups, and an unknown setting are problems; quotes compare loosely but never by fragments", () => {
@@ -560,12 +567,12 @@ test("a count that is in none of its quotes, a behavior in two groups, and an un
   const answer = behaviorsAnswer(found, []);
   (answer.behaviors as Array<{ baseline: { observations: Array<Record<string, unknown>> } }>)[0].baseline.observations[0].value = claim("4", [ref("o", "Spitting counts: 3 on 11/04")]);
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
-  assert.ok(result.problems.some((problem) => /the number 4 in "4" is not written in any of its quotes/.test(problem)));
+  assert.ok(result.problems.some((problem) => /the number 4 in “ 4” is not written in any of its quotes/.test(problem)));
   (answer.groups as unknown[]).push({ key: "new-9", behaviorKeys: ["new-1"], nature: "Again", function: "escape", measure: "frequency", reason: "" });
   (answer.behaviors as Array<Record<string, unknown>>)[0].settingIds = ["set-9"];
   const again = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
   assert.ok(again.problems.some((problem) => /is in two groups/.test(problem)));
-  assert.ok(again.problems.some((problem) => /"set-9" is not the id of a setting/.test(problem)));
+  assert.ok(again.problems.some((problem) => /“ set-9” is not the id of a setting/.test(problem)));
   // Quotes compare across quote marks, dashes, spaces, case and Markdown (review round 1, S6).
   const loose = behaviorsAnswer(found, []);
   (loose.behaviors as Array<Record<string, unknown>>)[0].consequences = [claim("x", [ref("i", "HE SPITS   and then I have to stop the homework")])];
@@ -929,7 +936,7 @@ test("speed: a score row is one claim on the wire, every number of the row is ch
   assert.deepEqual(checkMapAnswer("map-facts", good, context).problems, []);
   // Without the title, the instrument's number is in no quote: still checked, as when it was its own claim.
   const noTitle = checkMapAnswer("map-facts", withRows([row({}, [ref("v", "Communication | 68 | 2 | Low")])]), context);
-  assert.match(noTitle.problems.join("\n"), /deficits\[0\]\.scores\[0\]: the number 3 in "Vineland-3 · Communication · 68 · 2 · Low" is not written/);
+  assert.match(noTitle.problems.join("\n"), /deficits\[0\]\.scores\[0\]: the number 3 in “ Vineland-3 · Communication · 68 · 2 · Low” is not written/);
   // A score the line does not give: a problem of the row, flagged on the score when stored.
   const wrong = withRows([row({ score: "86" }, [ref("v", "Communication | 68 | 2 | Low"), ref("v", "Vineland-3 Adaptive Behavior Scales")])]);
   const checks = checkMapAnswer("map-facts", wrong, context);
@@ -967,7 +974,7 @@ test("speed: a repair quotes only the values that failed, under their item's key
   assert.deepEqual(previous.behaviors.length, 1, "only the item that failed");
   assert.deepEqual(Object.keys(previous.behaviors[0]), ["key", "examples"], "and of it, only its key and the value that failed");
   assert.deepEqual((previous.behaviors[0].examples as Array<{ value: string }>).map((example) => example.value), ["He spat at his brother at dinner"]);
-  assert.match(task, /behaviors\[0\]\.examples\[1\]\.refs\[0\]: the quote "spat at his brother during dinner" is not found word for word in the source "[^"]+"\. \(item "new-1"\)/);
+  assert.match(task, /behaviors\[0\]\.examples\[1\]\.refs\[0\]: the quote “ spat at his brother during dinner” is not found word for word in the source “ [^”]+”\. \(item “ new-1”\)/);
   assert.match(task, /Leave empty every value and every list that <previous-answer> does not show/);
   const map = stored(caseFile);
   const spitting = map.parts.behaviors.versions[0].content.items[0];
@@ -1491,4 +1498,103 @@ test("T9, PR 3 (D32 lifted): a PDF's quotes are checked against its text, as the
   // A score no quote gives: caught.
   const wrong = checkMapAnswer("map-facts", parsedFacts(deficit([row("86", "Communication | 23 | 62 | 57–67 | 1 | Low")])), context);
   assert.ok(wrong.problems.length > 0);
+});
+
+/* T9, PR 4: the case map de-identified, checked in placeholder form, repaired in placeholder form, restored once it passes */
+
+test("de-identified map draft: nothing of the sheet is sent, quotes are checked in placeholder form, an invented placeholder is repaired, and the map is saved restored", async () => {
+  const sheet: ClientSheet = { client: { firstName: "Mateo", lastName: "Ficticio Gómez", dateOfBirth: "2020-03-14" }, caregivers: [{ firstName: "Lucía", lastName: "Ficticio", relation: "mother" }], addresses: ["4471 SW 12th Terrace, Apt 3, Miami, FL 33135"], ids: ["9876543210"] };
+  const namesSource = "Lucía Ficticio, the mother, says Mateo spits during homework at 4471 SW 12th Terrace. Medicaid 9876543210.";
+  const sentence = "Lucía Ficticio, the mother, says Mateo spits during homework";
+  /** The sentence as the request sent it: the start of the names source, in placeholder form. */
+  const sentSentence = (options: GenerateOptions, id: string) => {
+    const text = options.prompt.sources.find((source) => source.id === id)!.text;
+    return text.slice(0, text.indexOf(" during homework") + " during homework".length);
+  };
+  let invented = "";
+  const { service, caseId, caseFile, model } = await setup(
+    (ids) => ({
+      facts: [
+        {
+          answer: (options) => {
+            const quote = sentSentence(options, ids.names);
+            invented = "Grandmother of [CLIENT NAME]";
+            return factsAnswer(ids, {
+              caregivers: [
+                { key: "new-1", role: claim(quote, [ref(ids.names, quote)]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() },
+                { key: "new-2", role: claim(invented, [ref(ids.interview, "Grandmother can attend training")]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() },
+              ],
+            });
+          },
+        },
+        {
+          // The repair: only the value that failed, under its key.
+          answer: (options) => {
+            assert.match(options.prompt.task, /<previous-answer>/u);
+            assert.match(options.prompt.task, /reads as a placeholder the sources do not have/u);
+            const client = /\[CLIENT(?: FIRST NAME)?\]/u.exec(sentSentence(options, ids.names))?.[0] ?? "[CLIENT]";
+            return { client: null, caregivers: [{ key: "new-2", role: claim("Grandmother of " + client, [ref(ids.interview, "Grandmother can attend training")]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() }], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] };
+          },
+        },
+      ],
+      behaviors: [{ answer: { behaviors: [], groups: [], risks: [], openItems: [] } }],
+    }),
+    { sheet, namesSource },
+  );
+  await draft(service, caseId);
+  assert.equal(model.sent.length, 3, "the facts, their repair, the behaviors");
+  for (const options of [...model.sent, ...model.reviews]) {
+    const body = JSON.stringify(options.prompt);
+    for (const value of ["Mateo", "Ficticio", "Lucía", "Lucia", "4471", "33135", "9876543210", "Terrace"]) assert.doesNotMatch(body, new RegExp(value, "u"), value + " was sent");
+  }
+  // The repair quoted the invented placeholder as the engine sends any bracketed text it did not issue ([OTHER n]).
+  assert.match(model.sent[1].prompt.task, /\[OTHER \d+\]/u);
+  assert.doesNotMatch(model.sent[1].prompt.task, /\[CLIENT NAME\]/u);
+  const map = stored(caseFile);
+  const [mother, grandmother] = map.parts.caregivers.versions[0].content.items;
+  assert.equal(mother.role.value, sentence, "restored byte for byte");
+  assert.equal(mother.role.refs[0].quote, sentence);
+  assert.equal(mother.role.refs[0].checked, "found", "checked in placeholder form against what was sent");
+  assert.match(grandmother.role.value, /^Grandmother of Mateo$/u);
+  const facts = map.extractions.find((record: { kind: string }) => record.kind === "map-facts");
+  assert.equal(facts.generation.deidentified, true);
+  assert.equal(facts.repaired, true);
+  // Recorded restored, and never with the invented placeholder as written (review round 1 of PR 4, M1): the app's marker stands for it.
+  assert.ok(facts.problemsBeforeRepair.some((problem: string) => problem.includes("[CHECK: the AI left a placeholder here]") && problem.includes("reads as a placeholder the sources do not have")), "the problem is recorded restored");
+  assert.ok(!JSON.stringify(map).includes("[CLIENT NAME]"), "no invented placeholder in the saved file");
+  assert.deepEqual(facts.problems, []);
+});
+
+test("fail closed, the whole draft: when de-identification fails, or a text is raw, the provider is never called and the error says why", async () => {
+  for (const [label, engine, namesSource, code] of [
+    ["engine failure", failingEngine(new Error("The de-identification thread ended (code 1).")), undefined, "deidentify_failed"],
+    ["raw text", undefined, '<span class="x">Mateo</span> Ficticio spits', "raw_input"],
+  ] as const) {
+    const { service, caseId, model } = await setup({ facts: [{ answer: { client: null } }], behaviors: [] }, { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } }, namesSource });
+    const events = await withEngine(() => draft(service, caseId), engine ?? inProcessEngine);
+    assert.equal(model.sent.length, 0, label + ": nothing was sent");
+    const error = events.find((event) => event.type === "error");
+    assert.ok(error && error.type === "error" && error.code === code, label + ": " + JSON.stringify(error));
+  }
+});
+
+test("the definitions review closes its de-identification however it ends: stopped during its request, or failed (review r2 of PR 4, N7)", async () => {
+  for (const ending of ["stop", "error"] as const) {
+    const counting = countingEngine();
+    await withEngine(async () => {
+      const { service, caseId } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }], review: ending === "error" ? [{ error: new ProviderError("rate_limited", "Too many requests", 429) }] : [] }));
+      const stop = new AbortController();
+      const ready = await service.prepareDraft(caseId, "anthropic");
+      assert.ok(ready.outcome === "ready");
+      let reviewed = false;
+      for await (const event of ready.run(stop.signal)) {
+        // Stop as she presses it once the review starts: its request is prepared and sent with the signal already aborted.
+        if (event.type === "map-review" && ending === "stop") stop.abort();
+        if (event.type === "map-review-saved") reviewed = true;
+      }
+      assert.equal(reviewed, ending === "error", ending);
+      assert.ok(counting.opened >= 3, ending + ": the facts, the behaviors and the review");
+      assert.equal(counting.closed, counting.opened, ending);
+    }, counting.factory);
+  }
 });

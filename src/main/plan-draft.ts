@@ -54,7 +54,8 @@ import { herSectionsOf } from "./case-map-draft.ts";
 import { sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
-import { outgoingSourcesOf, preparePlanRequest, preparePlanReviewRequest, type OutgoingSource } from "./outgoing.ts";
+import { outgoingSourcesOf, preparePlanRequest, preparePlanReviewRequest, privacyFor, type OutgoingSource } from "./outgoing.ts";
+import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
 
 /*
@@ -118,8 +119,9 @@ function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
 }
 
 async function readCase(options: Pick<PlanRunOptions, "cases" | "caseId">): Promise<{ data: CaseData; folder: string } | null> {
-  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
-  await options.cases.readPdfTexts?.(options.caseId);
+  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3). A reading that fails
+  // leaves the PDF unread, and the request then sends nothing (T9, PR 4: fail closed).
+  await options.cases.readPdfTexts?.(options.caseId).catch(() => null);
   const read = await options.cases.changeCase(options.caseId, () => ({ save: null, value: null }));
   return read.kind === "saved" || read.kind === "unchanged" ? { data: read.data, folder: read.folder } : null;
 }
@@ -163,6 +165,10 @@ interface RequestContext {
     target: string | null;
   };
   sources: OutgoingSource[];
+  /** The case, for the request's de-identification (its client sheet). */
+  data: CaseData;
+  /** Why the sources cannot be sent (a PDF not read): the request then sends nothing. */
+  sourcesFailure: unknown;
   /** For the stored claims: her sections' versions and the notes' session. */
   sectionVersions: ReadonlyMap<string, number>;
   notesSession: string | null;
@@ -241,7 +247,13 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
   const mapInput = planMapInputOf(map);
   const blocks = functionBlocks(mapInput);
   const herSections = herSectionsOf(data);
-  const sources = outgoingSourcesOf(data);
+  let sources: OutgoingSource[] = [];
+  let sourcesFailure: unknown = null;
+  try {
+    sources = outgoingSourcesOf(data);
+  } catch (error) {
+    sourcesFailure = error;
+  }
   const notes = sessionNotes(data);
   const behaviors = map.parts.behaviors.items as unknown as Array<{ id: string; name: { value: string } | null; antecedents?: Array<Record<string, unknown> & { value: string }> }>;
   const live = <T extends { decision: string }>(items: readonly T[]) => items.filter((item) => !isRejected(item));
@@ -253,6 +265,8 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
     blocks,
     plan,
     sources,
+    data,
+    sourcesFailure,
     sectionVersions: new Map(herSections.map((section) => [section.id, section.version])),
     notesSession: data.sessionNotes?.startedAt ?? null,
     antecedents: new Map(behaviors.map((behavior) => [behavior.id, behavior.antecedents ?? []])),
@@ -304,7 +318,39 @@ interface RequestOutcome {
   record: Omit<MapExtractionRecord, "id" | "at" | "run" | "kind">;
 }
 
+/**
+ * One plan request with its plain-JSON resend and its repair, under one de-identification (T9, PR 4): the same placeholders for
+ * every try, its engine ended when the request is done. A request that could not be de-identified sends nothing and says why.
+ */
 async function* request(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, change: PlanChangeInput | null, caseId: string): AsyncGenerator<RunEvent, RequestOutcome | null> {
+  let privacy: OutgoingPrivacy;
+  try {
+    if (context.sourcesFailure) throw context.sourcesFailure;
+    privacy = privacyFor(context.data);
+  } catch (error) {
+    const event = privacyFailureEvent(error);
+    if (!event) throw error;
+    yield event;
+    return null;
+  }
+  try {
+    return yield* requestWith(options, kind, context, step, change, caseId, privacy);
+  } finally {
+    await privacy.close();
+  }
+}
+
+/** The map's behaviors as a plan request sent them (placeholder form): their names and antecedents, by id, for the checks. */
+function sentBehaviors(caseMap: unknown): Map<string, { name: string; antecedents: string[] }> {
+  const valueOf = (v: unknown) => (typeof v === "string" ? v : v !== null && typeof v === "object" && typeof (v as { value?: unknown }).value === "string" ? (v as { value: string }).value : "");
+  const items = ((caseMap as { behaviors?: { items?: unknown } } | null)?.behaviors?.items ?? []) as Array<Record<string, unknown>>;
+  return new Map(
+    (Array.isArray(items) ? items : []).map((item) => [String(item.id), { name: valueOf(item.name) || String(item.id), antecedents: (Array.isArray(item.antecedents) ? item.antecedents : []).map(valueOf) }]),
+  );
+}
+
+async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, change: PlanChangeInput | null, caseId: string, privacy: OutgoingPrivacy): AsyncGenerator<RunEvent, RequestOutcome | null> {
+  let deidentified = false;
   let format: PlanAnswerFormat = formats.get(options.providerId) ?? "json-schema";
   let first: { answer: PlanAnswer; checks: PlanCheckResult } | null = null;
   let repair: { previousAnswer: string; problems: string[]; whole: boolean } | null = null;
@@ -318,9 +364,10 @@ async function* request(options: PlanRunOptions, kind: PlanRequestKind, context:
   let cost: number | null = 0;
   let servedModel = options.model;
   let rulesVersions: Record<string, string> = {};
+  // Checked in placeholder form; restored only now, string by string, in place (what the checks found still holds; T9, PR 4).
   const outcome = (answer: PlanAnswer, checks: PlanCheckResult, repairUsed: boolean): RequestOutcome => ({
-    answer,
-    checks,
+    answer: privacy.restoreInPlace(answer),
+    checks: { ...checks, problems: checks.problems.map((problem) => privacy.restore(problem)) },
     record: {
       generation: {
         provider: options.providerId,
@@ -333,14 +380,14 @@ async function* request(options: PlanRunOptions, kind: PlanRequestKind, context:
         ...(options.instructions.trim() !== "" ? { instructions: options.instructions } : {}),
         ...(context.prompt.notes.trim() !== "" ? { notes: context.prompt.notes } : {}),
         ...(change ? { change: { request: change.request, function: change.function } } : {}),
-        deidentified: false,
+        deidentified,
         usage,
         costUsd: cost,
       },
       format,
       repaired: repair !== null,
-      ...(repair !== null ? { repairUsed, problemsBeforeRepair, repairScope: repairScope ?? "whole", repairCauses, repairValues } : {}),
-      problems: checks.problems,
+      ...(repair !== null ? { repairUsed, problemsBeforeRepair: problemsBeforeRepair.map((problem) => privacy.restore(problem)), repairScope: repairScope ?? "whole", repairCauses, repairValues } : {}),
+      problems: checks.problems.map((problem) => privacy.restore(problem)),
       seconds,
     },
   });
@@ -350,14 +397,26 @@ async function* request(options: PlanRunOptions, kind: PlanRequestKind, context:
     yield { type: "plan-progress", step, phase, characters: 0, ...(repair ? { values: repairValues } : { arrived: 0 }) };
     let prepared;
     try {
-      prepared = await preparePlanRequest({ kind, ...context.prompt, instructions: options.instructions, change, format, repair, sources: context.sources, rulesDir: options.rulesDir });
+      prepared = await preparePlanRequest({ kind, ...context.prompt, instructions: options.instructions, change, format, repair, sources: context.sources, rulesDir: options.rulesDir, privacy });
     } catch (error) {
       options.log("A plan request could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
       if (first) return outcome(first.answer, first.checks, false);
-      yield { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
+      // Not de-identified, so not sent (fail closed): the screen says why.
+      yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
       return null;
     }
     rulesVersions = prepared.rulesVersions;
+    deidentified = prepared.deidentified;
+    // The checks read exactly what was sent, in placeholder form.
+    const sent = prepared.sent;
+    context.check = {
+      ...context.check,
+      sources: sent.sources.map((source) => ({ id: source.id, text: source.text })),
+      sections: sent.herSections,
+      notes: sent.notes,
+      behaviors: sentBehaviors(sent.caseMap),
+      placeholders: (text) => privacy.unrestored(text).map((found) => found.text),
+    };
     let finished: FinishedText | null = null;
     let failure: { code: string; message: string; status: number | null } | null = null;
     let characters = 0;
@@ -376,12 +435,14 @@ async function* request(options: PlanRunOptions, kind: PlanRequestKind, context:
       cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(caseId) : null,
       outputFormat: format === "json-schema" ? { name: PLAN_SCHEMA_NAMES[kind], schema: planAnswerSchema(kind) } : null,
       save: async (text) => text,
+      // JSON: parsed, checked and repaired in placeholder form, restored only after.
+      restore: "none",
     })) {
       if (event.type === "text") {
         characters += event.delta.length;
         const before = arrived;
         for (const closed of scanner?.feed(event.delta) ?? []) {
-          const shown = previewOf(kind, closed.list, closed.index, closed.text, context);
+          const shown = previewOf(kind, closed.list, closed.index, closed.text, context, privacy);
           if (!shown) continue;
           arrived++;
           yield { type: "plan-preview", step, ...shown };
@@ -452,7 +513,7 @@ async function* request(options: PlanRunOptions, kind: PlanRequestKind, context:
 const PART_OF_LIST: Record<string, PlanPartId> = { strategies: "strategies", management: "interventions", replacements: "programs", programs: "programs", procedures: "strategies", caregiverGoals: "caregiverGoals", entries: "glossary" };
 
 /** An item that arrived, read alone: its part and its title, or null when it does not read. */
-function previewOf(kind: PlanRequestKind, list: string, index: number | null, text: string, context: RequestContext): { part: PlanPartId; id: string; title: string } | null {
+function previewOf(kind: PlanRequestKind, list: string, index: number | null, text: string, context: RequestContext, privacy: OutgoingPrivacy): { part: PlanPartId; id: string; title: string } | null {
   const part = PART_OF_LIST[list];
   if (!part || index === null || !ANSWER_LISTS[kind].includes(list)) return null;
   let value: unknown;
@@ -474,7 +535,8 @@ function previewOf(kind: PlanRequestKind, list: string, index: number | null, te
     title = strategy?.name?.value ?? String(item.strategy);
   }
   if (title.trim() === "") return null;
-  return { part, id: "preview:" + kind + ":" + list + ":" + index, title: cutText(title, 120) };
+  // An item arrives in placeholder form, and is shown restored.
+  return { part, id: "preview:" + kind + ":" + list + ":" + index, title: cutText(privacy.restore(title), 120) };
 }
 
 /* From an answer to the plan's stored shape */
@@ -857,72 +919,85 @@ export async function* runPlanReview(options: Omit<PlanRunOptions, "instructions
   let findings: PlanReviewFinding[] = [];
   const problems: string[] = [];
   const started = Date.now();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    yield { type: "plan-review", phase: format === "json-schema" ? "reviewing" : "plain-json" };
-    let prepared;
-    try {
-      prepared = await preparePlanReviewRequest({ behaviors: input.behaviors, plan: input.plan, format, rulesDir: options.rulesDir });
-    } catch (error) {
-      options.log("The plan review could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
-      failure = "prepare_failed";
+  let deidentified = false;
+  /** One de-identification for the review and its plain-JSON resend. */
+  let privacy: OutgoingPrivacy | null = null;
+  // Ended however the loop ends: a Stop, a throw or the record (review round 1 of PR 4, S3).
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      yield { type: "plan-review", phase: format === "json-schema" ? "reviewing" : "plain-json" };
+      let prepared;
+      try {
+        privacy ??= privacyFor(current.data);
+        prepared = await preparePlanReviewRequest({ behaviors: input.behaviors, plan: input.plan, format, rulesDir: options.rulesDir, privacy });
+      } catch (error) {
+        options.log("The plan review could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
+        // Not de-identified, so not sent (fail closed): recorded with why.
+        failure = privacyFailureEvent(error)?.code ?? "prepare_failed";
+        break;
+      }
+      rulesVersions = prepared.rulesVersions;
+      deidentified = prepared.deidentified;
+      let finished: FinishedText | null = null;
+      let error: { code: string; message: string } | null = null;
+      let refused = false;
+      for await (const event of runSectionGeneration<FinishedText>({
+        prepared,
+        provider: options.provider,
+        credential: options.credential,
+        model: options.model,
+        effort: EFFORT,
+        maxOutputTokens: MAX_OUTPUT_TOKENS.review,
+        section: "plan:plan-review",
+        signal: options.signal,
+        cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
+        outputFormat: format === "json-schema" ? { name: PLAN_REVIEW_SCHEMA_NAME, schema: planReviewSchema() } : null,
+        save: async (text) => text,
+        restore: "none",
+      })) {
+        if (event.type === "error") error = event;
+        else if (event.type === "refusal") refused = true;
+        else if (event.type === "done") {
+          usage = addUsage(usage, event.usage);
+          servedModel = event.servedModel;
+          const spent = generationCostUsd(event.servedModel, event.usage, event.attempts);
+          cost = cost === null || spent === null ? null : cost + spent;
+        } else if (event.type === "saved") finished = event.result;
+      }
+      if (options.signal.aborted) return;
+      if (error && format === "json-schema" && attempt === 0 && refusedFormat(error)) {
+        format = "plain-json";
+        reviewFormats.set(options.providerId, "plain-json");
+        continue;
+      }
+      if (error) {
+        failure = error.code || "error";
+        break;
+      }
+      if (refused || !finished) {
+        failure = refused ? "refused" : "incomplete";
+        break;
+      }
+      const parsed = parsePlanReviewAnswer(finished.text, input.ids);
+      if (!parsed.ok) {
+        failure = "unreadable_answer";
+        problems.push(...parsed.problems);
+        break;
+      }
+      // Read in placeholder form (the ids are the app's), then restored string by string.
+      findings = prepared.privacy.restoreInPlace(parsed.findings);
+      if (parsed.dropped > 0) problems.push(parsed.dropped + " findings named a behavior or an item the review was not sent, or gave no reason, and were left out.");
       break;
     }
-    rulesVersions = prepared.rulesVersions;
-    let finished: FinishedText | null = null;
-    let error: { code: string; message: string } | null = null;
-    let refused = false;
-    for await (const event of runSectionGeneration<FinishedText>({
-      prepared,
-      provider: options.provider,
-      credential: options.credential,
-      model: options.model,
-      effort: EFFORT,
-      maxOutputTokens: MAX_OUTPUT_TOKENS.review,
-      section: "plan:plan-review",
-      signal: options.signal,
-      cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
-      outputFormat: format === "json-schema" ? { name: PLAN_REVIEW_SCHEMA_NAME, schema: planReviewSchema() } : null,
-      save: async (text) => text,
-    })) {
-      if (event.type === "error") error = event;
-      else if (event.type === "refusal") refused = true;
-      else if (event.type === "done") {
-        usage = addUsage(usage, event.usage);
-        servedModel = event.servedModel;
-        const spent = generationCostUsd(event.servedModel, event.usage, event.attempts);
-        cost = cost === null || spent === null ? null : cost + spent;
-      } else if (event.type === "saved") finished = event.result;
-    }
-    if (options.signal.aborted) return;
-    if (error && format === "json-schema" && attempt === 0 && refusedFormat(error)) {
-      format = "plain-json";
-      reviewFormats.set(options.providerId, "plain-json");
-      continue;
-    }
-    if (error) {
-      failure = error.code || "error";
-      break;
-    }
-    if (refused || !finished) {
-      failure = refused ? "refused" : "incomplete";
-      break;
-    }
-    const parsed = parsePlanReviewAnswer(finished.text, input.ids);
-    if (!parsed.ok) {
-      failure = "unreadable_answer";
-      problems.push(...parsed.problems);
-      break;
-    }
-    findings = parsed.findings;
-    if (parsed.dropped > 0) problems.push(parsed.dropped + " findings named a behavior or an item the review was not sent, or gave no reason, and were left out.");
-    break;
+  } finally {
+    await (privacy as OutgoingPrivacy | null)?.close();
   }
   const record: MapExtractionRecord = {
     id: randomUUID(),
     kind: "plan-review",
     at: "",
     run: options.run ?? randomUUID(),
-    generation: { provider: options.providerId, requestedModel: options.model, servedModel, effort: EFFORT, rulesVersions, deidentified: false, usage, costUsd: cost },
+    generation: { provider: options.providerId, requestedModel: options.model, servedModel, effort: EFFORT, rulesVersions, deidentified, usage, costUsd: cost },
     format,
     repaired: false,
     problems,

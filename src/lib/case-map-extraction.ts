@@ -406,6 +406,17 @@ export interface CheckContext {
   behaviorIds?: ReadonlySet<string>;
   /** Her own thresholds, as sent (behaviors only): each line takes the place of the default it changes (D16; review of T2, finding 3). */
   instructions?: string;
+  /**
+   * What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): the model invented or
+   * garbled it ([CLIENT NAME], [CAREGIVER 3]). The answer is checked in placeholder form, so each one is a problem to repair.
+   */
+  placeholders?: (text: string) => readonly string[];
+}
+
+/** The problem of a text holding a placeholder the sources do not have (one the model made up, or what a repair sent for it: review round 2 of PR 4, N2). */
+export function placeholderMessage(found: readonly string[]): string {
+  // The app's own quotes ("“ …”") are never read as the excerpt's (full payload sweep, T9 PR 4).
+  return `${found.map((text) => `“ ${text.slice(0, 60)}”`).join(", ")} reads as a placeholder the sources do not have: write it exactly as the place it comes from writes it, with a placeholder only as the sources write it, never one of your own.`;
 }
 
 /** How a ref's quote was checked. */
@@ -452,10 +463,19 @@ const plainNumber = (raw: string) => {
 /**
  * The numbers written in a text, without leading zeros ("03" is "3"), and dates kept whole
  * ("d:12/4/2026"), so a date's "12" is not a count of 12 (review round 1, M7). Markers of
- * the AI's own ([MISSING: …], [CHECK: …]) are left out.
+ * the AI's own ([MISSING: …], [CHECK: …]) and placeholders ("[FAMILY 1]") are left out.
  */
+/**
+ * A placeholder as the de-identifier writes one: its first word is one of the core's placeholder words (PLACEHOLDER_WORDS of
+ * src/main/deidentify/placeholders.ts; a test keeps the two lists the same). "[CPT 97153]" and "[SS 85]" are the text's own, and
+ * their numbers are checked like any other (review round 2 of PR 4, N4).
+ */
+export const PLACEHOLDER_SHAPE_WORDS = ["CLIENT", "CAREGIVER", "FAMILY", "PERSON", "NAME", "SCHOOL", "ADDRESS", "CITY", "PHONE", "EMAIL", "ID", "DATE", "OTHER", "DOB"] as const;
+const PLACEHOLDER_SHAPE = new RegExp(String.raw`\[(?:${PLACEHOLDER_SHAPE_WORDS.join("|")})(?: [A-Z0-9]+)*\]`, "gu");
+
 export function numbersIn(text: string): string[] {
-  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ");
+  // The checks read texts in placeholder form (T9, PR 4): a placeholder's number ("[FAMILY 1]", "[DATE 2]") is not a number of the text.
+  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
   const out: string[] = [];
   const rest = withoutMarkers
     .replace(DATE, (_match, month: string, day: string, year: string | undefined) => {
@@ -549,6 +569,7 @@ export type ProblemCause =
   | "group-rule"
   | "function-both"
   | "too-long"
+  | "placeholder"
   | "unreadable";
 
 const LISTS = ["caregivers", "settings", "deficits", "strengths", "facts", "report", "behaviors", "groups", "risks"] as const;
@@ -590,6 +611,19 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     failedFields.set(holder, fields);
     fieldProblems++;
   };
+  /** A text that is not a claim, with a placeholder that was not sent: that text's own problem, repaired alone. */
+  const placeholdersOf = (text: string | null) => (text && context.placeholders ? context.placeholders(text) : []);
+  const textGarbled = (holder: object, field: string, text: string | null, where: string) => {
+    const found = placeholdersOf(text);
+    if (found.length === 0) return;
+    inClaim = true;
+    problem(`${where}.${field}`, placeholderMessage(found), "placeholder");
+    inClaim = false;
+    const fields = failedFields.get(holder) ?? new Set<string>();
+    fields.add(field);
+    failedFields.set(holder, fields);
+    fieldProblems++;
+  };
   const sources = new Map(context.sources.map((source) => [source.id, source]));
   const sourceTexts = new Map(context.sources.filter((source) => source.text !== null).map((source) => [source.id, normalizeForQuote(source.text ?? "")]));
   const sectionTexts = new Map(context.sections.map((section) => [section.id, normalizeForQuote(section.text)]));
@@ -601,7 +635,12 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   const instructions = kind === "map-behaviors" ? (context.instructions ?? "") : "";
   const knownBehaviors = context.behaviorIds ?? new Set<string>();
 
-  /** A problem, located: "settings[2].kind" marks settings item 2 as failing; "client.age" the client. */
+  /**
+   * A problem, located: "settings[2].kind" marks settings item 2 as failing; "client.age" the client. Its excerpts of the answer
+   * are quoted as “ …” (a curly quote and a space before it, a curly quote after), never with straight quotes: a repair sends the
+   * problems de-identified, and straight quotes around an excerpt read as a JSON string, where "Del\_mas" is a JSON escape and not
+   * the name; the space keeps a short unit ("#12") read as one after a curly quote (full payload sweep, T9 PR 4).
+   */
   const problem = (where: string, message: string, cause: ProblemCause) => {
     const text = `${where}: ${message}`;
     if (problems.includes(text)) return;
@@ -626,7 +665,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   const checkRef = (ref: AnswerRef, where: string) => {
     // A quote over the limit is that quote's problem; whether it is found is still checked, so a found one cut to fit stays verbatim.
     if (ref.quote.length > TEXT_LIMITS.quote) {
-      problem(where, `the quote "${ref.quote.slice(0, 80)}…" is ${ref.quote.length} characters long, and a quote takes at most ${TEXT_LIMITS.quote}: copy a shorter passage, word for word, that still shows the value.`, "too-long");
+      problem(where, `the quote “ ${ref.quote.slice(0, 80)}…” is ${ref.quote.length} characters long, and a quote takes at most ${TEXT_LIMITS.quote}: copy a shorter passage, word for word, that still shows the value.`, "too-long");
     }
     const quote = normalizeForQuote(ref.quote);
     const fail = (message: string, cause: ProblemCause) => {
@@ -638,24 +677,24 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     let place: string;
     if (ref.kind === "source") {
       const source = sources.get(ref.id);
-      if (!source) return fail(`"${ref.id}" is not the id of a source that was sent.`, "unknown-ref");
+      if (!source) return fail(`“ ${ref.id}” is not the id of a source that was sent.`, "unknown-ref");
       if (source.text === null) return void quotes.set(ref, "not-checked");
       text = sourceTexts.get(ref.id);
-      place = `the source "${source.title}"`;
+      place = `the source “ ${source.title}”`;
     } else if (ref.kind === "section") {
       text = sectionTexts.get(ref.id);
-      if (text === undefined) return fail(`"${ref.id}" is not one of her sections that were sent.`, "unknown-ref");
-      place = `her section "${ref.id}"`;
+      if (text === undefined) return fail(`“ ${ref.id}” is not one of her sections that were sent.`, "unknown-ref");
+      place = `her section “ ${ref.id}”`;
     } else {
       text = notes;
       place = "her session notes";
     }
     const words = quote.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word));
     if (words.length < MIN_QUOTE_WORDS || !words.some((word) => /\p{L}/u.test(word))) {
-      return fail(`the quote "${ref.quote.slice(0, 80)}" is too short: copy at least ${MIN_QUOTE_WORDS} words, with words around the value.`, "quote-too-short");
+      return fail(`the quote “ ${ref.quote.slice(0, 80)}” is too short: copy at least ${MIN_QUOTE_WORDS} words, with words around the value.`, "quote-too-short");
     }
     if (text?.includes(quote)) return void quotes.set(ref, "found");
-    return fail(`the quote "${ref.quote.slice(0, 80)}" is not found word for word in ${place}.`, "quote-not-found");
+    return fail(`the quote “ ${ref.quote.slice(0, 80)}” is not found word for word in ${place}.`, "quote-not-found");
   };
 
   const visitClaim = (claim: AnswerClaim | null, where: string, options: ThresholdOptions = {}) => {
@@ -668,6 +707,10 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   };
   const checkOneClaim = (claim: AnswerClaim, where: string, options: ThresholdOptions) => {
     claim.refs.forEach((ref, index) => checkRef(ref, `${where}.refs[${index}]`));
+    // A placeholder the model invented or garbled, in the value or its check: the value's own problem (T9, PR 4).
+    const texts = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]) : [claim.value];
+    const garbled = [...texts, claim.check].flatMap((text) => placeholdersOf(text));
+    if (garbled.length > 0) problem(`${where}.value`, placeholderMessage(garbled), "placeholder");
     // Longer than its field allows: the value's own problem (owner's decision, 2026-11-23). A score row's fields each have their own limit.
     if (isScoreRow(claim)) {
       for (const field of SCORE_FIELDS) {
@@ -715,16 +758,16 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     numbers.add(claim);
     unquotedNumbers.set(claim, missing);
     if (options.threshold && THRESHOLD.test(claim.value)) {
-      problem(where, `"${claim.value.slice(0, 80)}" gives a threshold that no quote gives and that is not her default or her own for this place: use her threshold for it, or write [MISSING: your threshold for …] in its place.`, "threshold");
+      problem(where, `“ ${claim.value.slice(0, 80)}” gives a threshold that no quote gives and that is not her default or her own for this place: use her threshold for it, or write [MISSING: your threshold for …] in its place.`, "threshold");
     } else {
-      problem(where, `the number ${missing.map((number) => number.replace(/^d:/u, "")).join(", ")} in "${claim.value.slice(0, 80)}" is not written in any of its quotes.`, "number-not-quoted");
+      problem(where, `the number ${missing.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in any of its quotes.`, "number-not-quoted");
     }
   };
   const visitAll = (claims: readonly AnswerClaim[], where: string) => claims.forEach((claim, index) => visitClaim(claim, `${where}[${index}]`));
   const uniqueKeys = (items: ReadonlyArray<{ key: string }>, where: string) => {
     const seen = new Set<string>();
     for (const item of items) {
-      if (seen.has(item.key)) problem(where, `the key "${item.key}" is used twice.`, "duplicate-key");
+      if (seen.has(item.key)) problem(where, `the key “ ${item.key}” is used twice.`, "duplicate-key");
       seen.add(item.key);
     }
   };
@@ -732,7 +775,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   const oneOf = (claim: AnswerClaim | null, values: readonly string[], where: string) => {
     if (!claim || values.includes(claim.value)) return;
     inClaim = true;
-    problem(where, `"${claim.value}" is not one of ${values.join(", ")}.`, "not-in-list");
+    problem(where, `“ ${claim.value}” is not one of ${values.join(", ")}.`, "not-in-list");
     inClaim = false;
     failedClaims.add(claim);
   };
@@ -775,7 +818,9 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       item.refs.forEach((ref, at) => checkRef(ref, `report[${index}].refs[${at}]`));
       // A report item is always quoted whole by a repair, so its text over the limit is the item's problem.
       if (item.text.length > TEXT_LIMITS.report) problem(`report[${index}].text`, longMessage(item.text.length, TEXT_LIMITS.report), "too-long");
-      for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `"${id}" is not one of her sections that were sent.`, "unknown-ref");
+      const garbled = placeholdersOf(item.text);
+      if (garbled.length > 0) problem(`report[${index}].text`, placeholderMessage(garbled), "placeholder");
+      for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `“ ${id}” is not one of her sections that were sent.`, "unknown-ref");
     });
     uniqueKeys(facts.caregivers, "caregivers");
     uniqueKeys(facts.settings, "settings");
@@ -802,10 +847,13 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       behavior.function.evidence.forEach((entry, at) => {
         visitClaim(entry.result, `${where}.function.evidence[${at}].result`);
         textTooLong(entry, "respondent", entry.respondent, TEXT_LIMITS.respondent, `${where}.function.evidence[${at}]`);
+        textGarbled(entry, "respondent", entry.respondent, `${where}.function.evidence[${at}]`);
       });
       textTooLong(behavior.function, "reasoning", behavior.function.reasoning, TEXT_LIMITS.reasoning, `${where}.function`);
       textTooLong(behavior.function, "check", behavior.function.check, TEXT_LIMITS.check, `${where}.function`);
-      for (const id of behavior.settingIds) if (!context.settingIds.has(id)) problem(`${where}.settingIds`, `"${id}" is not the id of a setting in <map-facts>.`, "unknown-link");
+      textGarbled(behavior.function, "reasoning", behavior.function.reasoning, `${where}.function`);
+      textGarbled(behavior.function, "check", behavior.function.check, `${where}.function`);
+      for (const id of behavior.settingIds) if (!context.settingIds.has(id)) problem(`${where}.settingIds`, `“ ${id}” is not the id of a setting in <map-facts>.`, "unknown-link");
       const both = behavior.function.primary.filter((name) => behavior.function.secondary.includes(name));
       if (both.length > 0) problem(`${where}.function`, `${both.join(", ")} is both primary and secondary.`, "function-both");
     });
@@ -815,27 +863,34 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       const where = `groups[${index}]`;
       textTooLong(group, "nature", group.nature, TEXT_LIMITS.nature, where);
       textTooLong(group, "reason", group.reason, TEXT_LIMITS.reason, where);
+      textGarbled(group, "nature", group.nature, where);
+      textGarbled(group, "reason", group.reason, where);
       for (const key of group.behaviorKeys) {
-        if (!named(key)) problem(where, `"${key}" is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
-        if (grouped.has(key)) problem(where, `the behavior "${key}" is in two groups (${grouped.get(key)} and ${group.key}).`, "group-rule");
+        if (!named(key)) problem(where, `“ ${key}” is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
+        if (grouped.has(key)) problem(where, `the behavior “ ${key}” is in two groups (${grouped.get(key)} and ${group.key}).`, "group-rule");
         grouped.set(key, group.key);
         // Her rule: one function and one measure for the whole group (review round 1, S8).
         const member = byKey.get(key);
         if (!member) continue;
-        if (group.function && !member.function.primary.includes(group.function)) problem(where, `the group's function ${group.function} is not a primary function of "${key}".`, "group-rule");
-        if (group.measure && member.measure && member.measure.value !== group.measure) problem(where, `the group's measure ${group.measure} is not the measure of "${key}" (${member.measure.value}).`, "group-rule");
+        if (group.function && !member.function.primary.includes(group.function)) problem(where, `the group's function ${group.function} is not a primary function of “ ${key}”.`, "group-rule");
+        if (group.measure && member.measure && member.measure.value !== group.measure) problem(where, `the group's measure ${group.measure} is not the measure of “ ${key}” (${member.measure.value}).`, "group-rule");
       }
     });
     found.risks.forEach((risk, index) => {
       visitClaim(risk.what, `risks[${index}].what`);
       visitClaim(risk.level, `risks[${index}].level`);
       visitAll(risk.evidence, `risks[${index}].evidence`);
-      for (const key of risk.behaviorKeys) if (!named(key)) problem(`risks[${index}]`, `"${key}" is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
+      for (const key of risk.behaviorKeys) if (!named(key)) problem(`risks[${index}]`, `“ ${key}” is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
     });
     uniqueKeys(found.behaviors, "behaviors");
     uniqueKeys(found.groups, "groups (keys)");
     uniqueKeys(found.risks, "risks (keys)");
   }
+  // An open item with a placeholder that was not sent: asked again with the whole answer (an open item has no key).
+  (answer as { openItems: ReadonlyArray<{ text: string }> }).openItems.forEach((item, index) => {
+    const garbled = placeholdersOf(item.text);
+    if (garbled.length > 0) problem(`openItems[${index}].text`, placeholderMessage(garbled), "placeholder");
+  });
   return { problems, quotes, numbers, unquotedNumbers, unquotedFields, pdfNumbers, failedClaims, failing, whole, itemLevel, causes, failedValues: failedClaims.size + fieldProblems + itemProblems, failedFields };
 }
 

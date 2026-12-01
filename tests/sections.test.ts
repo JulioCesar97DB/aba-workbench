@@ -143,7 +143,8 @@ test("a draft streams in and becomes a version with what made it; nothing to com
   const stored = JSON.parse(readFileSync(caseFile, "utf8"));
   assert.equal(stored.schemaVersion, CASE_SCHEMA_VERSION);
   const record = stored.sections["medical-necessity"].versions[0].generation;
-  assert.equal(record.deidentified, false);
+  // De-identified before sending (T9, PR 4): the case's sheet is empty, its patterns still ran.
+  assert.equal(record.deidentified, true);
   assert.equal(record.effort, "high");
   assert.ok(record.rulesVersions["section-medical-necessity"]);
 });

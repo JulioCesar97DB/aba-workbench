@@ -131,7 +131,8 @@ function consistencyView(stored: NonNullable<StoredVersion["consistency"]>, cont
       .sort()
       .join(",");
   // Her sections changed since the check: what it said may no longer hold (review M5).
-  return { status, items: stored.items, stale: key(stored.sectionsCompared) !== key(context) };
+  const failure = typeof (stored as { failure?: unknown }).failure === "string" ? (stored as { failure: string }).failure : undefined;
+  return { status, items: stored.items, stale: key(stored.sectionsCompared) !== key(context), ...(status === "failed" && failure ? { failure } : {}) };
 }
 
 /** Two token records added up (an absent one counts as nothing). */

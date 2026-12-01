@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { CASE_FILE_NAME, newCaseData, readCaseFile, type StoredPdfSource } from "../src/main/case-file.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import { outgoingSourcesOf, prepareOutgoingRequest } from "../src/main/outgoing.ts";
+import { testPrivacy } from "./privacy-helpers.ts";
 import { extractPdfText, NO_TEXT_NOTE, type PdfTextResult } from "../src/main/pdf-text/extract.ts";
 import { pdfjsReader } from "../src/main/pdf-text/pdfjs-reader.ts";
 import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, pdfTextState, sendablePdfText } from "../src/main/pdf-sources.ts";
@@ -133,7 +134,7 @@ test("scans and unreadable PDFs: a scan and an unreadable PDF are never sent; a 
     assert.ok(outgoing.every((s) => s.kind === "text" && s.fromPdf === true));
     const mixed = outgoing.find((s) => s.title.endsWith("mixed.pdf"))!;
     assert.match(mixed.text, /Page 2 of 2 ---\n\[No text on this page/);
-    const prepared = await prepareOutgoingRequest({ section: "background-information", request: { kind: "draft" }, sources: outgoing, herSections: [], instructions: null, notes: null, rulesDir: path.join(process.cwd(), "rules") } as Parameters<typeof prepareOutgoingRequest>[0]);
+    const prepared = await prepareOutgoingRequest({ section: "background-information", request: { kind: "draft" }, sources: outgoing, herSections: [], instructions: null, notes: null, rulesDir: path.join(process.cwd(), "rules"), privacy: testPrivacy() });
     const body = JSON.stringify(prepared.prompt);
     assert.doesNotMatch(body, /%PDF|base64|application\/pdf|"kind":"pdf"/);
     assert.ok(prepared.prompt.sources.every((s) => s.kind === "text"));
