@@ -98,7 +98,9 @@ test("prepareOutgoingRequest: every source as text, a PDF's as its text (never a
   assert.deepEqual(prepared.sourcesUsed, [{ id: "t", title: "CDE" }, { id: "p", title: "Vineland-3: v.pdf" }]);
   assert.deepEqual(prepared.prompt.sources[1], { id: "p", title: "Vineland-3: v.pdf", kind: "text", text: "Communication | 23 | 62", fromPdf: true });
   assert.doesNotMatch(JSON.stringify(prepared.prompt), /base64|application\/pdf|%PDF/);
-  assert.equal(prepared.restore("[CLIENT] stays"), "[CLIENT] stays");
+  // Nothing was hidden: a placeholder the model writes was never issued, so it is shown as the app's marker, never as written (review r1, M1).
+  assert.equal(prepared.restore("plain text stays"), "plain text stays");
+  assert.equal(prepared.restore("[CLIENT] stays"), "[CHECK: the AI left a placeholder here] stays");
 });
 
 test("StreamRestorer holds back an unclosed bracket until it closes, then restores it whole", () => {
