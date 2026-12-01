@@ -85,7 +85,7 @@ export function AppShell() {
           opener={notesOpener}
         />
       ) : null}
-      <RouteAnnouncer />
+      <RouteAnnouncer waiting={openCase?.outcome === "loading"} />
     </div>
     </PatchOpenedCaseContext>
     </SetCaseSourcesContext>
@@ -186,12 +186,16 @@ function NarrowBar({ sidebar, caseId }: { sidebar: ReactNode; caseId: string | n
  * After each navigation: tells a screen reader which screen it is on (the window title),
  * and when the link that was followed is gone (moving into or out of a case changes the
  * sidebar), puts focus on the new screen's title rather than leaving it nowhere.
+ * `waiting`: the case in the address is still being opened. Its screen (and the sidebar)
+ * comes once it is open, so both wait for it: otherwise a case slower to open than the
+ * timer below is announced as "Opening the case…" and the focus stays on the old link.
  */
-function RouteAnnouncer() {
+function RouteAnnouncer({ waiting }: { waiting: boolean }) {
   const location = useLocation();
   const region = useRef<HTMLParagraphElement>(null);
   const first = useRef(true);
   useEffect(() => {
+    if (waiting) return;
     if (first.current) {
       first.current = false;
       return;
@@ -203,6 +207,6 @@ function RouteAnnouncer() {
       if (!focused || focused === document.body || !focused.isConnected) focusPageTitle();
     }, 100);
     return () => clearTimeout(timer);
-  }, [location.pathname]);
+  }, [location.pathname, waiting]);
   return <p ref={region} aria-live="polite" className="sr-only" />;
 }

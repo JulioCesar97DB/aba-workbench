@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import type { AbaApi } from "../src/shared/api.ts";
 import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
-import { defaultCasesFolder, expect, firstScreen, goTo, newCaseButton, resize, SAMPLE_CASE, seedCase, test } from "./app.ts";
+import { defaultCasesFolder, expect, firstScreen, goTo, holdAnswers, newCaseButton, resize, SAMPLE_CASE, seedCase, test } from "./app.ts";
 
 /*
  * The interface as a user meets it: the screens, the navigation, the language and the
@@ -315,15 +315,33 @@ test("after two failed saves, the sidebar and Settings both name the language th
   await expect(page.getByRole("status").filter({ hasText: "Guardado" })).toHaveCount(0);
 });
 
+/** Every text the screen announcer is given from now on, in order. */
+async function recordAnnouncements(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      announced: string[];
+      MutationObserver: new (callback: () => void) => { observe(target: unknown, options: object): void };
+      document: { querySelector(selector: string): { textContent: string } };
+    };
+    g.announced = [];
+    const region = g.document.querySelector('p[aria-live="polite"]');
+    new g.MutationObserver(() => g.announced.push(region.textContent)).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  return () => page.evaluate(() => [...(globalThis as unknown as { announced: string[] }).announced]);
+}
+
 test("moving into and out of a case announces the new screen and puts focus on its title", async ({ launch, home }) => {
   seedCase(defaultCasesFolder(home));
   const page = await openApp(await launch());
+  const announced = await recordAnnouncements(page);
 
   // Home -> case: the link that was followed is gone, so focus goes to the new title.
   await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
   await expect(heading(page)).toHaveText("Case summary");
   await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
   await expect(heading(page)).toBeFocused();
+  // Announced once, the case's own screen only.
+  expect(await announced()).toEqual(["Case summary · ABA Workbench"]);
 
   // Inside the case the sidebar stays, and so does the focus, on the link followed.
   const caseMap = page.getByRole("navigation", { name: "Steps of the case" }).getByRole("link", { name: "Case map" });
@@ -344,6 +362,25 @@ test("moving into and out of a case announces the new screen and puts focus on i
   await expect(heading(page)).toHaveText("Cases");
   await expect(announcement(page)).toHaveText("Cases · ABA Workbench");
   await expect(heading(page)).toBeFocused();
+});
+
+test("a case slow to open is announced and focused once it is open, not while it opens", async ({ launch, home }) => {
+  seedCase(defaultCasesFolder(home));
+  const app = await launch();
+  const page = await openApp(app);
+  const announced = await recordAnnouncements(page);
+  // As a slow disk does (CI dev run 46662288539): the case's answer waits until released.
+  const release = await holdAnswers(app, "cases:open");
+  await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
+  await expect(heading(page)).toHaveText("Opening the case…");
+  // Past the announcer's 100 ms: the screen shown while the case opens would have been announced by now.
+  await page.waitForTimeout(500);
+  expect(await announced()).toEqual([]);
+  await release();
+  await expect(heading(page)).toHaveText("Case summary");
+  await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
+  await expect(heading(page)).toBeFocused();
+  expect(await announced()).toEqual(["Case summary · ABA Workbench"]);
 });
 
 test("the frame: the trial line is on every screen; the header and the rail stay put while a long section scrolls", async ({ launch, home }) => {
