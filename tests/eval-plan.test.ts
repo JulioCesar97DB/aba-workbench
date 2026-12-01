@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { loadCase, type PlanKey } from "../eval/key.ts";
 import { fixtureProblems, namedIn, planStageFindings } from "../eval/plan/checks.ts";
 import { planDeidentifiedOf } from "../eval/plan/results.ts";
+import type { SentAsRecord } from "../eval/sent-as-record.ts";
 import { caseInputsHashOf, comparePlanRuns, incompletePlanParts, parseMaxRequests, planCaseMedians, planExitCode, planSummaryMarkdown, scorePlanRun, type PlanRun, type PlanRunResult } from "../eval/plan/results.ts";
 import { PLAN_CHECK_IDS, PLAN_CODE_ITEMS, PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC, PLAN_RUBRIC_VERSION, planCodeScore } from "../eval/plan/rubric.ts";
 import { RUBRIC } from "../eval/rubric.ts";
@@ -520,4 +521,22 @@ test("de-identification (T9, PR 4, review r1 S6): each plan request records it, 
   assert.ok(comparePlanRuns(now, before).notes.some((note) => note.startsWith("De-identification differs: off in the baseline, on now.")));
   assert.ok(!comparePlanRuns(now, now).notes.some((note) => note.startsWith("De-identification")));
   assert.match(planSummaryMarkdown(now, null, null, null), /De-identification: on\./u);
+});
+
+test("PDF text (T9, PR 6): each plan run records how its case was sent; a comparison with the plan baseline from before says the two sides differ there, and why", () => {
+  const sentAs: SentAsRecord = { pdfMode: "text", pdfs: [{ file: "vineland-3.pdf", extractor: "pdfjs-dist 6.5.438; layout 1", status: "text", pageCount: 3, pagesWithoutText: [], pagesNeedingReview: [], characters: 4200 }], gate: "send-unreviewed", listedForReview: [{ text: "mati", reasons: ["name-inside-word"], words: ["Automatic"] }] };
+  const baseline = JSON.parse(readFileSync(path.join("eval", "baselines", "plan", "plan-rules-v3-2026-11-29", "results.json"), "utf8")) as PlanRunResult;
+  const now = structuredClone(baseline);
+  for (const c of now.cases) for (const r of c.runs) {
+    r.sentAs = sentAs;
+    for (const request of r.requests) request.deidentified = true;
+  }
+  const notes = comparePlanRuns(now, baseline).notes;
+  assert.ok(notes.some((note) => note.startsWith("De-identification differs: off in the baseline, on now.")), notes.join("\n"));
+  assert.ok(notes.some((note) => note.startsWith("PDFs went differently: not recorded in the baseline, each PDF's text, never the file now.") && note.includes("plan-rules-v3-2026-11-29")), notes.join("\n"));
+  assert.ok(!comparePlanRuns(now, now).notes.some((note) => note.startsWith("PDFs went")));
+  assert.match(planSummaryMarkdown(now, null, null, null), /How case-a-mateo was sent: PDFs sent as text, never as files: .*1 value listed for her review, sent as they are \(the app would wait for her decision\): "mati" \(name-inside-word; in "Automatic"\)\./u);
+  assert.deepEqual(incompletePlanParts(now).filter((part) => /PDF|pdf|de-identified/u.test(part)), []);
+  now.cases[0].runs[0].requests[0].deidentified = false;
+  assert.match(incompletePlanParts(now).find((part) => /de-identified/u.test(part)) ?? "", /a plan request was not de-identified/u);
 });

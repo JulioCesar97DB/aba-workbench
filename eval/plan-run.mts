@@ -49,6 +49,7 @@ import { loadCase, type LoadedCase, type PlanKey } from "./key.ts";
 import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, mapProblemsLeft, readMapFixture } from "./map-fixture.ts";
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "./plan-rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
+import { sentAsOf } from "./sent-as.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
 import { addUsage, RUN_COUNTS, type LaunchCheck, type Usage } from "./results.ts";
 import { fixtureProblems, planStageFindings } from "./plan/checks.ts";
@@ -773,6 +774,7 @@ async function main(label: string, runDir: string, profile: string, home: string
             plan,
             map: map as unknown as PlanRun["map"],
             sourceIds: sourceIdsOf(data, made.titles),
+            sentAs: await sentAsOf(home, caseId, fixtureSheet(loaded.folder)),
             findings: [],
             judges: {},
             scores: {},

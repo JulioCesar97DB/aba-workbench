@@ -73,6 +73,8 @@ import {
 import { NUMBERED_LISTS_ALLOWED, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS } from "./rubric.ts";
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "./rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
+import { sentAsOf } from "./sent-as.ts";
+import type { SentAsRecord } from "./sent-as-record.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -866,7 +868,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     // Every run drafts the case fully, chained, as a case of its own in the app under test.
     // With --from-run or --rejudge, each of the earlier run's runs has its drafts put in place instead.
     let current = await launch(priorCase ? ROOT : options.draftCheckout, priorCase ? "judge" : "draft", profile, home);
-    const made: Array<{ caseId: string; drafted: Map<ReportSectionId, Drafted>; texts: Map<ReportSectionId, { version: number; text: string; detail: unknown }> }> = [];
+    const made: Array<{ caseId: string; drafted: Map<ReportSectionId, Drafted>; texts: Map<ReportSectionId, { version: number; text: string; detail: unknown }>; sentAs: SentAsRecord | null }> = [];
     try {
       const connected = await connect(current.page, current.app, options);
       if (!priorCase) model = connected;
@@ -883,7 +885,9 @@ async function main(options: Options, home: string, profile: string): Promise<nu
           const stored = recorded.get(id)?.get(entry.version);
           if (stored) entry.detail = stored;
         }
-        made.push({ caseId, drafted, texts });
+        // How the case went (T9, PR 6): with --from-run, as the earlier run recorded it (its drafts are that run's).
+        const sentAs = priorCase ? (priorCase.runs[r].sentAs ?? null) : await sentAsOf(home, caseId, fixtureSheet(loaded.folder));
+        made.push({ caseId, drafted, texts, sentAs });
       }
     } finally {
       if (!priorCase && options.draftCheckout !== ROOT) {
@@ -894,7 +898,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
 
     /** This case's record from what is drafted and judged so far (the final one, or a partial one saved as it goes). */
     const recordCase = (madeNow: typeof made, judgedNow: ReadonlyArray<Map<ReportSectionId, JudgeRecord>>): CaseResult => {
-      const caseRuns: CaseRun[] = madeNow.map(({ texts, drafted }, r): CaseRun => {
+      const caseRuns: CaseRun[] = madeNow.map(({ texts, drafted, sentAs }, r): CaseRun => {
         const sectionTexts = Object.fromEntries([...texts].map(([id, entry]) => [id, entry.text])) as Partial<Record<ReportSectionId, string>>;
         const findings = checkCase(loaded, plan, loadedSources, sectionTexts, examples);
         const sections: SectionResult[] = REPORT_SECTIONS.map(({ id }): SectionResult => {
@@ -921,7 +925,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
             judge,
           };
         });
-        return { run: r + 1, sections };
+        return { run: r + 1, sections, sentAs };
       });
       const keyNotes = [
         ...loaded.key.incidents.filter((incident) => incident.provisional && incident.from.every((id) => loadedSources.has(id))).map((incident) => `"${incident.description}" belongs to ${incident.home} (step 0's section map)`),

@@ -23,6 +23,7 @@ import type { JudgeAnswer, JudgeFormat } from "../src/lib/judge.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
 import type { CheckId, Finding } from "./checks/checks.ts";
 import { codeScore, keyFactsScore, RUBRIC, type CodeItem, type Score } from "./rubric.ts";
+import { describeSentAs, pdfModeNote, pdfModeOf, type SentAsRecord } from "./sent-as-record.ts";
 
 export const RESULTS_VERSION = 3;
 
@@ -109,6 +110,8 @@ export interface CaseRun {
   /** 1, 2, 3… */
   run: number;
   sections: SectionResult[];
+  /** How the case went to the AI (T9, PR 6: eval/sent-as.ts): its PDFs as text, and the screen before each send. Absent before. */
+  sentAs?: SentAsRecord | null;
 }
 
 /** A section over all the runs of a case. */
@@ -497,6 +500,18 @@ export function deidentifiedOf(run: RunResult): "on" | "off" | "mixed" | null {
   return flags.every(Boolean) ? "on" : flags.some(Boolean) ? "mixed" : "off";
 }
 
+function caseRunsOf(run: RunResult): CaseRun[] {
+  return run.cases.flatMap((c) => c.runs);
+}
+
+/** How each case went to the AI, for the summary: one line per case (the runs' records, each different one once). */
+function sentAsLines(run: RunResult): string[] {
+  return run.cases.map((c) => {
+    const lines = [...new Set(c.runs.map((r) => (r.sentAs ? describeSentAs(r.sentAs) : "not recorded (a run from before T9 PR 6)")))];
+    return `- How ${c.caseId} was sent: ${lines.join(" / ")}`;
+  });
+}
+
 function deidentifiedLabel(state: ReturnType<typeof deidentifiedOf>): string {
   return state === "on" ? "on (every draft's request)" : state === "off" ? "off" : state === "mixed" ? "MIXED (some drafts' requests only)" : "no drafts";
 }
@@ -527,6 +542,9 @@ export function compareRuns(current: RunResult, baseline: RunResult): Comparison
   if (deidBefore !== deidNow && deidBefore !== null && deidNow !== null) {
     comparison.notes.push(`De-identification differs: ${deidentifiedLabel(deidBefore)} in the baseline, ${deidentifiedLabel(deidNow)} now. The requests' texts differ (placeholders in place of the client's details), so a score can move for that reason alone.`);
   }
+  // T9, PR 6: PDFs as text (PR 3) and de-identification (PR 4) are measured together (item 62, decision 9).
+  const pdfNote = pdfModeNote(pdfModeOf(caseRunsOf(baseline).map((r) => r.sentAs)), pdfModeOf(caseRunsOf(current).map((r) => r.sentAs)));
+  if (pdfNote) comparison.notes.push(pdfNote);
   if (current.judgeFormat !== baseline.judgeFormat) comparison.notes.push(`The judge format differs: ${baseline.judgeFormat ?? "none"} in the baseline, ${current.judgeFormat ?? "none"} now.`);
   if (current.judgeSamples !== baseline.judgeSamples) comparison.notes.push(`Judge samples per run differ: ${baseline.judgeSamples} in the baseline, ${current.judgeSamples} now.`);
   if (current.runs !== baseline.runs) {
@@ -696,6 +714,7 @@ export function summaryMarkdown(run: RunResult, comparison: Comparison | null, b
     `- Rubric v${run.rubricVersion}, judge prompt v${run.judgePromptVersion}, checks v${run.checksVersion}, ${plural(run.judgeSamples, "judge sample", "judge samples")} per section in each run (median when more than one); judge format ${run.judgeFormat ?? "none"}; ${run.provider}, ${run.model ?? "model unknown"}; ${run.mode} drafting.`,
     ...(run.fromRun ? [`- ${run.rejudged ? "Every section of every run judged again" : "Judged again only where a run had no answer"} from run ${run.fromRun}'s drafts, checked again with the current checks. The request counts below are both runs together.`] : []),
     `- De-identification: ${deidentifiedLabel(deidentifiedOf(run))}.${run.payloadSweep ? ` Payload sweep: ${run.payloadSweep.requests} request bodies read for the client sheet's five fields, ${run.payloadSweep.leaks.length} values found.` : ""}`,
+    ...sentAsLines(run),
     `- Requests: ${run.requests.total} (${run.requests.drafts} drafts, ${run.requests.checks} consistency checks, ${run.requests.judges} judge, ${run.requests.repairs} repairs, ${run.requests.baselineJudges} judging the baseline's drafts again). ${run.startedAt} to ${run.finishedAt}.`,
     `- Judge input: ${judgeInput} tokens, ${judgeUsage?.cacheReadTokens ?? 0} read from the cache.`,
     `- Windows: ${run.launches.filter((launch) => launch.at !== "during").map((launch) => `${launch.role} ${launch.at}: ${launch.visibleWindows} visible, Dock ${launch.dockVisible === null ? "n/a" : launch.dockVisible ? "VISIBLE" : "hidden"}, ${launch.focusedWindows} focused${launch.dialogs && launch.dialogs.length > 0 ? `, ${launch.dialogs.length} dialog(s) asked for` : ""}`).join("; ")}; ${run.windowChecksDuring} checks during the run${run.valid ? ", all clear" : ", NOT clear"}.`,
@@ -799,6 +818,12 @@ export function incompleteParts(run: RunResult): string[] {
   const found: string[] = [];
   for (const c of run.cases) {
     for (const r of c.runs) {
+      // Decision 9 of item 62: a baseline is measured with PDF text and de-identification on, every PDF read whole.
+      for (const pdf of r.sentAs?.pdfs ?? []) {
+        if (pdf.status !== "text") found.push(`${c.caseId} run ${r.run}: ${pdf.file} was not sent (${pdf.status})`);
+        else if (pdf.pagesWithoutText.length > 0) found.push(`${c.caseId} run ${r.run}: ${pdf.file} pages ${pdf.pagesWithoutText.join(", ")} have no text, not sent`);
+      }
+      if (r.sections.some((s) => s.generation !== null && s.generation.deidentified !== true)) found.push(`${c.caseId} run ${r.run}: a draft's request was not de-identified`);
       for (const s of r.sections) {
         const where = `${c.caseId} run ${r.run} ${SHORT[s.id]}`;
         if (s.text === null || s.draftError) found.push(`${where}: no draft${s.draftError ? ` (${s.draftError})` : ""}`);

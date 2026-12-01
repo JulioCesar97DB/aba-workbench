@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { checkBannedPatterns, checkShape, CHECK_IDS, type Finding } from "../eval/checks/checks.ts";
 import { deidentifiedOf } from "../eval/results.ts";
+import { pdfModeOf, type SentAsRecord } from "../eval/sent-as-record.ts";
 import { sweepBodies } from "../eval/payload-sweep.ts";
 import { adoptRubricWhenRescored, baselineCaseLabel, rejudgedBaselineName, rescoredBaselineNote, reusableBaselineJudge, type SavedBaselineJudge, baselineCopy, caseMedians, compareRuns, exitCodeFor, failsInMost, incompleteParts, keepsEarlierJudge, localPathsIn, medianAnswer, medianScore, noiseOf, normalizeRun, rescoreRun, scoreSection, summaryMarkdown, verdictLine, type CaseRun, type JudgeRecord, type RunResult, type SectionResult } from "../eval/results.ts";
 import { codeScore, keyFactsScore, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS, type CodeItem } from "../eval/rubric.ts";
@@ -565,4 +566,41 @@ test("the mock run's payload sweep: a value of the sheet in a body is found; the
   assert.deepEqual(sweepBodies(root, sheet, [body("[CLIENT] lives with [CAREGIVER 1] at [ADDRESS 1]; Medicaid [ID 1]; born [DOB].")]), []);
   const found = sweepBodies(root, sheet, [body("Sofia Inventada, DOB 06/21/2017, lives at 915 SW 107th Avenue, Sweetwater. Medicaid 885-213-0496. Her mother C a r m e n.")]);
   for (const field of ["client-name", "dob", "address", "medicaid", "caregiver-name"]) assert.ok(found.some((leak) => leak.field === field), field + " found: " + JSON.stringify(found.map((l) => l.field + ":" + l.value)));
+});
+
+test("PDF text (T9, PR 6): each case run records how it was sent; a comparison with a baseline from before says the two sides differ there, and why", () => {
+  const sentAs: SentAsRecord = { pdfMode: "text", pdfs: [{ file: "vineland-3.pdf", extractor: "pdfjs-dist 6.5.438; layout 1", status: "text", pageCount: 3, pagesWithoutText: [], pagesNeedingReview: [], characters: 4200 }], gate: "send-unreviewed", listedForReview: [] };
+  // The real accepted baseline of the sections, and this run as it would be with PDF text and de-identification on.
+  const baseline = normalizeRun(JSON.parse(readFileSync(path.join("eval", "baselines", "t1-rules-2026-11-27", "results.json"), "utf8")));
+  const now = structuredClone(baseline);
+  for (const c of now.cases) for (const r of c.runs) {
+    r.sentAs = sentAs;
+    for (const s of r.sections) if (s.generation) s.generation.deidentified = true;
+  }
+  const notes = compareRuns(now, baseline).notes;
+  assert.ok(notes.some((note) => note.startsWith("De-identification differs: off in the baseline, on (every draft's request) now.")), notes.join("\n"));
+  const pdf = notes.find((note) => note.startsWith("PDFs went differently: not recorded in the baseline, each PDF's text, never the file now."));
+  assert.ok(pdf, notes.join("\n"));
+  assert.match(pdf, /t1-rules-2026-11-27/u);
+  assert.match(pdf, /attached to the requests as a file/u);
+  assert.ok(!compareRuns(now, now).notes.some((note) => note.startsWith("PDFs went")), "nothing said when both sides are the same");
+  assert.equal(pdfModeOf([sentAs, null]), "mixed");
+  assert.equal(pdfModeOf([]), null);
+  const summary = summaryMarkdown(now, null, null);
+  assert.match(summary, /- How case-b-sofia was sent: PDFs sent as text, never as files: vineland-3\.pdf as text \(3 pages, 4200 characters\) — read by pdfjs-dist 6\.5\.438; layout 1\. Screen before each send: not shown \(--send-unreviewed\); nothing listed for her review/u);
+  assert.match(summaryMarkdown(baseline, null, null), /- How case-b-sofia was sent: not recorded \(a run from before T9 PR 6\)/u);
+});
+
+test("a new baseline (T9, PR 6; decision 9): a PDF not sent whole, or a draft's request not de-identified, keeps a run from being accepted", () => {
+  const drafted = (deidentified: boolean) => ({ ...section("medical-necessity", [], { thread: 2, "numbers-sourced": 2, style: 1, attribution: 1 }), generation: { seconds: 1, usage: null, servedModel: "m", rulesVersions: {}, deidentified } });
+  const pdf = { file: "basc-3-prq.pdf", extractor: "x", status: "text", pageCount: 4, pagesWithoutText: [] as number[], pagesNeedingReview: [], characters: 10 };
+  const withSent = (r: RunResult, pdfs: SentAsRecord["pdfs"]) => {
+    for (const c of r.cases) for (const cr of c.runs) cr.sentAs = { pdfMode: "text", pdfs, gate: "send-unreviewed", listedForReview: [] };
+    return r;
+  };
+  const relevant = (r: RunResult) => incompleteParts(r).filter((part) => /PDF|pdf|de-identified/u.test(part));
+  assert.deepEqual(relevant(withSent(run([drafted(true)]), [pdf])), []);
+  assert.match(relevant(withSent(run([drafted(true)]), [{ ...pdf, status: "scan" }]))[0], /basc-3-prq\.pdf was not sent \(scan\)/u);
+  assert.match(relevant(withSent(run([drafted(true)]), [{ ...pdf, pagesWithoutText: [2] }]))[0], /pages 2 have no text/u);
+  assert.match(relevant(withSent(run([drafted(false)]), [pdf]))[0], /a draft's request was not de-identified/u);
 });
