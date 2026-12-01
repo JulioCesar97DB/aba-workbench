@@ -161,30 +161,53 @@ test("the client sheet: Agregar puts the focus in the new row even when the clic
     { add: "sheet-add-address", rows: "sheet-address", group: "Dirección 1", first: "sheet-address-street" },
   ];
   for (const [index, { add, rows, group, first }] of cases.entries()) {
-    // Something typed and not saved yet: leaving the field starts its save.
-    await page.getByTestId("sheet-client-first-name").fill(`Mateo ${index}`);
+    // Something typed and not saved yet, then the field left, which starts its save: both in
+    // one task in the page, so the typing pause's own save (600 ms) can never come first.
     // The click lands right after the save's last render ("Todo guardado", which React does
     // not handle as urgent) is on screen and before React has run that render's effects: it
     // runs them first when it handles the click, and they must not use up the new row's focus
-    // before the row exists.
-    await page.evaluate((addId) => {
-      const page = globalThis as unknown as {
-        document: { querySelector(selector: string): { textContent: string; focus(): void; click(): void } };
-        MutationObserver: new (callback: () => void) => { observe(target: unknown, options: object): void; disconnect(): void };
-      };
-      const button = page.document.querySelector(`[data-testid="${addId}"]`);
-      const header = page.document.querySelector("[data-region='header']");
-      let saving = false;
-      const observer = new page.MutationObserver(() => {
-        if (header.textContent.includes("Guardando…")) saving = true;
-        else if (saving && header.textContent.includes("Todo guardado")) {
-          observer.disconnect();
-          button.click();
-        }
-      });
-      observer.observe(header, { childList: true, characterData: true, subtree: true });
-      button.focus();
-    }, add);
+    // before the row exists. Should the save not go that way, the test fails here, saying so,
+    // rather than passing without the race.
+    const clicked = await page.evaluate(
+      ([addId, name]) =>
+        new Promise<string>((resolve) => {
+          const page = globalThis as unknown as {
+            document: { querySelector(selector: string): { textContent: string; value: string; focus(): void; click(): void; dispatchEvent(event: unknown): boolean } };
+            HTMLInputElement: { prototype: object };
+            Event: new (type: string, init: object) => unknown;
+            MutationObserver: new (callback: () => void) => { observe(target: unknown, options: object): void; disconnect(): void };
+            setTimeout(callback: () => void, ms: number): void;
+          };
+          const field = page.document.querySelector('[data-testid="sheet-client-first-name"]');
+          const button = page.document.querySelector(`[data-testid="${addId}"]`);
+          const header = page.document.querySelector("[data-region='header']");
+          let saving = false;
+          let done = false;
+          const observer = new page.MutationObserver(() => {
+            if (header.textContent.includes("Guardando…")) saving = true;
+            else if (saving && header.textContent.includes("Todo guardado")) {
+              observer.disconnect();
+              done = true;
+              button.click();
+              resolve("clicked after the save's render");
+            }
+          });
+          observer.observe(header, { childList: true, characterData: true, subtree: true });
+          // As typing does: React reads the value through the input event.
+          const setValue = Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, "value")?.set;
+          field.focus();
+          setValue?.call(field, name);
+          field.dispatchEvent(new page.Event("input", { bubbles: true }));
+          button.focus();
+          page.setTimeout(() => {
+            if (done) return;
+            observer.disconnect();
+            resolve(saving ? "the save never said Todo guardado" : "no save started when the field was left");
+          }, 5_000);
+        }),
+      [add, `Mateo ${index}`] as const,
+    );
+    expect(clicked).toBe("clicked after the save's render");
     await expect(page.getByTestId(rows)).toHaveCount(1);
     await expect(page.getByRole("group", { name: group }).getByTestId(first)).toBeFocused();
   }
