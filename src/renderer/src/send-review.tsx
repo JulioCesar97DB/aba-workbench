@@ -27,8 +27,8 @@ function set(next: State): void {
   for (const listener of listeners) listener();
 }
 
-/** Applies one update of the main process (exported for the tests). */
-export function applySendReview(current: State, update: SendReviewUpdate): State {
+/** Applies one update of the main process. */
+function applySendReview(current: State, update: SendReviewUpdate): State {
   switch (update.type) {
     case "review":
       return {
@@ -53,8 +53,6 @@ export function applySendReview(current: State, update: SendReviewUpdate): State
   }
 }
 
-export const EMPTY_SEND_REVIEWS: State = { waiting: [], preparing: null, lastSent: {}, viewing: null };
-
 let subscribed = false;
 function ensureSubscribed(): void {
   if (subscribed) return;
@@ -76,9 +74,4 @@ export function useSendReviews(): State {
 /** "Revisar" on the case's line: shows its last send's screen (null closes it). */
 export function viewSent(screen: SendScreen | null): void {
   set({ ...state, viewing: screen });
-}
-
-/** Called as soon as the app starts, so no update is missed before the first screen that uses it. */
-export function startSendReviews(): void {
-  ensureSubscribed();
 }

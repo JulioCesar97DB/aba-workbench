@@ -73,7 +73,7 @@ test("the first send shows the screen; she adds a name, sends to the mock, and t
   // ¿Algo más que ocultar?: "Bruna", another person. The sheet gains her, and the request is prepared again.
   const more = screen.getByTestId("send-review-more");
   await more.getByLabel("¿Algo más que ocultar?").fill("Bruna");
-  await more.getByRole("combobox", { name: "Es" }).click();
+  await more.getByRole("combobox", { name: /^Es/ }).click();
   await page.getByRole("option", { name: "Otra persona" }).click();
   await more.getByRole("button", { name: "Ocultar" }).click();
   await expect(waitingSendScreen(page).getByTestId("send-review-hidden")).toContainText("Bruna");
