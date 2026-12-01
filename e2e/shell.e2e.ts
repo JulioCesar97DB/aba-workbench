@@ -405,7 +405,7 @@ test("a case that does not open for a long time has its loading screen announced
   expect(await announced()).toEqual(["Opening the case… · ABA Workbench", "Case summary · ABA Workbench"]);
 });
 
-test("the frame: the trial line is on every screen; the header and the rail stay put while a long section scrolls", async ({ launch, home }) => {
+test("the frame: the line saying what is sent is on every screen; the header and the rail stay put while a long section scrolls", async ({ launch, home }) => {
   seedCase(defaultCasesFolder(home));
   const app = await launch();
   const page = await openApp(app);
@@ -415,9 +415,9 @@ test("the frame: the trial line is on every screen; the header and the rail stay
   await resize(app, 1280, 820);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(0.75));
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBeGreaterThanOrEqual(1300);
-  // One slim line above every screen, Home and Settings included.
-  const trial = page.getByRole("complementary", { name: "Trial version" });
-  await expect(trial).toContainText("Trial version.");
+  // One quiet line above every screen, Home and Settings included (T9, PR 5: in place of the trial notice).
+  const trial = page.getByRole("complementary", { name: "What is sent to the AI" });
+  await expect(trial).toContainText("Sent without identifying details");
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(heading(page)).toHaveText("Settings");
   await expect(trial).toBeVisible();
@@ -475,7 +475,7 @@ test("everything works from the keyboard, with the focus always visible", async 
     expect(stop.outline, `focus ring on "${stop.name}"`).toBe(true);
     stops.push(stop.name);
   }
-  expect(stops).toEqual(expect.arrayContaining(["Cases", "Settings", "English", "Español", "What this means", "New case", "Change it in Settings"]));
+  expect(stops).toEqual(expect.arrayContaining(["Cases", "Settings", "English", "Español", "New case", "Change it in Settings"]));
 
   // A link opens with Enter; the Select opens and chooses with the arrow keys.
   await page.getByRole("link", { name: "Change it in Settings" }).focus();

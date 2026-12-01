@@ -716,6 +716,7 @@ function PartRail({
                 <span>
                   <span className="font-mono">v{version.number}</span> · {t(`caseMap.versionKind.${version.kind}`)}
                   <span className="block font-mono text-xs text-fg-muted">{when(version.updatedAt ?? version.createdAt)}</span>
+                  {version.deidentified !== null ? <span className="block text-xs text-fg-muted">{version.deidentified ? t("sendReview.sentFlag") : t("sendReview.sentBare")}</span> : null}
                 </span>
                 <span className="flex items-center gap-1.5">
                   {view.approvedVersion === version.number ? <StatusBadge tone="success">{t("caseMap.status.approved")}</StatusBadge> : null}

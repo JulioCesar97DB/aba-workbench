@@ -139,7 +139,7 @@ const plantedFile = path.join(root, "fixtures", "plans", "planted-review.json");
 const profile = args.rehearse ? mkdtempSync(path.join(tmpdir(), "aba-plan-verify-profile-")) : path.join(homedir(), ".aba-workbench-eval", "profile");
 const home = mkdtempSync(path.join(tmpdir(), "aba-plan-verify-home-"));
 const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
-const app = await electron.launch({ args: [root, "--user-data-dir=" + profile, "--home-folder=" + home, "--hidden"], cwd: root, env });
+const app = await electron.launch({ args: [root, "--user-data-dir=" + profile, "--home-folder=" + home, "--hidden", "--send-unreviewed"], cwd: root, env });
 const watch = setInterval(() => {
   void windowState(app)
     .then((state) => {

@@ -6,8 +6,8 @@ import { defaultCasesFolder, expect, firstScreen, goTo, SAMPLE_CASE, seedCase, t
 /*
  * The client sheet (T9, PR 2) as she meets it, in Spanish: the card on Documentos, the form
  * filled in from the keyboard and the mouse, saved as she types, and kept when the app is
- * closed and the case opened again. Every value is invented. Nothing is sent: the sheet is
- * not wired to any request yet, and the not-ready notice stays.
+ * closed and the case opened again. Every value is invented. Nothing is sent from this screen,
+ * and the trial notice is gone (T9, PR 5): a quiet line says what is sent.
  */
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -33,8 +33,9 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
   const page = await firstScreen(app);
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
   await expect(heading(page)).toHaveText("Documentos");
-  // The notice that the app is not ready for real client data stays.
-  await expect(page.getByTestId("not-ready-notice")).toBeVisible();
+  // The trial notice is gone (T9, PR 5): the quiet line says what is sent.
+  await expect(page.getByTestId("not-ready-notice")).toHaveCount(0);
+  await expect(page.getByTestId("privacy-bar")).toHaveText("Se envía sin identificar");
 
   const card = page.getByTestId("client-sheet-card");
   await expect(card).toContainText("Datos del cliente para ocultar");
@@ -91,7 +92,7 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
     phones: SHEET.phones,
     ids: SHEET.ids,
   });
-  expect(caseFile(casesFolder).schemaVersion).toBe(8);
+  expect(caseFile(casesFolder).schemaVersion).toBe(9);
   await expect(page.getByText("Todo guardado")).toBeVisible();
 
   // Closed and opened again: everything is there.

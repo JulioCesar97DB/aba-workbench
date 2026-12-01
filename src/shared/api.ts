@@ -3,6 +3,7 @@ import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResu
 import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRequestKind } from "./case-map.ts";
 import type { DecidedPart, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
 import type { ReportSectionId } from "./report-sections.ts";
+import type { SendReviewAnswer, SendReviewAnswerResult, SendReviewUpdate, SentSourceResult } from "./send-review.ts";
 import type { SectionDetail, SectionRequestInput, SectionSummary } from "./sections.ts";
 import type { AddPdfsResult, CaseSources, DroppedPdf, FailedSave, NewTextSource, ReadSourceTextResult, SourceChange, SourceSaveResult } from "./sources.ts";
 
@@ -751,6 +752,17 @@ export interface AbaApi {
   startPlanChange(caseId: string, generationId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string): Promise<StartSectionResult>;
   /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */
   startPlanReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+
+  /*
+   * The screen before each send (src/shared/send-review.ts; T9, PR 5). A request with something new waits for her answer;
+   * one with nothing new goes, and the window is told so (the one-line summary).
+   */
+  /** What the main process says about the requests of the window's cases: a screen to show, a request prepared again, a screen closed, a request sent. Returns the function that stops listening. */
+  onSendReview(listener: (update: SendReviewUpdate) => void): () => void;
+  /** Her answer on the screen of a request that waits: send (with the listed values she let go as they are), cancel, or hide a text. */
+  answerSendReview(reviewId: string, answer: SendReviewAnswer): Promise<SendReviewAnswerResult>;
+  /** "Ver el texto tal como se envía": one source of a send, exactly as sent. */
+  readSentSource(reviewId: string, sourceId: string): Promise<SentSourceResult>;
 }
 
 export const IPC_CHANNELS = {
@@ -829,6 +841,9 @@ export const IPC_CHANNELS = {
   startPlanReview: "plan:review",
   getAiPreferences: "settings:get-ai",
   setModel: "settings:set-model",
+  sendReviewUpdate: "send-review:update",
+  answerSendReview: "send-review:answer",
+  readSentSource: "send-review:read-source",
 } as const;
 
 /** Generation ids are UUIDs (crypto.randomUUID()); anything else is refused. */

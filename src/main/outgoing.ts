@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type { PromptParts, SourceDocument } from "../lib/providers/types.ts";
+import type { PdfNote } from "../shared/send-review.ts";
 import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type ReviewFormat } from "../lib/definition-review.ts";
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
@@ -62,9 +64,44 @@ export interface PreparedRequest {
   restore(text: string): string;
 }
 
-/** One request's de-identification, with the case's client sheet (an empty sheet still de-identifies: its patterns run) and today's date. */
+/**
+ * One request's de-identification, with the case's client sheet (an empty sheet still de-identifies: its patterns run) and today's
+ * date, and what the screen before sending needs to know about the case (T9, PR 5).
+ */
 export function privacyFor(data: CaseData, options: { today?: Date } = {}): OutgoingPrivacy {
-  return OutgoingPrivacy.open(clientSheetOf(data), options);
+  const sheet = clientSheetOf(data);
+  return OutgoingPrivacy.open(sheet, { ...options, review: { caseId: data.id, sheet, sourcesKey: sourcesKeyOf(data), pdfs: pdfNotesOf(data) } });
+}
+
+/**
+ * A fingerprint of the case's sources as a request sends them: each one's id, title, date and text (a PDF's text as read, with
+ * its reader's version and state). A new source, an edited, removed or restored one, or a PDF read again changes it. Never stored
+ * as text: only this hash.
+ */
+export function sourcesKeyOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR): string {
+  const hash = createHash("sha256");
+  for (const source of data.sources) {
+    if (source.removedAt) continue;
+    const text = source.kind === "text" ? source.text : JSON.stringify([source.pdfText?.extractor === extractor ? (source.pdfText?.status ?? null) : "reading", sendablePdfText(source, extractor)]);
+    hash.update(JSON.stringify([source.id, outgoingSourceTitle(source.kind === "pdf" ? { ...source } : source), text]));
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+/** The case's PDFs whose pages are not all sent as read, by name: left out whole (a scan, unreadable), pages without text, pages worth a look. */
+export function pdfNotesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR): PdfNote[] {
+  const out: PdfNote[] = [];
+  for (const source of data.sources) {
+    if (source.removedAt || source.kind !== "pdf") continue;
+    const name = source.title ?? source.file;
+    const state = pdfTextState(source, extractor);
+    if (state.state === "scan" || state.state === "unreadable") out.push({ sourceId: source.id, name, state: "left-out", pages: [] });
+    if (state.state !== "text") continue;
+    if (state.pagesWithoutText.length > 0) out.push({ sourceId: source.id, name, state: "partial", pages: state.pagesWithoutText });
+    if (state.pagesNeedingReview.length > 0) out.push({ sourceId: source.id, name, state: "check", pages: state.pagesNeedingReview });
+  }
+  return out;
 }
 
 /** A request with the texts it sent, in placeholder form: what the checks of its answer read. */
@@ -130,6 +167,7 @@ async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSou
     const title = await privacy.text(source.title, `The title of document ${index + 1}`);
     const text = await privacy.text(source.text, where);
     out.push({ id: source.id, title, kind: "text", text, ...(source.fromPdf ? { fromPdf: true as const } : {}) });
+    privacy.recordSource({ id: source.id, title, text });
   }
   privacy.markSourcesDone();
   return out;

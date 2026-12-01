@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import { IPC_CHANNELS, type AbaApi, type Connections, type GenerationUpdate } from "../shared/api.ts";
+import type { SendReviewUpdate } from "../shared/send-review.ts";
 
 /*
  * Runs sandboxed, before the interface loads. It exposes the functions of AbaApi and
@@ -102,6 +103,15 @@ const api: AbaApi = {
       if (flushListener === listener) flushListener = null;
     };
   },
+  onSendReview: (listener) => {
+    const handler = (_event: IpcRendererEvent, update: SendReviewUpdate) => listener(update);
+    ipcRenderer.on(IPC_CHANNELS.sendReviewUpdate, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.sendReviewUpdate, handler);
+    };
+  },
+  answerSendReview: (reviewId, answer) => ipcRenderer.invoke(IPC_CHANNELS.answerSendReview, reviewId, answer),
+  readSentSource: (reviewId, sourceId) => ipcRenderer.invoke(IPC_CHANNELS.readSentSource, reviewId, sourceId),
   onGenerationUpdate: (listener) => {
     const handler = (_event: IpcRendererEvent, update: GenerationUpdate) => listener(update);
     ipcRenderer.on(IPC_CHANNELS.generationUpdate, handler);
