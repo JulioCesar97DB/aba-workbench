@@ -128,7 +128,6 @@ export interface PlanComparison {
 
 const spread = (runs: readonly PlanRun[], item: string) => runs.map((run) => run.scores[item] ?? "–").join("·");
 
-/** Compares two plan runs on their medians, item by item and case by case. */
 /**
  * Whether a run's plan requests were de-identified (T9, PR 4): "on" when every one was, "off" when none was (results from before
  * PR 4 have no record and read as off), "mixed" otherwise; null when there is none.
@@ -139,6 +138,7 @@ export function planDeidentifiedOf(run: PlanRunResult): "on" | "off" | "mixed" |
   return flags.every(Boolean) ? "on" : flags.some(Boolean) ? "mixed" : "off";
 }
 
+/** Compares two plan runs on their medians, item by item and case by case. */
 export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult): PlanComparison {
   const out: PlanComparison = { verdict: "no-regression", reasons: [], regressions: [], judgeChanges: [], notCompared: [], notes: [] };
   if (current.rubricVersion !== baseline.rubricVersion) return { ...out, verdict: "not-compared", reasons: ["plan rubric version " + baseline.rubricVersion + " → " + current.rubricVersion] };
