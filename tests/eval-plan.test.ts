@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { loadCase, type PlanKey } from "../eval/key.ts";
 import { fixtureProblems, namedIn, planStageFindings } from "../eval/plan/checks.ts";
+import { planDeidentifiedOf } from "../eval/plan/results.ts";
 import { caseInputsHashOf, comparePlanRuns, incompletePlanParts, parseMaxRequests, planCaseMedians, planExitCode, planSummaryMarkdown, scorePlanRun, type PlanRun, type PlanRunResult } from "../eval/plan/results.ts";
 import { PLAN_CHECK_IDS, PLAN_CODE_ITEMS, PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC, PLAN_RUBRIC_VERSION, planCodeScore } from "../eval/plan/rubric.ts";
 import { RUBRIC } from "../eval/rubric.ts";
@@ -504,4 +505,19 @@ test("review 2 nit 6: exact names on word boundaries, never inside a longer stra
   const entry = planView(data).parts.interventions.items.find((item) => item.function === "escape" && item.behaviorIds.includes(ids[1]))!;
   data = save(data, "interventions", entry.id, { strategyIds: [linkedAdded[1]], text: claim("Protect his head first, then use Interruption and redirection.") });
   assert.ok(findingsOf(data).some((finding) => finding.message === "the escape block's management text never names Redirection"));
+});
+
+test("de-identification (T9, PR 4, review r1 S6): each plan request records it, and a comparison says when its two sides differ", () => {
+  const withRequests = (deidentified: boolean | undefined) => {
+    const run = runOf(1, allTwo());
+    run.requests = [{ kind: "plan-interventions", format: "json-schema", repaired: false, seconds: 1, problems: 0, servedModel: "m", usage: null, ...(deidentified === undefined ? {} : { deidentified }) }];
+    return run;
+  };
+  const before = resultOf([withRequests(undefined)]);
+  const now = resultOf([withRequests(true)]);
+  assert.equal(planDeidentifiedOf(before), "off");
+  assert.equal(planDeidentifiedOf(now), "on");
+  assert.ok(comparePlanRuns(now, before).notes.some((note) => note.startsWith("De-identification differs: off in the baseline, on now.")));
+  assert.ok(!comparePlanRuns(now, now).notes.some((note) => note.startsWith("De-identification")));
+  assert.match(planSummaryMarkdown(now, null, null, null), /De-identification: on\./u);
 });

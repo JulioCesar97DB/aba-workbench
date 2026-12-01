@@ -363,7 +363,7 @@ function requestRecords(data: CaseData): PlanRequestRecord[] {
   return (data.caseMap?.extractions ?? [])
     .filter((record) => String(record.kind).startsWith("plan"))
     .map((record) => {
-      const r = record as unknown as Record<string, unknown> & { generation?: { servedModel?: string; usage?: unknown } };
+      const r = record as unknown as Record<string, unknown> & { generation?: { servedModel?: string; usage?: unknown; deidentified?: boolean } };
       return {
         kind: String(r.kind),
         format: (r.format as string | undefined) ?? null,
@@ -372,6 +372,7 @@ function requestRecords(data: CaseData): PlanRequestRecord[] {
         problems: Array.isArray(r.problems) ? r.problems.length : Number(r.problems ?? 0),
         servedModel: r.generation?.servedModel ?? null,
         usage: r.generation?.usage ?? null,
+        deidentified: r.generation?.deidentified ?? null,
       };
     });
 }
