@@ -349,6 +349,9 @@ test("details: rename, retype and date a source from the keyboard; PDFs put in t
   writeFileSync(path.join(caseFolder, "iep 2026.pdf"), inventedPdf("IEP"));
   // Opening the case again finds the PDF put in its folder.
   await goTo(page, "/");
+  // Wait for Home to be on screen: an address set while the last one is still rendering can
+  // replace it before it shows, and the case is then never left, so it is not read again.
+  await expect(heading(page)).toHaveText("Cases");
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
   const folderPdfs = page.getByRole("heading", { name: "There is 1 PDF in the case's folder you have not added" });
   await expect(folderPdfs).toBeVisible();
@@ -429,6 +432,9 @@ test("Ignore hides a PDF of the folder for this run of the app only: nothing is 
   writeFileSync(path.join(caseFolder, "school report.pdf"), inventedPdf("school report"));
   writeFileSync(path.join(caseFolder, "ot notes.pdf"), inventedPdf("OT notes"));
   await goTo(page, "/");
+  // Wait for Home to be on screen: an address set while the last one is still rendering can
+  // replace it before it shows, and the case is then never left, so it is not read again.
+  await expect(heading(page)).toHaveText("Cases");
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
   const card = page.getByRole("region", { name: "There are 2 PDFs in the case's folder you have not added" });
   await expect(card).toBeVisible();
@@ -453,6 +459,7 @@ test("Ignore hides a PDF of the folder for this run of the app only: nothing is 
   await card.getByRole("listitem").filter({ hasText: "school report.pdf" }).getByRole("button", { name: "Ignore" }).click();
   // Still ignored after going elsewhere in the case and coming back.
   await goTo(page, `/cases/${SAMPLE_CASE.id}/report`);
+  await expect(heading(page)).toHaveText("Report");
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
   await expect(one).toBeVisible();
   // Nothing was written: the case's file is as it was.

@@ -343,9 +343,12 @@ function People({ group, form, setForm }: { group: PersonGroupKey; form: SheetFo
   useEffect(() => {
     const target = focusKey.current;
     if (target === null) return;
+    // Kept until its element exists: React can run the effects of an earlier render (an
+    // autosave's) first, before the new row is rendered.
+    const element = target === "add" ? addRef.current : firstFields.current.get(target);
+    if (!element) return;
     focusKey.current = null;
-    if (target === "add") addRef.current?.focus();
-    else firstFields.current.get(target)?.focus();
+    element.focus();
   });
   const change = (key: number, field: keyof Omit<PersonForm, "key">) => (value: string) =>
     setForm((f) => ({ ...f, [group]: f[group].map((person) => (person.key === key ? { ...person, [field]: value } : person)) }));
@@ -420,9 +423,12 @@ function Addresses({ form, setForm }: { form: SheetForm; setForm: SetForm }) {
   useEffect(() => {
     const target = focusKey.current;
     if (target === null) return;
+    // Kept until its element exists: React can run the effects of an earlier render (an
+    // autosave's) first, before the new row is rendered.
+    const element = target === "add" ? addRef.current : firstFields.current.get(target);
+    if (!element) return;
     focusKey.current = null;
-    if (target === "add") addRef.current?.focus();
-    else firstFields.current.get(target)?.focus();
+    element.focus();
   });
   const update = (key: number, change: (address: AddressForm) => AddressForm) => setForm((f) => ({ ...f, addresses: f.addresses.map((address) => (address.key === key ? change(address) : address)) }));
   const part = (key: number, name: keyof Extract<AddressForm, { mode: "parts" }>["parts"]) => (value: string) =>
