@@ -9,7 +9,7 @@ import { mapUsedOf, renderCaseMapBlock, withoutPastFullDates, type BlockPlan, ty
 import { NO_APPROVED_MAP, quoteForPrompt } from "../src/lib/rules.ts";
 import type { Claim } from "../src/shared/case-map.ts";
 import { PLAN_PARTS, type PlanView } from "../src/shared/plan.ts";
-import { blockPlanOf } from "../src/main/case-map.ts";
+import { addMapItem, blockPlanOf, decidePlanItems, planChangedSince, planView } from "../src/main/case-map.ts";
 import { prepareOutgoingRequest } from "../src/main/outgoing.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
 import { testPrivacy } from "./privacy-helpers.ts";
@@ -125,14 +125,14 @@ test("the round 3 fallback: the block carries only the accepted plan", () => {
   for (const gone of ["<behaviors", "Spitting —", "<facts", "<risks", "not approved yet"]) assert.ok(!text.includes(gone), gone);
 });
 
-function planView(items: Record<string, unknown[]>): PlanView {
+function planViewOf(items: Record<string, unknown[]>): PlanView {
   const parts = Object.fromEntries(PLAN_PARTS.map((part) => [part, { id: part, currentVersion: items[part] ? 1 : null, outOfDate: null, versions: [], items: items[part] ?? [] }]));
   return { parts, copied: {}, revision: "r", review: null, shortfall: null } as unknown as PlanView;
 }
 const decided = (decision: string, by = "ai") => ({ decision, decidedAt: null, by, editedAt: null });
 
 test("blockPlanOf: only what she accepted or edited; a proposed or rejected item is never sent, only counted when undecided", () => {
-  const plan = planView({
+  const plan = planViewOf({
     strategies: [
       { id: "stg-1", name: { value: "Visual schedule" }, kind: "antecedent", functions: ["escape"], parameters: [], tracesTo: [], ...decided("accepted") },
       { id: "stg-2", name: { value: "Proposed only" }, kind: "antecedent", functions: ["escape"], parameters: [], tracesTo: [], ...decided("proposed") },
@@ -147,7 +147,7 @@ test("blockPlanOf: only what she accepted or edited; a proposed or rejected item
   assert.equal(block.undecided, 1, "the proposed one, counted; the rejected one is decided");
   const text = renderCaseMapBlock({ ...NO_APPROVED_MAP, plan: block }, quoteForPrompt, SOURCES, 17);
   for (const gone of ["Proposed only", "Rejected one"]) assert.ok(!text.includes(gone), gone);
-  assert.equal(blockPlanOf(planView({})).started, false);
+  assert.equal(blockPlanOf(planViewOf({})).started, false);
 });
 
 const SHEET: ClientSheet = { client: { firstName: "Mateo", lastName: "Ficticio Gómez", nicknames: ["Teo"], dateOfBirth: "2020-03-14" }, caregivers: [{ firstName: "Lucía", lastName: "Ficticio", relation: "mother" }], schools: [], addresses: [], phones: [], ids: [] };
@@ -168,4 +168,34 @@ test("de-identification: a client name in the map or in a plan item never leaves
     assert.match(block, /visual schedule/, section);
     assert.equal(prepared.restore(block).includes("Mateo"), true, "and it restores");
   }
+});
+
+test("marks (D27): a map part changed after a plan part marks it, naming what changed; the plan part's next version clears it", async () => {
+  const { planOutOfDate } = await import("../src/shared/plan-marks.ts");
+  const v = (number: number, at: string) => ({ number, createdAt: at, updatedAt: null });
+  const map = { behaviors: { versions: [v(1, "2026-12-01T10:00:00Z"), v(2, "2026-12-02T10:00:00Z")], currentVersion: 2 }, caregivers: { versions: [v(1, "2026-11-30T10:00:00Z")], currentVersion: 1 } };
+  const plan = { strategies: { versions: [v(1, "2026-12-01T12:00:00Z")], currentVersion: 1 }, caregiverGoals: { versions: [v(1, "2026-12-01T12:00:00Z")], currentVersion: 1 }, glossary: { versions: [v(1, "2026-12-01T12:00:00Z")], currentVersion: 1 } };
+  assert.deepEqual(planOutOfDate(map, plan), [{ part: "strategies", changed: ["behaviors"] }, { part: "caregiverGoals", changed: ["behaviors"] }]);
+  const later = { ...plan, strategies: { versions: [v(1, "2026-12-01T12:00:00Z"), v(2, "2026-12-02T11:00:00Z")], currentVersion: 2 } };
+  assert.deepEqual(planOutOfDate(map, later).map(({ part }) => part), ["caregiverGoals"]);
+});
+
+test("marks (D27): a section version is marked when her accepted plan changed after it was drafted, never for an undecided item", () => {
+  type Data = { updatedAt: string };
+  const program = (data: Data, title: string, at: string) => addMapItem(data, "programs", "items", { kind: "skill", title: { value: title, check: null } }, null, at);
+  const first = program({ updatedAt: "2026-12-01T10:00:00.000Z" }, "Washing hands", "2026-12-01T10:00:00.000Z");
+  // An item she adds by hand is hers, accepted.
+  let data: Data = first.data;
+  const used = mapUsedOf({ ...NO_APPROVED_MAP, plan: blockPlanOf(planView(data)) });
+  assert.deepEqual(planChangedSince(data, used), [], "drafted with the plan as it is");
+  assert.deepEqual(planChangedSince(data, []), ["programs"], "drafted before her plan had an accepted program");
+  assert.deepEqual(planChangedSince(data, undefined), ["programs"], "drafted before the block recorded anything");
+  const second = program(data, "Undecided one", "2026-12-01T12:00:00.000Z");
+  const undecided = decidePlanItems(second.data, [{ part: "programs", itemId: second.itemId, decision: "proposed" }], {}, "2026-12-01T12:30:00.000Z");
+  assert.ok(undecided && typeof undecided === "object");
+  data = undecided.data;
+  assert.deepEqual(planChangedSince(data, used), [], "an undecided item is not sent, so it changes nothing");
+  const both = decidePlanItems(data, [{ part: "programs", itemId: second.itemId, decision: "accepted" }], {}, "2026-12-01T13:00:00.000Z");
+  assert.ok(both && typeof both === "object");
+  assert.deepEqual(planChangedSince(both.data, used), ["programs"], "a newly accepted program marks the section");
 });

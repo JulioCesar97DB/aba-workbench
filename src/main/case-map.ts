@@ -1659,3 +1659,32 @@ export function blockPlanOf(plan: PlanView): BlockPlan {
     undecided: undecidedCount(plan),
   };
 }
+
+/** The block's field of each plan part: what a section is sent of it. */
+const BLOCK_FIELD: Readonly<Record<BlockPlanPart, "strategies" | "management" | "programs" | "glossary" | "caregiverGoals">> = {
+  strategies: "strategies",
+  interventions: "management",
+  programs: "programs",
+  glossary: "glossary",
+  caregiverGoals: "caregiverGoals",
+};
+
+/**
+ * The plan parts whose accepted items changed since a section version was drafted (D27 and §8 row 4 of
+ * the Plan step proposal): the accepted plan as the block gave it then, read again at the plan versions
+ * the version recorded in `mapUsed` (no plan version recorded: the plan had none then), against the
+ * accepted plan now. Only what the block sends counts: a new proposal she has not decided changes nothing.
+ */
+export function planChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number }> | undefined): BlockPlanPart[] {
+  const now = blockPlanOf(planView(data));
+  let then = data;
+  for (const part of BLOCK_PLAN_PARTS) {
+    const recorded = mapUsed?.find((entry) => entry.part === part)?.version;
+    const stored = storedPart(then, part);
+    if (recorded !== undefined && stored.versions.some((version) => version.number === recorded)) then = setMapPartVersion(then, part, recorded) ?? then;
+    else then = withPart(then, part, { ...stored, versions: [], currentVersion: null } as StoredMapPart);
+  }
+  const before = blockPlanOf(planView(then));
+  const field = (plan: BlockPlan, part: BlockPlanPart) => (plan.started ? JSON.stringify(plan[BLOCK_FIELD[part]]) : "[]");
+  return BLOCK_PLAN_PARTS.filter((part) => field(before, part) !== field(now, part));
+}

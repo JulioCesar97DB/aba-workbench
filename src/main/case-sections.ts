@@ -3,6 +3,9 @@ import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
 import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
+import { PLAN_NAMING_SECTIONS } from "../lib/case-map-block.ts";
+import { SECTIONS } from "../lib/rules.ts";
+import { planChangedSince } from "./case-map.ts";
 import type { CaseData, GenerationRecord, StoredSection, StoredUsage, StoredVersion } from "./case-file.ts";
 
 /*
@@ -103,7 +106,7 @@ export function sectionSummaries(data: CaseData): SectionSummary[] {
   return REPORT_SECTIONS.map((section) => sectionSummary(data, section.id));
 }
 
-function versionView(version: StoredVersion, context: ReadonlyArray<{ id: string; version: number }>): SectionVersion {
+function versionView(version: StoredVersion, context: ReadonlyArray<{ id: string; version: number }>, planChanged: (version: StoredVersion) => string[] | null = () => null): SectionVersion {
   const generation = version.generation;
   const provider = generation?.provider;
   return {
@@ -119,6 +122,7 @@ function versionView(version: StoredVersion, context: ReadonlyArray<{ id: string
     deidentified: generation ? generation.deidentified : null,
     sourcesUsed: generation?.sourcesUsed.map(({ id, title }) => ({ id, title })) ?? [],
     consistency: version.consistency ? consistencyView(version.consistency, context) : null,
+    planChanged: planChanged(version),
     checkCostUsd: version.consistency && (version.consistency.costUsd !== null || (version.consistency.earlierCostUsd ?? 0) > 0) ? checksCost(version) : null,
     text: version.text,
   };
@@ -173,7 +177,10 @@ export function setConsistency(data: CaseData, id: ReportSectionId, number: numb
 
 export function sectionDetail(data: CaseData, id: ReportSectionId, instructions: string, shape: SectionShape = { paragraphs: null, words: null }): SectionDetail {
   const context = contextSections(data, id).map(({ id: sectionId, version }) => ({ id: sectionId, version }));
-  return { ...sectionSummary(data, id), versions: storedSection(data, id).versions.map((version) => versionView(version, context)), instructions, shape, revision: data.updatedAt };
+  // An AI version of a section that names accepted plan items, drafted before her accepted plan changed (D27; the Plan step's PR 4).
+  const names = PLAN_NAMING_SECTIONS.has(SECTIONS[id].templateNumber);
+  const planChanged = (version: StoredVersion) => (names && version.generation ? planChangedSince(data, version.generation.mapUsed) : null);
+  return { ...sectionSummary(data, id), versions: storedSection(data, id).versions.map((version) => versionView(version, context, planChanged)), instructions, shape, revision: data.updatedAt };
 }
 
 function nextNumber(section: StoredSection): number {
