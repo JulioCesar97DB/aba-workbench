@@ -339,17 +339,21 @@ function isoDay(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/** Keys of the block's input that hold the app's ids, kinds and enums, never her or the sources' text: sent as they are. */
-const BLOCK_KEYS_AS_IS = new Set(["id", "sourceId", "sectionId", "kind", "origin", "behaviorIds", "settingIds", "strategyIds", "groupId", "function", "functions", "area", "unit", "role", "approved", "version", "versions", "started", "undecided", "glossary", "homeSection", "primary", "secondary", "supports"]);
+/**
+ * Keys of the block's input that hold only ids the app made, never her or the sources' text: sent as they are, so the block still
+ * finds its sources, behaviors and strategies by id. Every other string is de-identified, whatever its key (a caregiver's "role"
+ * is her text; a parameter's "role" is an enum the engine leaves as it is).
+ */
+const BLOCK_ID_KEYS = new Set(["id", "sourceId", "sectionId", "behaviorIds", "settingIds", "strategyIds", "groupId", "glossary"]);
 
 /**
  * The block's input with every text of the case de-identified (T9): each string value, a key
- * at a time, except the app's ids, kinds and enums (BLOCK_KEYS_AS_IS), so the block still finds
+ * at a time, except the ids the app made (BLOCK_ID_KEYS), so the block still finds
  * its sources and behaviors by id. A name in the map or in a plan item never leaves unhidden.
  */
 async function caseMapSent(privacy: OutgoingPrivacy, input: CaseMapBlockInput): Promise<CaseMapBlockInput> {
   const walk = async (value: unknown, key: string | null): Promise<unknown> => {
-    if (key !== null && BLOCK_KEYS_AS_IS.has(key)) return value;
+    if (key !== null && BLOCK_ID_KEYS.has(key)) return value;
     if (typeof value === "string") return privacy.text(value, "The case map");
     if (Array.isArray(value)) {
       const out: unknown[] = [];

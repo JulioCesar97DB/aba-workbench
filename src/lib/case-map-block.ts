@@ -429,13 +429,13 @@ function functionNames(item: BehaviorItem): string | null {
  * sources' own baselines: each observation's value and every other baseline, as the sources write them,
  * never the app's computed minutes; no dates, settings or wording.
  */
-function behaviorNameLine(item: BehaviorItem, withNumbers: boolean, quote: Quote): string[] {
+function behaviorNameLine(item: BehaviorItem, withNumbers: boolean, quote: Quote, today: string | null): string[] {
   const name = item.name?.value.trim();
   if (!name) return [];
   const thread = threadText(PART_HOMES.behaviors, functionNames(item));
   if (!withNumbers) return [`- ${oneLine(name, quote)} ${oneLine(thread, quote)}`];
   const observed = item.baseline.observations.flatMap((observation) => (fromSources(observation.value) ? [observation.value.value.trim()] : []));
-  const other = item.baseline.other.flatMap((claim) => (fromSources(claim) ? [claim.value.trim().replace(/[.]$/u, "")] : []));
+  const other = item.baseline.other.flatMap((claim) => (fromSources(claim) ? [withoutPastFullDates(claim.value.trim(), today).replace(/[.]$/u, "")] : []));
   const measure = item.measure?.value.trim();
   const numbers = [
     measure ? `measure: ${measure}` : "",
@@ -446,7 +446,7 @@ function behaviorNameLine(item: BehaviorItem, withNumbers: boolean, quote: Quote
 }
 
 /** One part, by name only: each name with its thread line. Parts whose items have no name (strengths, facts) are counted. */
-function namesOnly(part: CaseMapBlockPart, entry: Extract<BlockPart, { approved: true }>, withNumbers: boolean, behaviors: ReadonlyMap<string, string>, quote: Quote): string[] {
+function namesOnly(part: CaseMapBlockPart, entry: Extract<BlockPart, { approved: true }>, withNumbers: boolean, behaviors: ReadonlyMap<string, string>, quote: Quote, today: string | null): string[] {
   const named = (value: string | null | undefined, home: number, tiedTo: string | null = null) => {
     const text = value?.trim();
     return text ? [`- ${oneLine(text, quote)} ${oneLine(threadText(home, tiedTo), quote)}`] : [];
@@ -470,7 +470,7 @@ function namesOnly(part: CaseMapBlockPart, entry: Extract<BlockPart, { approved:
       return entry.items.flatMap((item) => named((item as DeficitItem).area?.value, PART_HOMES.deficits));
     case "behaviors":
       return [
-        ...entry.items.flatMap((item) => behaviorNameLine(item as BehaviorItem, withNumbers, quote)),
+        ...entry.items.flatMap((item) => behaviorNameLine(item as BehaviorItem, withNumbers, quote, today)),
         ...(entry.groups ?? []).flatMap((group) => {
           const members = group.behaviorIds.flatMap((id) => (behaviors.has(id) ? [behaviors.get(id) ?? ""] : []));
           return members.length > 1 ? [`- a group: ${oneLine(members.join(", "), quote)} ${oneLine(threadText(PART_HOMES.behaviors, group.function?.trim() ? `hypothesized function: ${group.function.trim()}` : null), quote)}`] : [];
@@ -566,7 +566,7 @@ export function renderCaseMapBlock(
       items.push(...otherFactsLine(entry.items.filter((item) => (item as FactItem).homeSection !== section) as FactItem[]));
     } else if (home !== section && home !== null) {
       const withNumbers = (NAMED_WITH_NUMBERS[section] ?? []).includes(part);
-      const lines = namesOnly(part, entry, withNumbers, behaviors, quote);
+      const lines = namesOnly(part, entry, withNumbers, behaviors, quote, today);
       const how = withNumbers ? "by name, with the numbers this section refers to" : "by name only";
       items.push(`Home: ${sectionName(home)}, which states them in full; here ${how}.`, ...lines);
     }

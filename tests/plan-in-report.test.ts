@@ -86,6 +86,14 @@ test("round 3: Discharge gets the sources' own baselines, observed and other, ne
   for (const text of ["120", "90", "minutes", "10/02/2026", "Park", "; 7"]) assert.ok(!discharge.slice(discharge.indexOf("<behaviors"), discharge.indexOf("</behaviors>")).includes(text), text);
 });
 
+test("round 3: Discharge's other baselines lose their past full dates too", () => {
+  const input = withPlan();
+  const behaviors = input.behaviors as Extract<CaseMapBlockInput["behaviors"], { approved: true }>;
+  (behaviors.items[0] as { baseline: { other: Claim[] } }).baseline.other = [claim("Threw a chair on 03/12/2026, as the IEP reports.")];
+  const discharge = renderCaseMapBlock(input, quoteForPrompt, SOURCES, 18, { today: "2026-12-02" });
+  assert.match(discharge, /other baselines: Threw a chair on March 2026, as the IEP reports\n/);
+});
+
 test("round 3: a fact's past full dates go as month and year, a coming change keeps its day; risks go without their evidence", () => {
   assert.equal(withoutPastFullDates("on 11/20/2026, from 12/15/2026, on 2026-11-02 and on November 3, 2026", "2026-12-02"), "on November 2026, from 12/15/2026, on November 2026 and on November 2026");
   assert.equal(withoutPastFullDates("from 12/15/2026", null), "from December 2026", "with no date, every full date goes as its month and year");
@@ -158,6 +166,7 @@ test("de-identification: a client name in the map or in a plan item never leaves
     strategies: [{ id: "stg-1", name: "Mateo's visual schedule", kind: "antecedent", functions: ["escape"], parameters: [{ label: "Lucía's prompt delay", value: "5", unit: "s" }] }],
     caregiverGoals: [{ id: "cgg-1", kind: "interventions", title: "Lucía Ficticio will prompt Teo", procedure: "Lucía practices with Mateo.", baselinePercent: "10" }],
   });
+  (input as { caregivers: unknown }).caregivers = { approved: true, version: 1, items: [{ id: "cg-1", role: claim("Mother; lives with Mateo and works during the day"), language: null, availability: null, participation: null, limits: null, mitigation: null }] };
   const behaviors = input.behaviors as Extract<CaseMapBlockInput["behaviors"], { approved: true }>;
   (behaviors.items[0] as { name: Claim }).name = claim("Mateo spitting at Lucía");
   for (const section of ["medical-necessity", "family-caregiver-involvement", "discharge-and-service-fading-plan"] as const) {
