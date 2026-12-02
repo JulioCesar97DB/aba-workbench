@@ -14,6 +14,22 @@ Each folder here is one accepted run of `pnpm eval` (owner's decision, 2026-11-2
 
   The baseline's files are never changed by a comparison.
 
+## The section baselines
+
+- **`t9-deid-pdf-text-2026-12-02`** (current, the newest; owner's decision 9 of item 62, accepted 2026-12-02 after the re-judge he chose).
+  - **What it is:** both cases, 3 runs each, with every PDF sent as its text and every request de-identified (T9).
+    - Drafted at f52ea9e (run 2026-12-01T20-16-16-t9-deid-client-fix), with the placeholder instructions that tell the model [CLIENT] is the child's first name.
+    - Judged again at d897c6f with judge prompt v3, which reads her confirmed practice (run 2026-12-02T13-55-01-t9-judge-v3).
+    - Case A is new to the section baselines.
+  - **Requests:** 168 to draft and judge, then 83 to judge every draft again with judge v3: its 54, the 27 stored drafts of `t1-rules-2026-11-27`, and 2 retried after a stream error.
+  - **Against `t1-rules-2026-11-27`** (case B, both arms judged by judge v3): no judge item median went down, and 7 went up. Four code item medians went down, each borderline, and the owner accepted them:
+    - **BI data-density 2 → 1:** the same IEP minutes sentence ("The IEP provides 300 minutes per week of specialized instruction in general education, 60 minutes per week of speech-language therapy …") in every run. t1 had it in 1 of 3.
+    - **SW repetition 2 → 1:** 2 of 3 runs share a 12-word stretch with BI or EC ("according to her individualized education program iep sofía reads at grade level"). t1 failed in 1 of 3.
+    - **RA repetition 2 → 1:** 2 of 3 runs share a 12-word stretch with FCI or the Crisis Plan. t1 failed in 1 of 3.
+    - **EC shape 2 → 1:** 293, 298 and 298 words against her range of 300 to 450. t1 had 286 words in 1 of 3 runs.
+  - **What else differs from t1:** t1 was drafted with older rules: assessment 7 → 11, guide 6 → 8, style 5 → 6, examples 4 → 5, payer 4 → 5, and BI, EC, FCI, GM and RA one version each. Its PDFs went as files and nothing was de-identified. The comparison notes say so.
+- **`t1-rules-2026-11-27`** (the previous one): case B only. See "Known gaps".
+
 ## The plan stage (`plan/`)
 
 `eval/baselines/plan/<name>/` holds the accepted runs of `pnpm eval-plan` (the Plan step, PR 3), apart from the body stage's: `pnpm eval` never reads them. A plan baseline holds every run's plan as saved, the map input it was checked against, its findings, judge answers and scores, and the medians. `--accept` refuses the same runs as above, and also a run whose map fixture does not match the key. A comparison checks every stored plan of the baseline again with the current checks and key; judge items are compared only where both sides had the same plan judge.
