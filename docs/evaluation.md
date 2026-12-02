@@ -128,6 +128,7 @@ The judge is always this branch's app, so both runs are measured by the same jud
 **The prompt:**
 
 - the judge's fixed instructions (not `rules/`, so a rules change cannot move the bar);
+- her confirmed practice (prompt version 3; the owner's decision of 2026-12-02; `eval/practice.ts`): `rules/assessment.md`'s kind 3 and every section's rules marked "confirmed: yes", without their "Not yet settled" part. It comes first among the documents, the same in every judge request, so it is cached. Text that follows it is her practice, not invented: for example the weekly-probe maintenance in `rules/sections/generalization-and-maintenance.md`, or the designated caregiver in `rules/sections/crisis-plan.md`. A change to it is another judge (the fingerprint holds the judge's input), so a comparison judges the baseline's drafts again;
 - the case's sources;
 - the rubric items with their anchors, her structure and habits for the section, the payer facts of the section;
 - the case key's notes (behaviors and functions, planted gaps, where incidents belong) and the section's facts;

@@ -75,6 +75,7 @@ import { NUMBERED_LISTS_ALLOWED, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, S
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "./rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
 import { sentAsOf } from "./sent-as.ts";
+import { herPractice } from "./practice.ts";
 import type { SentAsRecord } from "./sent-as-record.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
 
@@ -592,6 +593,8 @@ function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSourc
     keyFacts: (key.sectionFacts[section] ?? []).filter((fact) => !fact.provisional && fact.from.every((id) => id === RULES_SOURCE || loadedSources.has(id))).map(({ id, fact }) => ({ id, fact })),
     caseNotes: caseNotes.slice(0, 30),
     payerFacts: [...SECTION_PAYER_FACTS[section]],
+    // Judge prompt v3: her confirmed practice, from the judging checkout's rules (eval/practice.ts).
+    practice: herPractice(path.join(ROOT, "rules")),
     format,
     repair: null,
   };

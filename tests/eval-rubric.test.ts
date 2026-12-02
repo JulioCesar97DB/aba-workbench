@@ -5,10 +5,11 @@ import { test } from "node:test";
 import { checkBannedPatterns, checkShape, CHECK_IDS, type Finding } from "../eval/checks/checks.ts";
 import { deidentifiedOf } from "../eval/results.ts";
 import { pdfModeOf, type SentAsRecord } from "../eval/sent-as-record.ts";
+import { herPractice } from "../eval/practice.ts";
 import { sweepBodies } from "../eval/payload-sweep.ts";
 import { adoptRubricWhenRescored, baselineCaseLabel, rejudgedBaselineName, rescoredBaselineNote, reusableBaselineJudge, type SavedBaselineJudge, baselineCopy, caseMedians, compareRuns, exitCodeFor, failsInMost, incompleteParts, keepsEarlierJudge, localPathsIn, medianAnswer, medianScore, noiseOf, normalizeRun, rescoreRun, scoreSection, summaryMarkdown, verdictLine, type CaseRun, type JudgeRecord, type RunResult, type SectionResult } from "../eval/results.ts";
 import { codeScore, keyFactsScore, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS, type CodeItem } from "../eval/rubric.ts";
-import { buildJudgePrompt, JudgeInputSchema, judgeAnswerSchema, parseJudgeAnswer, type JudgeInput } from "../src/lib/judge.ts";
+import { buildJudgePrompt, JUDGE_PROMPT_VERSION, JudgeInputSchema, judgeAnswerSchema, parseJudgeAnswer, type JudgeInput } from "../src/lib/judge.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
 
 const finding = (check: Finding["check"], severity: Finding["severity"] = "major"): Finding => ({ check, section: "medical-necessity", message: "x", severity });
@@ -83,6 +84,7 @@ const input = (overrides: Partial<JudgeInput> = {}): JudgeInput =>
     keyFacts: [{ id: "f1", fact: "The fact." }],
     caseNotes: ["Behavior: elopement."],
     payerFacts: ["Discharge grounds as the payer lists them."],
+    practice: [{ title: "the rules of generalization-and-maintenance", text: "After mastery, weekly probes check that each skill is still performed." }],
     format: "json-schema",
     repair: null,
     ...overrides,
@@ -603,4 +605,24 @@ test("a new baseline (T9, PR 6; decision 9): a PDF not sent whole, or a draft's 
   assert.match(relevant(withSent(run([drafted(true)]), [{ ...pdf, status: "scan" }]))[0], /basc-3-prq\.pdf was not sent \(scan\)/u);
   assert.match(relevant(withSent(run([drafted(true)]), [{ ...pdf, pagesWithoutText: [2] }]))[0], /pages 2 have no text/u);
   assert.match(relevant(withSent(run([drafted(false)]), [pdf]))[0], /a draft's request was not de-identified/u);
+});
+
+test("judge v3 (T9 PR 6, the owner's decision of 2026-12-02): her confirmed practice goes first among the documents, from the rules she confirmed, without what is not settled", () => {
+  const practice = herPractice("rules");
+  assert.equal(practice[0].title, "what her questionnaire answers confirmed (rules/assessment.md)");
+  assert.match(practice[0].text, /^3\. Her standard practice/u);
+  assert.doesNotMatch(practice[0].text, /4\. Proposals/u);
+  assert.equal(practice.length, 1 + REPORT_SECTIONS.length, "every section's rules are confirmed today");
+  const all = practice.map((doc) => doc.text).join("\n");
+  assert.match(all, /weekly probes check that each skill is still performed/u, "the maintenance she confirmed");
+  assert.match(all, /reported and listed among the designated caregivers/u, "the designated caregiver she confirmed");
+  assert.doesNotMatch(all, /## Not yet settled with the BCBA/u);
+  assert.doesNotMatch(all, /^confirmed:/mu, "no frontmatter");
+  const input = JudgeInputSchema.parse({ rubricVersion: "3", items: [{ id: "nothing-invented", title: "Nothing invented", anchors: { "2": "a", "1": "b", "0": "c" } }], expectations: [], keyFacts: [], caseNotes: [], payerFacts: [], practice, format: "json-schema", repair: null });
+  const prompt = buildJudgePrompt(input, "discharge-and-service-fading-plan", [{ id: "discharge-and-service-fading-plan", text: "Text." }], [{ id: "src-1", title: "Parent interview", kind: "text", text: "Sources." }]);
+  assert.deepEqual(prompt.sources.map((doc) => doc.id), [...practice.map((_doc, index) => "practice-" + (index + 1)), "src-1"], "her practice first, then the case's sources");
+  assert.match(prompt.sources[0].title, /^Her confirmed practice: /u);
+  assert.match(prompt.system, /Her confirmed practice comes first among the documents/u);
+  assert.match(prompt.system, /not invented and needs no marker/u);
+  assert.equal(JUDGE_PROMPT_VERSION, "3");
 });

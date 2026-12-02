@@ -174,6 +174,7 @@ async function build(kind: SweepKind, text: (field: string) => string, privacy: 
         keyFacts: [{ id: "k1", fact: t("key-facts") }],
         caseNotes: [t("case-notes")],
         payerFacts: [t("payer-facts")],
+        practice: [{ title: "her practice", text: t("practice") }],
         format: "plain-json",
         repair: { previousAnswer: t("repair-answer"), problems: ["items: " + t("repair-problems")] },
       };
