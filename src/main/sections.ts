@@ -77,6 +77,8 @@ export interface SectionServiceOptions {
   cases: CaseReader;
   instructions: Pick<InstructionsStore, "get" | "save">;
   rulesDir: string;
+  /** The case map block carries the accepted plan only (the PR 4 fallback; pnpm eval --plan-only). */
+  caseMapPlanOnly?: boolean;
   /** The provider by id; tests pass the mock. */
   provider: (id: DraftingProvider) => Provider;
   /** The credential for a provider, or null when it is not connected. */
@@ -374,6 +376,7 @@ export class SectionService {
         instructions,
         notes: sessionNotes(data),
         caseMap: caseMapBlockInput(data),
+        ...(this.options.caseMapPlanOnly ? { planOnly: true } : {}),
         rulesDir: this.options.rulesDir,
         privacy,
       });

@@ -134,6 +134,7 @@ const { values: args } = parseArgs({
     "judge-samples": { type: "string", default: "1" },
     map: { type: "string" },
     plan: { type: "string" },
+    "plan-only": { type: "boolean", default: false },
   },
 });
 
@@ -159,6 +160,8 @@ interface Options {
   map: MapFixture | null;
   /** --plan: the invented accepted plan each run's case gets after its map (eval/plan-fixture.ts); the judge reads it too (v5). */
   plan: PlanFixture | null;
+  /** --plan-only: the drafting app's case map block carries the accepted plan only (the PR 4 fallback). */
+  planOnly: boolean;
 }
 
 function readOptions(): Options {
@@ -180,6 +183,7 @@ function readOptions(): Options {
     fail(`--map: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (prior && args.plan) fail("--from-run and --rejudge draft nothing, so they take no --plan (the earlier run records its plan).");
+  if (args["plan-only"] && !args.plan) fail("--plan-only needs --plan: the block carries the accepted plan only.");
   if (args.plan && !args.map) fail("--plan needs --map: the plan is built on the approved map.");
   let plan: PlanFixture | null = null;
   try {
@@ -212,6 +216,7 @@ function readOptions(): Options {
     runDir: path.join(RESULTS_DIR, label),
     map,
     plan,
+    planOnly: args["plan-only"] === true || prior?.drafting.planOnly === true,
   };
 }
 
@@ -376,11 +381,11 @@ function watchWindows(app: ElectronApplication, role: LaunchCheck["role"]): () =
   return () => clearInterval(timer);
 }
 
-async function launch(checkout: string, role: LaunchCheck["role"], profile: string, home: string): Promise<{ app: ElectronApplication; page: Page; stopWatching: () => void }> {
+async function launch(checkout: string, role: LaunchCheck["role"], profile: string, home: string, extraArgs: string[] = []): Promise<{ app: ElectronApplication; page: Page; stopWatching: () => void }> {
   // Never point the window at a dev server.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
   // --send-unreviewed: no one is there to answer the screen before each send in a scripted run (src/main/index.ts).
-  const app = await electron.launch({ args: [checkout, `--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden", "--send-unreviewed"], cwd: checkout, env });
+  const app = await electron.launch({ args: [checkout, `--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden", "--send-unreviewed", ...extraArgs], cwd: checkout, env });
   running.add(app);
   await stubDialogs(app);
   // The computer's real pointer never reaches the window, as in the window tests.
@@ -770,7 +775,7 @@ function recordedVersions(home: string, caseId: string): Map<ReportSectionId, Ma
  * The approved map blocks as the case's section requests get them, one per section, rendered by
  * the app's own code from the case's data file (--map): saved with the run for whoever reviews it.
  */
-function mapBlockOf(home: string, caseId: string): string | null {
+function mapBlockOf(home: string, caseId: string, planOnly = false): string | null {
   const folder = path.join(home, "ABA Workbench");
   if (!existsSync(folder)) return null;
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -782,7 +787,7 @@ function mapBlockOf(home: string, caseId: string): string | null {
     const input = caseMapBlockInput(data);
     // Before de-identification, as she would read it; the request sends it de-identified (src/main/outgoing.ts).
     const today = new Date().toISOString().slice(0, 10);
-    return REPORT_SECTIONS.map(({ id }) => renderCaseMapBlock(input, quoteForPrompt, sources, SECTIONS[id].templateNumber, { today })).join("\n\n");
+    return REPORT_SECTIONS.map(({ id }) => renderCaseMapBlock(input, quoteForPrompt, sources, SECTIONS[id].templateNumber, { today, planOnly })).join("\n\n");
   }
   return null;
 }
@@ -878,7 +883,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     checksVersion: CHECKS_VERSION,
     runs: options.runs,
     judgeSamples: options.samples,
-    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {}, ...(options.map ? { map: options.map.label } : {}), ...(options.plan ? { plan: options.plan.label } : {}) },
+    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {}, ...(options.map ? { map: options.map.label } : {}), ...(options.plan ? { plan: options.plan.label } : {}), ...(options.planOnly ? { planOnly: true } : {}) },
     selectedCases: cases.map((c) => c.key.caseId),
     judging: { ...judging, model: judgeModel },
     provider: prior ? prior.provider : options.rehearse ? "rehearsal (fake provider)" : "openai (ChatGPT sign-in)",
@@ -945,7 +950,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
 
     // Every run drafts the case fully, chained, as a case of its own in the app under test.
     // With --from-run or --rejudge, each of the earlier run's runs has its drafts put in place instead.
-    let current = await launch(priorCase ? ROOT : options.draftCheckout, priorCase ? "judge" : "draft", profile, home);
+    let current = await launch(priorCase ? ROOT : options.draftCheckout, priorCase ? "judge" : "draft", profile, home, !priorCase && options.planOnly ? ["--case-map-plan-only"] : []);
     const made: Array<{ caseId: string; drafted: Map<ReportSectionId, Drafted>; texts: Map<ReportSectionId, { version: number; text: string; detail: unknown }>; sentAs: SentAsRecord | null }> = [];
     try {
       const connected = await connect(current.page, current.app, options);
@@ -968,7 +973,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
                 const entered = await enterPlanFromFixture(current.page, caseId, options.plan);
                 console.log(`  plan entered from the fixture: ${entered.items} items, ${entered.undecided} left undecided, ${entered.rejected} rejected`);
               }
-              const block = mapBlockOf(home, caseId);
+              const block = mapBlockOf(home, caseId, options.planOnly);
               if (block !== null) {
                 mkdirSync(path.join(options.runDir, "map-blocks"), { recursive: true });
                 writeFileSync(path.join(options.runDir, "map-blocks", `${loaded.key.caseId}-run-${r + 1}.txt`), block);
