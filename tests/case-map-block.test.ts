@@ -115,7 +115,7 @@ test("map block: an item whose home is another section comes by name only; Disch
   for (const text of ["expels saliva", "10/02/2026", "Spits toward", "homework", "Escape 4 of 4", "observed", "[from:"]) assert.ok(!mn.includes(text), `by name only, so not: ${text}`);
   assert.doesNotMatch(mn, /Sources, by the short names/, "no [from: ...], so no legend");
   const discharge = renderCaseMapBlock(input, quoteForPrompt, SOURCES, 18);
-  assert.match(discharge, /here by name, with the numbers this section refers to\.\n- Spitting — home: section 8 Maladaptive Behaviors Summary; hypothesized function: escape \(primary\), attention \(secondary\)\n  measure: frequency\n  baseline in the observations: 4\n/);
+  assert.match(discharge, /here by name, with the numbers this section refers to\.\n- Spitting — home: section 8 Maladaptive Behaviors Summary; hypothesized function: escape \(primary\), attention \(secondary\)\n {2}measure: frequency\n {2}baseline in the observations: 4\n/);
   assert.ok(!discharge.includes("120"), "round 3: never the app's computed minutes");
   assert.ok(!discharge.includes("10/02/2026"), "the numbers, never the dates");
   // A group is named by its behaviors; with one behavior it says nothing more.

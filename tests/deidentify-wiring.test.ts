@@ -142,8 +142,8 @@ test("cache: two requests of one case send byte-identical system and source bloc
     const [a, b] = bodies.map((list) => JSON.parse(list.find((x) => x.route === route)!.body) as Record<string, unknown>);
     if (route === "claude") {
       assert.deepEqual(a.system, b.system);
-      const first = (body: Record<string, unknown>) => ((body.messages as Array<{ content: unknown[] }>)[0].content as unknown[]).slice(0, -1);
-      assert.deepEqual(first(a), first(b), "the source blocks before the task");
+      const first = (body: Record<string, unknown>) => ((body.messages as Array<{ content: unknown[] }>)[0].content as unknown[]).slice(0, -2);
+      assert.deepEqual(first(a), first(b), "the source blocks before the section's case map block and the task");
     } else {
       const input = (body: Record<string, unknown>) => (body.input as Array<{ role: string; content: unknown }>).filter((m) => m.role !== "user" || !JSON.stringify(m.content).includes("Draft request") && !JSON.stringify(m.content).includes("Change request"));
       assert.deepEqual(input(a).slice(0, 2), input(b).slice(0, 2), route + ": the rules and the sources");
