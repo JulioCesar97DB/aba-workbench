@@ -12,6 +12,7 @@ import type { PlanCheckInput } from "../../src/shared/plan-checks.ts";
 import type { PlanView } from "../../src/shared/plan.ts";
 import { localPathsIn, medianScore, type LaunchCheck, type Usage } from "../results.ts";
 import type { Score } from "../rubric.ts";
+import { describeSentAs, pdfModeNote, pdfModeOf, type SentAsRecord } from "../sent-as-record.ts";
 import { PLAN_CODE_ITEMS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC, planCodeScore, type PlanItemFinding } from "./rubric.ts";
 
 export const PLAN_RESULTS_VERSION = "1";
@@ -58,6 +59,8 @@ export interface PlanRun {
   map: PlanCheckInput["map"] | null;
   /** The app's id of each source, by the key's id. */
   sourceIds: Record<string, string>;
+  /** How the case went to the AI (T9, PR 6: eval/sent-as.ts): its PDFs as text, and the screen before each send. Absent before. */
+  sentAs?: SentAsRecord | null;
   findings: PlanItemFinding[];
   judges: Partial<Record<PlanJudgePart, PlanJudgeRecord>>;
   scores: Record<string, Score | null>;
@@ -98,6 +101,8 @@ export interface PlanRunResult {
   fromRun?: string;
   /** An --offline rescore: the stored plans of fromRun checked again with this checkout; no request. */
   offline?: boolean;
+  /** When --accept made it a baseline (review r1 of T9 PR 6, S3). Absent before. */
+  acceptedAt?: string;
   cases: PlanCaseResult[];
 }
 
@@ -147,6 +152,9 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
   // T9, PR 4: with de-identification the requests carry placeholders (and PDF text), so a score can move for that reason alone.
   const [deidBefore, deidNow] = [planDeidentifiedOf(baseline), planDeidentifiedOf(current)];
   if (deidBefore !== null && deidNow !== null && deidBefore !== deidNow) out.notes.push("De-identification differs: " + deidBefore + " in the baseline, " + deidNow + " now. The requests' texts differ (placeholders in place of the client's details), so a score can move for that reason alone.");
+  // T9, PR 6: PDFs as text (PR 3) and de-identification (PR 4) are measured together (item 62, decision 9).
+  const pdfNote = pdfModeNote(pdfModeOf(baseline.cases.flatMap((c) => c.runs.map((r) => r.sentAs))), pdfModeOf(current.cases.flatMap((c) => c.runs.map((r) => r.sentAs))));
+  if (pdfNote) out.notes.push(pdfNote);
   for (const side of current.cases) {
     const base = baseline.cases.find((candidate) => candidate.caseId === side.caseId);
     if (!base) {
@@ -174,10 +182,12 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
         if (to < from) out.regressions.push({ caseId: side.caseId, item: item.id, from, to, runs });
         continue;
       }
-      // Judge items: compared only where every run on both sides had the same judge for the part.
+      // Judge items: compared only where every run on both sides had the same judge for the part. A judge that read de-identified
+      // requests on one side only is another judge, whatever its fingerprint (review r1 of T9 PR 6, S5: fingerprints from before it
+      // do not hold the placeholder instructions or the de-identification).
       const prints = new Set([...base.runs, ...side.runs].map((run) => run.judges[item.part]?.fingerprint ?? "none"));
-      if (prints.size !== 1) {
-        out.notCompared.push({ caseId: side.caseId, item: item.id, why: "another judge" });
+      if (prints.size !== 1 || deidBefore !== deidNow) {
+        out.notCompared.push({ caseId: side.caseId, item: item.id, why: deidBefore !== deidNow ? "another judge (de-identified on one side only)" : "another judge" });
         continue;
       }
       if (to !== from) out.judgeChanges.push({ caseId: side.caseId, item: item.id, from, to, runs });
@@ -212,6 +222,14 @@ export function incompletePlanParts(run: PlanRunResult): string[] {
     for (const problem of side.fixtureProblems) out.push(side.caseId + ": " + problem);
     for (const r of side.runs) {
       if (r.proposal.error) out.push(side.caseId + " run " + r.run + ": the proposal failed (" + r.proposal.error + ")");
+      // Decision 9 of item 62: a baseline is measured with PDF text and de-identification on, every PDF read whole; a run that does
+      // not record how its PDFs went shows none of that (review r1 S4).
+      if (!r.sentAs || r.sentAs.pdfMode !== "text") out.push(side.caseId + " run " + r.run + ": no record of how its PDFs were sent (a run from before T9 PR 6)");
+      for (const pdf of r.sentAs?.pdfs ?? []) {
+        if (pdf.status !== "text") out.push(side.caseId + " run " + r.run + ": " + pdf.file + " was not sent (" + pdf.status + ")");
+        else if (pdf.pagesWithoutText.length > 0) out.push(side.caseId + " run " + r.run + ": " + pdf.file + " pages " + pdf.pagesWithoutText.join(", ") + " have no text, not sent");
+      }
+      if (r.requests.some((request) => request.deidentified !== true)) out.push(side.caseId + " run " + r.run + ": a plan request was not de-identified");
       for (const [part, judge] of Object.entries(r.judges)) if (judge?.error) out.push(side.caseId + " run " + r.run + ": the " + part + " judge failed (" + judge.error + ")");
       for (const [item, score] of Object.entries(r.scores)) if (score === null) out.push(side.caseId + " run " + r.run + ": " + item + " unscored");
     }
@@ -238,6 +256,7 @@ export function planSummaryMarkdown(run: PlanRunResult, comparison: PlanComparis
   if (run.offline) lines.push("", "An offline rescore of " + run.fromRun + ": its stored plans and judge answers, checked and scored again with commit " + run.checkout.commit.slice(0, 12) + ". No request.");
   lines.push("", "Requests: " + run.requests.total + " (" + run.requests.plan + " plan, " + run.requests.repairs + " repairs, " + run.requests.judges + " judge, " + run.requests.judgeRepairs + " judge repairs). Wall time " + Math.round(run.wallSeconds / 60) + " min.");
   lines.push("", "De-identification: " + (planDeidentifiedOf(run) ?? "no plan requests") + ".");
+  for (const side of run.cases) lines.push("", "How " + side.caseId + " was sent: " + [...new Set(side.runs.map((r) => (r.sentAs ? describeSentAs(r.sentAs) : "not recorded (a run from before T9 PR 6)")))].join(" / "));
   if (comparison && comparison.regressions.length > 0) {
     lines.push("", "## Regressions", "");
     for (const entry of comparison.regressions) lines.push("- " + entry.caseId + " · " + entry.item + ": " + (entry.from ?? "–") + " → " + (entry.to ?? "unscored") + " (runs " + entry.runs + ")");

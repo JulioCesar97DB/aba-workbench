@@ -104,13 +104,37 @@ export function looksLikePlaceholder(inner: string): boolean {
 }
 
 /**
- * What the model is told about placeholders, in the request's instructions. It matches what
- * reidentify restores: a placeholder in square brackets (another case, separator or bracket
- * style is still read), never one in parentheses or without brackets.
+ * What the model is told about placeholders, at the end of every request's system text. It
+ * matches what reidentify restores: a placeholder in square brackets (another case, separator
+ * or bracket style is still read), never one in parentheses or without brackets. The same words
+ * in every request of a case, so the cached prefix holds.
  */
-export const PLACEHOLDER_INSTRUCTIONS = [
+const PLACEHOLDER_BASE = [
   "The sources are de-identified: each identifying detail is replaced by a placeholder, a label in capitals inside square brackets, such as [CLIENT], [CLIENT FULL NAME], [CAREGIVER 1], [DOB] or [SCHOOL 1].",
   "Wherever you mention one of these details, write its placeholder exactly as it appears in the sources, square brackets included: do not change its words, number or case, and do not invent new ones.",
   "Never write a placeholder in parentheses or without its square brackets: only a placeholder in square brackets is replaced by the real detail; anything else is shown as written.",
   "[OTHER n] stands for bracketed text in the sources; keep it as it is.",
-].join(" ");
+];
+
+/**
+ * The child's first name (T9 PR 6's evaluation: told nothing about [CLIENT], the model wrote "[MISSING: child's first name ...]"
+ * in every section). Sent only when the case's sheet has the client's first name: with none, [CLIENT] stands for nothing and the
+ * name goes as written in the sources, so a [CLIENT] the model wrote would come back as a [CHECK] (review r1 M1).
+ */
+export const CLIENT_NAME_INSTRUCTION =
+  "[CLIENT] is the child's first name: wherever the rules call for the child's name or first name, write [CLIENT]; it is never missing. [CLIENT FULL NAME] is the child's full name, which the rules never allow in the text.";
+
+/**
+ * The other people (the owner's decision of 2026-12-01, "likewise for caregiver markers"; review r1 S1): the rules name caregivers
+ * by relation and professionals by role, never by name, so their placeholders never belong in the text.
+ */
+export const PEOPLE_INSTRUCTION =
+  "[CAREGIVER n], [FAMILY n], [PERSON n] and [NAME n], in any of their forms, stand for the names of the people around the child, which the rules never allow in the text: write the person's relation to the child or their role instead (for example her mother, his grandmother, his sister, the psychologist), never the placeholder.";
+
+/** The instructions for a request whose case's sheet has (or has not) the client's first name. */
+export function placeholderInstructions(options: { clientFirstName: boolean }): string {
+  return [...PLACEHOLDER_BASE, ...(options.clientFirstName ? [CLIENT_NAME_INSTRUCTION] : []), PEOPLE_INSTRUCTION].join(" ");
+}
+
+/** The instructions as a case with the client's first name on its sheet gets them (every fixture case). */
+export const PLACEHOLDER_INSTRUCTIONS = placeholderInstructions({ clientFirstName: true });

@@ -18,10 +18,11 @@ import { INVENTED_MARK, OutgoingPrivacy, PrivacyFailure, setDeidentifyEngine } f
 import { numbersIn } from "../src/lib/case-map-extraction.ts";
 import { PDF_TEXT_EXTRACTOR } from "../src/main/pdf-sources.ts";
 import { runSectionGeneration } from "../src/main/section-generation.ts";
-import { bodyText, sendCaptured } from "./payload-sweep.ts";
+import { bodyText, build, KIND_NAMES, NEUTRAL, sendCaptured } from "./payload-sweep.ts";
 import { failingEngine, testPrivacy, withEngine } from "./privacy-helpers.ts";
 import { PLACEHOLDER_SHAPE_WORDS } from "../src/lib/case-map-extraction.ts";
 import { PLACEHOLDER_WORDS } from "../src/main/deidentify/index.ts";
+import { placeholderInstructions } from "../src/main/deidentify/placeholders.ts";
 
 const RULES = path.join(process.cwd(), "rules");
 const TODAY = new Date("2026-11-30T12:00:00Z");
@@ -404,4 +405,35 @@ test("a bracketed phrase with a word of its own stays as written; one made only 
   for (const made of ["[NAME]", "[DATE]", "[SCHOOL]", "[PHONE]", "[ID]", "[ID 3]", "[CHILD]", "[CLIENTE]", "[NIÑO]", "[REDACTED]", "[CLIENT NAME]", "[CAREGIVER 3]", "[NOMBRE DEL CLIENTE]", "[PARENT 1]", "[Client's name]", "[name of child]"]) {
     assert.equal(privacy.restore("Use " + made + " daily."), "Use " + INVENTED_MARK + " daily.", made);
   }
+});
+
+test("every request kind ends its system text with the placeholder instructions, the people's sentence included; [CLIENT] as the child's first name only when the sheet has it (T9 PR 6; review r1 M1, S1, N1)", async () => {
+  const named = placeholderInstructions({ clientFirstName: true });
+  const unnamed = placeholderInstructions({ clientFirstName: false });
+  assert.match(named, /\[CLIENT\] is the child's first name/u);
+  assert.doesNotMatch(unnamed, /\[CLIENT\] is the child's first name|write \[CLIENT\]/u);
+  for (const text of [named, unnamed]) assert.match(text, /\[CAREGIVER n\], \[FAMILY n\], \[PERSON n\] and \[NAME n\].*never the placeholder\./u);
+  const sheets: Array<[string, ClientSheet, string]> = [
+    ["a first name", SHEET, named],
+    ["only the name she goes by", { client: { preferredName: "Teo" } }, named],
+    ["an empty sheet", { client: {} }, unnamed],
+    ["only a last name", { client: { lastName: "Ficticio" } }, unnamed],
+    ["a blank first name", { client: { firstName: "  " } }, unnamed],
+  ];
+  for (const kind of KIND_NAMES) {
+    for (const [what, sheet, expected] of sheets) {
+      const prepared = await build(kind, () => NEUTRAL, testPrivacy(sheet, TODAY));
+      assert.ok(prepared.prompt.system.endsWith(expected), kind + ", " + what + ": the instructions end the system text (the cached prefix stays the same)");
+    }
+  }
+  for (const { route, body } of await sendCaptured(await build("draft", () => NEUTRAL, testPrivacy(SHEET, TODAY)))) assert.match(bodyText(body), /\[CLIENT\] is the child's first name: wherever the rules call for the child's name or first name, write \[CLIENT\]/u, route);
+});
+
+test("review r1 M1: with no first name on the sheet, the child's name goes as written and the request never asks for [CLIENT]", async () => {
+  const privacy = testPrivacy({ client: {} }, TODAY);
+  const prepared = await prepareOutgoingRequest({ section: "medical-necessity", request: { kind: "draft" }, sources: [{ id: "s1", title: "Parent interview", kind: "text", text: "Mateo is 5. His mother reported that Mateo bites when the tablet is taken away." }], herSections: [], instructions: null, notes: null, rulesDir: RULES, privacy });
+  assert.ok(prepared.prompt.sources.some((doc) => doc.text.includes("Mateo bites")), "no sheet name: the name is not hidden");
+  assert.doesNotMatch(prepared.prompt.system, /write \[CLIENT\]/u);
+  // What the model writes back with the name as the sources give it is restored unchanged.
+  assert.equal(prepared.restore("Mateo bites when the tablet is taken away."), "Mateo bites when the tablet is taken away.");
 });

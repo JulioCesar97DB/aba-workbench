@@ -34,6 +34,8 @@ import { planMapInputOf } from "../src/shared/plan.ts";
 import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture } from "../eval/map-fixture.ts";
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "../eval/plan-rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "../eval/client-sheet.ts";
+import { sentAsOf } from "../eval/sent-as.ts";
+import { describeSentAs } from "../eval/sent-as-record.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests } from "../eval/payload-sweep.ts";
 import type { CaseData } from "../src/main/case-file.ts";
 
@@ -324,6 +326,8 @@ if (!args["skip-planted"]) {
 
 const atEnd = await windowState(app).catch(() => null);
 afterProposal = readCase("Plan verify");
+// How the case went (T9, PR 6), read before the home folder goes.
+const sentAs = await sentAsOf(home, caseId, sheet);
 await cleanUp();
 
 const plan = planView(afterProposal);
@@ -363,6 +367,8 @@ const summary = {
   review: plan.review,
   planted: plantedResult,
   windows: { launch: atLaunch, end: atEnd, stopped: stoppedBecause },
+  // How the case went (T9, PR 6): its PDFs as text, and the screen before each send (eval/sent-as.ts).
+  sentAs,
   deidentified: records.map((record) => (record.generation as { deidentified?: boolean }).deidentified ?? null),
   ...(sweep ? { payloadSweep: sweep } : {}),
 };
@@ -372,5 +378,6 @@ writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2
 writeFileSync(path.join(outDir, "plan.json"), JSON.stringify(plan, null, 2));
 console.log(JSON.stringify({ ...summary, review: summary.review ? { status: summary.review.status, findings: summary.review.findings.length } : null }, null, 2));
 console.log("Written to " + path.relative(root, outDir) + ".");
+console.log(describeSentAs(summary.sentAs));
 if (sweep) console.log(describeSweepRecord(sweep));
 process.exit(stoppedBecause || (sweep && (sweep.leaks.length > 0 || sweep.requests === 0)) ? 1 : 0);

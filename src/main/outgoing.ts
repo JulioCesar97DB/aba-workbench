@@ -12,6 +12,7 @@ import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
 import { PLACEHOLDER_WORDS } from "./deidentify/index.ts";
+import { placeholderInstructions } from "./deidentify/placeholders.ts";
 import { OutgoingPrivacy, PrivacyFailure } from "./outgoing-privacy.ts";
 
 /*
@@ -107,10 +108,20 @@ export function pdfNotesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTO
 /** A request with the texts it sent, in placeholder form: what the checks of its answer read. */
 export type PreparedWith<Sent> = PreparedRequest & { readonly sent: Sent };
 
+/**
+ * Every de-identified request tells the model what its placeholders are (placeholderInstructions), at the end of the system
+ * text: the same words in every request, so the cached prefix stays byte for byte the same. Without them the model never wrote
+ * the child's name (T9 PR 6's evaluation: "[MISSING: child's first name ...]" in 52 of 54 drafts).
+ */
+export function withPlaceholderInstructions(prompt: PromptParts, options: { clientFirstName: boolean }): PromptParts {
+  return { ...prompt, system: prompt.system.trimEnd() + "\n\n" + placeholderInstructions(options) };
+}
+
 function preparedOf<Sent>(privacy: OutgoingPrivacy, parts: { prompt: PromptParts; rulesVersions: Record<string, string>; sourcesUsed: ReadonlyArray<{ id: string; title: string }>; sent: Sent }): PreparedWith<Sent> {
   return {
     [prepared]: true,
     ...parts,
+    prompt: withPlaceholderInstructions(parts.prompt, { clientFirstName: privacy.clientNamed }),
     deidentified: true,
     privacy,
     restore: (text: string) => privacy.restore(text),
@@ -224,6 +235,7 @@ export async function prepareJudgeRequest(input: {
     keyFacts: await Promise.all(input.judge.keyFacts.map(async (fact) => ({ id: fact.id, fact: await privacy.text(fact.fact, "The case key") }))),
     caseNotes: await privacy.value(input.judge.caseNotes, "The case key"),
     payerFacts: await privacy.value(input.judge.payerFacts, "The payer's facts"),
+    practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Her confirmed practice") }))),
     repair: input.judge.repair ? { previousAnswer: await privacy.text(input.judge.repair.previousAnswer, "The judge's previous answer"), problems: await privacy.value(input.judge.repair.problems, "The judge's problems") } : null,
   };
   const notes = await privacy.optional(input.notes, "Her session notes");

@@ -89,7 +89,7 @@ export const NEUTRAL = "Neutral invented note about play routines.";
 const ID = { source: "6f1c2a3e-0b1d-4c55-9a1e-111111111111", behavior: "6f1c2a3e-0b1d-4c55-9a1e-222222222222", setting: "6f1c2a3e-0b1d-4c55-9a1e-333333333333", item: "6f1c2a3e-0b1d-4c55-9a1e-444444444444", strategy: "6f1c2a3e-0b1d-4c55-9a1e-555555555555" };
 
 /** One request of a kind with \`text(field)\` in each field, prepared with \`privacy\`. */
-async function build(kind: SweepKind, text: (field: string) => string, privacy: OutgoingPrivacy): Promise<PreparedRequest> {
+export async function build(kind: SweepKind, text: (field: string) => string, privacy: OutgoingPrivacy): Promise<PreparedRequest> {
   const t = text;
   const sources: OutgoingSource[] = [{ id: ID.source, title: t("source-title"), kind: "text", text: t("source-text") }];
   const herSections = [{ id: "background-information", title: "Background Information", text: t("her-section") }];
@@ -174,6 +174,7 @@ async function build(kind: SweepKind, text: (field: string) => string, privacy: 
         keyFacts: [{ id: "k1", fact: t("key-facts") }],
         caseNotes: [t("case-notes")],
         payerFacts: [t("payer-facts")],
+        practice: [{ title: "her practice", text: t("practice") }],
         format: "plain-json",
         repair: { previousAnswer: t("repair-answer"), problems: ["items: " + t("repair-problems")] },
       };

@@ -4,11 +4,22 @@ import path from "node:path";
 import { test } from "node:test";
 import { checkBannedPatterns, checkShape, CHECK_IDS, type Finding } from "../eval/checks/checks.ts";
 import { deidentifiedOf } from "../eval/results.ts";
+import { pdfModeOf, type SentAsRecord } from "../eval/sent-as-record.ts";
+import { herPractice } from "../eval/practice.ts";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { placeholderInstructions } from "../src/main/deidentify/placeholders.ts";
 import { sweepBodies } from "../eval/payload-sweep.ts";
+import { asComparedJudgeVersion, casesToRun, JUDGE_OUTGOING, newestFirst, resumeDraftProblem } from "../eval/results.ts";
+import { incompleteParts as incompletePartsOf } from "../eval/results.ts";
 import { adoptRubricWhenRescored, baselineCaseLabel, rejudgedBaselineName, rescoredBaselineNote, reusableBaselineJudge, type SavedBaselineJudge, baselineCopy, caseMedians, compareRuns, exitCodeFor, failsInMost, incompleteParts, keepsEarlierJudge, localPathsIn, medianAnswer, medianScore, noiseOf, normalizeRun, rescoreRun, scoreSection, summaryMarkdown, verdictLine, type CaseRun, type JudgeRecord, type RunResult, type SectionResult } from "../eval/results.ts";
 import { codeScore, keyFactsScore, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS, type CodeItem } from "../eval/rubric.ts";
-import { buildJudgePrompt, JudgeInputSchema, judgeAnswerSchema, parseJudgeAnswer, type JudgeInput } from "../src/lib/judge.ts";
+import { buildJudgePrompt, JUDGE_PROMPT_VERSION, JudgeInputSchema, judgeAnswerSchema, parseJudgeAnswer, type JudgeInput } from "../src/lib/judge.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
+
+/** rules/assessment.md's kind 3 as she confirmed it (2026-11-27): change it only with her confirmation (review r1 of T9 PR 6, N3). */
+const KIND3_HASH = "890bad0ddaad1418";
 
 const finding = (check: Finding["check"], severity: Finding["severity"] = "major"): Finding => ({ check, section: "medical-necessity", message: "x", severity });
 
@@ -82,6 +93,7 @@ const input = (overrides: Partial<JudgeInput> = {}): JudgeInput =>
     keyFacts: [{ id: "f1", fact: "The fact." }],
     caseNotes: ["Behavior: elopement."],
     payerFacts: ["Discharge grounds as the payer lists them."],
+    practice: [{ title: "the rules of generalization-and-maintenance", text: "After mastery, weekly probes check that each skill is still performed." }],
     format: "json-schema",
     repair: null,
     ...overrides,
@@ -454,6 +466,8 @@ test("S2: a baseline item left unscored by a judge request that failed is listed
 });
 
 test("S1: a run with a failed draft, a judge error or an unscored item is never accepted", () => {
+  // These runs record no sentAs (review r1 of T9 PR 6, S4 has its own test): only the parts this test is about.
+  const incompleteParts = (r: RunResult) => incompletePartsOf(r).filter((part) => !part.includes("no record of how its PDFs were sent"));
   assert.deepEqual(incompleteParts(runs([[mn(false)], [mn(false)], [mn(false)]])), []);
   assert.deepEqual(incompleteParts(runs([[mn(false)], [failedDraft()], [mn(false)]])), ["case-b-sofia run 2 MN: no draft (provider_unavailable: the provider did not answer)"]);
   const judgeError = { ...mn(false), scores: { "numbers-sourced": 2 as const, thread: null }, judge: { ...mn(false).judge!, answers: [], error: "repair failed" } };
@@ -565,4 +579,132 @@ test("the mock run's payload sweep: a value of the sheet in a body is found; the
   assert.deepEqual(sweepBodies(root, sheet, [body("[CLIENT] lives with [CAREGIVER 1] at [ADDRESS 1]; Medicaid [ID 1]; born [DOB].")]), []);
   const found = sweepBodies(root, sheet, [body("Sofia Inventada, DOB 06/21/2017, lives at 915 SW 107th Avenue, Sweetwater. Medicaid 885-213-0496. Her mother C a r m e n.")]);
   for (const field of ["client-name", "dob", "address", "medicaid", "caregiver-name"]) assert.ok(found.some((leak) => leak.field === field), field + " found: " + JSON.stringify(found.map((l) => l.field + ":" + l.value)));
+});
+
+test("PDF text (T9, PR 6): each case run records how it was sent; a comparison with a baseline from before says the two sides differ there, and why", () => {
+  const sentAs: SentAsRecord = { pdfMode: "text", pdfs: [{ file: "vineland-3.pdf", extractor: "pdfjs-dist 6.5.438; layout 1", status: "text", pageCount: 3, pagesWithoutText: [], pagesNeedingReview: [], characters: 4200 }], gate: "send-unreviewed", listedForReview: [] };
+  // The real accepted baseline of the sections, and this run as it would be with PDF text and de-identification on.
+  const baseline = normalizeRun(JSON.parse(readFileSync(path.join("eval", "baselines", "t1-rules-2026-11-27", "results.json"), "utf8")));
+  const now = structuredClone(baseline);
+  for (const c of now.cases) for (const r of c.runs) {
+    r.sentAs = sentAs;
+    for (const s of r.sections) if (s.generation) s.generation.deidentified = true;
+  }
+  const notes = compareRuns(now, baseline).notes;
+  assert.ok(notes.some((note) => note.startsWith("De-identification differs: off in the baseline, on (every draft's request) now.")), notes.join("\n"));
+  const pdf = notes.find((note) => note.startsWith("PDFs went differently: not recorded in the baseline, each PDF's text, never the file now."));
+  assert.ok(pdf, notes.join("\n"));
+  assert.match(pdf, /t1-rules-2026-11-27/u);
+  assert.match(pdf, /attached to the requests as a file/u);
+  assert.ok(!compareRuns(now, now).notes.some((note) => note.startsWith("PDFs went")), "nothing said when both sides are the same");
+  assert.equal(pdfModeOf([sentAs, null]), "mixed");
+  assert.equal(pdfModeOf([]), null);
+  const summary = summaryMarkdown(now, null, null);
+  assert.match(summary, /- How case-b-sofia was sent: PDFs sent as text, never as files: vineland-3\.pdf as text \(3 pages, 4200 characters\) — read by pdfjs-dist 6\.5\.438; layout 1\. Screen before each send: not shown \(--send-unreviewed\); nothing listed for her review/u);
+  assert.match(summaryMarkdown(baseline, null, null), /- How case-b-sofia was sent: not recorded \(a run from before T9 PR 6\)/u);
+});
+
+test("a new baseline (T9, PR 6; decision 9): a PDF not sent whole, or a draft's request not de-identified, keeps a run from being accepted", () => {
+  const drafted = (deidentified: boolean) => ({ ...section("medical-necessity", [], { thread: 2, "numbers-sourced": 2, style: 1, attribution: 1 }), generation: { seconds: 1, usage: null, servedModel: "m", rulesVersions: {}, deidentified } });
+  const pdf = { file: "basc-3-prq.pdf", extractor: "x", status: "text", pageCount: 4, pagesWithoutText: [] as number[], pagesNeedingReview: [], characters: 10 };
+  const withSent = (r: RunResult, pdfs: SentAsRecord["pdfs"]) => {
+    for (const c of r.cases) for (const cr of c.runs) cr.sentAs = { pdfMode: "text", pdfs, gate: "send-unreviewed", listedForReview: [] };
+    return r;
+  };
+  const relevant = (r: RunResult) => incompleteParts(r).filter((part) => /PDF|pdf|de-identified/u.test(part));
+  assert.deepEqual(relevant(withSent(run([drafted(true)]), [pdf])), []);
+  assert.match(relevant(withSent(run([drafted(true)]), [{ ...pdf, status: "scan" }]))[0], /basc-3-prq\.pdf was not sent \(scan\)/u);
+  assert.match(relevant(withSent(run([drafted(true)]), [{ ...pdf, pagesWithoutText: [2] }]))[0], /pages 2 have no text/u);
+  assert.match(relevant(withSent(run([drafted(false)]), [pdf]))[0], /a draft's request was not de-identified/u);
+});
+
+test("judge v3 and v4 (T9 PR 6; review r1 N3): her confirmed practice first, from the rules she confirmed, and what is not settled with her last, as not her practice", () => {
+  const practice = herPractice("rules");
+  assert.equal(practice[0].title, "what her questionnaire answers confirmed (rules/assessment.md)");
+  assert.match(practice[0].text, /^3\. Her standard practice/u);
+  assert.doesNotMatch(practice[0].text, /4\. Proposals/u);
+  assert.equal(practice.length, 1 + REPORT_SECTIONS.length + 1, "kind 3, every section's rules (all confirmed today), then what is not settled");
+  const confirmed = practice.filter((doc) => !doc.unsettled).map((doc) => doc.text).join("\n");
+  assert.match(confirmed, /weekly probes check that each skill is still performed/u, "the maintenance she confirmed");
+  assert.match(confirmed, /reported and listed among the designated caregivers/u, "the designated caregiver she confirmed");
+  assert.doesNotMatch(confirmed, /## Not yet settled with the BCBA|her rule when skills slip/u, "what is not settled is not given as her practice");
+  assert.doesNotMatch(confirmed, /^confirmed:/mu, "no frontmatter");
+  const open = practice.at(-1)!;
+  assert.equal(open.unsettled, true);
+  assert.match(open.text, /In discharge-and-service-fading-plan:\n[^\n]*her rule when skills slip/u);
+  const input = JudgeInputSchema.parse({ rubricVersion: "3", items: [{ id: "nothing-invented", title: "Nothing invented", anchors: { "2": "a", "1": "b", "0": "c" } }], expectations: [], keyFacts: [], caseNotes: [], payerFacts: [], practice, format: "json-schema", repair: null });
+  const prompt = buildJudgePrompt(input, "discharge-and-service-fading-plan", [{ id: "discharge-and-service-fading-plan", text: "Text." }], [{ id: "src-1", title: "Parent interview", kind: "text", text: "Sources." }]);
+  assert.deepEqual(prompt.sources.map((doc) => doc.id), [...practice.map((_doc, index) => "practice-" + (index + 1)), "src-1"], "her practice first, then the case's sources");
+  assert.match(prompt.sources[0].title, /^Her confirmed practice: /u);
+  assert.match(prompt.sources[practice.length - 1].title, /^Not her practice yet: /u);
+  assert.match(prompt.system, /Her confirmed practice comes first among the documents/u);
+  assert.match(prompt.system, /"Not her practice yet: \.\.\." lists what is not settled with her/u);
+  assert.equal(JUDGE_PROMPT_VERSION, "4");
+});
+
+test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" are left out; no confirmed file is edited after her confirmation; kind 3 is pinned", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "aba-practice-"));
+  try {
+    mkdirSync(path.join(dir, "sections"));
+    writeFileSync(path.join(dir, "assessment.md"), "---\nid: assessment\n---\n3. Her standard practice: invented.\n4. Proposals: invented.\n");
+    writeFileSync(path.join(dir, "sections", "crisis-plan.md"), "---\nconfirmed: no, pending her answers\n---\n# Crisis Plan\nAn unconfirmed rule.\n");
+    writeFileSync(path.join(dir, "sections", "risk-assessment.md"), "---\nconfirmed: yes, by the BCBA's questionnaire answers of 2026-11-27\n---\n# Risk\nA confirmed rule.\n## Not yet settled with the BCBA\n\nWhether she rates risk.\n");
+    const practice = herPractice(dir);
+    assert.deepEqual(practice.map((doc) => [doc.title, doc.unsettled ?? false]), [
+      ["what her questionnaire answers confirmed (rules/assessment.md)", false],
+      ["the rules of risk-assessment (rules/sections/risk-assessment.md)", false],
+      ["what is not settled with her yet (each section's rules)", true],
+    ]);
+    assert.ok(!practice.some((doc) => doc.text.includes("An unconfirmed rule")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // A confirmed file edited after the confirmation date would join her practice unconfirmed: each needs her confirmation again.
+  for (const { id } of REPORT_SECTIONS) {
+    const file = path.join("rules", "sections", id + ".md");
+    if (!existsSync(file)) continue;
+    const head = readFileSync(file, "utf8").split("\n---")[0];
+    const confirmedOn = /^confirmed: yes, by the BCBA's questionnaire answers of (\d{4}-\d{2}-\d{2})/mu.exec(head)?.[1];
+    const updated = /^updated: (\d{4}-\d{2}-\d{2})/mu.exec(head)?.[1];
+    if (!confirmedOn) continue;
+    assert.ok(updated && updated <= confirmedOn, `${file} was updated (${updated}) after her confirmation (${confirmedOn}): confirm it with her before the judge reads it as her practice`);
+  }
+  // rules/assessment.md was updated after her confirmation for other parts; its kind 3, the part the judge reads, is pinned.
+  const kind3 = herPractice("rules")[0].text;
+  assert.equal(createHash("sha256").update(kind3).digest("hex").slice(0, 16), KIND3_HASH, "rules/assessment.md's kind 3 changed: confirm the change with her, then update KIND3_HASH");
+});
+
+test("review r1 S2: a resumed partial run drafts only the cases it was given, by this checkout, with the rules and code it was drafted with", () => {
+  const partial = { ...run([]), label: "x", partial: true, selectedCases: ["case-b-sofia"] } as RunResult;
+  const all = ["case-a-mateo", "case-b-sofia"];
+  assert.deepEqual(casesToRun(partial, all, null), ["case-b-sofia"], "never a case the stopped run was not given");
+  assert.deepEqual(casesToRun(partial, all, ["case-a-mateo"]), ["case-a-mateo"], "--cases wins");
+  assert.throws(() => casesToRun({ ...partial, selectedCases: undefined }, all, null), /does not record which cases it was given: name them with --cases/u);
+  assert.deepEqual(casesToRun({ ...partial, partial: undefined }, all, null), partial.cases.map((c) => c.caseId), "a finished run: its own cases");
+  assert.deepEqual(casesToRun(null, all, null), all);
+  assert.equal(resumeDraftProblem(partial, false), null);
+  assert.match(resumeDraftProblem(partial, true) ?? "", /rules\/ or src\/ changed since the run x was drafted/u);
+  assert.match(resumeDraftProblem({ ...partial, drafting: { ...partial.drafting, label: "other-checkout" } }, false) ?? "", /was drafted by other-checkout, not this checkout/u);
+});
+
+test("review r1 S3: the newest baseline is the newest accepted, then the newest finished", () => {
+  const sorted = (list: Array<{ name: string; acceptedAt?: string; finishedAt: string }>) => [...list].sort(newestFirst).map((b) => b.name);
+  assert.deepEqual(sorted([{ name: "plan-rules-v3", finishedAt: "2026-11-29T07:52:18Z" }, { name: "plan-first (rescored later)", finishedAt: "2026-11-29T08:02:41Z" }, { name: "t9", acceptedAt: "2026-12-02T15:00:00Z", finishedAt: "2026-12-01T21:54:00Z" }]), ["t9", "plan-first (rescored later)", "plan-rules-v3"]);
+});
+
+test("review r1 S4: a run that does not record how its PDFs were sent is never accepted", () => {
+  const drafted = { ...section("medical-necessity", [], { thread: 2, "numbers-sourced": 2, style: 1, attribution: 1 }), generation: { seconds: 1, usage: null, servedModel: "m", rulesVersions: {}, deidentified: true } };
+  const none = run([drafted]);
+  assert.match(incompleteParts(none).find((part) => /PDFs/u.test(part)) ?? "", /no record of how its PDFs were sent/u);
+});
+
+test("review r1 S5: both judges' fingerprints hold the outgoing preparation: de-identified, and the placeholder instructions either way", () => {
+  assert.equal(JUDGE_OUTGOING.deidentified, true);
+  assert.deepEqual([...JUDGE_OUTGOING.placeholders], [placeholderInstructions({ clientFirstName: true }), placeholderInstructions({ clientFirstName: false })]);
+});
+
+test("review r1 N5: the baseline as compared names the judge its sections were judged with", () => {
+  assert.equal(asComparedJudgeVersion("2", "4", 0, 27), "2");
+  assert.equal(asComparedJudgeVersion("2", "4", 27, 27), "4");
+  assert.equal(asComparedJudgeVersion("2", "4", 12, 27), "2 (12 of 27 sections judged again with v4)");
 });

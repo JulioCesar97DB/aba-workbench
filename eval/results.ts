@@ -23,6 +23,8 @@ import type { JudgeAnswer, JudgeFormat } from "../src/lib/judge.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
 import type { CheckId, Finding } from "./checks/checks.ts";
 import { codeScore, keyFactsScore, RUBRIC, type CodeItem, type Score } from "./rubric.ts";
+import { describeSentAs, pdfModeNote, pdfModeOf, type SentAsRecord } from "./sent-as-record.ts";
+import { placeholderInstructions } from "../src/main/deidentify/placeholders.ts";
 
 export const RESULTS_VERSION = 3;
 
@@ -109,6 +111,8 @@ export interface CaseRun {
   /** 1, 2, 3… */
   run: number;
   sections: SectionResult[];
+  /** How the case went to the AI (T9, PR 6: eval/sent-as.ts): its PDFs as text, and the screen before each send. Absent before. */
+  sentAs?: SentAsRecord | null;
 }
 
 /** A section over all the runs of a case. */
@@ -193,6 +197,10 @@ export interface RunResult {
   rejudgedIn?: string;
   /** Saved while the run is still going (results.json written as it goes): not final, never accepted or compared. */
   partial?: boolean;
+  /** The cases the run was given (review r1 of T9 PR 6, S2): a partial run resumed with --from-run drafts only these. Absent before. */
+  selectedCases?: string[];
+  /** When --accept made it a baseline (review r1 of T9 PR 6, S3): the newest baseline is the newest accepted one. Absent before. */
+  acceptedAt?: string;
   cases: CaseResult[];
 }
 
@@ -497,6 +505,18 @@ export function deidentifiedOf(run: RunResult): "on" | "off" | "mixed" | null {
   return flags.every(Boolean) ? "on" : flags.some(Boolean) ? "mixed" : "off";
 }
 
+function caseRunsOf(run: RunResult): CaseRun[] {
+  return run.cases.flatMap((c) => c.runs);
+}
+
+/** How each case went to the AI, for the summary: one line per case (the runs' records, each different one once). */
+function sentAsLines(run: RunResult): string[] {
+  return run.cases.map((c) => {
+    const lines = [...new Set(c.runs.map((r) => (r.sentAs ? describeSentAs(r.sentAs) : "not recorded (a run from before T9 PR 6)")))];
+    return `- How ${c.caseId} was sent: ${lines.join(" / ")}`;
+  });
+}
+
 function deidentifiedLabel(state: ReturnType<typeof deidentifiedOf>): string {
   return state === "on" ? "on (every draft's request)" : state === "off" ? "off" : state === "mixed" ? "MIXED (some drafts' requests only)" : "no drafts";
 }
@@ -527,6 +547,9 @@ export function compareRuns(current: RunResult, baseline: RunResult): Comparison
   if (deidBefore !== deidNow && deidBefore !== null && deidNow !== null) {
     comparison.notes.push(`De-identification differs: ${deidentifiedLabel(deidBefore)} in the baseline, ${deidentifiedLabel(deidNow)} now. The requests' texts differ (placeholders in place of the client's details), so a score can move for that reason alone.`);
   }
+  // T9, PR 6: PDFs as text (PR 3) and de-identification (PR 4) are measured together (item 62, decision 9).
+  const pdfNote = pdfModeNote(pdfModeOf(caseRunsOf(baseline).map((r) => r.sentAs)), pdfModeOf(caseRunsOf(current).map((r) => r.sentAs)));
+  if (pdfNote) comparison.notes.push(pdfNote);
   if (current.judgeFormat !== baseline.judgeFormat) comparison.notes.push(`The judge format differs: ${baseline.judgeFormat ?? "none"} in the baseline, ${current.judgeFormat ?? "none"} now.`);
   if (current.judgeSamples !== baseline.judgeSamples) comparison.notes.push(`Judge samples per run differ: ${baseline.judgeSamples} in the baseline, ${current.judgeSamples} now.`);
   if (current.runs !== baseline.runs) {
@@ -696,6 +719,7 @@ export function summaryMarkdown(run: RunResult, comparison: Comparison | null, b
     `- Rubric v${run.rubricVersion}, judge prompt v${run.judgePromptVersion}, checks v${run.checksVersion}, ${plural(run.judgeSamples, "judge sample", "judge samples")} per section in each run (median when more than one); judge format ${run.judgeFormat ?? "none"}; ${run.provider}, ${run.model ?? "model unknown"}; ${run.mode} drafting.`,
     ...(run.fromRun ? [`- ${run.rejudged ? "Every section of every run judged again" : "Judged again only where a run had no answer"} from run ${run.fromRun}'s drafts, checked again with the current checks. The request counts below are both runs together.`] : []),
     `- De-identification: ${deidentifiedLabel(deidentifiedOf(run))}.${run.payloadSweep ? ` Payload sweep: ${run.payloadSweep.requests} request bodies read for the client sheet's five fields, ${run.payloadSweep.leaks.length} values found.` : ""}`,
+    ...sentAsLines(run),
     `- Requests: ${run.requests.total} (${run.requests.drafts} drafts, ${run.requests.checks} consistency checks, ${run.requests.judges} judge, ${run.requests.repairs} repairs, ${run.requests.baselineJudges} judging the baseline's drafts again). ${run.startedAt} to ${run.finishedAt}.`,
     `- Judge input: ${judgeInput} tokens, ${judgeUsage?.cacheReadTokens ?? 0} read from the cache.`,
     `- Windows: ${run.launches.filter((launch) => launch.at !== "during").map((launch) => `${launch.role} ${launch.at}: ${launch.visibleWindows} visible, Dock ${launch.dockVisible === null ? "n/a" : launch.dockVisible ? "VISIBLE" : "hidden"}, ${launch.focusedWindows} focused${launch.dialogs && launch.dialogs.length > 0 ? `, ${launch.dialogs.length} dialog(s) asked for` : ""}`).join("; ")}; ${run.windowChecksDuring} checks during the run${run.valid ? ", all clear" : ", NOT clear"}.`,
@@ -795,10 +819,68 @@ export function summaryMarkdown(run: RunResult, comparison: Comparison | null, b
  * in any run is unscored until it is filled (owner's choice, 2026-11-23), so such a run is
  * never accepted. Empty when the run is complete.
  */
+/**
+ * What every judge request gets from the outgoing preparation besides its own prompt (review r1 of T9 PR 6, S5): it is
+ * de-identified, and its system text ends with the placeholder instructions. Part of both judges' fingerprints, so a judge from
+ * before either, or after a change to the instructions, is another judge.
+ */
+export const JUDGE_OUTGOING = { deidentified: true, placeholders: [placeholderInstructions({ clientFirstName: true }), placeholderInstructions({ clientFirstName: false })] } as const;
+
+/**
+ * The judge prompt version of a baseline as a run compared it (review r1 of T9 PR 6, N5): its own when nothing was judged again,
+ * this run's when every judged section was, and both otherwise, with how many sections this judge did.
+ */
+export function asComparedJudgeVersion(stored: string, current: string, judgedAgain: number, judged: number): string {
+  if (judgedAgain === 0 || stored === current) return stored;
+  if (judgedAgain >= judged) return current;
+  return `${stored} (${judgedAgain} of ${judged} sections judged again with v${current})`;
+}
+
+/**
+ * The newest baseline first (review r1 of T9 PR 6, S3): by when it was accepted, then, for baselines from before acceptedAt was
+ * recorded, by when the run finished. An offline rescore of an older baseline finishes later, so finishedAt alone picked
+ * plan-first-2026-11-29 over plan-rules-v3-2026-11-29.
+ */
+export function newestFirst(a: { acceptedAt?: string; finishedAt: string }, b: { acceptedAt?: string; finishedAt: string }): number {
+  return (b.acceptedAt ?? "").localeCompare(a.acceptedAt ?? "") || b.finishedAt.localeCompare(a.finishedAt);
+}
+
+/**
+ * The cases a run takes (review r1 of T9 PR 6, S2): the ones --cases names; with --from-run or --rejudge, that run's cases; a partial
+ * run resumed also drafts the cases it was given and had not reached, never others. A partial run that does not record them is not
+ * resumed without --cases. Throws with the reason.
+ */
+export function casesToRun(prior: RunResult | null, all: readonly string[], asked: readonly string[] | null): string[] {
+  if (asked) return [...asked];
+  if (!prior) return [...all];
+  if (!prior.partial) return prior.cases.map((c) => c.caseId);
+  if (!prior.selectedCases) throw new Error(`the partial run ${prior.label} does not record which cases it was given: name them with --cases.`);
+  return [...prior.selectedCases];
+}
+
+/**
+ * Why a partial run's missing cases cannot be drafted now, or null (review r1 of T9 PR 6, S2): they are drafted by this checkout,
+ * so the run must have been drafted by this checkout too, and its rules and code (rules/, src/) must not have changed since its
+ * commit. `changedSince` says whether they did (git diff from the run's commit to the working tree).
+ */
+export function resumeDraftProblem(prior: RunResult, changedSince: boolean): string | null {
+  if (prior.drafting.label !== "this checkout") return `the run ${prior.label} was drafted by ${prior.drafting.label}, not this checkout: its missing cases cannot be drafted by it. Run it again whole.`;
+  if (changedSince) return `rules/ or src/ changed since the run ${prior.label} was drafted (${prior.drafting.commit.slice(0, 7)}): its missing cases would be drafted with other rules or code. Check out that commit to resume, or run it again whole.`;
+  return null;
+}
+
 export function incompleteParts(run: RunResult): string[] {
   const found: string[] = [];
   for (const c of run.cases) {
     for (const r of c.runs) {
+      // Decision 9 of item 62: a baseline is measured with PDF text and de-identification on, every PDF read whole; a run that does
+      // not record how its PDFs went shows none of that (review r1 S4).
+      if (!r.sentAs || r.sentAs.pdfMode !== "text") found.push(`${c.caseId} run ${r.run}: no record of how its PDFs were sent (a run from before T9 PR 6)`);
+      for (const pdf of r.sentAs?.pdfs ?? []) {
+        if (pdf.status !== "text") found.push(`${c.caseId} run ${r.run}: ${pdf.file} was not sent (${pdf.status})`);
+        else if (pdf.pagesWithoutText.length > 0) found.push(`${c.caseId} run ${r.run}: ${pdf.file} pages ${pdf.pagesWithoutText.join(", ")} have no text, not sent`);
+      }
+      if (r.sections.some((s) => s.generation !== null && s.generation.deidentified !== true)) found.push(`${c.caseId} run ${r.run}: a draft's request was not de-identified`);
       for (const s of r.sections) {
         const where = `${c.caseId} run ${r.run} ${SHORT[s.id]}`;
         if (s.text === null || s.draftError) found.push(`${where}: no draft${s.draftError ? ` (${s.draftError})` : ""}`);

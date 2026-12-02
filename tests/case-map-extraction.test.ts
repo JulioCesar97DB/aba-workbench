@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { withPlaceholderInstructions } from "../src/main/outgoing.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextRecord } from "../src/main/pdf-sources.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -247,7 +248,8 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   const [facts, behaviors] = model.sent;
   // The system prefix and the sources are the sections' own, so the cache is shared.
   const section = await buildSectionPrompt({ section: "medical-necessity", request: { kind: "draft" }, sources: facts.prompt.sources, herSections: [], instructions: null, notes: null });
-  assert.equal(facts.prompt.system, section.prompt.system);
+  // Both as sent: a prepared request's system text ends with the placeholder instructions (T9 PR 6); this case has no client sheet.
+  assert.equal(facts.prompt.system, withPlaceholderInstructions(section.prompt, { clientFirstName: false }).system);
   assert.equal(facts.prompt.kind, "case-map");
   assert.equal(section.prompt.kind, undefined, "a section's prompt is unchanged");
   assert.match(facts.prompt.task, /# Drafting the case map/);

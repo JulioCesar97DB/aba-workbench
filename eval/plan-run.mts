@@ -49,8 +49,9 @@ import { loadCase, type LoadedCase, type PlanKey } from "./key.ts";
 import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, mapProblemsLeft, readMapFixture } from "./map-fixture.ts";
 import { installPlanRehearsal, PLAN_REHEARSAL_CLAUDE_KEY } from "./plan-rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
+import { sentAsOf } from "./sent-as.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
-import { addUsage, RUN_COUNTS, type LaunchCheck, type Usage } from "./results.ts";
+import { addUsage, JUDGE_OUTGOING, newestFirst, RUN_COUNTS, type LaunchCheck, type Usage } from "./results.ts";
 import { fixtureProblems, planStageFindings } from "./plan/checks.ts";
 import { caseInputsHashOf, comparePlanRuns, incompletePlanParts, parseMaxRequests, planBaselineCopy, planCaseMedians, planExitCode, planSummaryMarkdown, PLAN_RESULTS_VERSION, scorePlanRun, type PlanCaseResult, type PlanJudgeRecord, type PlanRequestRecord, type PlanRun, type PlanRunResult } from "./plan/results.ts";
 import { PLAN_EXPECTATIONS, PLAN_JUDGE_ITEMS, PLAN_RUBRIC_VERSION } from "./plan/rubric.ts";
@@ -397,7 +398,7 @@ function judgeFingerprint(input: PlanJudgeInput, model: string | null): string {
   const { format: _format, repair: _repair, ...judged } = input;
   void _format;
   void _repair;
-  return createHash("sha256").update(JSON.stringify({ PLAN_JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, model })).digest("hex").slice(0, 32);
+  return createHash("sha256").update(JSON.stringify({ PLAN_JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, model, outgoing: JUDGE_OUTGOING })).digest("hex").slice(0, 32);
 }
 
 async function judgePart(app: ElectronApplication, page: Page, caseId: string, key: PlanKey, part: PlanJudgePart, provider: string, model: string | null): Promise<PlanJudgeRecord> {
@@ -464,7 +465,7 @@ function findBaseline(name: string | null): { name: string; run: PlanRunResult }
     .filter((entry) => entry.isDirectory() && existsSync(path.join(BASELINES_DIR, entry.name, "results.json")))
     .map((entry) => ({ name: entry.name, run: read(entry.name) }))
     .filter((candidate) => candidate.run.provider.startsWith("rehearsal") === rehearse)
-    .sort((a, b) => b.run.finishedAt.localeCompare(a.run.finishedAt));
+    .sort((a, b) => newestFirst(a.run, b.run));
   return candidates[0] ?? null;
 }
 
@@ -608,7 +609,7 @@ function finish(result: PlanRunResult, runDir: string, cases: readonly LoadedCas
     if (incomplete.length > 0) fail("a run with a failed proposal, a judge error, an unscored item or a fixture problem is never accepted; fill it with --from-run: " + incomplete.slice(0, 5).join("; "));
     const target = path.join(BASELINES_DIR, args.accept);
     mkdirSync(target, { recursive: true });
-    writeFileSync(path.join(target, "results.json"), JSON.stringify(planBaselineCopy(result, { home: homedir(), user: userInfo().username }), null, 2) + "\n");
+    writeFileSync(path.join(target, "results.json"), JSON.stringify({ ...planBaselineCopy(result, { home: homedir(), user: userInfo().username }), acceptedAt: new Date().toISOString() }, null, 2) + "\n");
     writeFileSync(path.join(target, "summary.md"), summary);
     console.log("Accepted as the plan baseline eval/baselines/plan/" + args.accept + " (commit it).");
   }
@@ -773,6 +774,7 @@ async function main(label: string, runDir: string, profile: string, home: string
             plan,
             map: map as unknown as PlanRun["map"],
             sourceIds: sourceIdsOf(data, made.titles),
+            sentAs: await sentAsOf(home, caseId, fixtureSheet(loaded.folder)),
             findings: [],
             judges: {},
             scores: {},

@@ -29,6 +29,8 @@ import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
 import { definitionWarnings, type CheckedBehavior } from "../src/shared/definition-checks.ts";
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "../eval/rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "../eval/client-sheet.ts";
+import { sentAsOf } from "../eval/sent-as.ts";
+import { describeSentAs } from "../eval/sent-as-record.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests } from "../eval/payload-sweep.ts";
 
 const { values: args } = parseArgs({ options: { case: { type: "string", default: "case-b-sofia" }, rehearse: { type: "boolean", default: false }, planted: { type: "string" } } });
@@ -218,6 +220,8 @@ if (sweep && sheet) {
 }
 const folders = readdirSync(path.join(home, "ABA Workbench"));
 const data = JSON.parse(readFileSync(path.join(home, "ABA Workbench", folders[0], "aba-case.json"), "utf8"));
+// How the case went (T9, PR 6), read before the home folder goes.
+const sentAs = await sentAsOf(home, caseId, sheet);
 await cleanUp();
 
 const map = data.caseMap ?? null;
@@ -274,6 +278,8 @@ const summary = {
     };
   })(),
   windows: { launch: atLaunch, end: atEnd, stopped: stoppedBecause },
+  // How the case went (T9, PR 6): its PDFs as text, and the screen before each send (eval/sent-as.ts).
+  sentAs,
   deidentified: ((map?.extractions ?? []) as Array<{ generation?: { deidentified?: boolean } }>).map((record) => record.generation?.deidentified ?? null),
   ...(sweep ? { payloadSweep: sweep } : {}),
 };
@@ -283,5 +289,6 @@ writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2
 writeFileSync(path.join(outDir, "case-map.json"), JSON.stringify(map, null, 2));
 console.log(JSON.stringify(summary, null, 2));
 console.log(`Written to ${path.relative(root, outDir)}.`);
+console.log(describeSentAs(summary.sentAs));
 if (sweep) console.log(describeSweepRecord(sweep));
 process.exit(stoppedBecause || (sweep && (sweep.leaks.length > 0 || sweep.requests === 0)) ? 1 : 0);

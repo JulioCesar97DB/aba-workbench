@@ -60,6 +60,22 @@ Both sides are compared on their medians (owner's decision, 2026-11-23).
 
 **Findings under a rule pending her answer** are listed as provisional and never scored (a caregiver called by her given name was one until her answers of 2026-11-27; it is scored now). Key facts that rest on her unconfirmed standard practice are left out of the judge's list. A key fact that rests on her confirmed practice as the rules state it (owner's decision, 2026-11-27: Behavioral Skills Training in person, in the family's language) names `rules` as its source, a reserved source that is always loaded (`RULES_SOURCE` in `eval/key.ts`).
 
+## De-identification, PDF text and the screen before each send (T9)
+
+Every run measures the app as she uses it since T9: PDFs go as text and every request is de-identified (item 62, decision 9: the two are measured together, in one baseline).
+
+- **The client sheet:** each fixture case's `case.json` holds an invented client sheet, saved into the case through `window.aba` as she fills in the form (`eval/client-sheet.ts`). Every request of the run is de-identified with it, and each draft and plan request records `deidentified`.
+- **PDF text:** a PDF is added as dropped bytes, read once by the app's PDF reading process, and only its text goes. Each case run records how each PDF went (`sentAs` in `results.json`, `eval/sent-as.ts`): its status, pages, pages without text, flagged pages, characters and the reader's version. The summary has one line per case, "How <case> was sent".
+- **The screen before each send:** the harnesses (`pnpm eval`, `eval-plan`, `map-verify`, `plan-verify`) start the app with `--send-unreviewed`, so nothing waits for an answer no one can give. A packaged app ignores the switch. This sends what the app sends:
+  - the screen decides only whether a prepared (de-identified) request goes, never what it holds (`runSectionGeneration` sends the prompt `prepareOutgoingRequest` built, after `clearToSend`);
+  - every choice she makes on it edits the client sheet, which the fixture sheet already is.
+  - **The one difference:** a value listed for her review makes the app wait for her decision; a scripted run sends it as it is, which is her "Puede ir tal cual". Each case run records those values with why they were listed and the words they were found in, and the summary names them. On the fixture cases they are words she would let go: "Male", "Motor", "Salud" and "Community" (sound-alike), "mati" in "Automatic" and "vale" in "equivalent" (a name inside a word).
+- **What keeps a run from being accepted** (besides the rules in `eval/baselines/README.md`): a run that does not record how its PDFs were sent, a PDF not sent (a scan, an unreadable file, a PDF still being read), a PDF with pages without text, or a draft or plan request that was not de-identified.
+- **Resuming a partial run** (`--from-run` on a run that stopped): every run records the cases it was given (`selectedCases`), and a resume drafts only those it had not reached, never others; one that does not record them needs `--cases`. The missing cases are drafted by this checkout, so a resume is refused when the run was drafted by another checkout or when `rules/` or `src/` changed since its commit.
+- **The newest baseline** (when no `--baseline` is given) is the one accepted last (`acceptedAt`, written by `--accept`), then, for baselines from before, the one that finished last.
+- **Comparing with a baseline from before:** the comparison says so in its notes when the two sides differ. "De-identification differs" says the requests carry placeholders in place of the client's details. "PDFs went differently" says that the accepted baselines before T9 PR 6 (`t1-rules-2026-11-27`, `plan-rules-v3-2026-11-29` and older) were drafted with each PDF attached as a file, read by the model with its layout, tables and charts, and that now only the text goes. A score can move for either reason alone.
+- **The payload sweep** of every mock run (`--rehearse`) reads each request body for the sheet's five fields; a value found fails the run.
+
 ## Commands
 
 | Command | What it does |
@@ -114,6 +130,8 @@ The judge is always this branch's app, so both runs are measured by the same jud
 **The prompt:**
 
 - the judge's fixed instructions (not `rules/`, so a rules change cannot move the bar);
+- her confirmed practice (prompt version 3; the owner's decision of 2026-12-02; `eval/practice.ts`): `rules/assessment.md`'s kind 3 and every section's rules marked "confirmed: yes", without their "Not yet settled" part. Text that follows it is her practice, not invented: for example the weekly-probe maintenance in `rules/sections/generalization-and-maintenance.md`, or the designated caregiver in `rules/sections/crisis-plan.md`. Then (version 4) what is not settled with her yet, those parts, as not her practice: a draft that supplies one unmarked invents it. All of it comes first among the documents, the same in every judge request (a provider's prompt cache could reuse it; the runs of 2026-12-01 and 2026-12-02 read nothing from the cache for judge requests). A change to it is another judge (the fingerprint holds the judge's input), so a comparison judges the baseline's drafts again. A test pins kind 3 and refuses a confirmed section file updated after her confirmation;
+- the outgoing preparation every judge request gets (review r1 of T9 PR 6, S5): it is de-identified and its system text ends with the placeholder instructions. Both judges' fingerprints hold them (`JUDGE_OUTGOING`), and a plan comparison whose two sides differ in de-identification does not compare judge items;
 - the case's sources;
 - the rubric items with their anchors, her structure and habits for the section, the payer facts of the section;
 - the case key's notes (behaviors and functions, planted gaps, where incidents belong) and the section's facts;
