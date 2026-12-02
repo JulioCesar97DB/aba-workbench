@@ -86,8 +86,8 @@ import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRe
 import { acceptedPlanForJudge, enterPlanFromFixture, readPlanFixture, type PlanFixture } from "./plan-fixture.ts";
 import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture, type MapFixture } from "./map-fixture.ts";
 import { outgoingSourceTitle } from "../src/main/outgoing.ts";
-import { caseMapBlockInput } from "../src/main/case-map.ts";
-import { renderCaseMapBlock } from "../src/lib/case-map-block.ts";
+import { planBlockInput } from "../src/main/case-map.ts";
+import { renderPlanBlock } from "../src/lib/plan-block.ts";
 import { quoteForPrompt, SECTIONS } from "../src/lib/rules.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -767,8 +767,8 @@ function recordedVersions(home: string, caseId: string): Map<ReportSectionId, Ma
 }
 
 /**
- * The approved map blocks as the case's section requests get them, one per section, rendered by
- * the app's own code from the case's data file (--map): saved with the run for whoever reviews it.
+ * The accepted plan blocks as the case's section requests get them, one per section, rendered by
+ * the app's own code from the case's data file (--map, --plan): saved with the run for whoever reviews it.
  */
 function mapBlockOf(home: string, caseId: string): string | null {
   const folder = path.join(home, "ABA Workbench");
@@ -776,13 +776,11 @@ function mapBlockOf(home: string, caseId: string): string | null {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const file = path.join(folder, entry.name, "aba-case.json");
     if (!entry.isDirectory() || !existsSync(file)) continue;
-    const data = JSON.parse(readFileSync(file, "utf8")) as Parameters<typeof caseMapBlockInput>[0] & { id?: string; sources?: Array<{ id: string; type: string; title?: string; date?: string; file?: string; removedAt?: string }> };
+    const data = JSON.parse(readFileSync(file, "utf8")) as Parameters<typeof planBlockInput>[0] & { id?: string };
     if (data.id !== caseId) continue;
-    const sources = (data.sources ?? []).filter((source) => !source.removedAt).map((source) => ({ id: source.id, title: outgoingSourceTitle(source) }));
-    const input = caseMapBlockInput(data);
     // Before de-identification, as she would read it; the request sends it de-identified (src/main/outgoing.ts).
-    const today = new Date().toISOString().slice(0, 10);
-    return REPORT_SECTIONS.map(({ id }) => renderCaseMapBlock(input, quoteForPrompt, sources, SECTIONS[id].templateNumber, { today })).join("\n\n");
+    const input = planBlockInput(data);
+    return REPORT_SECTIONS.map(({ id }) => renderPlanBlock(input, quoteForPrompt, SECTIONS[id].templateNumber)).join("\n\n");
   }
   return null;
 }

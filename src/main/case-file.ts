@@ -182,8 +182,8 @@ const UsageRecordSchema = z.looseObject({
   reasoningTokens: z.int().min(0).nullable().optional(),
 });
 
-/** Which approved version of each case map part a section request sent (src/lib/case-map-block.ts). */
-const MapUsedSchema = z.array(z.looseObject({ part: z.string().regex(/^[a-z][a-zA-Z0-9]{0,31}$/), version: VersionNumberSchema })).max(50);
+/** What a request's block sent: each part's version, and for a plan part a fingerprint of what was sent of it (review of PR 4, S1). */
+const MapUsedSchema = z.array(z.looseObject({ part: z.string().regex(/^[a-z][a-zA-Z0-9]{0,31}$/), version: VersionNumberSchema, sent: z.string().regex(/^[0-9a-f]{16}$/).optional() })).max(50);
 
 /** What an AI version was made from and by, so any version can be traced back. */
 const GenerationRecordSchema = z.looseObject({

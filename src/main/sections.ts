@@ -52,7 +52,7 @@ import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import { isPrepareAgain } from "./send-review.ts";
-import { caseMapBlockInput } from "./case-map.ts";
+import { planBlockInput } from "./case-map.ts";
 
 /*
  * The report's sections, as the interface reaches them (src/main/ipc.ts): reading a
@@ -373,7 +373,7 @@ export class SectionService {
         herSections: context.map(({ title, text }) => ({ title, text })),
         instructions,
         notes: sessionNotes(data),
-        caseMap: caseMapBlockInput(data),
+        caseMap: planBlockInput(data),
         rulesDir: this.options.rulesDir,
         privacy,
       });

@@ -3,7 +3,7 @@ import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
 import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
-import { PLAN_NAMING_SECTIONS } from "../lib/case-map-block.ts";
+import { PLAN_NAMING_SECTIONS } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
 import { planChangedSince } from "./case-map.ts";
 import type { CaseData, GenerationRecord, StoredSection, StoredUsage, StoredVersion } from "./case-file.ts";

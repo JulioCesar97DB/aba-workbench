@@ -93,7 +93,7 @@ Every run measures the app as she uses it since T9: PDFs go as text and every re
 | `pnpm eval --baseline <name>` | Compares with `eval/baselines/<name>/` instead of the newest |
 | `pnpm eval --baseline-run <run folder>` | Compares with the baseline as that earlier run compared it (its `baseline-as-compared.json`): every draft is checked again, and only the sections whose judge changed are judged again. Use it to measure a rules fix against the same dev arm without paying for every baseline judgement again. Its note says in which run the baseline's drafts were all judged again, and that this run judged them again only where the judge changed |
 | `pnpm eval --accept <name>` | Also saves the run as `eval/baselines/<name>/`, with every path stripped (commit it). Refused for an invalid run, a rehearsal, a checkout with uncommitted changes in `rules/`, `src/` or `eval/`, and a run with a failed draft, a judge error or an unscored item in any run (fill it with `--from-run`, or run again for a failed draft) |
-| `pnpm eval --map <fixture>` | Gives each run's case an invented case map, approved part by part, before its sections are drafted (the Plan step's PR 0: section requests carry the approved map). See "The approved map" below |
+| `pnpm eval --map <fixture>` | Gives each run's case an invented case map, approved part by part, before its sections are drafted (the Plan step's PR 0; since PR 4 section requests carry only the accepted plan, whose function blocks name the approved behaviors). See "The approved map" below |
 | `pnpm eval --label <text>`, `--no-build` | Names the run folder; uses the apps as already built |
 
 **The eval profile** is `~/.aba-workbench-eval/profile`. It is owner-only and kept signed in between runs (owner's decision), so the owner signs in once. A fresh temporary home folder is used for every run and deleted at the end, even when the run fails.
@@ -126,12 +126,30 @@ The judge is always this branch's app, so both runs are measured by the same jud
 
 ## The approved map (`--map`)
 
-Section requests carry the case map she approved (docs/case-map.md, "In section requests"), so a body run can be given one: `pnpm eval --cases case-b-sofia --map fixtures/cases/case-b-sofia/approved-map.json`.
+Section requests carry her accepted plan, whose function blocks name the behaviors of the map she approved (docs/case-map.md, "In section requests"); the plan's requests read the whole approved map. So a body run can be given one: `pnpm eval --cases case-b-sofia --map fixtures/cases/case-b-sofia/approved-map.json`.
 
 - **The fixture** holds invented data only: the two answers of the map's requests (`map-facts`, `map-behaviors`), each ref naming its source by its id in `case.json` or `key.json`. Case B's is built from the real draft of `pnpm map-verify` on 2026-11-28 and corrected as she would approve it: the five behaviors, definitions and functions of her target behavior list, the follow-up call's facts, and no open [CHECK]. `tests/eval-map-fixture.test.ts` runs the app's own checks on it and compares its behaviors with the key's.
 - **How it reaches the case** (`eval/map-fixture.ts`): through "Draft the map", as in the app. Its requests are answered inside the app's main process (its fetch wrapped, as the rehearsal does) from the fixture, on a fake Claude key saved for the draft and removed after it; each ref's source id becomes the case's own. The app's code checks every quote against the case's sources and saves the parts; the run stops if a problem is left. The [CHECK]s the app adds where it cannot check a value (numbers quoted from a PDF) are cleared item by item, as she would after checking them, and each part is approved through `window.aba`. Nothing of it leaves the computer, and none of it is in the app: it is installed only into the development build the harness starts hidden. A Claude key already in the eval profile is never written over: the run refuses.
-- **Recorded:** `drafting.map` names the fixture and a hash of it; `map-blocks/<case>-run-<n>.txt` keeps the blocks each run's sections were sent, one per section in the report's order, rendered by the app's code. Each draft's own record in the case's data file has `mapUsed`.
+- **Recorded:** `drafting.map` names the fixture and a hash of it; `map-blocks/<case>-run-<n>.txt` keeps the accepted plan blocks each run's sections were sent (no part of the map since PR 4), one per section in the report's order, rendered by the app's code before de-identification. Each draft's own record in the case's data file has `mapUsed`.
 - **Requests:** none more on the real route.
+
+### PR 0's evaluations
+
+PR 0 (paused on 2026-11-28, resumed in PR 4) sent the approved map in section requests. Case B, 3 runs, chained, `--map`, ChatGPT sign-in, gpt-6.2-astra, against `t1-rules-2026-11-27`; both rounds came out as REGRESSION:
+
+| | Baseline | Round 1: whole map to every section | Round 2: owned items in full, the rest by name |
+| --- | --- | --- | --- |
+| Code items (of 216) | 207 | 200 | 204 |
+| Judge items (of 144) | 99 | 96 | 87 |
+| ChatGPT drafts that read the cache | 19 of 27 | 9 of 27 | 12 of 27 |
+| Requests | – | 90 | 91 |
+
+- **Round 1:** sections retold the map's incidents outside their home, in the map's words (repetition failed in four sections); Discharge and Background Information listed raw counts without their meaning; the block was about 50,000 characters, 11,000 to 12,000 tokens more per request.
+- **Round 2:** retelling fell (hard repetition regressions from 4 sections to 1), but Discharge wrote the app's computed observation minutes as a run of numbers and dropped the sources' other baselines; Environmental Changes put full dates in the narrative; Risk Assessment ran over its range with every risk's evidence; and with bare names the judge's "thread" fell in five sections.
+- **Round 3** (PR 4, against T9) sent each section's own items in full and a thread line for the rest; it regressed too, and the plan-only fallback became the shipped design (baseline `pr4-plan-only-2026-12-02`, eval/baselines/README.md).
+- **The ChatGPT layout** that came out of it is kept: the block goes in `instructions` after the fixed first line, so the input (rules and sources) is the same bytes for every section of a case (docs/case-map.md, "In section requests").
+
+Full results: `eval-results/2026-11-28T09-26-19-pr0-map` and `eval-results/2026-11-28T15-52-51-pr0-map-d11` (not in the repository).
 
 ## The judge
 

@@ -4,7 +4,7 @@ import type { PromptParts, SourceDocument } from "./providers/types.ts";
 import { splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { mapAnswerSchema, type MapAnswerFormat, type MapRequestKind } from "./case-map-extraction.ts";
 import { planAnswerSchema, type PlanAnswerFormat, type PlanRequestKind } from "./plan-extraction.ts";
-import { CASE_MAP_BLOCK_PARTS, CASE_MAP_BLOCK_TAGS, mapUsedOf, renderCaseMapBlock, type BlockOptions, type CaseMapBlockInput, type MapUsed } from "./case-map-block.ts";
+import { mapUsedOf, PLAN_BLOCK_TAGS, renderPlanBlock, type MapUsed, type PlanBlockInput } from "./plan-block.ts";
 
 export type { SectionShape } from "../shared/section-text.ts";
 
@@ -177,14 +177,12 @@ export interface SectionPromptInput {
   instructions: string | null;
   /** Her notes for this session. */
   notes: string | null;
-  /** The case map's parts (src/main/case-map.ts, caseMapBlockInput); none approved when left out. */
-  caseMap?: CaseMapBlockInput;
-  /** How the block is rendered (src/lib/case-map-block.ts): the request's date; the map's parts only where a test asks (never sent). */
-  blockOptions?: BlockOptions;
+  /** Her accepted plan and the behaviors' names it uses (src/main/case-map.ts, planBlockInput); nothing accepted when left out. */
+  caseMap?: PlanBlockInput;
 }
 
-/** A case map with no part approved: every part named as not approved yet. */
-export const NO_APPROVED_MAP: CaseMapBlockInput = Object.fromEntries(CASE_MAP_BLOCK_PARTS.map((part) => [part, { approved: false }])) as unknown as CaseMapBlockInput;
+/** No plan yet, and no approved behaviors: the block says nothing is accepted. */
+export const NO_PLAN: PlanBlockInput = { behaviors: null, plan: { started: false } };
 
 /** The tags the section prompt uses: text she typed can never open or close one of them. */
 const PROMPT_TAGS = [
@@ -201,7 +199,7 @@ const PROMPT_TAGS = [
   "her-map",
   "map-facts",
   "previous-answer",
-  ...CASE_MAP_BLOCK_TAGS,
+  ...PLAN_BLOCK_TAGS,
 ];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
 /** The tags only the plan's requests use: guarded in those requests only, so the requests that existed before do not change (D26; review of PR 2, nit 9). */
@@ -312,9 +310,9 @@ export async function buildSectionPrompt(
       break;
     }
   }
-  // Her accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/case-map-block.ts).
-  const caseMap = input.caseMap ?? NO_APPROVED_MAP;
-  return { prompt: { system, sources: input.sources, caseMap: renderCaseMapBlock(caseMap, quoteForPrompt, input.sources, section.templateNumber, input.blockOptions), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap, input.blockOptions) };
+  // Her accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/plan-block.ts).
+  const caseMap = input.caseMap ?? NO_PLAN;
+  return { prompt: { system, sources: input.sources, caseMap: renderPlanBlock(caseMap, quoteForPrompt, section.templateNumber), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap) };
 }
 
 /* The case map's requests (step 1, pull request 2: D12 to D15) */

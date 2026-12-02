@@ -5,7 +5,7 @@
  * repeats across the section calls of one assessment:
  *   system  - rules for the whole assessment and payer facts (same for every case)
  *   sources - the case's documents (same for every section of one case)
- *   caseMap - section requests only: her accepted plan, rendered by code (src/lib/case-map-block.ts; no part of the map since PR 4);
+ *   caseMap - section requests only: her accepted plan, rendered by code (src/lib/plan-block.ts; no part of the map since PR 4);
  *             the same for every section of one case until she approves another part (cached)
  *   task    - the section's own rules and the request (changes every call, never cached)
  */
