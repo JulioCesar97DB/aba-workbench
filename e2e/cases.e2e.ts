@@ -364,7 +364,10 @@ test("Settings says so when the cases folder cannot be shown or checked", async 
       throw new Error("Simulated failure");
     });
   });
+  // Settings reads the folder again when it is opened again: Home must be on screen first, or
+  // the second address can replace the first before it shows and Settings is never left.
   await goTo(page, "/");
+  await expect(heading(page)).toHaveText("Cases");
   await goTo(page, "/settings");
   await expect(section.getByRole("status")).toHaveText("Where your cases are kept could not be checked. Try again in a moment.");
 });

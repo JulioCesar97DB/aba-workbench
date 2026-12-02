@@ -58,8 +58,15 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
   // A caregiver, from the keyboard: "Agregar un cuidador" puts the focus in the new row.
   await page.getByTestId("sheet-add-caregivers").focus();
   await page.keyboard.press("Enter");
+  // One Enter adds one row. Checked before and after the focus: the focus check failed twice
+  // in CI (runs 46380136097 on macOS, 46501425745 on Windows) and never locally, so a next
+  // failure says whether a second row (even one added late) took the focus or the one row
+  // never got it.
+  const caregiverRows = page.getByTestId("sheet-caregivers-person");
+  await expect(caregiverRows).toHaveCount(1);
   const caregiver = page.getByRole("group", { name: "Cuidador 1" });
   await expect(caregiver.getByTestId("sheet-person-first-name")).toBeFocused();
+  await expect(caregiverRows).toHaveCount(1);
   await page.keyboard.type(SHEET.caregiver.firstName);
   await caregiver.getByTestId("sheet-person-last-name").fill(SHEET.caregiver.lastName);
   await caregiver.getByTestId("sheet-person-relation").fill(SHEET.caregiver.relation);
@@ -147,6 +154,69 @@ async function openSheet(launch: (options?: { language?: "en" | "es" }) => Promi
   await expect(heading(page)).toHaveText("Datos del cliente");
   return { app, page, casesFolder, caseFolder: path.join(casesFolder, SAMPLE_CASE.label) };
 }
+
+test("the client sheet: Agregar puts the focus in the new row even when the click comes as a save starts (CI runs 46380136097, 46501425745)", async ({ launch, home }) => {
+  const { page } = await openSheet(launch, home);
+  const cases = [
+    { add: "sheet-add-caregivers", rows: "sheet-caregivers-person", group: "Cuidador 1", first: "sheet-person-first-name" },
+    { add: "sheet-add-address", rows: "sheet-address", group: "Dirección 1", first: "sheet-address-street" },
+  ];
+  for (const [index, { add, rows, group, first }] of cases.entries()) {
+    // The heading shows while the sheet still loads: the script below reaches into the form at
+    // once, so the form must be there and taking typing first.
+    await expect(page.getByTestId("sheet-client-first-name")).toBeEditable();
+    await expect(page.getByTestId(add)).toBeEnabled();
+    // Something typed and not saved yet, then the field left, which starts its save: both in
+    // one task in the page, so the typing pause's own save (600 ms) can never come first.
+    // The click lands right after the save's last render ("Todo guardado", which React does
+    // not handle as urgent) is on screen and before React has run that render's effects: it
+    // runs them first when it handles the click, and they must not use up the new row's focus
+    // before the row exists. Should the save not go that way, the test fails here, saying so,
+    // rather than passing without the race.
+    const clicked = await page.evaluate(
+      ([addId, name]) =>
+        new Promise<string>((resolve) => {
+          const page = globalThis as unknown as {
+            document: { querySelector(selector: string): { textContent: string; value: string; focus(): void; click(): void; dispatchEvent(event: unknown): boolean } };
+            HTMLInputElement: { prototype: object };
+            Event: new (type: string, init: object) => unknown;
+            MutationObserver: new (callback: () => void) => { observe(target: unknown, options: object): void; disconnect(): void };
+            setTimeout(callback: () => void, ms: number): void;
+          };
+          const field = page.document.querySelector('[data-testid="sheet-client-first-name"]');
+          const button = page.document.querySelector(`[data-testid="${addId}"]`);
+          const header = page.document.querySelector("[data-region='header']");
+          let saving = false;
+          let done = false;
+          const observer = new page.MutationObserver(() => {
+            if (header.textContent.includes("Guardando…")) saving = true;
+            else if (saving && header.textContent.includes("Todo guardado")) {
+              observer.disconnect();
+              done = true;
+              button.click();
+              resolve("clicked after the save's render");
+            }
+          });
+          observer.observe(header, { childList: true, characterData: true, subtree: true });
+          // As typing does: React reads the value through the input event.
+          const setValue = Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, "value")?.set;
+          field.focus();
+          setValue?.call(field, name);
+          field.dispatchEvent(new page.Event("input", { bubbles: true }));
+          button.focus();
+          page.setTimeout(() => {
+            if (done) return;
+            observer.disconnect();
+            resolve(saving ? "the save never said Todo guardado" : "no save started when the field was left");
+          }, 5_000);
+        }),
+      [add, `Mateo ${index}`] as const,
+    );
+    expect(clicked).toBe("clicked after the save's render");
+    await expect(page.getByTestId(rows)).toHaveCount(1);
+    await expect(page.getByRole("group", { name: group }).getByTestId(first)).toBeFocused();
+  }
+});
 
 test("the client sheet: a date of birth with a 2-digit year is said under the field, kept as typed, and never stops the rest from saving (review round 1, must-fix 1)", async ({ launch, home }) => {
   const { page, casesFolder } = await openSheet(launch, home);
