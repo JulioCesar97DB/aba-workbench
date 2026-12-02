@@ -651,7 +651,7 @@ test("judge v3 and v4 (T9 PR 6; review r1 N3): her confirmed practice first, fro
   assert.match(prompt.sources[practice.length - 1].title, /^Not her practice yet: /u);
   assert.match(prompt.system, /Her confirmed practice comes first among the documents/u);
   assert.match(prompt.system, /"Not her practice yet: \.\.\." lists what is not settled with her/u);
-  assert.equal(JUDGE_PROMPT_VERSION, "4");
+  assert.equal(JUDGE_PROMPT_VERSION, "5", "v5 (the Plan step's PR 4) adds her accepted plan; tests/eval-plan-fixture.test.ts");
 });
 
 test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" are left out; no confirmed file is edited after her confirmation; kind 3 is pinned", () => {

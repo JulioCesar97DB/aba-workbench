@@ -243,6 +243,7 @@ export async function prepareJudgeRequest(input: {
     caseNotes: await privacy.value(input.judge.caseNotes, "The case key"),
     payerFacts: await privacy.value(input.judge.payerFacts, "The payer's facts"),
     practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Her confirmed practice") }))),
+    ...(input.judge.acceptedPlan ? { acceptedPlan: await privacy.text(input.judge.acceptedPlan, "Her accepted plan") } : {}),
     repair: input.judge.repair ? { previousAnswer: await privacy.text(input.judge.repair.previousAnswer, "The judge's previous answer"), problems: await privacy.value(input.judge.repair.problems, "The judge's problems") } : null,
   };
   const notes = await privacy.optional(input.notes, "Her session notes");

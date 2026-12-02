@@ -27,7 +27,7 @@ import { quoteForPrompt, SECTIONS, type SectionId } from "./rules.ts";
  * section's "Not yet settled with the BCBA" part), so it can tell her practice from a rule
  * that is still hers to give.
  */
-export const JUDGE_PROMPT_VERSION = "4";
+export const JUDGE_PROMPT_VERSION = "5";
 
 /** How the answer is asked for: enforced by the provider's JSON schema, or plain JSON in the text. */
 export type JudgeFormat = "json-schema" | "plain-json";
@@ -55,6 +55,11 @@ export const JudgeInputSchema = z.strictObject({
    * The same in every judge request, before the case's sources.
    */
   practice: z.array(z.strictObject({ title: z.string().min(1).max(200), text: z.string().min(1).max(20_000), unsettled: z.boolean().optional() })).max(12),
+  /**
+   * Her accepted plan for the case, as text (version 5; the Plan step's PR 4, the owner's decision of 2026-12-02): an item named
+   * in it is hers, not an invented proposal. Null when the case has none.
+   */
+  acceptedPlan: z.string().min(1).max(40_000).nullable().optional(),
   format: z.enum(["json-schema", "plain-json"]),
   /** The previous answer and what was wrong with it, for the one repair request. */
   repair: z.strictObject({ previousAnswer: z.string().max(60_000), problems: z.array(z.string().max(500)).min(1).max(30) }).nullable(),
@@ -73,6 +78,7 @@ const JUDGE_SYSTEM = [
   "",
   "How to score:",
   "- Score each rubric item 0, 1 or 2 by its anchors, for the section under review only. The other sections are there so you can judge the thread and what each section owns; do not score them.",
+  "- \"Her accepted plan for this case\", when it is among the documents, is hers: she accepted each item in it. A strategy, procedure, parameter, program title or caregiver goal named by its exact name from it is not invented and not an unmarked proposal. One that is not in it, or a description that goes beyond what it gives, is.",
   "- Read the sources, the session notes and her standing instructions for the section: a fact is invented when none of them gives it. Text the payer requires of the section (<payer-facts>) is not invented. A clinical proposal (a named procedure, a parameter, a program title, a support, a criterion) that none of them gives is invented unless it is marked [MISSING: ...] or [CHECK: ...].",
   "- Her confirmed practice comes first among the documents, each titled \"Her confirmed practice: ...\". It is the app's rules that the BCBA confirmed, not a document of this case. Text that follows it (a step she takes for every child, a sentence or a condition a rule gives) is her practice: it is not invented and needs no marker. A value a rule leaves to the case (a threshold, a period, a count) still needs the case's documents or a marker. Never take a fact about the child from it.",
   "- The document titled \"Not her practice yet: ...\" lists what is not settled with her: a draft that supplies one of those points without [MISSING: ...] or [CHECK: ...] invents it, even when it sounds like her practice.",
@@ -176,7 +182,9 @@ export function buildJudgePrompt(input: JudgeInput, section: SectionId, sections
   // Her practice first: the same in every request of a run, before the sources that follow (a provider's prompt cache could reuse
   // the prefix; the runs of 2026-12-01 and 2026-12-02 read nothing from the cache for judge requests).
   const practice: SourceDocument[] = input.practice.map((doc, index) => ({ id: `practice-${index + 1}`, title: `${doc.unsettled ? "Not her practice yet" : "Her confirmed practice"}: ${doc.title}`, kind: "text", text: doc.text }));
-  return { system: JUDGE_SYSTEM, sources: [...practice, ...sources], task: parts.join("\n\n") };
+  // Her accepted plan for the case (version 5): after the case's sources, the same in every judge request of the case.
+  const plan: SourceDocument[] = input.acceptedPlan ? [{ id: "accepted-plan", title: "Her accepted plan for this case", kind: "text", text: input.acceptedPlan }] : [];
+  return { system: JUDGE_SYSTEM, sources: [...practice, ...sources, ...plan], task: parts.join("\n\n") };
 }
 
 const AnswerSchema = z.strictObject({
