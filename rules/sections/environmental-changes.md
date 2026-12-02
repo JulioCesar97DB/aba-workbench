@@ -1,16 +1,14 @@
 ---
 id: section-environmental-changes
-version: 7
-updated: 2026-11-28
+version: 8
+updated: 2026-12-02
 paragraphs: 2-3
 words: 150-450
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 7, read 2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision that clinical proposals live only in the case formulation (2026-11-23), and the quality runs on an invented case (2026-11-23).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 7, read 2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision that clinical proposals live only in the case formulation (2026-11-23), and the quality runs on an invented case (2026-11-23); for its "From the case map and the plan" part, the owner's decisions on the approved case map (step 1, D8 to D11; D11 as changed on 2026-11-28) and on the accepted plan in section requests (the Plan step, D24 and D25; round 3 of 2026-12-02).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
 # Section 7: Environmental Changes
-
-From the case map, this section gets in full the facts whose home is section 7. Everything else comes by name only (the caregivers by relation, the settings, the other services, the behaviors), so the names stay the same; the examples come from the sources.
 
 ## What this section is for
 
@@ -31,3 +29,11 @@ If the sources report no coming change, say so in one sentence, naming who was a
 ## Not yet settled with the BCBA
 
 Which supports she uses for every child: they reach the AI through her standing instructions for this section once she gives them; the ones chosen for one child will be proposed in the case formulation, which does not exist yet.
+
+## From the case map and the plan
+
+This part says what the app sends this section from the case map she approved and from her accepted plan (the case map block); it is how the app works, not a rule of her practice.
+
+From the case map, this section gets in full the facts whose home is section 7. A past full date in them comes as its month and year; a coming change keeps its day. Write a date in the narrative as a month and year, or as "December 15, 2026" when the exact start of a coming change matters; never a numeric date, and never the date a change was reported. Everything else comes by name only (the caregivers by relation, the settings, the other services, the behaviors), so the names stay the same; the examples come from the sources. Each item that comes by name has one thread line: its home section and what it is tied to (a behavior's hypothesized function). Use it to keep the section's links to the rest of the case, never to tell the item here.
+
+From the plan, nothing: this section names no procedure, program or goal, accepted or not; its supports come from what she gives, as its rules say.

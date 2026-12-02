@@ -1,16 +1,14 @@
 ---
 id: section-medical-necessity
-version: 10
-updated: 2026-11-28
+version: 11
+updated: 2026-12-02
 paragraphs: 7-10
 words: 900-1250
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), her own structure (her answers of 2026-11-21), her corrected example, the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the payer facts, and the quality runs on an invented case (2026-11-23).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), her own structure (her answers of 2026-11-21), her corrected example, the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the payer facts, and the quality runs on an invented case (2026-11-23); for its "From the case map and the plan" part, the owner's decisions on the approved case map (step 1, D8 to D11; D11 as changed on 2026-11-28) and on the accepted plan in section requests (the Plan step, D24 and D25; round 3 of 2026-12-02).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
 # Section 4: Medical Necessity Criteria
-
-From the case map, this section gets in full the deficits with their scores and the facts whose home is section 4. Everything else comes by name only: the diagnosis and the other services, the caregivers, the settings, the behaviors (argue the most impairing from the sources and her sections; name the others) and the risks by their behaviors.
 
 ## What this section is for
 
@@ -80,3 +78,11 @@ When she asks for a shorter version, cut restated numbers, repeated points and g
 ## Not yet settled with the BCBA
 
 Whether the safety paragraph should argue every targeted behavior with its data or, as written above, the most impairing ones with the others named only.
+
+## From the case map and the plan
+
+This part says what the app sends this section from the case map she approved and from her accepted plan (the case map block); it is how the app works, not a rule of her practice.
+
+From the case map, this section gets in full the deficits with their scores and the facts whose home is section 4. Everything else comes by name only: the diagnosis and the other services, the caregivers, the settings, the behaviors (argue the most impairing from the sources and her sections; name the others) and the risks by their behaviors. Each item that comes by name has one thread line: its home section and what it is tied to (a behavior's hypothesized function). Use it to keep the section's links to the rest of the case, never to tell the item here.
+
+From the plan, its accepted items by exact name: the function blocks' strategies with their parameters, the replacement and skill programs with their function and area, the glossary's names and the caregiver goals' titles. Its closing, on what ABA will do, may name the accepted replacement programs and strategies. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].

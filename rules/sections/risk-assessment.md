@@ -1,16 +1,14 @@
 ---
 id: section-risk-assessment
-version: 8
-updated: 2026-11-28
+version: 9
+updated: 2026-12-02
 paragraphs: 3-4
 words: 250-450
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 19, read 2026-11-21), the payer facts on safety (Florida Medicaid policy 2.2 and 5.2), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 889 words, and a closing paragraph that described an upcoming change).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 19, read 2026-11-21), the payer facts on safety (Florida Medicaid policy 2.2 and 5.2), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 889 words, and a closing paragraph that described an upcoming change); for its "From the case map and the plan" part, the owner's decisions on the approved case map (step 1, D8 to D11; D11 as changed on 2026-11-28) and on the accepted plan in section requests (the Plan step, D24 and D25; round 3 of 2026-12-02).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
 # Section 19: Risk Assessment
-
-From the case map, this section gets in full the risks (each with its behaviors, evidence and level) and the facts whose home is section 19. The behaviors come by name only; their definitions and baselines are the Maladaptive Behaviors Summary's.
 
 ## What this section is for
 
@@ -34,3 +32,11 @@ This section states risks, their evidence and the family's current crisis respon
 ## Not yet settled with the BCBA
 
 Whether she ever rates risk, and on what basis.
+
+## From the case map and the plan
+
+This part says what the app sends this section from the case map she approved and from her accepted plan (the case map block); it is how the app works, not a rule of her practice.
+
+From the case map, this section gets in full the risks (each with its behaviors and level) and the facts whose home is section 19; a risk's evidence is not in the block, since the sources give it. The behaviors come by name only; their definitions and baselines are the Maladaptive Behaviors Summary's. Each item that comes by name has one thread line: its home section and what it is tied to (a behavior's hypothesized function). Use it to keep the section's links to the rest of the case, never to tell the item here.
+
+From the plan, its accepted items by exact name: the strategies with their parameters and the replacement programs, so a risk can name the accepted strategy that addresses it. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].

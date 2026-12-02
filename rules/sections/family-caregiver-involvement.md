@@ -1,16 +1,14 @@
 ---
 id: section-family-caregiver-involvement
-version: 8
-updated: 2026-11-28
+version: 9
+updated: 2026-12-02
 paragraphs: 1-4
 words: 200-400
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 16, read 2026-11-21), the BCBA's answers of 2026-11-21 (ABA Matrix builds the goal ladders), the payer facts on caregiver participation (Florida Medicaid policy 4.2.2; Molina guide sections 2 and 4), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 835 words describing training procedure by procedure, and a delivery choice no source gave).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 16, read 2026-11-21), the BCBA's answers of 2026-11-21 (ABA Matrix builds the goal ladders), the payer facts on caregiver participation (Florida Medicaid policy 4.2.2; Molina guide sections 2 and 4), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 835 words describing training procedure by procedure, and a delivery choice no source gave); for its "From the case map and the plan" part, the owner's decisions on the approved case map (step 1, D8 to D11; D11 as changed on 2026-11-28) and on the accepted plan in section requests (the Plan step, D24 and D25; round 3 of 2026-12-02).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
 # Section 16: Family/Caregiver Involvement
-
-From the case map, this section gets in full the caregivers (role, language, availability, participation, limits, mitigation) and the facts whose home is section 16. Everything else comes by name only (the behaviors, the settings, the other services); the household is Background's, referred to in a clause.
 
 ## What this section is for
 
@@ -33,3 +31,11 @@ Do not state hours, units or service codes; they belong to Summary and Recommend
 ## Length
 
 As in her assessments: 1 to 4 paragraphs, about 200 to 400 words. Density over coverage: who, how, where, what and why, not how each procedure works.
+
+## From the case map and the plan
+
+This part says what the app sends this section from the case map she approved and from her accepted plan (the case map block); it is how the app works, not a rule of her practice.
+
+From the case map, this section gets in full the caregivers (role, language, availability, participation, limits, mitigation) and the facts whose home is section 16. Everything else comes by name only (the behaviors, the settings, the other services); the household is Background's, referred to in a clause. Each item that comes by name has one thread line: its home section and what it is tied to (a behavior's hypothesized function). Use it to keep the section's links to the rest of the case, never to tell the item here.
+
+From the plan, this section gets in full the accepted caregiver goals, its own (title, procedure, baseline), and every other accepted item by exact name: the strategies with their parameters and the programs with their function and area, so the training can name what the caregivers learn to carry out. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].

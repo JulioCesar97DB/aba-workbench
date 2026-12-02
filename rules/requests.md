@@ -1,8 +1,8 @@
 ---
 id: requests
-version: 5
-updated: 2026-11-28
-sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents).
+version: 6
+updated: 2026-12-02
+sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents).
 ---
 
 # How each request works
@@ -22,7 +22,9 @@ You draft and revise one section at a time, in a conversation spread over many r
 - A [CHECK: ...] on a value is still open: if you use the value, keep the marker beside it.
 - A hypothesized function she approved stays a hypothesis: write it as hypothesized, with its evidence, never as established.
 - A part named "not approved yet" tells you nothing, not even that there is none: use her sections and the sources for it. A part "approved; none" means she found none.
-- Each part says its home section. Items whose home is this section come in full: tell them here. Every other item comes by name only (a name and nothing else; Discharge also gets each behavior's measure and baseline numbers): use the name as given, only where this section's point needs it, and never fill in its detail from the sources either; its home section tells it. Facts of other sections are only counted. This section's rules say what it gets in full.
+- Each part says its home section. Items whose home is this section come in full: tell them here. Every other item comes by name only, with one thread line: its home section and what it is tied to (a behavior's hypothesized function). Discharge also gets each behavior's measure and the sources' own baselines. Use the name as given, only where this section's point needs it; use the thread to keep the section's links to the rest of the case, and never fill in an item's detail from the sources either; its home section tells it. Facts of other sections are only counted. This section's rules say what it gets in full.
+- A date in a fact comes as the sources give it only for a coming change; a past full date comes as its month and year. Never write a numeric date into the text.
+- <accepted-plan> holds only what she accepted or edited in her plan; the last line counts the items she has not decided, which are not given and are not hers yet. Name a plan item only by its exact name, only in a section whose rules allow it, and never describe it beyond what the block gives this section. A section the plan is "not for" names none. Anything the accepted plan does not hold stays [MISSING: what she needs to decide].
 - The map does not replace the sources. They still give the concrete incidents and the detail the map summarizes; use them as before.
 
 ## Her standing instructions for this section

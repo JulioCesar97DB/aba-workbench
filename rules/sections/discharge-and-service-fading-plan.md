@@ -1,15 +1,13 @@
 ---
 id: section-discharge-and-service-fading-plan
-version: 10
-updated: 2026-11-28
+version: 11
+updated: 2026-12-02
 paragraphs: 2-3
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 18, read 2026-11-21), the payer facts on transition and discharge (Molina guide section 8), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: sentences commenting on the evidence instead of stating criteria).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 18, read 2026-11-21), the payer facts on transition and discharge (Molina guide section 8), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: sentences commenting on the evidence instead of stating criteria); for its "From the case map and the plan" part, the owner's decisions on the approved case map (step 1, D8 to D11; D11 as changed on 2026-11-28) and on the accepted plan in section requests (the Plan step, D24 and D25; round 3 of 2026-12-02).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
 # Section 18: Discharge and Service Fading Plan
-
-From the case map, this section gets in full the facts whose home is section 18. The behaviors come by name with their measure and baseline numbers, as the guide has this section refer to them (no dates, settings or incidents); everything else by name only (the caregivers by relation, the other services).
 
 ## What this section is for
 
@@ -47,3 +45,11 @@ Do not state hours or units for the current request; they belong to Summary and 
 ## Not yet settled with the BCBA
 
 Her usual conditions and periods for fading and for ending services, and her rule when skills slip (they reach the AI through her standing instructions for this section).
+
+## From the case map and the plan
+
+This part says what the app sends this section from the case map she approved and from her accepted plan (the case map block); it is how the app works, not a rule of her practice.
+
+From the case map, this section gets in full the facts whose home is section 18. The behaviors come by name with their measure and the sources' own baselines (each observation's value and every other baseline, as the sources write them; never minutes the app computed, no dates, settings or incidents): state each baseline with what it means, never as a run of numbers. Everything else comes by name only (the caregivers by relation, the other services). Each item that comes by name has one thread line: its home section and what it is tied to (a behavior's hypothesized function). Use it to keep the section's links to the rest of the case, never to tell the item here.
+
+From the plan, its accepted items by exact name: the replacement and skill programs with their function and area, and the caregiver goals' titles, which the discharge criteria may name. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
