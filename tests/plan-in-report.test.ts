@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /*
  * The Plan step's PR 4: the accepted plan in section requests, and round 3 of the case map block (the owner's decisions of
  * 2026-12-02). Invented data only: a child who does not exist.
@@ -174,9 +175,19 @@ test("de-identification: a client name in the map or in a plan item never leaves
     const block = prepared.prompt.caseMap ?? "";
     assert.ok(block.includes("<accepted-plan"), section);
     for (const value of ["Mateo", "Lucía", "Ficticio", "Teo"]) assert.ok(!block.includes(value), `${section}: ${value} left unhidden`);
-    assert.match(block, /visual schedule/, section);
+    assert.match(block, section === "discharge-and-service-fading-plan" ? /will prompt/ : /visual schedule/, section);
     assert.equal(prepared.restore(block).includes("Mateo"), true, "and it restores");
   }
+});
+
+test("Discharge takes the plan by group (PR 4 evaluation): replacement programs by name, skill programs counted by area, caregiver goals by title; no strategies or glossary", () => {
+  const block = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 18, { today: "2026-12-02" });
+  const plan = block.slice(block.indexOf("<accepted-plan"));
+  assert.match(plan, /by group, never one criterion per program or goal/);
+  assert.match(plan, /Skill acquisition programs: \d+ accepted, by area: /);
+  assert.doesNotMatch(plan, /strategy:|Interventions glossary/);
+  const rules = readFileSync(path.join(process.cwd(), "rules", "sections", "discharge-and-service-fading-plan.md"), "utf8");
+  assert.match(rules, /never a criterion per program or per goal/);
 });
 
 test("marks (D27): a map part changed after a plan part marks it, naming what changed; the plan part's next version clears it", async () => {

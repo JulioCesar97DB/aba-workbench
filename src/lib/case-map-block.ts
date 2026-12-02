@@ -626,6 +626,32 @@ function undecidedLine(count: number): string[] {
  * caregiver goals. Family/Caregiver Involvement, their home, gets the goals in full; every other item
  * comes by exact name with what it is tied to. Last, how many items she has not decided.
  */
+/** Discharge and Service Fading Plan (section 18): its criteria take the plan as groups. */
+const DISCHARGE_SECTION = 18;
+
+/**
+ * The accepted plan as Discharge gets it (the PR 4 evaluation of 2026-12-02: given every program, it wrote one [MISSING]
+ * criterion per program and goal): the replacement programs by name with their function, the skill programs counted by area
+ * (their names live in section 12), the caregiver goals by name; no strategies, parameters or glossary, which discharge
+ * criteria do not name. Its criteria name the plan as groups.
+ */
+function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named: (text: string) => string): string {
+  const lines: string[] = [`Her accepted plan, as discharge criteria use it: by group, never one criterion per program or goal. The programs live in ${sectionName(11)} and ${sectionName(12)}, the caregiver goals in ${sectionName(16)}.`];
+  const replacement = plan.programs.filter((program) => program.kind === "replacement");
+  if (replacement.length > 0) lines.push("Replacement programs:", ...replacement.map((program) => `- ${named(program.title)}${program.function ? ` (replaces behavior maintained by ${functionLabel(program.function).toLowerCase()})` : ""}`));
+  const skills = plan.programs.filter((program) => program.kind !== "replacement");
+  if (skills.length > 0) {
+    const areas = new Map<string, number>();
+    for (const program of skills) areas.set(program.area ?? "other", (areas.get(program.area ?? "other") ?? 0) + 1);
+    lines.push(`Skill acquisition programs: ${skills.length} accepted, by area: ${named([...areas].map(([area, count]) => `${area} ${count}`).join(", "))}; by name in ${sectionName(12)}, not here.`);
+  }
+  if (plan.caregiverGoals.length > 0) lines.push(`Caregiver goals: ${named(plan.caregiverGoals.map((goal) => goal.title).join("; "))}`);
+  if (lines.length === 1) lines.push("Nothing accepted yet: a criterion that needs a program or goal stays [MISSING: ...].");
+  lines.push(...undecidedLine(plan.undecided));
+  const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
+  return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);
+}
+
 function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<string, string>, quote: Quote): string {
   if (!PLAN_NAMING_SECTIONS.has(section)) return "Plan: not for this section; it names no procedure, program or goal of the plan.";
   if (!plan.started) return "Plan: nothing accepted yet; a procedure, program or goal the section needs stays [MISSING: ...].";
@@ -635,6 +661,7 @@ function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<st
     const text = parametersText(parameters);
     return text ? ` ${named(text)}` : "";
   };
+  if (section === DISCHARGE_SECTION) return dischargePlanElement(plan, named);
   const lines: string[] = [`Her accepted plan: only the items she accepted or edited. Homes: the programs in ${sectionName(11)} and ${sectionName(12)}, the interventions in ${sectionName(14)}, their glossary in ${sectionName(15)}, the caregiver goals in ${sectionName(16)}. Name each item by its exact name, only where this section's point needs it.`];
   const fns = [...new Set([...plan.strategies.flatMap((strategy) => (strategy.kind === "antecedent" ? strategy.functions : [])), ...plan.programs.flatMap((program) => (program.kind === "replacement" && program.function ? [program.function] : [])), ...plan.management.map((entry) => entry.function)])].sort((a, b) => order(a) - order(b));
   for (const fn of fns) {
