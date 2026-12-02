@@ -257,3 +257,9 @@ The app is started hidden and checked as for `pnpm eval`.
   - a quotation right after "Example:".
 
   Template phrases with "..." or [brackets] are not examples.
+
+### The accepted plan (`--plan`, judge v5)
+
+`pnpm eval --map fixtures/cases/case-b-sofia/approved-map.json --plan fixtures/cases/case-b-sofia/accepted-plan.json` gives each run's case, after its approved map, the invented accepted plan of case B (the Plan step's PR 4). The plan is typed in through `window.aba` as she would add items by hand, then the fixture's three undecided skill programs are brought back to undecided and one is rejected, so the block's leaving-out and its count ("3 plan items not decided yet") are exercised (`eval/plan-fixture.ts`). The fixture was built from the AI's proposal in run 1 of the plan baseline `plan-t9-deid-pdf-text-2026-12-01` on the same invented map. The run records the fixture by file and hash (`drafting.plan`), and `--from-run` reads it again from there.
+
+Judge prompt v5 (the owner's decision of 2026-12-02) gives the section judge "Her accepted plan for this case" as a document after the case's sources: a strategy, procedure, parameter, program title or caregiver goal named from it by its exact name is hers, not invented and not an unmarked proposal. It is the same for the run's drafts and the baseline's, which are judged again under v5 (their judge fingerprint changes).

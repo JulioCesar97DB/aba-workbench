@@ -83,6 +83,7 @@ import { sentAsOf } from "./sent-as.ts";
 import { herPractice } from "./practice.ts";
 import type { SentAsRecord } from "./sent-as-record.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
+import { acceptedPlanForJudge, enterPlanFromFixture, readPlanFixture, type PlanFixture } from "./plan-fixture.ts";
 import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture, type MapFixture } from "./map-fixture.ts";
 import { outgoingSourceTitle } from "../src/main/outgoing.ts";
 import { caseMapBlockInput } from "../src/main/case-map.ts";
@@ -132,6 +133,7 @@ const { values: args } = parseArgs({
     runs: { type: "string" },
     "judge-samples": { type: "string", default: "1" },
     map: { type: "string" },
+    plan: { type: "string" },
   },
 });
 
@@ -155,6 +157,8 @@ interface Options {
   runDir: string;
   /** --map: the invented approved case map each run's case gets before its sections are drafted (eval/map-fixture.ts). */
   map: MapFixture | null;
+  /** --plan: the invented accepted plan each run's case gets after its map (eval/plan-fixture.ts); the judge reads it too (v5). */
+  plan: PlanFixture | null;
 }
 
 function readOptions(): Options {
@@ -174,6 +178,14 @@ function readOptions(): Options {
     map = args.map ? readMapFixture(ROOT, args.map) : null;
   } catch (error) {
     fail(`--map: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (prior && args.plan) fail("--from-run and --rejudge draft nothing, so they take no --plan (the earlier run records its plan).");
+  if (args.plan && !args.map) fail("--plan needs --map: the plan is built on the approved map.");
+  let plan: PlanFixture | null = null;
+  try {
+    plan = args.plan ? readPlanFixture(ROOT, args.plan) : prior?.drafting.plan ? readPlanFixture(ROOT, prior.drafting.plan.replace(/ \([0-9a-f]+\)$/u, "")) : null;
+  } catch (error) {
+    fail(`--plan: ${error instanceof Error ? error.message : String(error)}`);
   }
   const rehearse = args.rehearse === true;
   if (prior && rehearse !== prior.provider.startsWith("rehearsal")) fail("--from-run and --rejudge take a run of the same kind (real or rehearsal).");
@@ -199,6 +211,7 @@ function readOptions(): Options {
     label,
     runDir: path.join(RESULTS_DIR, label),
     map,
+    plan,
   };
 }
 
@@ -602,6 +615,9 @@ async function putDrafts(page: Page, caseId: string, sections: readonly SectionR
   }
 }
 
+/** Her accepted plan as the judge reads it (judge v5; --plan): set once from the options, before any judge request. */
+let judgedPlan: string | null = null;
+
 /** The judge's input for one section. Facts that rest on a rule pending her answer are left out: never counted (review S2). */
 function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSources: ReadonlySet<string>, format: JudgeFormat): JudgeInput {
   const key = loaded.key;
@@ -621,6 +637,8 @@ function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSourc
     payerFacts: [...SECTION_PAYER_FACTS[section]],
     // Judge prompt v3: her confirmed practice, from the judging checkout's rules (eval/practice.ts).
     practice: herPractice(path.join(ROOT, "rules")),
+    // Judge prompt v5: her accepted plan for the case (--plan), the same for the run's drafts and the baseline's.
+    ...(judgedPlan ? { acceptedPlan: judgedPlan } : {}),
     format,
     repair: null,
   };
@@ -815,6 +833,7 @@ function findBaseline(name: string | null, rehearsal: boolean): { name: string; 
 }
 
 async function main(options: Options, home: string, profile: string): Promise<number> {
+  judgedPlan = acceptedPlanForJudge(options.plan);
   const { prior } = options;
   const cases = selectedCases(prior);
   const startedAt = new Date().toISOString();
@@ -859,7 +878,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     checksVersion: CHECKS_VERSION,
     runs: options.runs,
     judgeSamples: options.samples,
-    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {}, ...(options.map ? { map: options.map.label } : {}) },
+    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {}, ...(options.map ? { map: options.map.label } : {}), ...(options.plan ? { plan: options.plan.label } : {}) },
     selectedCases: cases.map((c) => c.key.caseId),
     judging: { ...judging, model: judgeModel },
     provider: prior ? prior.provider : options.rehearse ? "rehearsal (fake provider)" : "openai (ChatGPT sign-in)",
@@ -944,6 +963,11 @@ async function main(options: Options, home: string, profile: string): Promise<nu
             await installMapFixtureProvider(current.app, options.map, titles, options.rehearse ? REHEARSAL_CLAUDE_KEY : MAP_FIXTURE_CLAUDE_KEY, caseTexts(home, caseId));
             try {
               const { approved, cleared } = await approveMapFromFixture(current.page, caseId, !options.rehearse);
+              if (options.plan) {
+                // The Plan step's PR 4: her accepted plan, typed in after the map, before any section.
+                const entered = await enterPlanFromFixture(current.page, caseId, options.plan);
+                console.log(`  plan entered from the fixture: ${entered.items} items, ${entered.undecided} left undecided, ${entered.rejected} rejected`);
+              }
               const block = mapBlockOf(home, caseId);
               if (block !== null) {
                 mkdirSync(path.join(options.runDir, "map-blocks"), { recursive: true });
