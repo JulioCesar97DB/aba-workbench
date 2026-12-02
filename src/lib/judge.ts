@@ -23,8 +23,11 @@ import { quoteForPrompt, SECTIONS, type SectionId } from "./rules.ts";
  * Version 3 (T9 PR 6, the owner's decision of 2026-12-02): the judge also reads her confirmed
  * practice, the rules she confirmed (rules/assessment.md's kind 3 and every section's rules),
  * so text that follows them is not marked as invented.
+ * Version 4 (review r1 of T9 PR 6, N3): it also reads what is not settled with her yet (each
+ * section's "Not yet settled with the BCBA" part), so it can tell her practice from a rule
+ * that is still hers to give.
  */
-export const JUDGE_PROMPT_VERSION = "3";
+export const JUDGE_PROMPT_VERSION = "4";
 
 /** How the answer is asked for: enforced by the provider's JSON schema, or plain JSON in the text. */
 export type JudgeFormat = "json-schema" | "plain-json";
@@ -47,8 +50,11 @@ export const JudgeInputSchema = z.strictObject({
   caseNotes: z.array(z.string().min(1).max(1000)).max(30),
   /** What the payer requires of this section: text it requires is not invented. */
   payerFacts: z.array(z.string().min(1).max(1500)).max(10),
-  /** Her confirmed practice: the rules she confirmed, by title (version 3). Sent before the case's sources, so it is cached with them. */
-  practice: z.array(z.strictObject({ title: z.string().min(1).max(200), text: z.string().min(1).max(20_000) })).max(12),
+  /**
+   * Her confirmed practice: the rules she confirmed, by title (version 3), and what is not settled with her yet (version 4, `unsettled`).
+   * The same in every judge request, before the case's sources.
+   */
+  practice: z.array(z.strictObject({ title: z.string().min(1).max(200), text: z.string().min(1).max(20_000), unsettled: z.boolean().optional() })).max(12),
   format: z.enum(["json-schema", "plain-json"]),
   /** The previous answer and what was wrong with it, for the one repair request. */
   repair: z.strictObject({ previousAnswer: z.string().max(60_000), problems: z.array(z.string().max(500)).min(1).max(30) }).nullable(),
@@ -69,6 +75,7 @@ const JUDGE_SYSTEM = [
   "- Score each rubric item 0, 1 or 2 by its anchors, for the section under review only. The other sections are there so you can judge the thread and what each section owns; do not score them.",
   "- Read the sources, the session notes and her standing instructions for the section: a fact is invented when none of them gives it. Text the payer requires of the section (<payer-facts>) is not invented. A clinical proposal (a named procedure, a parameter, a program title, a support, a criterion) that none of them gives is invented unless it is marked [MISSING: ...] or [CHECK: ...].",
   "- Her confirmed practice comes first among the documents, each titled \"Her confirmed practice: ...\". It is the app's rules that the BCBA confirmed, not a document of this case. Text that follows it (a step she takes for every child, a sentence or a condition a rule gives) is her practice: it is not invented and needs no marker. A value a rule leaves to the case (a threshold, a period, a count) still needs the case's documents or a marker. Never take a fact about the child from it.",
+  "- The document titled \"Not her practice yet: ...\" lists what is not settled with her: a draft that supplies one of those points without [MISSING: ...] or [CHECK: ...] invents it, even when it sounds like her practice.",
   "- Who owns what: Background Information owns the history, family, diagnosis wording, medication, school and other services; Medical Necessity owns the argument for need and the scores explained; Strengths and Weaknesses owns strengths and names the deficit areas without their numbers; Environmental Changes owns the changes and their supports; Family/Caregiver Involvement owns who takes part and what training covers; Generalization and Maintenance owns generalization and maintenance; Discharge owns the criteria and how services step down; Risk Assessment owns each risk and its evidence; Crisis Plan owns the responses. A section refers to what another owns in a clause, by name.",
   "- For each key fact, answer present, partial or absent, and quote the words that show it (empty when absent).",
   "- reason: one or two sentences saying why, naming what is wrong when the score is below 2. evidence: up to three short quotes from the section under review (empty when there is nothing to quote).",
@@ -121,7 +128,7 @@ export interface JudgeHerInputs {
   instructions: string | null;
 }
 
-/** The judge's prompt: its fixed instructions, the case's sources (cached across the judge requests of a case), then the task. */
+/** The judge's prompt: its fixed instructions, her practice and the case's sources (the same in every judge request of a case), then the task. */
 export function buildJudgePrompt(input: JudgeInput, section: SectionId, sections: readonly JudgedSection[], sources: SourceDocument[], her: JudgeHerInputs = { notes: null, instructions: null }): PromptParts {
   const q = quoteForJudge;
   const title = SECTIONS[section].title;
@@ -166,8 +173,9 @@ export function buildJudgePrompt(input: JudgeInput, section: SectionId, sections
       ].join("\n"),
     );
   }
-  // Her confirmed practice first: the same for every request of a run, so it is cached with the sources that follow.
-  const practice: SourceDocument[] = input.practice.map((doc, index) => ({ id: `practice-${index + 1}`, title: `Her confirmed practice: ${doc.title}`, kind: "text", text: doc.text }));
+  // Her practice first: the same in every request of a run, before the sources that follow (a provider's prompt cache could reuse
+  // the prefix; the runs of 2026-12-01 and 2026-12-02 read nothing from the cache for judge requests).
+  const practice: SourceDocument[] = input.practice.map((doc, index) => ({ id: `practice-${index + 1}`, title: `${doc.unsettled ? "Not her practice yet" : "Her confirmed practice"}: ${doc.title}`, kind: "text", text: doc.text }));
   return { system: JUDGE_SYSTEM, sources: [...practice, ...sources], task: parts.join("\n\n") };
 }
 

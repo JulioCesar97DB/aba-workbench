@@ -2,6 +2,8 @@
 
 **REGRESSION: 4 code item medians went down; 4 checks that passed in the baseline fail in most runs now. This rules change does not go to the BCBA as it is. Judge item medians, apart from the verdict: 0 down, 7 up.** (baseline: t1-rules-2026-11-27)
 
+**Accepted by the owner on 2026-12-02 (item 62, decision 9) with these four borderline code drops: BI data-density, SW and RA repetition, and EC at 293 to 298 words; see eval/baselines/README.md.**
+
 - Drafted by this checkout (JulioCesar97DB/deidentify-eval at f52ea9e); judged by this checkout at d897c6f.
 - 3 runs per case, each drafted and judged on its own. Every score below is the median of the runs; an item is unscored when any run could not score it, and a check fails when it fails in most runs.
 - Rubric v3, judge prompt v3, checks v6, 1 judge sample per section in each run (median when more than one); judge format json-schema; openai (ChatGPT sign-in), gpt-6.2-astra; chained drafting.

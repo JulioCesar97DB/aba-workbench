@@ -29,8 +29,9 @@ Every rules change passes the evaluation set before it reaches the BCBA (owner's
 
 - Each item is scored **0, 1 or 2 for each section**.
 - **Code** scores some items from the automatic checks (`eval/checks/checks.ts`, checks version 3). These run on every saved version, cost nothing and give the same answer every time.
-- **The judge** scores the rest: ChatGPT on the owner's plan, one request per section, sent through the app (`src/lib/judge.ts`, prompt version 3). It gets:
+- **The judge** scores the rest: ChatGPT on the owner's plan, one request per section, sent through the app (`src/lib/judge.ts`, prompt version 4). It gets:
   - her confirmed practice (version 3, the owner's decision of 2026-12-02): `rules/assessment.md`'s kind 3 and every section's rules marked "confirmed: yes", without their "Not yet settled" part (`eval/practice.ts`). Text that follows them is hers, not invented;
+  - what is not settled with her yet (version 4): those "Not yet settled" parts, as not her practice, so a draft that supplies one unmarked invents it;
   - the case's sources, her session notes and her standing instructions for the section;
   - the section under review and the other eight drafts;
   - this rubric, her structure for the section, her habits, the payer facts of the section, and the case key's facts for the section.

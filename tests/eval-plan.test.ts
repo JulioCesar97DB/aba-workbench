@@ -271,7 +271,9 @@ test("comparison: a code median down is a REGRESSION; a judge median that moves 
   assert.equal(comparePlanRuns(resultOf([runOf(1, allTwo())], { rubricVersion: "0" }), base).verdict, "not-compared");
   assert.equal(planExitCode(null, resultOf([runOf(1, allTwo())], { valid: false, invalidReason: "a window" })), 1);
   assert.match(planSummaryMarkdown(worse, compared, "first", base), /REGRESSION against first/);
-  assert.deepEqual(incompletePlanParts(unscored), ["case run 1: plan-english unscored"]);
+  // These runs record no sentAs (review r1 of T9 PR 6, S4 is tested apart): only the unscored item here.
+  assert.deepEqual(incompletePlanParts(unscored).filter((part) => !part.includes("no record of how its PDFs were sent")), ["case run 1: plan-english unscored"]);
+  assert.ok(incompletePlanParts(unscored).includes("case run 2: no record of how its PDFs were sent (a run from before T9 PR 6)"), "S4: no record, never accepted");
 });
 
 /* The plan judge */
@@ -535,6 +537,10 @@ test("PDF text (T9, PR 6): each plan run records how its case was sent; a compar
   assert.ok(notes.some((note) => note.startsWith("De-identification differs: off in the baseline, on now.")), notes.join("\n"));
   assert.ok(notes.some((note) => note.startsWith("PDFs went differently: not recorded in the baseline, each PDF's text, never the file now.") && note.includes("plan-rules-v3-2026-11-29")), notes.join("\n"));
   assert.ok(!comparePlanRuns(now, now).notes.some((note) => note.startsWith("PDFs went")));
+  // Review r1 S5: a plan judge that read de-identified requests on one side only is another judge, whatever its stored fingerprint.
+  const vsOld = comparePlanRuns(now, baseline);
+  assert.equal(vsOld.judgeChanges.length, 0);
+  assert.ok(vsOld.notCompared.some((entry) => entry.why === "another judge (de-identified on one side only)"), JSON.stringify(vsOld.notCompared.slice(0, 3)));
   assert.match(planSummaryMarkdown(now, null, null, null), /How case-a-mateo was sent: PDFs sent as text, never as files: .*1 value listed for her review, sent as they are \(the app would wait for her decision\): "mati" \(name-inside-word; in "Automatic"\)\./u);
   assert.deepEqual(incompletePlanParts(now).filter((part) => /PDF|pdf|de-identified/u.test(part)), []);
   now.cases[0].runs[0].requests[0].deidentified = false;

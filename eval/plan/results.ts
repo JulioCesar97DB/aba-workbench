@@ -101,6 +101,8 @@ export interface PlanRunResult {
   fromRun?: string;
   /** An --offline rescore: the stored plans of fromRun checked again with this checkout; no request. */
   offline?: boolean;
+  /** When --accept made it a baseline (review r1 of T9 PR 6, S3). Absent before. */
+  acceptedAt?: string;
   cases: PlanCaseResult[];
 }
 
@@ -180,10 +182,12 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
         if (to < from) out.regressions.push({ caseId: side.caseId, item: item.id, from, to, runs });
         continue;
       }
-      // Judge items: compared only where every run on both sides had the same judge for the part.
+      // Judge items: compared only where every run on both sides had the same judge for the part. A judge that read de-identified
+      // requests on one side only is another judge, whatever its fingerprint (review r1 of T9 PR 6, S5: fingerprints from before it
+      // do not hold the placeholder instructions or the de-identification).
       const prints = new Set([...base.runs, ...side.runs].map((run) => run.judges[item.part]?.fingerprint ?? "none"));
-      if (prints.size !== 1) {
-        out.notCompared.push({ caseId: side.caseId, item: item.id, why: "another judge" });
+      if (prints.size !== 1 || deidBefore !== deidNow) {
+        out.notCompared.push({ caseId: side.caseId, item: item.id, why: deidBefore !== deidNow ? "another judge (de-identified on one side only)" : "another judge" });
         continue;
       }
       if (to !== from) out.judgeChanges.push({ caseId: side.caseId, item: item.id, from, to, runs });
@@ -218,7 +222,9 @@ export function incompletePlanParts(run: PlanRunResult): string[] {
     for (const problem of side.fixtureProblems) out.push(side.caseId + ": " + problem);
     for (const r of side.runs) {
       if (r.proposal.error) out.push(side.caseId + " run " + r.run + ": the proposal failed (" + r.proposal.error + ")");
-      // Decision 9 of item 62: a baseline is measured with PDF text and de-identification on, every PDF read whole.
+      // Decision 9 of item 62: a baseline is measured with PDF text and de-identification on, every PDF read whole; a run that does
+      // not record how its PDFs went shows none of that (review r1 S4).
+      if (!r.sentAs || r.sentAs.pdfMode !== "text") out.push(side.caseId + " run " + r.run + ": no record of how its PDFs were sent (a run from before T9 PR 6)");
       for (const pdf of r.sentAs?.pdfs ?? []) {
         if (pdf.status !== "text") out.push(side.caseId + " run " + r.run + ": " + pdf.file + " was not sent (" + pdf.status + ")");
         else if (pdf.pagesWithoutText.length > 0) out.push(side.caseId + " run " + r.run + ": " + pdf.file + " pages " + pdf.pagesWithoutText.join(", ") + " have no text, not sent");

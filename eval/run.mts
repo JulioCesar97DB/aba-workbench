@@ -52,6 +52,11 @@ import {
   caseMedians,
   exitCodeFor,
   incompleteParts,
+  asComparedJudgeVersion,
+  JUDGE_OUTGOING,
+  newestFirst,
+  casesToRun,
+  resumeDraftProblem,
   keepsEarlierJudge,
   normalizeRun,
   RESULTS_VERSION,
@@ -189,9 +194,14 @@ function selectedCases(prior: RunResult | null): LoadedCase[] {
     .filter((entry) => entry.isDirectory() && existsSync(path.join(CASES_DIR, entry.name, "key.json")))
     .map((entry) => entry.name)
     .sort();
-  // --from-run and --rejudge take that run's cases unless --cases names some.
-  // A partial run (stopped before its end) also takes the cases it had not reached: they are drafted now (resume).
-  const wanted = args.cases ? args.cases.split(",").map((name) => name.trim()) : prior && !prior.partial ? prior.cases.map((c) => c.caseId) : all;
+  // --from-run and --rejudge take that run's cases unless --cases names some; a partial run also the ones it was given and had not
+  // reached, which are drafted now (resume; review r1 S2: never others).
+  let wanted: string[];
+  try {
+    wanted = casesToRun(prior, all, args.cases ? args.cases.split(",").map((name) => name.trim()) : null);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
   for (const name of wanted) if (!all.includes(name)) fail(`no case ${name} with a key in fixtures/cases (cases: ${all.join(", ")}).`);
   return wanted.map((name) => loadCase(path.join(CASES_DIR, name)));
 }
@@ -609,7 +619,7 @@ function judgeFingerprint(input: JudgeInput, loaded: LoadedCase, section: Report
   void _format;
   void _repair;
   const her = { notes: loaded.key.inputs.notes ?? "", instructions: instructionsFor(loaded)[section] };
-  return createHash("sha256").update(JSON.stringify({ JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, her, model, samples })).digest("hex").slice(0, 32);
+  return createHash("sha256").update(JSON.stringify({ JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, her, model, samples, outgoing: JUDGE_OUTGOING })).digest("hex").slice(0, 32);
 }
 
 async function judgeSection(page: Page, caseId: string, loaded: LoadedCase, section: ReportSectionId, loadedSources: ReadonlySet<string>, options: Options, model: string | null, forBaseline: boolean): Promise<JudgeRecord> {
@@ -763,7 +773,7 @@ function findBaseline(name: string | null, rehearsal: boolean): { name: string; 
     .filter((entry) => entry.isDirectory() && existsSync(path.join(BASELINES_DIR, entry.name, "results.json")))
     .map((entry) => ({ name: entry.name, run: read(entry.name), at: statSync(path.join(BASELINES_DIR, entry.name, "results.json")).mtimeMs }))
     .filter((candidate) => candidate.run.provider.startsWith("rehearsal") === rehearsal)
-    .sort((a, b) => b.run.finishedAt.localeCompare(a.run.finishedAt) || b.at - a.at);
+    .sort((a, b) => newestFirst(a.run, b.run) || b.at - a.at);
   return candidates[0] ? { name: candidates[0].name, run: candidates[0].run } : null;
 }
 
@@ -813,6 +823,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     runs: options.runs,
     judgeSamples: options.samples,
     drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {} },
+    selectedCases: cases.map((c) => c.key.caseId),
     judging: { ...judging, model: judgeModel },
     provider: prior ? prior.provider : options.rehearse ? "rehearsal (fake provider)" : "openai (ChatGPT sign-in)",
     model,
@@ -867,7 +878,11 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     const loadedSources = new Set([...plan.map((source) => source.id), ...(loaded.key.inputs.notes ? ["notes"] : [])]);
     // A case a partial run had not finished drafting is drafted now, in full (its drafts were never saved).
     const priorCase = prior ? (prior.cases.find((c) => c.caseId === loaded.key.caseId) ?? (prior.partial ? null : fail(`the run ${prior.label} has no case ${loaded.key.caseId}.`))) : null;
-    if (prior && !priorCase) console.log(`  not in run ${prior.label} (it stopped before): drafted now`);
+    if (prior && !priorCase) {
+      const problem = resumeDraftProblem(prior, git(ROOT, "diff", "--name-only", prior.drafting.commit, "--", "rules", "src") !== "" || git(ROOT, "status", "--porcelain", "--untracked-files=all", "--", "rules", "src") !== "");
+      if (problem) fail(problem);
+      console.log(`  not in run ${prior.label} (it stopped before): drafted now`);
+    }
     const baseCase = baseline?.run.cases.find((c) => c.caseId === loaded.key.caseId) ?? null;
     const runCount = priorCase ? priorCase.runs.length : options.runs;
     const runName = (r: number) => (runCount > 1 ? `run ${r + 1} ` : "");
@@ -1039,6 +1054,8 @@ async function main(options: Options, home: string, profile: string): Promise<nu
   let comparedBaseline: RunResult | null = null;
   if (baseline) {
     comparedBaseline = rescoreRun(baseline.run, baselineFindings);
+    let judgedAgain = 0;
+    const judgedSections = comparedBaseline.cases.reduce((n, c) => n + c.runs.reduce((m, r) => m + r.sections.filter((s) => s.judge).length, 0), 0);
     for (const c of comparedBaseline.cases) {
       const records = baselineJudged.get(c.caseId);
       if (!records) continue;
@@ -1046,6 +1063,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         for (const s of r.sections) {
           const record = records[index]?.get(s.id);
           if (!record) continue;
+          judgedAgain++;
           s.judge = record;
           s.scores = scoreSection(s.id, s.findings, record.answers, s.text !== null);
         }
@@ -1054,6 +1072,8 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     }
     // A baseline of another rubric version is compared only when this run checked and judged every one of its drafts again.
     comparedBaseline = adoptRubricWhenRescored(comparedBaseline, run, baselineJudged);
+    // Its judge version as compared (review r1 of T9 PR 6, N5): the drafts judged again here were judged by this judge.
+    comparedBaseline.judgePromptVersion = asComparedJudgeVersion(comparedBaseline.judgePromptVersion, JUDGE_PROMPT_VERSION, judgedAgain, judgedSections);
   }
   const comparison = comparedBaseline ? compareRuns(run, comparedBaseline) : null;
   const summary = summaryMarkdown(run, comparison, baseline?.name ?? null, comparedBaseline);
@@ -1091,7 +1111,7 @@ function accept(run: RunResult, name: string, summary: string): void {
   // Review S1 (3-run evaluation): a run with a failed draft, a judge error or an unscored item never becomes the bar.
   const incomplete = incompleteParts(run);
   if (incomplete.length > 0) fail(`a run with a failed draft, a judge error or an unscored item is never accepted; fill it with --from-run (a missing judge answer) or run again (a failed draft) before accepting: ${incomplete.slice(0, 5).join("; ")}${incomplete.length > 5 ? `; and ${incomplete.length - 5} more` : ""}.`);
-  const copy = baselineCopy(run, { home: homedir(), user: userInfo().username });
+  const copy = { ...baselineCopy(run, { home: homedir(), user: userInfo().username }), acceptedAt: new Date().toISOString() };
   const target = path.join(BASELINES_DIR, name);
   mkdirSync(target, { recursive: true });
   writeFileSync(path.join(target, "results.json"), `${JSON.stringify(copy, null, 2)}\n`);

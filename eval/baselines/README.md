@@ -4,7 +4,8 @@ Each folder here is one accepted run of `pnpm eval` (owner's decision, 2026-11-2
 
 - **Accepting a run:** accept it when the owner (or the BCBA's verdict) accepts the rules it was drafted with. `pnpm eval --accept <name>` saves the run as `eval/baselines/<name>/`; commit it with the rules change it measured.
 - **What is refused:** an invalid run (a window showed), a rehearsal (`--rehearse`), a run from a checkout with uncommitted changes in `rules/`, `src/` or `eval/`, and a run where any run of any case has a failed draft, a judge error or an unscored item: an incomplete run never becomes the bar.
-  - **Since T9 PR 6** (item 62, decision 9): also a run with a PDF that was not sent whole as text, or with a request that was not de-identified.
+  - **Since T9 PR 6** (item 62, decision 9): also a run that does not record how its PDFs were sent, a run with a PDF that was not sent whole as text, or one with a request that was not de-identified.
+- **The newest:** `--accept` records when (`acceptedAt`); a comparison with no `--baseline` takes the baseline accepted last, then the one that finished last for those from before.
 - **De-identification and PDF text:** a run records `deidentified` for each request and, per case run, how each PDF went (`sentAs`; `docs/evaluation.md`, "De-identification, PDF text and the screen before each send"). The baselines before T9 PR 6 record neither: they were drafted with each PDF attached as a file and nothing de-identified, and a comparison with them says so.
 - **No local paths:** a baseline names checkouts by a label and a commit, never by a path. `--accept` refuses to write one that still holds a local path, the home folder or the user name.
 - **All runs:** a baseline holds every run of each case (3 by default: texts, findings, judge answers and scores) and their medians, so its drafts can be checked and judged again run by run.

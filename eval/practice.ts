@@ -9,13 +9,16 @@ import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
  * - rules/assessment.md's kind 3 ("Her standard practice"), which lists what her questionnaire answers confirmed;
  * - every section's rules whose header says "confirmed: yes", without the frontmatter and without its "Not yet settled with the
  *   BCBA" part (not confirmed).
- * Every section's judge gets all of them, since a section may refer to what another owns. They are sent before the case's
- * sources, the same in every judge request of a run, so they are cached.
+ * Every section's judge gets all of them, since a section may refer to what another owns. Last, what is not settled with her yet
+ * (each file's "Not yet settled with the BCBA" part, judge v4; review r1 N3), so the judge can tell her practice from a rule that is
+ * still hers to give. They are the same in every judge request, before the case's sources.
  */
 
 export interface PracticeDocument {
   title: string;
   text: string;
+  /** What is not settled with her yet (judge v4): a draft that supplies it unmarked invents it. */
+  unsettled?: boolean;
 }
 
 function body(text: string): { header: string; body: string } {
@@ -26,6 +29,7 @@ function body(text: string): { header: string; body: string } {
 /** Her confirmed practice in `rulesDir`: rules/assessment.md's kind 3, then each confirmed section's rules in report order. */
 export function herPractice(rulesDir: string): PracticeDocument[] {
   const out: PracticeDocument[] = [];
+  const unsettled: string[] = [];
   const assessment = body(readFileSync(path.join(rulesDir, "assessment.md"), "utf8")).body;
   const start = assessment.indexOf("3. Her standard practice");
   const end = assessment.indexOf("\n4. Proposals", start);
@@ -41,8 +45,11 @@ export function herPractice(rulesDir: string): PracticeDocument[] {
     }
     const { header, body: rules } = body(text);
     if (!/^confirmed: yes\b/mu.test(header)) continue;
-    const kept = rules.split(/\n(?=## Not yet settled)/u)[0].trim();
-    out.push({ title: "the rules of " + id + " (rules/sections/" + id + ".md)", text: kept });
+    const [kept, ...rest] = rules.split(/\n(?=## Not yet settled)/u);
+    out.push({ title: "the rules of " + id + " (rules/sections/" + id + ".md)", text: kept.trim() });
+    const open = rest.join("\n").replace(/^## Not yet settled[^\n]*\n/u, "").trim();
+    if (open) unsettled.push("In " + id + ":\n" + open);
   }
+  if (unsettled.length > 0) out.push({ title: "what is not settled with her yet (each section's rules)", text: unsettled.join("\n\n"), unsettled: true });
   return out;
 }
