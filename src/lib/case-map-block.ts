@@ -121,8 +121,9 @@ export type CaseMapBlockInput = { [P in CaseMapBlockPart]: BlockPart<P> } & { pl
 /** Which approved version of each map part, and which version of each plan part, a request sent, for the version's record. */
 export type MapUsed = Array<{ part: CaseMapBlockPart | BlockPlanPart; version: number }>;
 
-export function mapUsedOf(input: CaseMapBlockInput): MapUsed {
-  const map: MapUsed = CASE_MAP_BLOCK_PARTS.flatMap((part) => {
+export function mapUsedOf(input: CaseMapBlockInput, options: BlockOptions = {}): MapUsed {
+  // Without the map, the block still reads the behaviors' names (the plan's function blocks name them).
+  const map: MapUsed = CASE_MAP_BLOCK_PARTS.filter((part) => options.withMap || part === "behaviors").flatMap((part) => {
     const entry = input[part];
     return entry.approved ? [{ part, version: entry.version }] : [];
   });
@@ -574,10 +575,10 @@ export function renderCaseMapBlock(
     return element(part, attributes, items);
   });
   const plan = planElement(input.plan ?? { started: false }, section, behaviors, quote);
-  if (options.planOnly) {
-    // The fallback the owner set for round 3 (2026-12-02): the block carries the accepted plan and none of the map's parts.
+  if (!options.withMap) {
+    // What section requests send (the owner's decision of 2026-12-02, PR 4): her accepted plan, no part of the map.
     const intro = `Her accepted plan, rendered by the app, as ${sectionName(section)} gets it: only what she accepted or edited, by exact name.`;
-    return ["<case-map>", intro, plan, "</case-map>"].join("\n\n");
+    return [intro, plan].join("\n\n");
   }
   const anyFrom = sections.some((text) => text.includes("[from: "));
   const legend = anyFrom && sources.length > 0
@@ -590,8 +591,11 @@ export function renderCaseMapBlock(
 export interface BlockOptions {
   /** The request's date (YYYY-MM-DD): a fact's full date before it goes as its month and year. */
   today?: string | null;
-  /** The round 3 fallback: only the accepted plan, no part of the map. */
-  planOnly?: boolean;
+  /**
+   * The map's parts too, each section's own in full and the rest by name (PR 0's rounds). Section requests never send them
+   * (the owner's decision of 2026-12-02, PR 4: the block carries the accepted plan only); kept, tested, for a later round.
+   */
+  withMap?: boolean;
 }
 
 /**
@@ -631,9 +635,10 @@ const DISCHARGE_SECTION = 18;
 
 /**
  * The accepted plan as Discharge gets it (the PR 4 evaluation of 2026-12-02: given every program, it wrote one [MISSING]
- * criterion per program and goal): the replacement programs by name with their function, the skill programs counted by area
- * (their names live in section 12), the caregiver goals by name; no strategies, parameters or glossary, which discharge
- * criteria do not name. Its criteria name the plan as groups.
+ * criterion per program and goal): the replacement programs by name with their function, the skill programs by name grouped by
+ * area, the caregiver goals by name; no strategies, parameters or glossary, which discharge
+ * criteria do not name. Its criteria name the plan as groups. (The plan-only run of 2026-12-02 counted the skill programs only, and
+ * the judge found the skill criterion naming no skill: they are listed by area.)
  */
 function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named: (text: string) => string): string {
   const lines: string[] = [`Her accepted plan, as discharge criteria use it: by group, never one criterion per program or goal. The programs live in ${sectionName(11)} and ${sectionName(12)}, the caregiver goals in ${sectionName(16)}.`];
@@ -641,9 +646,9 @@ function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named
   if (replacement.length > 0) lines.push("Replacement programs:", ...replacement.map((program) => `- ${named(program.title)}${program.function ? ` (replaces behavior maintained by ${functionLabel(program.function).toLowerCase()})` : ""}`));
   const skills = plan.programs.filter((program) => program.kind !== "replacement");
   if (skills.length > 0) {
-    const areas = new Map<string, number>();
-    for (const program of skills) areas.set(program.area ?? "other", (areas.get(program.area ?? "other") ?? 0) + 1);
-    lines.push(`Skill acquisition programs: ${skills.length} accepted, by area: ${named([...areas].map(([area, count]) => `${area} ${count}`).join(", "))}; by name in ${sectionName(12)}, not here.`);
+    const areas = new Map<string, string[]>();
+    for (const program of skills) areas.set(program.area ?? "other", [...(areas.get(program.area ?? "other") ?? []), program.title]);
+    lines.push(`Skill acquisition programs, ${skills.length}, by area (one criterion for them all, naming them by area):`, ...[...areas].map(([area, titles]) => `- ${named(area)}: ${named(titles.join("; "))}`));
   }
   if (plan.caregiverGoals.length > 0) lines.push(`Caregiver goals: ${named(plan.caregiverGoals.map((goal) => goal.title).join("; "))}`);
   if (lines.length === 1) lines.push("Nothing accepted yet: a criterion that needs a program or goal stays [MISSING: ...].");

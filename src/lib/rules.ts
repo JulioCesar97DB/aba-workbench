@@ -179,7 +179,7 @@ export interface SectionPromptInput {
   notes: string | null;
   /** The case map's parts (src/main/case-map.ts, caseMapBlockInput); none approved when left out. */
   caseMap?: CaseMapBlockInput;
-  /** How the block is rendered: the request's date for the facts' full dates, and the plan-only fallback (src/lib/case-map-block.ts). */
+  /** How the block is rendered (src/lib/case-map-block.ts): the request's date; the map's parts only where a test asks (never sent). */
   blockOptions?: BlockOptions;
 }
 
@@ -229,8 +229,8 @@ function currentTextBlock(text: string, markedIndex: number | null): string {
 /**
  * The prompt of one request of the section workspace. The cached prefix (system: the
  * assessment rules, the payer facts, the instruments and how requests work; then the
- * sources) is the same for every request of one case; the approved case map after it is the
- * same for every request of one section until she approves another part; everything that changes from one request to the next
+ * sources) is the same for every request of one case; her accepted plan block after it is the
+ * same for every request of one section until her plan changes; everything that changes from one request to the next
  * goes in the task, after them.
  */
 export async function buildSectionPrompt(
@@ -312,9 +312,9 @@ export async function buildSectionPrompt(
       break;
     }
   }
-  // The approved case map: its own block after the sources (step 1's D8 to D11), in full only for the items this section owns.
+  // Her accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/case-map-block.ts).
   const caseMap = input.caseMap ?? NO_APPROVED_MAP;
-  return { prompt: { system, sources: input.sources, caseMap: renderCaseMapBlock(caseMap, quoteForPrompt, input.sources, section.templateNumber, input.blockOptions), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap) };
+  return { prompt: { system, sources: input.sources, caseMap: renderCaseMapBlock(caseMap, quoteForPrompt, input.sources, section.templateNumber, input.blockOptions), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap, input.blockOptions) };
 }
 
 /* The case map's requests (step 1, pull request 2: D12 to D15) */

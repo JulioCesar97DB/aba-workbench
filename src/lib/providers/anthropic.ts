@@ -55,9 +55,9 @@ function makeClient(apiKey: string, deps: ProviderDeps): Anthropic {
 /**
  * system (rules) ▼ | sources ▼ | case map ▼ | task
  * Up to three cache breakpoints of the four Claude takes: the rules are shared by every
- * case, the sources by every section of one case, and the approved case map (section
- * requests only; step 1's D8) by every section of one case until she approves another part.
- * When the map changes, the rules and the sources are still read from the cache. The task
+ * case, the sources by every section of one case, and her accepted plan block (section
+ * requests only; step 1's D8) by every request of one section until her plan changes.
+ * When the plan changes, the rules and the sources are still read from the cache. The task
  * after the last breakpoint is never written to cache.
  *
  * One-hour cache (owner's decision, 2026-11-22): writing it costs twice the input price

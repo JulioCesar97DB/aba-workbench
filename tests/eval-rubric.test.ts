@@ -672,7 +672,7 @@ test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" 
     rmSync(dir, { recursive: true, force: true });
   }
   // A confirmed file's practice, as the judge reads it, pinned: an edit to it would join her practice unconfirmed. The app's own part
-  // ("From the case map and the plan", the Plan step's PR 4) is left out of it and may change (the coordinator's answer of 2026-12-02).
+  // ("From the accepted plan", the Plan step's PR 4) is left out of it and may change (the coordinator's answer of 2026-12-02).
   const pinned = new Map(herPractice("rules").flatMap((doc) => {
     const match = /rules\/sections\/([a-z-]+)\.md/u.exec(doc.title);
     return match && !doc.unsettled ? [[match[1], createHash("sha256").update(doc.text).digest("hex").slice(0, 16)] as const] : [];
@@ -680,7 +680,7 @@ test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" 
   assert.deepEqual(Object.fromEntries(pinned), PRACTICE_HASHES, "a confirmed section's practice changed: confirm the change with her, then update PRACTICE_HASHES");
   for (const { id } of REPORT_SECTIONS) {
     const file = path.join("rules", "sections", id + ".md");
-    if (existsSync(file)) assert.ok(readFileSync(file, "utf8").includes("\n## From the case map and the plan\n"), file + " keeps the app's lines in their own part");
+    if (existsSync(file)) assert.ok(readFileSync(file, "utf8").includes("\n## From the accepted plan\n"), file + " keeps the app's lines in their own part");
   }
   // rules/assessment.md was updated after her confirmation for other parts; its kind 3, the part the judge reads, is pinned.
   const kind3 = herPractice("rules")[0].text;

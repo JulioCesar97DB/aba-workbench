@@ -158,9 +158,6 @@ const sections = new SectionService({
   cases,
   instructions: instructionsStore,
   rulesDir,
-  // --case-map-plan-only (a development build driven hidden, pnpm eval only; a packaged app ignores it): the case map block
-  // carries the accepted plan only, the Plan step's PR 4 fallback, so the evaluation can measure it.
-  caseMapPlanOnly: resolveJudgeEnabled({ isPackaged: app.isPackaged, hidden }) && app.commandLine.hasSwitch("case-map-plan-only"),
   provider: (id) => (id === "anthropic" ? anthropicProvider : openaiProvider),
   credential: (id) => connections.credentialFor(id),
   chosenModel: async (id) => (await settings.get()).models?.[id] ?? null,

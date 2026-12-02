@@ -48,8 +48,6 @@ export interface OutgoingInput {
   notes: string | null;
   /** The case map's parts, approved or not (caseMapBlockInput in src/main/case-map.ts): the case's content too; none approved when left out. */
   caseMap?: CaseMapBlockInput;
-  /** The round 3 fallback (the owner's decision of 2026-12-02): the block carries only the accepted plan. */
-  planOnly?: boolean;
   rulesDir: string;
 }
 
@@ -329,7 +327,8 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const request = await sectionRequestSent(privacy, input.request);
   // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
   const caseMap = input.caseMap ? await caseMapSent(privacy, input.caseMap) : undefined;
-  const blockOptions = { today: isoDay(privacy.today), ...(input.planOnly ? { planOnly: true } : {}) };
+  // The block carries her accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
+  const blockOptions = { today: isoDay(privacy.today) };
   const { prompt, rulesVersions, mapUsed } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap, blockOptions }, input.rulesDir);
   return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
 }

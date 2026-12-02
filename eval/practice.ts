@@ -26,9 +26,9 @@ function body(text: string): { header: string; body: string } {
   return match ? { header: match[1], body: text.replace(/\r\n/gu, "\n").slice(match[0].length) } : { header: "", body: text };
 }
 
-/** A section's rules without its "From the case map and the plan" part: how the app sends the map and the plan, never her practice (the coordinator's answer of 2026-12-02). */
+/** A section's rules without its "From the accepted plan" part: how the app sends her accepted plan, never her practice (the coordinator's answer of 2026-12-02). */
 export function withoutAppPart(rules: string): string {
-  return rules.replace(/\n## From the case map and the plan\n[\s\S]*?(?=\n## |$)/u, "");
+  return rules.replace(/\n## From the accepted plan\n[\s\S]*?(?=\n## |$)/u, "");
 }
 
 /** Her confirmed practice in `rulesDir`: rules/assessment.md's kind 3, then each confirmed section's rules in report order. */

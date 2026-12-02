@@ -82,7 +82,7 @@ function withPlan(plan: BlockPlan = PLAN): CaseMapBlockInput {
 }
 
 test("round 3: Discharge gets the sources' own baselines, observed and other, never a number the app computed", () => {
-  const discharge = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 18);
+  const discharge = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 18, { withMap: true });
   assert.match(discharge, /- Spitting — home: section 8 Maladaptive Behaviors Summary; hypothesized function: escape \(primary\)\n {2}measure: frequency\n {2}baseline in the observations: 4 episodes\n {2}other baselines: About 2 per week at school, as the IEP reports\n/);
   for (const text of ["120", "90", "minutes", "10/02/2026", "Park", "; 7"]) assert.ok(!discharge.slice(discharge.indexOf("<behaviors"), discharge.indexOf("</behaviors>")).includes(text), text);
 });
@@ -91,16 +91,16 @@ test("round 3: Discharge's other baselines lose their past full dates too", () =
   const input = withPlan();
   const behaviors = input.behaviors as Extract<CaseMapBlockInput["behaviors"], { approved: true }>;
   (behaviors.items[0] as { baseline: { other: Claim[] } }).baseline.other = [claim("Threw a chair on 03/12/2026, as the IEP reports.")];
-  const discharge = renderCaseMapBlock(input, quoteForPrompt, SOURCES, 18, { today: "2026-12-02" });
+  const discharge = renderCaseMapBlock(input, quoteForPrompt, SOURCES, 18, { today: "2026-12-02", withMap: true });
   assert.match(discharge, /other baselines: Threw a chair on March 2026, as the IEP reports\n/);
 });
 
 test("round 3: a fact's past full dates go as month and year, a coming change keeps its day; risks go without their evidence", () => {
   assert.equal(withoutPastFullDates("on 11/20/2026, from 12/15/2026, on 2026-11-02 and on November 3, 2026", "2026-12-02"), "on November 2026, from 12/15/2026, on November 2026 and on November 2026");
   assert.equal(withoutPastFullDates("from 12/15/2026", null), "from December 2026", "with no date, every full date goes as its month and year");
-  const ec = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 7, { today: "2026-12-02" });
+  const ec = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 7, { today: "2026-12-02", withMap: true });
   assert.match(ec, /text: Her mother confirmed on November 2026 that the after-school program starts 12\/15\/2026\./);
-  const ra = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 19);
+  const ra = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 19, { withMap: true });
   assert.match(ra, /what: Spitting at a peer on the bus\./);
   assert.ok(!ra.includes("The driver reported it twice"), "the sources give the evidence");
   assert.match(ra, /level: moderate/);
@@ -129,7 +129,7 @@ test("the plan: by exact name with what each item is tied to, the caregiver goal
 });
 
 test("the round 3 fallback: the block carries only the accepted plan", () => {
-  const text = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 18, { planOnly: true });
+  const text = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 18);
   assert.ok(text.includes("<accepted-plan") && text.includes("Requesting a break"));
   for (const gone of ["<behaviors", "Spitting —", "<facts", "<risks", "not approved yet"]) assert.ok(!text.includes(gone), gone);
 });
@@ -161,13 +161,12 @@ test("blockPlanOf: only what she accepted or edited; a proposed or rejected item
 
 const SHEET: ClientSheet = { client: { firstName: "Mateo", lastName: "Ficticio Gómez", nicknames: ["Teo"], dateOfBirth: "2020-03-14" }, caregivers: [{ firstName: "Lucía", lastName: "Ficticio", relation: "mother" }], schools: [], addresses: [], phones: [], ids: [] };
 
-test("de-identification: a client name in the map or in a plan item never leaves unhidden (T9, prepareOutgoingRequest)", async () => {
+test("de-identification: a client name in a plan item, or in the behavior names its blocks use, never leaves unhidden (T9, prepareOutgoingRequest)", async () => {
   const input = withPlan({
     ...PLAN,
     strategies: [{ id: "stg-1", name: "Mateo's visual schedule", kind: "antecedent", functions: ["escape"], parameters: [{ label: "Lucía's prompt delay", value: "5", unit: "s" }] }],
     caregiverGoals: [{ id: "cgg-1", kind: "interventions", title: "Lucía Ficticio will prompt Teo", procedure: "Lucía practices with Mateo.", baselinePercent: "10" }],
   });
-  (input as { caregivers: unknown }).caregivers = { approved: true, version: 1, items: [{ id: "cg-1", role: claim("Mother; lives with Mateo and works during the day"), language: null, availability: null, participation: null, limits: null, mitigation: null }] };
   const behaviors = input.behaviors as Extract<CaseMapBlockInput["behaviors"], { approved: true }>;
   (behaviors.items[0] as { name: Claim }).name = claim("Mateo spitting at Lucía");
   for (const section of ["medical-necessity", "family-caregiver-involvement", "discharge-and-service-fading-plan"] as const) {
@@ -176,18 +175,21 @@ test("de-identification: a client name in the map or in a plan item never leaves
     assert.ok(block.includes("<accepted-plan"), section);
     for (const value of ["Mateo", "Lucía", "Ficticio", "Teo"]) assert.ok(!block.includes(value), `${section}: ${value} left unhidden`);
     assert.match(block, section === "discharge-and-service-fading-plan" ? /will prompt/ : /visual schedule/, section);
-    assert.equal(prepared.restore(block).includes("Mateo"), true, "and it restores");
+    assert.equal(prepared.restore(block).includes("Lucía"), true, "and it restores");
+    assert.doesNotMatch(block, /<behaviors|<case-map>|<caregiver /, `${section}: no part of the map is sent (PR 4)`);
   }
 });
 
-test("Discharge takes the plan by group (PR 4 evaluation): replacement programs by name, skill programs counted by area, caregiver goals by title; no strategies or glossary", () => {
+test("Discharge takes the plan by group (PR 4 evaluation): replacement programs by name, skill programs by name grouped by area, caregiver goals by title; no strategies or glossary", () => {
   const block = renderCaseMapBlock(withPlan(), quoteForPrompt, SOURCES, 18, { today: "2026-12-02" });
   const plan = block.slice(block.indexOf("<accepted-plan"));
   assert.match(plan, /by group, never one criterion per program or goal/);
-  assert.match(plan, /Skill acquisition programs: \d+ accepted, by area: /);
+  assert.match(plan, /Skill acquisition programs, \d+, by area \(one criterion for them all, naming them by area\):\n- [a-z-]+: /);
   assert.doesNotMatch(plan, /strategy:|Interventions glossary/);
   const rules = readFileSync(path.join(process.cwd(), "rules", "sections", "discharge-and-service-fading-plan.md"), "utf8");
-  assert.match(rules, /never a criterion per program or per goal/);
+  assert.match(rules, /never a criterion or a marker per program or per goal/);
+  assert.match(rules, /Never list observation counts session by session/);
+  assert.doesNotMatch(rules.slice(rules.indexOf("## From the accepted plan")), /From the case map/, "it describes only what is sent");
 });
 
 test("marks (D27): a map part changed after a plan part marks it, naming what changed; the plan part's next version clears it", async () => {

@@ -1,8 +1,8 @@
 ---
 id: requests
-version: 6
+version: 7
 updated: 2026-12-02
-sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents).
+sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents); the owner's decision of 2026-12-02 (PR 4) that section requests carry the accepted plan only, no part of the map.
 ---
 
 # How each request works
@@ -13,19 +13,15 @@ You draft and revise one section at a time, in a conversation spread over many r
 
 <her-sections> holds sections the BCBA wrote herself or approved. They are final. Never contradict them: use the same names, numbers, dates, behaviors and terms, and build on what they already say instead of repeating it at length. If a source disagrees with one of her sections, follow her section and mark the disagreement [CHECK: ...] where it matters.
 
-## The approved case map
+## Her accepted plan
 
-<case-map> holds the case map she approved part by part, after the sources, as this section gets it: the same in every request of this section. It was built from the sources, her sections and her notes, and she checked it, so it is how she reads the case: use its names, numbers, definitions, baselines and functions as it gives them, and keep them the same in every section.
+After the sources, the request carries her accepted plan as this section gets it, the same in every request of this section, inside <accepted-plan>. It holds no part of the case map; everything else comes from her sections, her instructions and notes, and the sources, as before.
 
-- Whose word comes first: her sections, then her standing instructions and her session notes, then the approved map, then the sources. Where the map disagrees with one of her sections, follow her section and mark [CHECK: ...]. Where a source disagrees with the map, follow the map and mark the disagreement [CHECK: ...] where it matters; a score that differs from its score report is always marked.
-- Each value says where it came from in [from: ...]: S1, S2 and so on are the sources listed at the top of the block by their ids; "her section", "her notes" and "typed by her" are hers, information the BCBA obtained. Attribute a fact in the sentence by where it came from, as you would without the map. Never write [from: ...], the short names or the ids into the text.
-- A [CHECK: ...] on a value is still open: if you use the value, keep the marker beside it.
-- A hypothesized function she approved stays a hypothesis: write it as hypothesized, with its evidence, never as established.
-- A part named "not approved yet" tells you nothing, not even that there is none: use her sections and the sources for it. A part "approved; none" means she found none.
-- Each part says its home section. Items whose home is this section come in full: tell them here. Every other item comes by name only, with one thread line: its home section and what it is tied to (a behavior's hypothesized function). Discharge also gets each behavior's measure and the sources' own baselines. Use the name as given, only where this section's point needs it; use the thread to keep the section's links to the rest of the case, and never fill in an item's detail from the sources either; its home section tells it. Facts of other sections are only counted. This section's rules say what it gets in full.
-- A date in a fact comes as the sources give it only for a coming change; a past full date comes as its month and year. Never write a numeric date into the text.
-- <accepted-plan> holds only what she accepted or edited in her plan; the last line counts the items she has not decided, which are not given and are not hers yet. Name a plan item only by its exact name, only in a section whose rules allow it, and never describe it beyond what the block gives this section. A section the plan is "not for" names none. Anything the accepted plan does not hold stays [MISSING: what she needs to decide].
-- The map does not replace the sources. They still give the concrete incidents and the detail the map summarizes; use them as before.
+- <accepted-plan> holds only what she accepted or edited in her plan; the last line counts the items she has not decided, which are not given and are not hers yet.
+- Name a plan item only by its exact name, only in a section whose rules allow it, and never describe it beyond what the block gives this section. A section the plan is "not for" names none.
+- Anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+- The plan's names never stand in for the sources' facts: the incidents, baselines, people and their languages still come from her sections and the sources.
+- This section's rules say, in their last part, which plan items it gets and how it uses them.
 
 ## Her standing instructions for this section
 
