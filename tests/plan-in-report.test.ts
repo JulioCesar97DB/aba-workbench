@@ -6,12 +6,13 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { mapUsedOf, renderPlanBlock, type BlockPlan, type PlanBlockInput } from "../src/lib/plan-block.ts";
-import { quoteForPrompt } from "../src/lib/rules.ts";
+import { mapUsedOf, planBlockSent, renderPlanBlock, type BlockPlan, type PlanBlockInput } from "../src/lib/plan-block.ts";
+import { NO_PLAN, quoteForPrompt, SECTIONS, type SectionId } from "../src/lib/rules.ts";
 import { PLAN_PARTS, type PlanView } from "../src/shared/plan.ts";
-import { addMapItem, blockPlanOf, decidePlanItems, planChangedSince, planView } from "../src/main/case-map.ts";
+import { addMapItem, blockPlanOf, decidePlanItems, planBlockInput, planChangedSince, planView } from "../src/main/case-map.ts";
 import { prepareOutgoingRequest } from "../src/main/outgoing.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
+import { caseBPlanInput } from "./plan-fixture-input.ts";
 import { testPrivacy } from "./privacy-helpers.ts";
 
 const PLAN: BlockPlan = {
@@ -163,4 +164,71 @@ test("review of PR 4, S1: a change made in place, inside the same editing pass, 
   assert.deepEqual(planChangedSince(inPlace.data, used), ["programs"], "the fingerprint sees the change");
   const numbersOnly = used.map(({ part, version: number }) => ({ part, version: number }));
   assert.deepEqual(planChangedSince(inPlace.data, numbersOnly), [], "what the review found: by the version number alone, the change was missed");
+});
+
+/* The recheck of PR 4 (2026-12-02): what each section's request de-identifies, shows and records, and the marks right after drafting. */
+
+const RICH: PlanBlockInput = {
+  behaviors: { version: 2, names: [{ id: "beh-1", name: "Spitting" }, { id: "beh-2", name: "Quenthorpe's unused behavior" }] },
+  plan: {
+    started: true,
+    versions: { strategies: 2, interventions: 1, programs: 3, glossary: 1, caregiverGoals: 1 },
+    strategies: [
+      { id: "stg-1", name: "Visual schedule", kind: "antecedent", functions: ["escape"], parameters: [{ label: "Teodora Mateosa's empty label", value: "", unit: "s" }, { label: "warning", value: "2", unit: "min" }] },
+      { id: "stg-2", name: "Glossary-only Valdavia routine", kind: "antecedent", functions: [], parameters: [{ label: "Valdavia's unsent delay", value: "5", unit: "s" }] },
+      { id: "stg-3", name: "Redirection", kind: "consequence", functions: [], parameters: [] },
+      { id: "stg-4", name: "Never rendered Quenthorpe step", kind: "antecedent", functions: [], parameters: [] },
+    ],
+    management: [{ function: "escape", kind: "maladaptive", behaviorIds: ["beh-1"], groupId: null, strategyIds: ["stg-3"] }],
+    programs: [
+      { id: "prg-1", title: "Requesting a break", kind: "replacement", function: "escape", area: "communication", parameters: [{ label: "Mateosa's prompt delay", value: "3", unit: "s" }] },
+      { id: "prg-2", title: "Orphan Valdavia replacement", kind: "replacement", function: null, area: null, parameters: [] },
+      { id: "prg-3", title: "Washing hands", kind: "skill", function: null, area: "daily-living", parameters: [] },
+    ],
+    glossary: ["stg-1", "stg-2", "stg-9"],
+    caregiverGoals: [{ id: "cgg-1", kind: "interventions", title: "Caregiver will implement the visual schedule", procedure: "Lucía practices it nightly with Mr. Quenthorpe Valdavia at Teodora Mateosa Market.", baselinePercent: "10" }],
+    undecided: 2,
+  },
+};
+
+test("the recheck of PR 4, A: each section's block renders the same bytes from what it is sent as from the whole input", () => {
+  const identity = (text: string) => text;
+  for (const input of [RICH, caseBPlanInput(), NO_PLAN, { ...RICH, behaviors: null }]) {
+    for (const section of Object.values(SECTIONS).map(({ templateNumber }) => templateNumber)) {
+      assert.equal(renderPlanBlock(planBlockSent(input, section), identity, section), renderPlanBlock(input, identity, section), String(section));
+      assert.equal(renderPlanBlock(planBlockSent(input, section), quoteForPrompt, section), renderPlanBlock(input, quoteForPrompt, section), String(section));
+    }
+  }
+});
+
+test("the recheck of PR 4, A: plan text a section is not sent adds nothing to its screen before sending or to its record", async () => {
+  const unsent = ["Quenthorpe", "Valdavia", "Mateosa", "Teodora", "Lucía"];
+  const prepare = async (section: SectionId) => {
+    const privacy = testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z"));
+    const prepared = await prepareOutgoingRequest({ section, request: { kind: "draft" }, sources: [{ id: "src-cde", title: "CDE", kind: "text", text: "Invented evaluation notes." }], herSections: [], instructions: null, notes: null, caseMap: RICH, rulesDir: path.join(process.cwd(), "rules"), privacy });
+    const seen = [...privacy.foundValues.flatMap((value) => [value.value, ...value.forms]), ...privacy.listedTexts, ...privacy.listedFindings.map((finding) => finding.text)].join("\n");
+    return { prepared, privacy, seen };
+  };
+  for (const section of ["background-information", "environmental-changes", "medical-necessity", "discharge-and-service-fading-plan", "crisis-plan"] as const) {
+    const { privacy, seen } = await prepare(section);
+    for (const value of unsent) assert.ok(!seen.includes(value), `${section}: ${value} is on its screen or in its record, but never sent`);
+    assert.equal(privacy.listedForReview, 0, `${section}: nothing held for her review`);
+  }
+  const fci = await prepare("family-caregiver-involvement");
+  assert.ok(fci.seen.includes("Quenthorpe") || fci.seen.includes("Lucía"), "Family/Caregiver Involvement is sent the procedure: its values are de-identified there");
+  assert.ok(!fci.seen.includes("Teodora Mateosa's empty label") && !fci.seen.includes("Mateosa's prompt delay"), "an empty parameter and a program's parameters are never sent");
+});
+
+test("the recheck of PR 4, B: a plan item holding a sheet value does not mark the section right after drafting", async () => {
+  type Data = { updatedAt: string };
+  const at = "2026-12-01T10:00:00.000Z";
+  const goal = addMapItem({ updatedAt: at } as Data, "caregiverGoals", "items", { kind: "interventions", title: { value: "Lucía will implement the visual schedule", check: null }, procedure: { value: "Lucía Ficticio practices it with Mateo.", check: null } }, null, at);
+  const data: Data = goal.data;
+  const accepted = blockPlanOf(planView(data));
+  assert.deepEqual(accepted.started ? accepted.caregiverGoals.map((item) => item.title) : null, ["Lucía will implement the visual schedule"], "accepted: an item she adds is hers");
+  for (const section of ["medical-necessity", "family-caregiver-involvement", "discharge-and-service-fading-plan"] as const) {
+    const prepared = await prepareOutgoingRequest({ section, request: { kind: "draft" }, sources: [{ id: "src-obs", title: "Observation notes", kind: "text", text: "Mateo was observed with his mother Lucía." }], herSections: [], instructions: null, notes: null, caseMap: planBlockInput(data), rulesDir: path.join(process.cwd(), "rules"), privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
+    assert.ok(!(prepared.prompt.caseMap ?? "").includes("Lucía"), `${section}: sent de-identified`);
+    assert.deepEqual(planChangedSince(data, prepared.mapUsed), [], `${section}: not marked right after drafting`);
+  }
 });

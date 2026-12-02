@@ -243,3 +243,49 @@ function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<st
   const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
   return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);
 }
+
+/**
+ * What a section's block renders of the input, and nothing else (the recheck of PR 4, must-fix A): the request de-identifies
+ * this, so the screen before sending lists and holds only values that leave, and the request's record keeps only them.
+ * Rendering it gives the same bytes as rendering the whole input (tests/plan-block.test.ts pins it):
+ * - Background Information and Environmental Changes: nothing (one fixed line);
+ * - Discharge: the programs' title, kind, function and area, and the caregiver goals' titles;
+ * - the other naming sections: the behaviors' names that management entries use, the strategies that render (with only the
+ *   parameters that have a value; a strategy named only in the glossary goes without them), the programs without their
+ *   parameters (a replacement program with no function renders nowhere), and the caregiver goals' procedure and baseline
+ *   only in Family/Caregiver Involvement, their home.
+ */
+export function planBlockSent(input: PlanBlockInput, section: number): PlanBlockInput {
+  const plan = input.plan;
+  if (!PLAN_NAMING_SECTIONS.has(section)) return { behaviors: null, plan: { started: false } };
+  if (!plan.started) return { behaviors: null, plan };
+  const { versions, undecided } = plan;
+  const programs = (keep: (program: BlockPlanProgram) => boolean) => plan.programs.filter(keep).map((program) => ({ id: program.id, title: program.title, kind: program.kind, function: program.function, area: program.area, parameters: [] }));
+  const goalTitles = plan.caregiverGoals.map((goal) => ({ ...goal, procedure: "", baselinePercent: "" }));
+  if (section === DISCHARGE_SECTION) {
+    return { behaviors: null, plan: { started: true, versions, strategies: [], management: [], programs: programs(() => true), glossary: [], caregiverGoals: goalTitles, undecided } };
+  }
+  const used = new Set(plan.management.flatMap((entry) => entry.strategyIds));
+  const glossary = new Set(plan.glossary);
+  const strategies = plan.strategies.flatMap((strategy) => {
+    const renders = (strategy.kind === "antecedent" && strategy.functions.length > 0) || strategy.kind !== "antecedent" || used.has(strategy.id);
+    if (renders) return [{ ...strategy, parameters: strategy.parameters.filter((parameter) => parameter.value.trim() !== "") }];
+    return glossary.has(strategy.id) ? [{ ...strategy, parameters: [] }] : [];
+  });
+  const kept = new Set(strategies.map((strategy) => strategy.id));
+  const behaviorIds = new Set(plan.management.flatMap((entry) => entry.behaviorIds));
+  const behaviors = input.behaviors ? { version: input.behaviors.version, names: input.behaviors.names.filter((behavior) => behaviorIds.has(behavior.id)) } : null;
+  return {
+    behaviors,
+    plan: {
+      started: true,
+      versions,
+      strategies,
+      management: plan.management,
+      programs: programs((program) => program.kind !== "replacement" || program.function !== null),
+      glossary: plan.glossary.filter((id) => kept.has(id)),
+      caregiverGoals: section === PLAN_HOMES.caregiverGoals ? plan.caregiverGoals : goalTitles,
+      undecided,
+    },
+  };
+}

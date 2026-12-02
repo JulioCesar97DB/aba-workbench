@@ -6,9 +6,9 @@ import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeI
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
 import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
 import { splitParagraphs } from "../shared/section-text.ts";
-import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
-import type { MapUsed, PlanBlockInput } from "../lib/plan-block.ts";
+import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
 import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
@@ -326,9 +326,15 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const notes = await privacy.optional(input.notes, "Her session notes");
   const request = await sectionRequestSent(privacy, input.request);
   // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
-  const caseMap = input.caseMap ? await caseMapSent(privacy, input.caseMap) : undefined;
+  // Only what this section's block renders is de-identified, shown on the screen before sending and kept in the request's
+  // record (the recheck of PR 4, must-fix A): planBlockSent renders to the same bytes as the whole input.
+  const caseMap = input.caseMap ? await caseMapSent(privacy, planBlockSent(input.caseMap, SECTIONS[input.section].templateNumber)) : undefined;
   // The block carries her accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
-  const { prompt, rulesVersions, mapUsed } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap }, input.rulesDir);
+  const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap }, input.rulesDir);
+  // What was used is recorded from her plan as she wrote it, not from the de-identified projection: planChangedSince compares
+  // it with her plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
+  // section right after drafting (the recheck of PR 4, must-fix B).
+  const mapUsed = input.caseMap ? mapUsedOf(input.caseMap) : fromSent;
   return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
 }
 
