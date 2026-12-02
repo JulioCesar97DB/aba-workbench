@@ -22,7 +22,8 @@ import {
   type MapVersionKind,
 } from "../shared/case-map.ts";
 import type { DefinitionReviewFinding, DefinitionReviewView } from "../shared/definition-checks.ts";
-import { CASE_MAP_BLOCK_PARTS, type BlockPart, type CaseMapBlockInput } from "../lib/case-map-block.ts";
+import { BLOCK_PLAN_PARTS, CASE_MAP_BLOCK_PARTS, type BlockPart, type BlockPlan, type BlockPlanPart, type CaseMapBlockInput } from "../lib/case-map-block.ts";
+import { undecidedCount } from "../shared/plan-copy.ts";
 import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
 import {
   MAX_BASELINE_SESSIONS,
@@ -40,6 +41,7 @@ import {
   type PlanPartView,
   type PlanSummary,
   type PlanView,
+  acceptedPlan,
 } from "../shared/plan.ts";
 
 /** A part of the case map or of the plan (the plan lives in the case map: D1 of the Plan step). */
@@ -1608,10 +1610,12 @@ export function planItemsForPrompt(items: readonly Record<string, unknown>[]): u
  * the version she approved, when the version shown is that one (the screen says "approved"),
  * and as not approved otherwise: a part she approved and then edited, or went back from,
  * waits for her approval again, as a section does. Items come with every field filled in
- * (mapPartView), so the block reads the same whatever app version wrote them.
+ * (mapPartView), so the block reads the same whatever app version wrote them. The quotes are
+ * left out: the block never sends them (D10). Then the accepted plan (the Plan step's PR 4):
+ * only the items she accepted or edited (acceptedPlan), and how many she has not decided.
  */
 export function caseMapBlockInput(data: WithCaseMap): CaseMapBlockInput {
-  return Object.fromEntries(
+  const map = Object.fromEntries(
     CASE_MAP_BLOCK_PARTS.map((part): [string, BlockPart] => {
       const view = mapPartView(data, part);
       if (view.status !== "approved" || view.approvedVersion === null) return [part, { approved: false }];
@@ -1619,7 +1623,39 @@ export function caseMapBlockInput(data: WithCaseMap): CaseMapBlockInput {
         void _edited;
         return rest;
       };
-      return [part, { approved: true, version: view.approvedVersion, items: view.items.map(strip) as never, ...(part === "behaviors" ? { groups: view.groups.map(strip) } : {}) }];
+      return [part, { approved: true, version: view.approvedVersion, items: withoutQuotes(view.items.map(strip)) as never, ...(part === "behaviors" ? { groups: view.groups.map(strip) } : {}) }];
     }),
-  ) as CaseMapBlockInput;
+  ) as unknown as CaseMapBlockInput;
+  return { ...map, plan: blockPlanOf(planView(data)) };
+}
+
+/** Every "quote" field dropped: the block never sends the verbatim quotes (D10), so they are not even prepared. */
+function withoutQuotes(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutQuotes);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "quote").map(([key, entry]) => [key, withoutQuotes(entry)]));
+}
+
+/** The accepted plan as the block gets it: values only, and the undecided items counted (proposal §4.6). */
+export function blockPlanOf(plan: PlanView): BlockPlan {
+  const hasItems = BLOCK_PLAN_PARTS.some((part) => plan.parts[part].items.length > 0);
+  if (!hasItems) return { started: false };
+  const accepted = acceptedPlan(plan);
+  const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+  const parameters = (list: ReadonlyArray<{ label: string; value: { value: string } | null; unit: string }>) => list.map((parameter) => ({ label: parameter.label, value: text(parameter.value), unit: parameter.unit }));
+  const versions: Partial<Record<BlockPlanPart, number>> = {};
+  for (const part of BLOCK_PLAN_PARTS) {
+    const current = plan.parts[part].currentVersion;
+    if (current !== null) versions[part] = current;
+  }
+  return {
+    started: true,
+    versions,
+    strategies: accepted.strategies.map((strategy) => ({ id: strategy.id, name: text(strategy.name) || strategy.id, kind: strategy.kind, functions: [...strategy.functions], parameters: parameters(strategy.parameters) })),
+    management: accepted.management.map((entry) => ({ function: entry.function, kind: entry.kind, behaviorIds: [...entry.behaviorIds], groupId: entry.groupId, strategyIds: [...entry.strategyIds] })),
+    programs: accepted.programs.map((program) => ({ id: program.id, title: text(program.title) || program.id, kind: program.kind, function: program.function, area: program.area, parameters: parameters(program.parameters) })),
+    glossary: accepted.glossary.map((entry) => entry.strategyId),
+    caregiverGoals: accepted.caregiverGoals.map((goal) => ({ id: goal.id, kind: goal.kind, title: text(goal.title) || goal.id, procedure: text(goal.procedure), baselinePercent: text(goal.baselinePercent) })),
+    undecided: undecidedCount(plan),
+  };
 }

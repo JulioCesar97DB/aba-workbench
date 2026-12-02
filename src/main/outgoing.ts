@@ -48,6 +48,8 @@ export interface OutgoingInput {
   notes: string | null;
   /** The case map's parts, approved or not (caseMapBlockInput in src/main/case-map.ts): the case's content too; none approved when left out. */
   caseMap?: CaseMapBlockInput;
+  /** The round 3 fallback (the owner's decision of 2026-12-02): the block carries only the accepted plan. */
+  planOnly?: boolean;
   rulesDir: string;
 }
 
@@ -324,8 +326,43 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const instructions = await privacy.optional(input.instructions, "Her standing instructions");
   const notes = await privacy.optional(input.notes, "Her session notes");
   const request = await sectionRequestSent(privacy, input.request);
-  const { prompt, rulesVersions, mapUsed } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap: input.caseMap }, input.rulesDir);
+  // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
+  const caseMap = input.caseMap ? await caseMapSent(privacy, input.caseMap) : undefined;
+  const blockOptions = { today: isoDay(privacy.today), ...(input.planOnly ? { planOnly: true } : {}) };
+  const { prompt, rulesVersions, mapUsed } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap, blockOptions }, input.rulesDir);
   return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
+}
+
+/** The request's date as YYYY-MM-DD, in local time (the day she sees). */
+function isoDay(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Keys of the block's input that hold the app's ids, kinds and enums, never her or the sources' text: sent as they are. */
+const BLOCK_KEYS_AS_IS = new Set(["id", "sourceId", "sectionId", "kind", "origin", "behaviorIds", "settingIds", "strategyIds", "groupId", "function", "functions", "area", "unit", "role", "approved", "version", "versions", "started", "undecided", "glossary", "homeSection", "primary", "secondary", "supports"]);
+
+/**
+ * The block's input with every text of the case de-identified (T9): each string value, a key
+ * at a time, except the app's ids, kinds and enums (BLOCK_KEYS_AS_IS), so the block still finds
+ * its sources and behaviors by id. A name in the map or in a plan item never leaves unhidden.
+ */
+async function caseMapSent(privacy: OutgoingPrivacy, input: CaseMapBlockInput): Promise<CaseMapBlockInput> {
+  const walk = async (value: unknown, key: string | null): Promise<unknown> => {
+    if (key !== null && BLOCK_KEYS_AS_IS.has(key)) return value;
+    if (typeof value === "string") return privacy.text(value, "The case map");
+    if (Array.isArray(value)) {
+      const out: unknown[] = [];
+      for (const item of value) out.push(await walk(item, null));
+      return out;
+    }
+    if (value !== null && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [name, entry] of Object.entries(value)) out[name] = await walk(entry, name);
+      return out;
+    }
+    return value;
+  };
+  return (await walk(input, null)) as CaseMapBlockInput;
 }
 
 /** Characters that open a placeholder the restore reads: brackets of every kind it accepts, and a backslash before one. */

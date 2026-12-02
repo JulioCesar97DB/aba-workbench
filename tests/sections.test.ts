@@ -953,7 +953,7 @@ test("M4: every kind of section request sends Claude the same settings and the s
     else assert.notDeepEqual(cachedPrefix(body), first, `${label}: another section, another map block`);
   }
   const content = (first.messages as Array<{ content: Array<{ text?: string; cache_control?: unknown }> }>)[0].content;
-  assert.match(content.at(-1)?.text ?? "", /^<case-map>[\s\S]*as section 4 Medical Necessity Criteria gets it[\s\S]*Client: not approved yet[\s\S]*<behaviors version="1">\nHome: section 8 Maladaptive Behaviors Summary, which states them in full; here by name only.\n- Invented spitting\n<\/behaviors>/, "the map is the last cached block; a behavior comes by name only outside its home");
+  assert.match(content.at(-1)?.text ?? "", /^<case-map>[\s\S]*as section 4 Medical Necessity Criteria gets it[\s\S]*Client: not approved yet[\s\S]*<behaviors version="1">\nHome: section 8 Maladaptive Behaviors Summary, which states them in full; here by name only.\n- Invented spitting — home: section 8 Maladaptive Behaviors Summary\n<\/behaviors>/, "the map is the last cached block; a behavior comes by name only outside its home");
   assert.equal(content.filter((block) => block.cache_control).length, 2, "sources and map in the messages; the system is the third breakpoint");
   // Each version and each check records which approved map it was sent.
   const stored = JSON.parse(readFileSync(caseFile, "utf8")).sections["medical-necessity"].versions[0];
@@ -1017,7 +1017,7 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   // instructions before the task, and the input (rules, then sources: the implicit cache) is the same for all.
   const input = first.input as Array<{ role: string; content: Array<{ text?: string }> }>;
   assert.deepEqual(input.map((message) => message.role), ["developer", "user"]);
-  assert.match(String(firstTask), /^[^\n]+\n\n<case-map>[\s\S]*as section 4 Medical Necessity Criteria gets it[\s\S]*- Invented spitting\n[\s\S]*<\/case-map>\n\n[\s\S]*Draft request/);
+  assert.match(String(firstTask), /^[^\n]+\n\n<case-map>[\s\S]*as section 4 Medical Necessity Criteria gets it[\s\S]*- Invented spitting — home: section 8[^\n]*\n[\s\S]*<\/case-map>\n\n[\s\S]*Draft request/);
   const mapOf = (instructions: unknown) => String(instructions).match(/<case-map>[\s\S]*<\/case-map>/)?.[0];
   for (const [index, body] of requests.entries()) {
     const { instructions, ...rest } = body;

@@ -4,7 +4,7 @@ import type { PromptParts, SourceDocument } from "./providers/types.ts";
 import { splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { mapAnswerSchema, type MapAnswerFormat, type MapRequestKind } from "./case-map-extraction.ts";
 import { planAnswerSchema, type PlanAnswerFormat, type PlanRequestKind } from "./plan-extraction.ts";
-import { CASE_MAP_BLOCK_PARTS, CASE_MAP_BLOCK_TAGS, mapUsedOf, renderCaseMapBlock, type CaseMapBlockInput, type MapUsed } from "./case-map-block.ts";
+import { CASE_MAP_BLOCK_PARTS, CASE_MAP_BLOCK_TAGS, mapUsedOf, renderCaseMapBlock, type BlockOptions, type CaseMapBlockInput, type MapUsed } from "./case-map-block.ts";
 
 export type { SectionShape } from "../shared/section-text.ts";
 
@@ -179,10 +179,12 @@ export interface SectionPromptInput {
   notes: string | null;
   /** The case map's parts (src/main/case-map.ts, caseMapBlockInput); none approved when left out. */
   caseMap?: CaseMapBlockInput;
+  /** How the block is rendered: the request's date for the facts' full dates, and the plan-only fallback (src/lib/case-map-block.ts). */
+  blockOptions?: BlockOptions;
 }
 
 /** A case map with no part approved: every part named as not approved yet. */
-export const NO_APPROVED_MAP: CaseMapBlockInput = Object.fromEntries(CASE_MAP_BLOCK_PARTS.map((part) => [part, { approved: false }])) as CaseMapBlockInput;
+export const NO_APPROVED_MAP: CaseMapBlockInput = Object.fromEntries(CASE_MAP_BLOCK_PARTS.map((part) => [part, { approved: false }])) as unknown as CaseMapBlockInput;
 
 /** The tags the section prompt uses: text she typed can never open or close one of them. */
 const PROMPT_TAGS = [
@@ -312,7 +314,7 @@ export async function buildSectionPrompt(
   }
   // The approved case map: its own block after the sources (step 1's D8 to D11), in full only for the items this section owns.
   const caseMap = input.caseMap ?? NO_APPROVED_MAP;
-  return { prompt: { system, sources: input.sources, caseMap: renderCaseMapBlock(caseMap, quoteForPrompt, input.sources, section.templateNumber), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap) };
+  return { prompt: { system, sources: input.sources, caseMap: renderCaseMapBlock(caseMap, quoteForPrompt, input.sources, section.templateNumber, input.blockOptions), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap) };
 }
 
 /* The case map's requests (step 1, pull request 2: D12 to D15) */

@@ -57,16 +57,78 @@ export type BlockPart<P extends CaseMapBlockPart = CaseMapBlockPart> =
   | { approved: true; version: number; items: ReadonlyArray<BlockItems[P]>; groups?: ReadonlyArray<GroupItem> }
   | { approved: false };
 
-export type CaseMapBlockInput = { [P in CaseMapBlockPart]: BlockPart<P> };
+/*
+ * The accepted plan (the Plan step's PR 4, proposal §4.6; D24, D25): only the items she accepted
+ * or edited (acceptedPlan in src/shared/plan.ts), never a proposed or rejected one, as plain
+ * values. The undecided items are only counted.
+ */
+export interface BlockPlanParameter {
+  label: string;
+  value: string;
+  unit: string;
+}
+export interface BlockPlanStrategy {
+  id: string;
+  name: string;
+  kind: string;
+  functions: string[];
+  parameters: BlockPlanParameter[];
+}
+export interface BlockPlanEntry {
+  function: string;
+  kind: string;
+  behaviorIds: string[];
+  groupId: string | null;
+  strategyIds: string[];
+}
+export interface BlockPlanProgram {
+  id: string;
+  title: string;
+  kind: string;
+  function: string | null;
+  area: string | null;
+  parameters: BlockPlanParameter[];
+}
+export interface BlockPlanGoal {
+  id: string;
+  kind: string;
+  title: string;
+  procedure: string;
+  baselinePercent: string;
+}
+export type BlockPlan =
+  | { started: false }
+  | {
+      started: true;
+      /** The current version of each plan part with items, as the request sent it. */
+      versions: Partial<Record<BlockPlanPart, number>>;
+      strategies: BlockPlanStrategy[];
+      management: BlockPlanEntry[];
+      programs: BlockPlanProgram[];
+      /** The strategies with an accepted glossary entry, by id. */
+      glossary: string[];
+      caregiverGoals: BlockPlanGoal[];
+      /** Plan items she has not decided yet: never sent, only counted. */
+      undecided: number;
+    };
 
-/** Which approved version of each part a request sent, for the version's record. */
-export type MapUsed = Array<{ part: CaseMapBlockPart; version: number }>;
+/** The plan's parts a section request may send, in their fixed order. */
+export const BLOCK_PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const;
+export type BlockPlanPart = (typeof BLOCK_PLAN_PARTS)[number];
+
+export type CaseMapBlockInput = { [P in CaseMapBlockPart]: BlockPart<P> } & { plan?: BlockPlan };
+
+/** Which approved version of each map part, and which version of each plan part, a request sent, for the version's record. */
+export type MapUsed = Array<{ part: CaseMapBlockPart | BlockPlanPart; version: number }>;
 
 export function mapUsedOf(input: CaseMapBlockInput): MapUsed {
-  return CASE_MAP_BLOCK_PARTS.flatMap((part) => {
+  const map: MapUsed = CASE_MAP_BLOCK_PARTS.flatMap((part) => {
     const entry = input[part];
     return entry.approved ? [{ part, version: entry.version }] : [];
   });
+  const plan = input.plan;
+  if (!plan?.started) return map;
+  return [...map, ...BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [{ part, version: plan.versions[part]! }] : []))];
 }
 
 const PART_LABELS: Record<CaseMapBlockPart, string> = {
@@ -81,7 +143,7 @@ const PART_LABELS: Record<CaseMapBlockPart, string> = {
 };
 
 /** The tags of the block: text in it can never open or close one (src/lib/rules.ts quotes every value). */
-export const CASE_MAP_BLOCK_TAGS = ["case-map", ...CASE_MAP_BLOCK_PARTS, "caregiver", "setting", "deficit", "strength", "behavior", "group", "risk", "fact"] as const;
+export const CASE_MAP_BLOCK_TAGS = ["case-map", ...CASE_MAP_BLOCK_PARTS, "caregiver", "setting", "deficit", "strength", "behavior", "group", "risk", "fact", "accepted-plan", "caregiver-goal"] as const;
 
 /** The line for a part that is not approved (D9). */
 export function notApprovedLine(part: CaseMapBlockPart): string {
@@ -266,14 +328,33 @@ function riskLines(item: RiskItem, behaviors: ReadonlyMap<string, string>, quote
   return [
     ...(item.behaviorIds.length > 0 ? [`behaviors: ${idList(item.behaviorIds, behaviors, quote)}`] : []),
     ...claimLine("what", item.what, quote),
-    ...listLines("evidence", item.evidence, quote),
+    // Round 3: no evidence lines; the sources give the evidence, and Risk Assessment ran long with it.
     ...claimLine("level", item.level, quote),
   ];
 }
 
-function factLines(item: FactItem, quote: Quote): string[] {
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const FULL_DATE = new RegExp(`\\b(?:(\\d{1,2})/(\\d{1,2})/(\\d{4})|(\\d{4})-(\\d{2})-(\\d{2})|(${MONTHS.join("|")}) (\\d{1,2}), (\\d{4}))\\b`, "gu");
+
+/**
+ * A fact's full dates, as its home section gets it (round 3): a date before `today` becomes its
+ * month and year ("11/20/2026" becomes "November 2026"); a date from today on, a coming change,
+ * keeps its day. Without `today` every full date becomes its month and year.
+ */
+export function withoutPastFullDates(text: string, today: string | null): string {
+  return text.replace(FULL_DATE, (whole, m1: string, d1: string, y1: string, y2: string, m2: string, d2: string, mName: string, d3: string, y3: string) => {
+    const [year, month, day] = y1 ? [Number(y1), Number(m1), Number(d1)] : y2 ? [Number(y2), Number(m2), Number(d2)] : [Number(y3), MONTHS.indexOf(mName) + 1, Number(d3)];
+    if (month < 1 || month > 12 || day < 1 || day > 31) return whole;
+    const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    if (today !== null && iso >= today) return whole;
+    return `${MONTHS[month - 1]} ${year}`;
+  });
+}
+
+function factLines(item: FactItem, quote: Quote, today: string | null): string[] {
   const home = item.homeSection !== null && item.homeSection >= 1 && item.homeSection <= TEMPLATE_SECTIONS.length ? [`home section: ${item.homeSection} ${TEMPLATE_SECTIONS[item.homeSection - 1]}`] : [];
-  return [...claimLine("text", item.text, quote), ...home];
+  const text = item.text ? { ...item.text, value: withoutPastFullDates(item.text.value, today) } : item.text;
+  return [...claimLine("text", text, quote), ...home];
 }
 
 function element(tag: string, attributes: string, lines: string[]): string {
@@ -315,12 +396,6 @@ function sectionName(number: number): string {
   return `section ${number} ${TEMPLATE_SECTIONS[number - 1] ?? ""}`.trim();
 }
 
-/** A name, alone on its line: "- name". */
-function nameLine(value: string | null | undefined, quote: Quote): string[] {
-  const text = value?.trim();
-  return text ? [`- ${oneLine(text, quote)}`] : [];
-}
-
 /**
  * The name at the head of a value that says more ("Mother; lives with her and works during the day",
  * "Home: homework, dinner", "Speech-language therapy, 60 minutes per week"): the text before its first
@@ -332,24 +407,50 @@ export function headName(value: string | null | undefined): string {
   return (cut > 0 ? text.slice(0, cut) : text).trim().replace(/[.]$/, "");
 }
 
-/** A behavior's name and, where the guide gives the section its numbers, the baseline's numbers: no dates, settings or wording. */
+/** A value from the sources (or hers), never one the app computed (a ref of kind "app"): round 3 sends Discharge only the sources' own baselines. */
+function fromSources(claim: Claim<string> | null | undefined): claim is Claim<string> {
+  return hasValue(claim) && !(claim.refs.length > 0 && claim.refs.every((ref) => ref.kind === "app"));
+}
+
+/** What connects a name-only item to the rest of the case (round 3, the owner's decision of 2026-12-02): its home section, and what it is tied to. */
+function threadText(home: number, tiedTo: string | null): string {
+  return `— home: ${sectionName(home)}${tiedTo ? `; ${tiedTo}` : ""}`;
+}
+
+/** A behavior's hypothesized functions by name: what ties it to its function blocks and its replacements. */
+function functionNames(item: BehaviorItem): string | null {
+  const fn = item.function;
+  const names = [...fn.primary.map((name) => `${name} (primary)`), ...fn.secondary.map((name) => `${name} (secondary)`)];
+  return names.length > 0 ? `hypothesized function: ${names.join(", ")}` : null;
+}
+
+/**
+ * A behavior's name with its thread and, where the guide gives the section its numbers (Discharge), the
+ * sources' own baselines: each observation's value and every other baseline, as the sources write them,
+ * never the app's computed minutes; no dates, settings or wording.
+ */
 function behaviorNameLine(item: BehaviorItem, withNumbers: boolean, quote: Quote): string[] {
   const name = item.name?.value.trim();
   if (!name) return [];
-  if (!withNumbers) return [`- ${oneLine(name, quote)}`];
-  const values = item.baseline.observations.flatMap((observation) => {
-    const value = observation.value?.value.trim();
-    if (!value) return [];
-    const minutes = observation.minutes?.value.trim();
-    return [minutes ? `${value} in ${minutes} minutes` : value];
-  });
+  const thread = threadText(PART_HOMES.behaviors, functionNames(item));
+  if (!withNumbers) return [`- ${oneLine(name, quote)} ${oneLine(thread, quote)}`];
+  const observed = item.baseline.observations.flatMap((observation) => (fromSources(observation.value) ? [observation.value.value.trim()] : []));
+  const other = item.baseline.other.flatMap((claim) => (fromSources(claim) ? [claim.value.trim().replace(/[.]$/u, "")] : []));
   const measure = item.measure?.value.trim();
-  const numbers = [measure ? `measure ${measure}` : "", values.length > 0 ? `baseline ${values.join("; ")}` : ""].filter((text) => text !== "");
-  return [`- ${oneLine(name, quote)}${numbers.length > 0 ? `: ${oneLine(numbers.join(", "), quote)}` : ""}`];
+  const numbers = [
+    measure ? `measure: ${measure}` : "",
+    observed.length > 0 ? `baseline in the observations: ${observed.join("; ")}` : "",
+    other.length > 0 ? `other baselines: ${other.join("; ")}` : "",
+  ].filter((text) => text !== "");
+  return [`- ${oneLine(name, quote)} ${oneLine(thread, quote)}`, ...numbers.map((text) => `  ${oneLine(text, quote)}`)];
 }
 
-/** One part, by name only: the names and nothing else. Parts whose items have no name (strengths, facts) are counted. */
+/** One part, by name only: each name with its thread line. Parts whose items have no name (strengths, facts) are counted. */
 function namesOnly(part: CaseMapBlockPart, entry: Extract<BlockPart, { approved: true }>, withNumbers: boolean, behaviors: ReadonlyMap<string, string>, quote: Quote): string[] {
+  const named = (value: string | null | undefined, home: number, tiedTo: string | null = null) => {
+    const text = value?.trim();
+    return text ? [`- ${oneLine(text, quote)} ${oneLine(threadText(home, tiedTo), quote)}`] : [];
+  };
   switch (part) {
     case "client": {
       const item = entry.items[0] as ClientItem | undefined;
@@ -357,31 +458,31 @@ function namesOnly(part: CaseMapBlockPart, entry: Extract<BlockPart, { approved:
       // The diagnosis is named as the CDE writes it (it must match everywhere); the other services by name.
       // Medications, school and languages are Background's to state, and have no name apart from their wording.
       return [
-        ...(item.diagnosis?.value.trim() ? [`- diagnosis: ${oneLine(item.diagnosis.value, quote)}`] : []),
-        ...item.otherServices.flatMap((service) => nameLine(headName(service.name?.value), quote).map((line) => line.replace(/^- /, "- other service: "))),
+        ...(item.diagnosis?.value.trim() ? [`- diagnosis: ${oneLine(item.diagnosis.value, quote)} ${oneLine(threadText(PART_HOMES.client, null), quote)}`] : []),
+        ...item.otherServices.flatMap((service) => named(headName(service.name?.value), PART_HOMES.client).map((line) => line.replace(/^- /, "- other service: "))),
       ];
     }
     case "caregivers":
-      return entry.items.flatMap((item) => nameLine(headName((item as CaregiverItem).role?.value), quote));
+      return entry.items.flatMap((item) => named(headName((item as CaregiverItem).role?.value), PART_HOMES.caregivers));
     case "settings":
-      return entry.items.flatMap((item) => nameLine(headName((item as SettingItem).name?.value), quote));
+      return entry.items.flatMap((item) => named(headName((item as SettingItem).name?.value), PART_HOMES.settings));
     case "deficits":
-      return entry.items.flatMap((item) => nameLine((item as DeficitItem).area?.value, quote));
+      return entry.items.flatMap((item) => named((item as DeficitItem).area?.value, PART_HOMES.deficits));
     case "behaviors":
       return [
         ...entry.items.flatMap((item) => behaviorNameLine(item as BehaviorItem, withNumbers, quote)),
         ...(entry.groups ?? []).flatMap((group) => {
-          const named = group.behaviorIds.flatMap((id) => (behaviors.has(id) ? [behaviors.get(id) ?? ""] : []));
-          return named.length > 1 ? [`- a group: ${oneLine(named.join(", "), quote)}`] : [];
+          const members = group.behaviorIds.flatMap((id) => (behaviors.has(id) ? [behaviors.get(id) ?? ""] : []));
+          return members.length > 1 ? [`- a group: ${oneLine(members.join(", "), quote)} ${oneLine(threadText(PART_HOMES.behaviors, group.function?.trim() ? `hypothesized function: ${group.function.trim()}` : null), quote)}`] : [];
         }),
       ];
     case "risks": {
       // A risk has no name of its own: it is named by the behaviors it comes from; the others are counted.
       const risks = entry.items as ReadonlyArray<RiskItem>;
       const tied = risks.map((risk) => risk.behaviorIds.flatMap((id) => (behaviors.has(id) ? [behaviors.get(id) ?? ""] : [])));
-      const named = [...new Set(tied.filter((of) => of.length > 0).map((of) => `- a risk from ${oneLine(of.join(", "), quote)}`))];
+      const lines = [...new Set(tied.filter((of) => of.length > 0).map((of) => `- a risk from ${oneLine(of.join(", "), quote)} ${oneLine(threadText(PART_HOMES.risks, null), quote)}`))];
       const others = tied.filter((of) => of.length === 0).length;
-      return [...named, ...(others > 0 ? [`${others} other ${others === 1 ? "risk" : "risks"}, not tied to a behavior, not given here.`] : [])];
+      return [...lines, ...(others > 0 ? [`${others} other ${others === 1 ? "risk" : "risks"}, not tied to a behavior, not given here.`] : [])];
     }
     case "strengths":
       return entry.items.length > 0 ? [`${entry.items.length} ${entry.items.length === 1 ? "strength" : "strengths"}, not given here.`] : [];
@@ -408,7 +509,14 @@ function otherFactsLine(facts: ReadonlyArray<FactItem>): string[] {
  * (quoteForPrompt in src/lib/rules.ts); every value goes through it.
  * `sources` are the sources the request sends, in its order: S1, S2, ... name them.
  */
-export function renderCaseMapBlock(input: CaseMapBlockInput, quoteText: (text: string) => string, sources: ReadonlyArray<{ id: string; title: string }>, section: number): string {
+export function renderCaseMapBlock(
+  input: CaseMapBlockInput,
+  quoteText: (text: string) => string,
+  sources: ReadonlyArray<{ id: string; title: string }>,
+  section: number,
+  options: BlockOptions = {},
+): string {
+  const today = options.today ?? null;
   const quote: Quote = Object.assign((text: string) => quoteText(text), { sources: new Map(sources.map((source, index) => [source.id, `S${index + 1}`])) });
   const settings = input.settings.approved ? names(input.settings.items, (item) => item.name) : new Map<string, string>();
   const behaviors = input.behaviors.approved ? names(input.behaviors.items, (item) => item.name) : new Map<string, string>();
@@ -449,7 +557,7 @@ export function renderCaseMapBlock(input: CaseMapBlockInput, quoteText: (text: s
           items.push(element("risk", id, riskLines(item as RiskItem, behaviors, quote)));
           break;
         case "facts":
-          items.push(element("fact", id, factLines(item as FactItem, quote)));
+          items.push(element("fact", id, factLines(item as FactItem, quote, today)));
           break;
       }
     }
@@ -465,10 +573,96 @@ export function renderCaseMapBlock(input: CaseMapBlockInput, quoteText: (text: s
     const attributes = ` version="${entry.version}"${home === section ? ' home="this section"' : ""}`;
     return element(part, attributes, items);
   });
+  const plan = planElement(input.plan ?? { started: false }, section, behaviors, quote);
+  if (options.planOnly) {
+    // The fallback the owner set for round 3 (2026-12-02): the block carries the accepted plan and none of the map's parts.
+    const intro = `Her accepted plan, rendered by the app, as ${sectionName(section)} gets it: only what she accepted or edited, by exact name.`;
+    return ["<case-map>", intro, plan, "</case-map>"].join("\n\n");
+  }
   const anyFrom = sections.some((text) => text.includes("[from: "));
   const legend = anyFrom && sources.length > 0
     ? [["Sources, by the short names [from: ...] uses below:", ...sources.map((source, index) => `S${index + 1} = ${attribute(source.id, quote)} (${attribute(source.title, quote)})`)].join("\n")]
     : [];
   const intro = `The case map, approved by the BCBA part by part and rendered by the app, as ${sectionName(section)} gets it: in full, the items whose home is this section; every other item by name only.`;
-  return ["<case-map>", intro, ...legend, ...sections, "</case-map>"].join("\n\n");
+  return ["<case-map>", intro, ...legend, ...sections, plan, "</case-map>"].join("\n\n");
+}
+
+export interface BlockOptions {
+  /** The request's date (YYYY-MM-DD): a fact's full date before it goes as its month and year. */
+  today?: string | null;
+  /** The round 3 fallback: only the accepted plan, no part of the map. */
+  planOnly?: boolean;
+}
+
+/**
+ * The sections that may name accepted plan items by their exact names (D25): Medical Necessity (4),
+ * Strengths and Weaknesses (6), Family/Caregiver Involvement (16), Generalization and Maintenance
+ * (17), Discharge (18), Risk Assessment (19) and the Crisis Plan (20). Background Information and
+ * Environmental Changes name none.
+ */
+export const PLAN_NAMING_SECTIONS: ReadonlySet<number> = new Set([4, 6, 16, 17, 18, 19, 20]);
+
+/** The plan's homes (rules/guide.md): the programs in 11 and 12, the interventions in 14 and their glossary in 15, the caregiver goals in 16. */
+export const PLAN_HOMES = { programs: [11, 12], interventions: 14, glossary: 15, caregiverGoals: 16 } as const;
+
+const FUNCTION_ORDER = ["tangibles", "attention", "escape", "sensory", "automatic"];
+const FUNCTION_LABELS: Record<string, string> = { tangibles: "Tangibles", attention: "Attention", escape: "Escape", sensory: "Sensory", automatic: "Automatic Reinforcement" };
+const order = (fn: string) => (FUNCTION_ORDER.includes(fn) ? FUNCTION_ORDER.indexOf(fn) : FUNCTION_ORDER.length);
+const functionLabel = (fn: string | null) => (fn ? (FUNCTION_LABELS[fn] ?? fn) : "no function");
+
+function parametersText(parameters: ReadonlyArray<BlockPlanParameter>): string {
+  const shown = parameters.filter((parameter) => parameter.value.trim() !== "").map((parameter) => `${parameter.label.trim()} ${parameter.value.trim()}${parameter.unit && parameter.unit !== "other" ? ` ${parameter.unit}` : ""}`.trim());
+  return shown.length > 0 ? `(${shown.join("; ")})` : "";
+}
+
+function undecidedLine(count: number): string[] {
+  return count > 0 ? [`${count} plan ${count === 1 ? "item" : "items"} not decided yet: not given here, and not hers until she decides.`] : [];
+}
+
+/**
+ * The accepted plan as one section gets it (proposal §4.6): per function block, its preventive
+ * strategies with their parameters, its replacement programs with their area, and the strategies its
+ * management entries name; then the skill programs with their area, the glossary's names and the
+ * caregiver goals. Family/Caregiver Involvement, their home, gets the goals in full; every other item
+ * comes by exact name with what it is tied to. Last, how many items she has not decided.
+ */
+function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<string, string>, quote: Quote): string {
+  if (!PLAN_NAMING_SECTIONS.has(section)) return "Plan: not for this section; it names no procedure, program or goal of the plan.";
+  if (!plan.started) return "Plan: nothing accepted yet; a procedure, program or goal the section needs stays [MISSING: ...].";
+  const strategies = new Map(plan.strategies.map((strategy) => [strategy.id, strategy]));
+  const named = (text: string) => oneLine(text, quote);
+  const withParameters = (parameters: ReadonlyArray<BlockPlanParameter>) => {
+    const text = parametersText(parameters);
+    return text ? ` ${named(text)}` : "";
+  };
+  const lines: string[] = [`Her accepted plan: only the items she accepted or edited. Homes: the programs in ${sectionName(11)} and ${sectionName(12)}, the interventions in ${sectionName(14)}, their glossary in ${sectionName(15)}, the caregiver goals in ${sectionName(16)}. Name each item by its exact name, only where this section's point needs it.`];
+  const fns = [...new Set([...plan.strategies.flatMap((strategy) => (strategy.kind === "antecedent" ? strategy.functions : [])), ...plan.programs.flatMap((program) => (program.kind === "replacement" && program.function ? [program.function] : [])), ...plan.management.map((entry) => entry.function)])].sort((a, b) => order(a) - order(b));
+  for (const fn of fns) {
+    const entries = plan.management.filter((entry) => entry.function === fn);
+    const behaviorNames = [...new Set(entries.flatMap((entry) => entry.behaviorIds.flatMap((id) => (behaviors.has(id) ? [behaviors.get(id)!] : []))))];
+    lines.push(`${functionLabel(fn)} block${behaviorNames.length > 0 ? ` (behaviors: ${named(behaviorNames.join(", "))})` : ""}:`);
+    for (const strategy of plan.strategies.filter((item) => item.kind === "antecedent" && item.functions.includes(fn))) lines.push(`- preventive strategy: ${named(strategy.name)}${withParameters(strategy.parameters)}`);
+    for (const program of plan.programs.filter((item) => item.kind === "replacement" && item.function === fn)) lines.push(`- replacement program: ${named(program.title)}${program.area ? ` (area: ${named(program.area)})` : ""}`);
+    const used = [...new Set(entries.flatMap((entry) => entry.strategyIds))].flatMap((id) => (strategies.has(id) ? [strategies.get(id)!] : []));
+    for (const strategy of used) lines.push(`- management strategy: ${named(strategy.name)}${withParameters(strategy.parameters)}`);
+  }
+  const loose = plan.strategies.filter((strategy) => strategy.kind !== "antecedent" && !plan.management.some((entry) => entry.strategyIds.includes(strategy.id)));
+  for (const strategy of loose) lines.push(`- ${strategy.kind} strategy: ${named(strategy.name)}${withParameters(strategy.parameters)}`);
+  const skills = plan.programs.filter((program) => program.kind !== "replacement");
+  if (skills.length > 0) lines.push("Skill acquisition programs:", ...skills.map((program) => `- ${named(program.title)}${program.area ? ` (area: ${named(program.area)})` : ""}`));
+  const glossary = plan.glossary.flatMap((id) => (strategies.has(id) ? [strategies.get(id)!.name] : []));
+  if (glossary.length > 0) lines.push(`Interventions glossary: ${named(glossary.join("; "))}`);
+  if (plan.caregiverGoals.length > 0) {
+    if (section === PLAN_HOMES.caregiverGoals) {
+      lines.push("Caregiver goals, in full (this section is their home):");
+      for (const goal of plan.caregiverGoals) {
+        const goalLines = [`title: ${named(goal.title)}`, ...(goal.procedure.trim() ? [`procedure: ${named(goal.procedure)}`] : []), ...(goal.baselinePercent.trim() ? [`baseline: ${named(goal.baselinePercent)}%`] : [])];
+        lines.push(element("caregiver-goal", ` id="${attribute(goal.id, quote)}"`, goalLines));
+      }
+    } else lines.push("Caregiver goals:", ...plan.caregiverGoals.map((goal) => `- ${named(goal.title)} ${named(threadText(PLAN_HOMES.caregiverGoals, null))}`));
+  }
+  if (lines.length === 1) lines.push("Nothing accepted yet: a procedure, program or goal the section needs stays [MISSING: ...].");
+  lines.push(...undecidedLine(plan.undecided));
+  const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
+  return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);
 }

@@ -762,7 +762,9 @@ function mapBlockOf(home: string, caseId: string): string | null {
     if (data.id !== caseId) continue;
     const sources = (data.sources ?? []).filter((source) => !source.removedAt).map((source) => ({ id: source.id, title: outgoingSourceTitle(source) }));
     const input = caseMapBlockInput(data);
-    return REPORT_SECTIONS.map(({ id }) => renderCaseMapBlock(input, quoteForPrompt, sources, SECTIONS[id].templateNumber)).join("\n\n");
+    // Before de-identification, as she would read it; the request sends it de-identified (src/main/outgoing.ts).
+    const today = new Date().toISOString().slice(0, 10);
+    return REPORT_SECTIONS.map(({ id }) => renderCaseMapBlock(input, quoteForPrompt, sources, SECTIONS[id].templateNumber, { today })).join("\n\n");
   }
   return null;
 }

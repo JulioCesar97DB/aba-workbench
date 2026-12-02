@@ -110,12 +110,13 @@ test("map block: an item whose home is another section comes by name only; Disch
   const input = approvedAll();
   const mn = renderCaseMapBlock(input, quoteForPrompt, SOURCES, 4);
   const behaviors = mn.slice(mn.indexOf("<behaviors"), mn.indexOf("</behaviors>"));
-  assert.equal(behaviors, '<behaviors version="3">\nHome: section 8 Maladaptive Behaviors Summary, which states them in full; here by name only.\n- Spitting\n');
-  assert.match(mn, /<settings version="2">\nHome: section 13 Assessments Conducted, which states them in full; here by name only.\n- Home\n<\/settings>/);
+  assert.equal(behaviors, '<behaviors version="3">\nHome: section 8 Maladaptive Behaviors Summary, which states them in full; here by name only.\n- Spitting — home: section 8 Maladaptive Behaviors Summary; hypothesized function: escape (primary), attention (secondary)\n', "round 3: one thread line per name-only item");
+  assert.match(mn, /<settings version="2">\nHome: section 13 Assessments Conducted, which states them in full; here by name only.\n- Home — home: section 13 Assessments Conducted\n<\/settings>/);
   for (const text of ["expels saliva", "10/02/2026", "Spits toward", "homework", "Escape 4 of 4", "observed", "[from:"]) assert.ok(!mn.includes(text), `by name only, so not: ${text}`);
   assert.doesNotMatch(mn, /Sources, by the short names/, "no [from: ...], so no legend");
   const discharge = renderCaseMapBlock(input, quoteForPrompt, SOURCES, 18);
-  assert.match(discharge, /here by name, with the numbers this section refers to\.\n- Spitting: measure frequency, baseline 4 in 120 minutes\n/);
+  assert.match(discharge, /here by name, with the numbers this section refers to\.\n- Spitting — home: section 8 Maladaptive Behaviors Summary; hypothesized function: escape \(primary\), attention \(secondary\)\n  measure: frequency\n  baseline in the observations: 4\n/);
+  assert.ok(!discharge.includes("120"), "round 3: never the app's computed minutes");
   assert.ok(!discharge.includes("10/02/2026"), "the numbers, never the dates");
   // A group is named by its behaviors; with one behavior it says nothing more.
   assert.ok(!mn.includes("Aggression toward others"));
@@ -188,7 +189,7 @@ test("Claude: system ▼ | sources ▼ | case map ▼ | task — three breakpoin
   assert.equal(content.at(-1)!.cache_control, undefined, "the task is never cached");
   assert.equal(content.at(-2)!.text, MAP_TEXT);
   assert.deepEqual(content.at(-2)!.cache_control, cache, "the map is the third breakpoint");
-  assert.equal(content.at(-3)!.type, "document", "the sources come before it, the last one marked");
+  assert.equal(content.at(-3)!.type, "text", "the sources (sent as text since T9) come before it, the last one marked");
   assert.deepEqual(content.at(-3)!.cache_control, cache);
   assert.equal(content.filter((block) => block.cache_control).length + 1, 3);
 });
