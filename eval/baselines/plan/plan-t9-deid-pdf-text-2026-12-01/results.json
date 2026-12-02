@@ -1,16 +1,16 @@
 {
   "resultsVersion": "1",
   "stage": "plan",
-  "label": "plan-2026-12-02T15-03-14",
+  "label": "plan-2026-12-02T15-27-27",
   "startedAt": "2026-12-01T21:14:35.207Z",
-  "finishedAt": "2026-12-02T15:03:14.771Z",
+  "finishedAt": "2026-12-02T15:27:27.950Z",
   "rubricVersion": "1",
   "judgePromptVersion": "1",
   "runs": 3,
   "provider": "openai (ChatGPT sign-in)",
   "model": "gpt-6.2-astra",
   "checkout": {
-    "commit": "fa5ce5c38b3865e889dcd107f5bc9b9e51272c65",
+    "commit": "2effc25ffc0d6ed60020bdfdc494221efecad002",
     "branch": "JulioCesar97DB/deidentify-eval",
     "dirty": false
   },
@@ -7404,7 +7404,8 @@
             "glossary-specific": 1
           },
           "notes": [
-            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it."
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it.",
+            "Judged by an earlier judge for: strategies, management, programs, glossary (their answers are kept, and compared only with the same judge)."
           ]
         },
         {
@@ -15023,7 +15024,8 @@
             "glossary-specific": 2
           },
           "notes": [
-            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it."
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it.",
+            "Judged by an earlier judge for: strategies, management, programs, glossary (their answers are kept, and compared only with the same judge)."
           ]
         },
         {
@@ -22289,7 +22291,8 @@
             "glossary-specific": 2
           },
           "notes": [
-            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it."
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it.",
+            "Judged by an earlier judge for: strategies, management, programs, glossary (their answers are kept, and compared only with the same judge)."
           ]
         }
       ],
@@ -29192,7 +29195,8 @@
             "glossary-specific": 2
           },
           "notes": [
-            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it."
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it.",
+            "Judged by an earlier judge for: strategies, management, programs, glossary (their answers are kept, and compared only with the same judge)."
           ]
         },
         {
@@ -36041,7 +36045,8 @@
             "glossary-specific": 2
           },
           "notes": [
-            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it."
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it.",
+            "Judged by an earlier judge for: strategies, management, programs, glossary (their answers are kept, and compared only with the same judge)."
           ]
         },
         {
@@ -42367,7 +42372,8 @@
             "glossary-specific": 2
           },
           "notes": [
-            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it."
+            "The proposal is not what this checkout would propose: rules/ or src/ changed since f52ea9ef111c. Propose it again to measure it.",
+            "Judged by an earlier judge for: strategies, management, programs, glossary (their answers are kept, and compared only with the same judge)."
           ]
         }
       ],
@@ -42394,5 +42400,6 @@
     }
   ],
   "offline": true,
-  "fromRun": "plan-2026-12-01T21-14-35-t9-deid-client-fix"
+  "fromRun": "plan-2026-12-01T21-14-35-t9-deid-client-fix",
+  "acceptedAt": "2026-12-02T15:27:28.005Z"
 }
