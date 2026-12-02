@@ -176,10 +176,18 @@ export class OutgoingPrivacy {
   /** Every text as sent (placeholder form): a bare label written there is the text's own, never a placeholder the model dropped brackets from. */
   readonly #sent = new Set<string>();
 
-  private constructor(engine: DeidentifyEngine, review: ReviewContext | null, today: Date) {
+  /**
+   * Whether [CLIENT] stands for the child's first name in this case: the sheet has the client's first name or the name she goes by.
+   * Only then are the requests told to write [CLIENT] for it (review r1 M1): with neither, [CLIENT] restores to nothing (a [CHECK])
+   * or to the last name.
+   */
+  readonly clientNamed: boolean;
+
+  private constructor(engine: DeidentifyEngine, review: ReviewContext | null, today: Date, clientNamed: boolean) {
     this.#engine = engine;
     this.review = review;
     this.#today = today;
+    this.clientNamed = clientNamed;
   }
 
   /** A new request's de-identification, with the case's sheet and today's date. */
@@ -191,7 +199,8 @@ export class OutgoingPrivacy {
     } catch {
       throw new PrivacyFailure("deidentify_failed", "De-identification could not start.");
     }
-    return new OutgoingPrivacy(engine, options.review ?? null, today);
+    const named = [sheet.client?.firstName, sheet.client?.preferredName].some((name) => typeof name === "string" && name.trim() !== "");
+    return new OutgoingPrivacy(engine, options.review ?? null, today, named);
   }
 
   /** Placeholder to value, for restoring what comes back. Stays on her computer. */
