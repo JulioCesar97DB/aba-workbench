@@ -76,6 +76,7 @@ test("planBlockInput: only accepted ABC examples of approved behaviors, and her 
   const input = planBlockInput(data);
   assert.equal(input.abc?.examples.length, 1);
   assert.equal(input.abc?.examples[0].behaviorId, behaviorId);
+  assert.deepEqual(input.abc?.examples[0].from, [], "an example she typed names no place it was taken from");
   assert.deepEqual(input.functions, [{ id: behaviorId, primary: ["escape"], secondary: ["attention"] }]);
   assert.deepEqual(input.weeklyHours?.hours, 20);
   assert.equal(planBlockInput(invented("about twenty, Odalinda asked").data).weeklyHours?.hours, null, "text that is not a number of hours is not sent");

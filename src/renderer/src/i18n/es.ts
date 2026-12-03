@@ -581,6 +581,7 @@ export const es: Messages = {
       none: "Aún sin ejemplo: Assessments Conducted lo marcará como faltante.",
       add: "Añadir un ejemplo",
       from: "De:",
+      notes: "tus notas de sesión",
       noBehaviors: "Primero aprueba la parte de conductas de tu mapa: los ejemplos van por conducta.",
       unknownBehavior: "(conducta que no está en tu mapa)",
     },

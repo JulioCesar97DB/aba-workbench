@@ -36,11 +36,13 @@ export async function installRehearsalProvider(app: ElectronApplication): Promis
           "Medical Necessity Criteria": "medical-necessity",
           "Strengths and Weaknesses": "strengths-and-weaknesses",
           "Environmental Changes": "environmental-changes",
+          "Assessments Conducted": "assessments-conducted",
           "Family/Caregiver Involvement": "family-caregiver-involvement",
           "Generalization and Maintenance": "generalization-and-maintenance",
           "Discharge and Service Fading Plan": "discharge-and-service-fading-plan",
           "Risk Assessment": "risk-assessment",
           "Crisis Plan": "crisis-plan",
+          "Summary and Recommendations": "summary-and-recommendations",
         };
         const id = ids[title] ?? title;
         const first = state.judged++ === 0 && !task.includes("<previous-answer>");

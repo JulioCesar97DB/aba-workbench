@@ -810,7 +810,7 @@ function AbcView(props: ViewProps & { behaviorsApproved: boolean }) {
   const sources = useOpenedCase().sources.sources;
   const sourceTitle = (id: string) => sources.find((source) => source.id === id)?.title ?? id;
   const origin = (claim: PlanItemByPart["abcExamples"]["antecedent"]) =>
-    [...new Set((claim?.refs ?? []).map((ref) => (ref.kind === "source" ? sourceTitle(ref.sourceId ?? "") : ref.kind === "section" ? (ref.sectionId ?? "") : t("planStep.abc.from"))))].filter((text) => text !== "").join(", ");
+    [...new Set((claim?.refs ?? []).map((ref) => (ref.kind === "source" ? sourceTitle(ref.sourceId ?? "") : ref.kind === "section" ? (ref.sectionId ?? "") : ref.kind === "note" || ref.kind === "notes" ? t("planStep.abc.notes") : "")))].filter((text) => text !== "").join(", ");
   const card = (example: PlanItemByPart["abcExamples"], name: string) => (
     <ItemCard key={example.id} caseId={caseId} part="abcExamples" item={example} title={name} findings={findingsOf(example.id)} data={data} context={context} startEditing={fresh === example.id}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">

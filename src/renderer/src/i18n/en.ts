@@ -593,6 +593,7 @@ export const en = {
       none: "No example yet: Assessments Conducted will mark it missing.",
       add: "Add an example",
       from: "From:",
+      notes: "your session notes",
       noBehaviors: "Approve the behaviors part of your map first: the examples are by behavior.",
       unknownBehavior: "(behavior not in your map)",
     },

@@ -1634,7 +1634,7 @@ export function planBlockInput(data: WithCaseMap): PlanBlockInput {
   const known = new Set(view.items.map((item) => item.id));
   const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
   const fromOf = (claims: ReadonlyArray<{ refs?: ReadonlyArray<{ kind: string; sourceId?: string; sectionId?: string }> } | null>) => [
-    ...new Set(claims.flatMap((claim) => (claim?.refs ?? []).map((ref) => (ref.kind === "source" ? `source ${ref.sourceId ?? ""}` : ref.kind === "section" ? `her section ${ref.sectionId ?? ""}` : "her session notes")))),
+    ...new Set(claims.flatMap((claim) => (claim?.refs ?? []).flatMap((ref) => (ref.kind === "source" ? [`source ${ref.sourceId ?? ""}`] : ref.kind === "section" ? [`her section ${ref.sectionId ?? ""}`] : ref.kind === "note" || ref.kind === "notes" ? ["her session notes"] : [])))),
   ];
   const abcPart = plan.parts.abcExamples;
   const examples = approved
