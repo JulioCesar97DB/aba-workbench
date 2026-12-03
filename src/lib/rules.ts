@@ -39,11 +39,13 @@ export const SECTIONS = {
   "medical-necessity": { file: "sections/medical-necessity.md", title: "Medical Necessity Criteria", templateNumber: 4 },
   "strengths-and-weaknesses": { file: "sections/strengths-and-weaknesses.md", title: "Strengths and Weaknesses", templateNumber: 6 },
   "environmental-changes": { file: "sections/environmental-changes.md", title: "Environmental Changes", templateNumber: 7 },
+  "assessments-conducted": { file: "sections/assessments-conducted.md", title: "Assessments Conducted", templateNumber: 13 },
   "family-caregiver-involvement": { file: "sections/family-caregiver-involvement.md", title: "Family/Caregiver Involvement", templateNumber: 16 },
   "generalization-and-maintenance": { file: "sections/generalization-and-maintenance.md", title: "Generalization and Maintenance", templateNumber: 17 },
   "discharge-and-service-fading-plan": { file: "sections/discharge-and-service-fading-plan.md", title: "Discharge and Service Fading Plan", templateNumber: 18 },
   "risk-assessment": { file: "sections/risk-assessment.md", title: "Risk Assessment", templateNumber: 19 },
   "crisis-plan": { file: "sections/crisis-plan.md", title: "Crisis Plan", templateNumber: 20 },
+  "summary-and-recommendations": { file: "sections/summary-and-recommendations.md", title: "Summary and Recommendations", templateNumber: 21 },
 } as const;
 
 export type SectionId = keyof typeof SECTIONS;
@@ -312,7 +314,7 @@ export async function buildSectionPrompt(
   }
   // Her accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/plan-block.ts).
   const caseMap = input.caseMap ?? NO_PLAN;
-  return { prompt: { system, sources: input.sources, caseMap: renderPlanBlock(caseMap, quoteForPrompt, section.templateNumber), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap) };
+  return { prompt: { system, sources: input.sources, caseMap: renderPlanBlock(caseMap, quoteForPrompt, section.templateNumber), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap, section.templateNumber) };
 }
 
 /* The case map's requests (step 1, pull request 2: D12 to D15) */
@@ -408,6 +410,9 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
  */
 export const PLAN_RULES_FILES = ["plan.md", "interventions.md", "programs.md"] as const;
 
+/** The ABC request (T6) sends its own rules only: it proposes examples from what she recorded, not the plan. */
+export const ABC_RULES_FILES = ["abc.md"] as const;
+
 /** A change she asks for with the AI (D18): one item, or one function's block. */
 export interface PlanChangeInput {
   /** Her words. */
@@ -461,6 +466,10 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
     "Plan request: glossary. Return one entry for each strategy of <plan-so-far> that has no entry there, by its id in strategy: a definition sentence, then how it is carried out with this child, with its parameters as the strategy gives them.",
     "The app sets each entry's name (the strategy's) and the alphabetical order: do not write them.",
   ].join("\n"),
+  "plan-abc": [
+    "ABC request: examples for Assessments Conducted. For each behavior of the behaviors part of <case-map>, by its id in behavior, return at least one example of what happened just before it (antecedent), what the child did (response) and what happened just after it (consequence), each taken from what the sources, her sections or her notes record of one episode, with the quotes it rests on. Prefer episodes from direct observation, then the caregivers' reports, then the FBA questionnaire; at most three examples per behavior, covering its different antecedents and functions when the records do.",
+    "An example already in <plan-so-far> is not returned again. A behavior the records give no episode for gets no example: put its id in missing. Never build an example from a behavior's definition or its general antecedents alone, and never invent one.",
+  ].join("\n"),
 };
 
 /**
@@ -472,7 +481,7 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
 export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string = DEFAULT_RULES_DIR): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string> }> {
   const [systemFiles, planFiles] = await Promise.all([
     Promise.all(SECTION_REQUEST_SYSTEM_FILES.map((file) => loadRulesFile(rulesDir, file))),
-    Promise.all(PLAN_RULES_FILES.map((file) => loadRulesFile(rulesDir, file))),
+    Promise.all((input.kind === "plan-abc" ? ABC_RULES_FILES : PLAN_RULES_FILES).map((file) => loadRulesFile(rulesDir, file))),
   ]);
   const rulesVersions = Object.fromEntries([...systemFiles, ...planFiles].map((f) => [f.id, f.version]));
   const system = systemFiles.map((f) => f.body).join("\n\n---\n\n");

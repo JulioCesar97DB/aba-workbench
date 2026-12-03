@@ -224,7 +224,7 @@ test("switching the language changes the screen and survives a restart", async (
   const steps = page.getByRole("navigation", { name: "Pasos del caso" });
   for (const name of ["Documentos", "Mapa del caso", "Plan", "Informe", "Revisión y copia"]) await expect(steps.getByRole("link", { name })).toBeVisible();
   // Under each name, what the step holds; outside the report, where its sections are not listed.
-  for (const subtitle of ["Lo que ya tienes del cliente", "Conductas y funciones", "Intervenciones", "Las 9 secciones", "Todo junto, a ABA Matrix"]) await expect(steps).toContainText(subtitle);
+  for (const subtitle of ["Lo que ya tienes del cliente", "Conductas y funciones", "Intervenciones", "Las 11 secciones", "Todo junto, a ABA Matrix"]) await expect(steps).toContainText(subtitle);
   await expect(steps.locator('[lang="en"]')).toHaveCount(0);
   // Clinical terms stay in English, marked as English: the sentence that names the Interventions.
   await expect(page.getByRole("main").locator('p [lang="en"]')).toHaveText(["Hypothesis Based Interventions", "Interventions"]);

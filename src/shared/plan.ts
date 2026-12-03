@@ -13,6 +13,7 @@
  *   block of its own function.
  * - glossary: one entry per strategy, by its strategy's id; its name is the strategy's (D15).
  * - caregiverGoals: the goal blocks of Family/Caregiver Involvement (D9).
+ * - abcExamples: the ABC examples of Assessments Conducted (T6), one item per example, by behavior.
  * - planInputs: one item, "plan": the weekly hours she types (D10), and her override of the
  *   program target.
  *
@@ -25,7 +26,7 @@
 import type { PlanReviewView } from "./plan-review.ts";
 import { FUNCTION_NAMES, type BehaviorItem, type CaseMapView, type FunctionName, type MapPartVersionInfo, type RiskItem, type TextClaim } from "./case-map.ts";
 
-export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "planInputs"] as const;
+export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "planInputs"] as const;
 export type PlanPartId = (typeof PLAN_PARTS)[number];
 
 export function isPlanPartId(value: unknown): value is PlanPartId {
@@ -39,6 +40,7 @@ export const PLAN_ID_PREFIX: Readonly<Record<PlanPartId, string>> = {
   programs: "prg",
   glossary: "glo",
   caregiverGoals: "cgg",
+  abcExamples: "abc",
   planInputs: "plan",
 };
 
@@ -50,6 +52,8 @@ export const PLAN_PART_LIMITS: Readonly<Record<PlanPartId, number>> = {
   programs: 60,
   glossary: 80,
   caregiverGoals: 6,
+  // Up to 30 behaviors, a few examples each (T6: at least one per behavior).
+  abcExamples: 90,
   planInputs: 1,
 };
 /** Steps and targets of a program, parameters of a strategy or a program, sessions of a baseline. */
@@ -181,6 +185,20 @@ export interface CaregiverGoalItem extends PlanDecisionFields {
   masteryOverride: TextClaim | null;
 }
 
+/**
+ * One ABC example of a behavior for Assessments Conducted (section 13; T6, the owner's decision of 2026-12-02): what came
+ * before, what the child did and what came after, each with the place it was taken from (refs with their quotes). The AI
+ * proposes it from what she recorded; only what she accepts or edits reaches the section. Never invented: a behavior with no
+ * recorded example has none, and the section marks it [MISSING].
+ */
+export interface AbcExampleItem extends PlanDecisionFields {
+  id: string;
+  behaviorId: string;
+  antecedent: TextClaim | null;
+  response: TextClaim | null;
+  consequence: TextClaim | null;
+}
+
 export interface PlanInputsItem extends PlanDecisionFields {
   id: "plan";
   weeklyHours: TextClaim | null;
@@ -193,6 +211,7 @@ export interface PlanItemByPart {
   programs: ProgramItem;
   glossary: GlossaryItem;
   caregiverGoals: CaregiverGoalItem;
+  abcExamples: AbcExampleItem;
   planInputs: PlanInputsItem;
 }
 
@@ -242,7 +261,7 @@ export const HBI_INTRO_DRAFT =
   "The interventions below are organized by the hypothesized function of each maladaptive behavior identified in this assessment. For each function, preventive strategies, replacement skills and management strategies are described, so that every behavior is addressed by what maintains it.";
 
 /** Items that count for the decisions: every plan part but planInputs. */
-export const DECIDED_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const satisfies readonly PlanPartId[];
+export const DECIDED_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples"] as const satisfies readonly PlanPartId[];
 export type DecidedPart = (typeof DECIDED_PARTS)[number];
 
 export function planSummary(parts: { [P in PlanPartId]: { items: ReadonlyArray<{ decision: string }> } }): PlanSummary {
@@ -417,11 +436,12 @@ export function viewItems(plan: PlanView, view: string): Array<{ part: DecidedPa
       ...plan.parts.strategies.items.filter(inNoBlock).map((item) => ({ part: "strategies" as const, item })),
     ];
   if (view === "goals") return plan.parts.caregiverGoals.items.map((item) => ({ part: "caregiverGoals" as const, item }));
+  if (view === "abc") return plan.parts.abcExamples.items.map((item) => ({ part: "abcExamples" as const, item }));
   return [];
 }
 
 /** Every view that decides items, in the screen's order. */
-export const DECIDING_VIEWS = [...FUNCTION_NAMES.map((fn) => `fn:${fn}`), "programs", "glossary", "goals"] as const;
+export const DECIDING_VIEWS = [...FUNCTION_NAMES.map((fn) => `fn:${fn}`), "programs", "glossary", "goals", "abc"] as const;
 
 /**
  * What leaves the plan (proposal §3.2): the accepted items of the version shown, with the

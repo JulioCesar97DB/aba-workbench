@@ -54,7 +54,7 @@ export const JudgeInputSchema = z.strictObject({
    * Her confirmed practice: the rules she confirmed, by title (version 3), and what is not settled with her yet (version 4, `unsettled`).
    * The same in every judge request, before the case's sources.
    */
-  practice: z.array(z.strictObject({ title: z.string().min(1).max(200), text: z.string().min(1).max(20_000), unsettled: z.boolean().optional() })).max(12),
+  practice: z.array(z.strictObject({ title: z.string().min(1).max(200), text: z.string().min(1).max(20_000), unsettled: z.boolean().optional() })).max(16),
   /**
    * Her accepted plan for the case, as text (version 5; the Plan step's PR 4, the owner's decision of 2026-12-02): an item named
    * in it is hers, not an invented proposal. Null when the case has none.

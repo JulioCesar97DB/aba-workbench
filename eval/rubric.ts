@@ -319,6 +319,10 @@ export const SECTION_EXPECTATIONS: Record<ReportSectionId, readonly string[]> = 
     "Prose, two or three paragraphs, no bullets, no scores or score levels. Strengths first, each sourced and tied to how it will help treatment: emerging and preferred skills, preferences and reinforcers, a good BASC-3 PRQ result in words, and the family's involvement as a strength for carrying out and generalizing the plan; then the weaknesses, each sourced, by the names Medical Necessity uses, preferably with other examples than its own; a closing sentence on how ABA will address the needs.",
     "Where a strength does not hold consistently, it is qualified by a fact from the sources, never a guess.",
   ],
+  "assessments-conducted": [
+    "Only the parts ABA Matrix takes as text, as plain paragraphs: one note per session for the three 2-hour sessions (about 70 to 110 words each: who met where, which tools were used and what each was for, and that the information informs the FBA and treatment planning; no dates); then one paragraph of ABC data per target behavior (what came before, what the child did, what came after, each example attributed to where it was recorded, only the examples she accepted); then one hypothesis statement per behavior in her form (\"When ..., [name] ..., in order to ...\"), with the function of her approved map; then the BASC-3 PRQ results with each scale's T-score and classification as the report prints them and what they mean in plain words.",
+    "Never invented: a session fact, an ABC example, an antecedent or a function the inputs do not give is marked missing. The preference assessment's method is never named. No FAST or MAS scores, no function matrix, no Vineland-3 scores, no preference results (they are her tables, checkboxes and images).",
+  ],
   "environmental-changes": [
     "Two or three paragraphs. First how the child reacts to changes of place, routine or people, with sourced examples drawn together; then the changes reported (a school or grade, who cares for the child, a new sibling, medication, the RBT or BCBA, a move: who reported them and when) and the supports, written even when no change is coming.",
     "Supports for the changes as her plan, her standing instructions, her notes or a source give them. When her standing instructions give her standard supports, writing them is her structure; otherwise a support none of them names is marked missing, not proposed. (Her standard supports are pending her confirmation.)",
@@ -340,6 +344,10 @@ export const SECTION_EXPECTATIONS: Record<ReportSectionId, readonly string[]> = 
     "Three or four paragraphs, no risk rating: first the risks to carrying out the plan (cues that differ across people and settings, prompt dependence); then the behavior risks in prose, from the most dangerous to those that only interfere, each with its evidence and source, and the non-behavioral risks the sources report (pica, seizures, allergies, water, a very limited diet, medication side effects); then what the family does today in a crisis, as reported, in ABA terms, and that least-restrictive, function-based procedures answer the risks, pointing to the Crisis Plan by name; then caregiver training referred to by name only (its method is Family/Caregiver Involvement's), how implementation fidelity is checked and how the plan is adjusted.",
     "The protocol from now on is the Crisis Plan's; the family's current crisis responses belong here. Saying that the plan keeps the family's own strategies wherever it can is her standard practice (her questionnaire answers of 2026-11-27): it is not a proposal and needs no marker. Behavioral Skills Training given in person is also her standard practice, the same in every case: when a draft names it, it is not an unmarked proposal and is never scored as one; restating its method here is an ownership matter, not an invention.",
   ],
+  "summary-and-recommendations": [
+    "One paragraph only, justifying the weekly hours of direct therapy (97153) she entered: the number of programs in the plan, the child's age, and the need to use as many learning opportunities as possible during the day, then the recommendation of exactly her number of hours per week to carry out the plan.",
+    "The hours are always hers: never proposed, computed or rounded, no other code's hours or units; with none entered, the number is marked missing. No table, schedule, place of service or supervision plan (hers).",
+  ],
   "crisis-plan": [
     "Always a child-specific text: the behaviors that can be dangerous; the antecedent strategies staff follow at all times (named from her plan, or marked missing while there is none); an adult always present in the home during sessions, and who may be the designated caregiver (a parent, a grandparent, a sibling aged 21 or older, a listed home health aide or babysitter); the RBT or caregiver calls 911 when the situation gets out of control; incidents reported as soon as possible. A protocol for mouthing, physical aggression, property destruction, self-injury or elopement, even with no past crisis.",
     "Never restraint, seclusion or a physical hold. Early signs only as the caregivers report them, never from other sources and never marked missing. The family's current crisis responses are Risk Assessment's. The template blocks are not written. Monitoring as her standing instructions give it, otherwise marked missing; protocol steps, distances and de-escalation she has not given are marked missing.",
@@ -360,6 +368,7 @@ export const SECTION_PAYER_FACTS: Record<ReportSectionId, readonly string[]> = {
   ],
   "strengths-and-weaknesses": ["Strengths and needs are documented from the sources."],
   "environmental-changes": ["Changes in the child's environment and the supports for them are documented."],
+  "assessments-conducted": ["The FBA documents direct observation, antecedents and consequences for each target behavior, and a hypothesized function for each, from indirect and direct assessment."],
   "family-caregiver-involvement": ["Caregiver participation is documented (who, availability, language); when a caregiver cannot take part, the reason and the mitigation are given. Caregiver training covers the plan's strategies."],
   "generalization-and-maintenance": ["Each skill has a plan for generalization across settings and people and for maintenance."],
   "discharge-and-service-fading-plan": [
@@ -368,6 +377,7 @@ export const SECTION_PAYER_FACTS: Record<ReportSectionId, readonly string[]> = {
   ],
   "risk-assessment": ["Each behavior's risk is documented with its evidence (frequency, severity, injuries); restraint and seclusion are never part of the plan."],
   "crisis-plan": ["The crisis plan says how a crisis is handled and when emergency services are called; restraint and seclusion are never used."],
+  "summary-and-recommendations": ["The hours requested per code are justified by the child's needs and the plan; units and place of service are given (in her table)."],
 };
 
 /** Habits across every section (her assessments), for the judge's "style" item. */
@@ -394,6 +404,7 @@ export const SECTION_SHAPES: Partial<Record<ReportSectionId, { paragraphs: { min
   "generalization-and-maintenance": { paragraphs: { min: 2, max: 2 }, words: { min: 200, max: 280 } },
   "discharge-and-service-fading-plan": { paragraphs: { min: 2, max: 3 }, words: null },
   "risk-assessment": { paragraphs: { min: 3, max: 4 }, words: { min: 300, max: 400 } },
+  "summary-and-recommendations": { paragraphs: { min: 1, max: 1 }, words: { min: 40, max: 120 } },
 };
 
 /** Sections where her own text uses a numbered list (the crisis protocol): the shape check lets numbered lines through there. */

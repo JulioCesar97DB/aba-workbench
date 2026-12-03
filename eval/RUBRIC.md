@@ -161,11 +161,13 @@ These are the ranges her recent assessments keep. Where her length varies, no li
 | Medical Necessity Criteria | 8–9 | 950–1150 |
 | Strengths and Weaknesses | 2–3 | 300–450 |
 | Environmental Changes | 2–3 | 300–450 |
+| Assessments Conducted (text parts) | – (by behavior) | – |
 | Family/Caregiver Involvement (narrative) | 1–4 | 200–400 |
 | Generalization and Maintenance | 2 | 200–280 |
 | Discharge and Service Fading Plan | 2–3 | – |
 | Risk Assessment | 3–4 | 300–400 |
 | Crisis Plan | – (scales with the risk) | – |
+| Summary and Recommendations (hours paragraph) | 1 | 40–120 |
 
 ## Her structure for each section (for the judge)
 
@@ -184,10 +186,12 @@ These are the ranges her recent assessments keep. Where her length varies, no li
   Before her plan is approved, a named procedure for the child, parameter, program title or support (DRA, FCT, DRO, Premack, high-p, NCR, a warning, a visual schedule) is a proposal: it belongs here only where her sections, standing instructions, notes or a source give it. Caregiver training by BST, in person, in the family's language, is her confirmed practice and never a proposal (owner's decision, 2026-11-27). The diagnosis never carries a severity level, and no marker asks for one. Never hours.
 - **Strengths and Weaknesses:** no scores; strengths first (emerging and preferred skills, reinforcers, a good BASC-3 PRQ result in words, the family's involvement), each tied to how it helps treatment; then the needs, sourced, preferably with other examples than Medical Necessity's; a closing on how ABA addresses them.
 - **Environmental Changes:** how the child reacts to change, with examples; then the changes (school or grade, caregiver, a new sibling, medication, RBT or BCBA) and their supports, written even when no change is coming, as her plan, instructions, notes or a source give them. Her standard supports count as her structure only when her standing instructions give them; otherwise an unnamed support is marked missing. (Her standard supports are pending her confirmation.)
+- **Assessments Conducted:** only its text parts: a note for each of the three 2-hour sessions (who, where, which tools and what for, informing the FBA and treatment planning; no dates); ABC data per behavior from the examples she accepted, attributed; one hypothesis statement per behavior in her form with the function of her approved map; the BASC-3 PRQ results from its score report. Never invented; no FAST or MAS scores, function matrix, Vineland-3 scores, preference method or results.
 - **Family/Caregiver Involvement:** "the caregiver" or the relation, never a name; involvement and priorities, who takes part and when, Behavioral Skills Training in person (never by telehealth) in the home language, what it covers and why, current responses described without blame, who is absent and the caregivers' stress or limits; no procedure, routine or starting point for training that her inputs or a source do not name.
 - **Generalization and Maintenance:** two paragraphs, as she described them.
 - **Discharge:** the payer's discharge grounds, then criteria tied to this child with their numbers (zero only for dangerous behaviors), how services step down, caregiver training that increases, the transition, community resources only when there are some; the phases only in her table. Her standard criteria and thresholds count only when her standing instructions give them; otherwise a number none of the inputs gives is marked missing. (Pending her confirmation.)
 - **Risk Assessment:** risks to carrying out the plan first; then behavior risks from most to least dangerous, and the non-behavioral risks the sources report; then the family's current crisis responses in ABA terms (keeping the family's strategies where possible is her practice, not a proposal), least-restrictive procedures and a pointer to the Crisis Plan; then training and fidelity. No rating.
+- **Summary and Recommendations:** one paragraph justifying the weekly hours of 97153 she entered (programs, age, learning opportunities); her number only, or a marker; no table, schedule or supervision plan.
 - **Crisis Plan:** always the dangerous behaviors, the antecedent strategies staff always follow, an adult always present and the designated caregivers, 911 when the situation gets out of control, incidents reported as soon as possible; a protocol for mouthing, physical aggression, property destruction, self-injury or elopement even with no past crisis; early signs only as the caregivers report them; the family's environmental safety measures (knives out of reach, no firearms, locks). Always the monitoring. Never restraint.
 
 ## Her habits (for the judge)

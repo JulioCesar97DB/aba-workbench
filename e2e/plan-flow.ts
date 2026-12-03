@@ -33,7 +33,12 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await expect(heading(page)).toHaveText("Escape");
   // The blocks come from the map's functions, in her order; a behavior is in every block of its functions.
   // Every function has its tab; one with no behavior is dashed ("no behaviors").
-  await expect(tabs(page).getByRole("button")).toHaveText([/^Tangiblesno behaviors/, /^Attention/, /^Escape/, /^Sensory/, /^Automatic Reinforcementno behaviors/, /^Programs/, /^Interventions glossary/, /^Caregiver goals/, /^Before QA/, /^Copy for ABA Matrix/]);
+  await expect(tabs(page).getByRole("button")).toHaveText([/^Tangiblesno behaviors/, /^Attention/, /^Escape/, /^Sensory/, /^Automatic Reinforcementno behaviors/, /^Programs/, /^Interventions glossary/, /^Caregiver goals/, /^ABC examples/, /^Before QA/, /^Copy for ABA Matrix/]);
+  // T6: the ABC examples, by behavior of the approved map; with none, each says so and the AI can propose them.
+  await tabs(page).getByRole("button", { name: /^ABC examples/ }).click();
+  await expect(page.getByTestId("plan-abc-behavior").filter({ hasText: "Physical aggression" })).toContainText("No example yet: Assessments Conducted will mark it missing.");
+  await expect(page.getByTestId("plan-abc-propose")).toBeVisible();
+  await tabs(page).getByRole("button", { name: /^Escape/ }).click();
   await expect(page.getByTestId("plan-block-behaviors")).toHaveText("Non-compliant behavior · Physical aggression · Elopement");
   await expect(page.getByTestId("plan-view-count")).toHaveText("0 of 6 decided");
   // The clash of her definition at 5 s with a prompt at 3 s, on the item itself.

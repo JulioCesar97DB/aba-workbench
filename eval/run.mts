@@ -786,10 +786,12 @@ function mapBlockOf(home: string, caseId: string): string | null {
 }
 
 /** Every check on a case's section texts, with that case's sources and her inputs as the number index. */
-function checkCase(loaded: LoadedCase, plan: LoadPlan[], loadedSources: ReadonlySet<string>, texts: Partial<Record<ReportSectionId, string>>, examples: readonly string[]): Finding[] {
+function checkCase(loaded: LoadedCase, plan: LoadPlan[], loadedSources: ReadonlySet<string>, texts: Partial<Record<ReportSectionId, string>>, examples: readonly string[], herPlan: PlanFixture | null = null): Finding[] {
   const shapes = Object.fromEntries(REPORT_SECTIONS.map(({ id }) => [id, SECTION_SHAPES[id] ?? { paragraphs: null, words: null }]));
   // The model also sees each source's title and date (src/main/outgoing.ts, outgoingSourceTitle).
-  const index = numberIndex([...plan.map((source) => `${source.title} ${source.date ?? ""}\n${source.text}`), loaded.key.inputs.notes ?? "", ...Object.values(instructionsFor(loaded))]);
+  // T6: the weekly hours she typed in her plan are hers (Summary and Recommendations states them), as her notes are.
+  const hours = herPlan?.data.plan.weeklyHours ? `${herPlan.data.plan.weeklyHours} hours per week` : "";
+  const index = numberIndex([...plan.map((source) => `${source.title} ${source.date ?? ""}\n${source.text}`), loaded.key.inputs.notes ?? "", ...Object.values(instructionsFor(loaded)), hours]);
   return runChecks(texts, { key: loaded.key, numbers: index, shapes, examples, loadedSources, numberedListsAllowed: NUMBERED_LISTS_ALLOWED });
 }
 
@@ -999,7 +1001,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     const recordCase = (madeNow: typeof made, judgedNow: ReadonlyArray<Map<ReportSectionId, JudgeRecord>>): CaseResult => {
       const caseRuns: CaseRun[] = madeNow.map(({ texts, drafted, sentAs }, r): CaseRun => {
         const sectionTexts = Object.fromEntries([...texts].map(([id, entry]) => [id, entry.text])) as Partial<Record<ReportSectionId, string>>;
-        const findings = checkCase(loaded, plan, loadedSources, sectionTexts, examples);
+        const findings = checkCase(loaded, plan, loadedSources, sectionTexts, examples, options.plan);
         const sections: SectionResult[] = REPORT_SECTIONS.map(({ id }): SectionResult => {
           const entry = texts.get(id) ?? null;
           const detail = entry?.detail as { generation?: { usage?: Usage; servedModel?: string; rulesVersions?: Record<string, string>; deidentified?: boolean }; consistency?: { status: string; items: string[] } | null } | undefined;

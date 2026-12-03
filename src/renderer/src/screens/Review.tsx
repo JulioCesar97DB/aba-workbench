@@ -27,7 +27,7 @@ import { ReviewPlanFields } from "../plan/review-fields.tsx";
  * and mockup 10; decisions T8 (copied marks stored per section), P2 (copy and approval) and
  * P4 (this v0 now, the AI's whole review later):
  *
- * - the nine sections in ABA Matrix's order, each with its number, title, state, words and
+ * - the eleven sections in ABA Matrix's order, each with its number, title, state, words and
  *   what is still marked; "✓ Copiada" once what she copied last is what she would copy now;
  * - one primary "Copiar" on the first section ready and not copied yet; the others secondary,
  *   "Copiar otra vez" once copied; a section not ready offers what comes first (review the

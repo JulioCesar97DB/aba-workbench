@@ -77,8 +77,8 @@ test("Home: the last case saved to continue, each case's step and progress in wo
   await expect(heading(page)).toHaveText("Cases");
   const card = page.getByRole("region", { name: "Pick up where you left off" });
   await expect(card).toContainText("Done case");
-  await expect(card).toContainText("Ready · all 9 sections copied · saved today, ");
-  await expect(card).toContainText("Next: The 9 sections are copied");
+  await expect(card).toContainText("Ready · all 11 sections copied · saved today, ");
+  await expect(card).toContainText("Next: The 11 sections are copied");
   // With cases to continue, "New case" is no longer the primary action (§4).
   await expect(page.getByRole("button", { name: "New case" })).not.toHaveClass(/bg-accent/);
 
@@ -88,11 +88,11 @@ test("Home: the last case saved to continue, each case's step and progress in wo
   const row = (name: string) => rows.filter({ has: page.getByTestId("case-name").getByText(name, { exact: true }) });
   await expect(row("Empty case")).toContainText("6 years · Documents · no documents yet");
   await expect(row("Map case")).toContainText("6 years · Case map · 1 of 2 parts approved");
-  await expect(row("Done case")).toContainText("6 years · Ready · all 9 sections copied");
+  await expect(row("Done case")).toContainText("6 years · Ready · all 11 sections copied");
   await expect(row("Map case").getByRole("img")).toHaveAccessibleName("The five steps: Documents, done; Case map, in progress; Plan, not started; Report, not started; Review and copy, not started");
   await expect(row("Done case").getByRole("link", { name: "Open" })).toBeVisible();
   // The card's Continuar says which case it continues, and what comes next (review round 1, M3).
-  await expect(card.getByRole("link", { name: "Continue" })).toHaveAccessibleDescription("Done case Next: The 9 sections are copied");
+  await expect(card.getByRole("link", { name: "Continue" })).toHaveAccessibleDescription("Done case Next: The 11 sections are copied");
   // No AI card: one is connected.
   await expect(page.getByTestId("connect-ai-home")).toHaveCount(0);
 
@@ -145,7 +145,7 @@ test("the case summary in Spanish: Lo siguiente, the five steps in sentences, th
   // The plan is built (the Plan step, PR 1): its state in a sentence, and its button.
   await expect(steps.nth(2)).toContainText("Sin empezar: escríbelo a mano, función por función.");
   await expect(steps.nth(2).getByRole("link")).toHaveCount(1);
-  await expect(steps.nth(3)).toContainText("1 de 9 secciones listas: 1 tuya.");
+  await expect(steps.nth(3)).toContainText("1 de 11 secciones listas: 1 tuya.");
   // Revisión y copia is built (UX-7): its state in a sentence, and its button.
   await expect(steps.nth(4)).toContainText("Ninguna sección copiada todavía.");
   await expect(steps.nth(4).getByRole("link", { name: "Empezar · Revisión y copia" })).toBeVisible();
@@ -185,12 +185,12 @@ test("Plan offers its two ways while empty, with no Soon left in the sidebar; th
   await steps.getByRole("link", { name: "Report" }).click();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Crisis Plan" }).click();
   const nextStep = page.getByTestId("next-step");
-  await expect(nextStep).toContainText("All 9 sections are ready");
+  await expect(nextStep).toContainText("All 11 sections are ready");
   await nextStep.getByRole("link", { name: "Go to Review and copy" }).click();
   await expect(heading(page)).toHaveText("Review and copy");
 });
 
-test("Review and copy: the nine sections in order, one primary Copy on the first not copied, marks stored, 9 of 9", async ({ launch }) => {
+test("Review and copy: the eleven sections in order, one primary Copy on the first not copied, marks stored, 11 of 11", async ({ launch }) => {
   const app = await launch();
   const page = await firstScreen(app);
   const copied = await recordClipboard(app);
@@ -221,7 +221,7 @@ test("Review and copy: the nine sections in order, one primary Copy on the first
   await expect(row(0).getByTestId("review-copy")).toHaveClass(/bg-accent/);
   await expect(row(1).getByTestId("review-copy")).not.toHaveClass(/bg-accent/);
   const rail = page.getByRole("complementary");
-  await expect(rail.getByTestId("review-progress")).toContainText("0 of 9 copied");
+  await expect(rail.getByTestId("review-progress")).toContainText("0 of 11 copied");
   await expect(rail.getByTestId("before-pasting")).toContainText("Medical Necessity Criteria: complete the marked detail in ABA Matrix or here.");
 
   // Copy the first: the section screen's copy, marked in the case, and the primary moves on.
@@ -232,12 +232,12 @@ test("Review and copy: the nine sections in order, one primary Copy on the first
   await expect(row(0).getByTestId("review-copy")).toHaveText("Copy again");
   await expect(row(0).getByTestId("review-copy")).toBeFocused();
   await expect(row(1).getByTestId("review-copy")).toHaveClass(/bg-accent/);
-  await expect(rail.getByTestId("review-progress")).toContainText("1 of 9 copied");
+  await expect(rail.getByTestId("review-progress")).toContainText("1 of 11 copied");
   expect(await copied()).toEqual(["Background paragraph one.\n\nBackground paragraph two."]);
   const section = await call<{ section: { copiedVersion: number | null; copied: boolean } }>(page, "getSection", id, first.id);
   expect(section.section).toMatchObject({ copiedVersion: 1, copied: true });
   const steps = page.getByRole("navigation", { name: "Steps of the case" });
-  await expect(steps.getByRole("link", { name: /Review and copy/ })).toContainText("1/9");
+  await expect(steps.getByRole("link", { name: /Review and copy/ })).toContainText("1/11");
 
   // Her text, not approved: copied, with the note of P2 and the marker counted.
   await row(1).getByTestId("review-copy").click();
@@ -259,15 +259,15 @@ test("Review and copy: the nine sections in order, one primary Copy on the first
   await goTo(page, `/cases/${id}/report/${first.id}`);
   await expect(page.getByTestId("state-chip")).toHaveText("Copied");
 
-  // Every section written and copied: 9 of 9, the step done, and "Lo siguiente" says so.
+  // Every section written and copied: 11 of 11, the step done, and "Lo siguiente" says so.
   for (const other of REPORT_SECTIONS.slice(2)) await writeSection(page, id, other.id);
   for (const other of REPORT_SECTIONS.slice(2)) await copySection(page, id, other.id);
   await goTo(page, "/");
   await page.getByRole("link", { name: "Review case" }).click();
   await expect(page.getByTestId("next-thing")).toHaveAttribute("data-kind", "all-ready");
   await steps.getByRole("link", { name: /Review and copy/ }).click();
-  await expect(page.getByTestId("review-all-copied")).toHaveText("The 9 sections are copied. You can close the case or go back to any section.");
-  await expect(rail.getByTestId("review-progress")).toContainText("9 of 9 copied");
+  await expect(page.getByTestId("review-all-copied")).toHaveText("The 11 sections are copied. You can close the case or go back to any section.");
+  await expect(rail.getByTestId("review-progress")).toContainText("11 of 11 copied");
   await expect(list.getByTestId("copied-mark")).toHaveCount(REPORT_SECTIONS.length);
 });
 
@@ -329,7 +329,7 @@ test("Lo siguiente, rule 7: the first section ready and not copied, in Spanish, 
   const next = page.getByRole("region", { name: "Lo siguiente" });
   await expect(next).toContainText("Copia Medical Necessity Criteria a ABA Matrix");
   await expect(next.locator('[lang="en"]')).toHaveText("Medical Necessity Criteria");
-  await expect(page.getByTestId("summary-steps").getByRole("listitem").nth(4)).toContainText("1 de 9 secciones copiadas.");
+  await expect(page.getByTestId("summary-steps").getByRole("listitem").nth(4)).toContainText("1 de 11 secciones copiadas.");
   await next.getByRole("link", { name: "Ir a Revisión y copia" }).click();
   await expect(heading(page)).toHaveText("Revisión y copia");
   await expect(page.getByTestId("review-list").getByRole("listitem").nth(1).getByTestId("review-copy")).toHaveClass(/bg-accent/);

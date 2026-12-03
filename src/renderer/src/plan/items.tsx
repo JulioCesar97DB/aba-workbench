@@ -228,7 +228,8 @@ export function ItemCard<P extends DecidedPart>({
               {t("planStep.reject")}
             </Button>
             {extraActions}
-            <PlanChangeButton caseId={caseId} target={{ part, itemId: item.id }} name={title} describedBy={titleId} />
+            {/* An ABC example has no "Cambio": she edits it, or asks for the examples again (T6). */}
+            {part === "abcExamples" ? null : <PlanChangeButton caseId={caseId} target={{ part, itemId: item.id }} name={title} describedBy={titleId} />}
           </>
         )}
       </div>

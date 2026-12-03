@@ -93,7 +93,7 @@ test("the first send shows the screen; she adds a name, sends to the mock, and t
   for (const value of ["Valeria", "Ficticia", "Pérez", "Bruna"]) expect(first[0].body).not.toContain(value);
   // Her confirmation is in the case, as hashes only.
   const stored = JSON.parse(readFileSync(caseFile, "utf8"));
-  expect(stored.schemaVersion).toBe(9);
+  expect(stored.schemaVersion).toBe(10);
   expect(JSON.stringify(stored.sendReview)).not.toMatch(/Valeria|Bruna|rosa/);
 
   // The next request: nothing new, so no screen; the line says how many details were hidden, and "Revisar" shows what was sent.

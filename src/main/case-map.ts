@@ -22,7 +22,7 @@ import {
   type MapVersionKind,
 } from "../shared/case-map.ts";
 import type { DefinitionReviewFinding, DefinitionReviewView } from "../shared/definition-checks.ts";
-import { BLOCK_FIELD, BLOCK_PLAN_PARTS, sentFingerprint, type BlockPlan, type BlockPlanPart, type PlanBlockInput } from "../lib/plan-block.ts";
+import { BLOCK_FIELD, BLOCK_PLAN_PARTS, sectionInputFingerprint, sentFingerprint, type BlockPlan, type BlockPlanPart, type PlanBlockInput, type SectionInputPart } from "../lib/plan-block.ts";
 import { undecidedCount } from "../shared/plan-copy.ts";
 import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
 import {
@@ -42,7 +42,10 @@ import {
   type PlanSummary,
   type PlanView,
   acceptedPlan,
+  isAccepted,
 } from "../shared/plan.ts";
+import { weeklyHours } from "../shared/plan-compute.ts";
+import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 
 /** A part of the case map or of the plan (the plan lives in the case map: D1 of the Plan step). */
 export type PartId = MapPartId | PlanPartId;
@@ -292,6 +295,8 @@ const CaregiverGoalSchema = z.looseObject({
   masteryOverride: text(T.short),
   ...decided,
 });
+/** An ABC example of a behavior for Assessments Conducted (T6, schema version 10): each part with where it was taken from. */
+const AbcExampleSchema = z.looseObject({ id: ItemIdSchema, behaviorId: ItemIdSchema.optional(), antecedent: text(T.text), response: text(T.text), consequence: text(T.text), ...decided });
 const PlanInputsSchema = z.looseObject({ id: z.literal("plan"), weeklyHours: text(T.short), targetOverride: text(T.short), ...decided });
 
 const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
@@ -300,6 +305,7 @@ const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
   programs: ProgramSchema,
   glossary: GlossarySchema,
   caregiverGoals: CaregiverGoalSchema,
+  abcExamples: AbcExampleSchema,
   planInputs: PlanInputsSchema,
   client: ClientSchema,
   caregivers: CaregiverSchema,
@@ -449,6 +455,8 @@ function blankItem(part: PartId, id: string): Record<string, unknown> {
       return { id, strategyId: "", definition: null, implementation: null, writtenFrom: null, ...UNDECIDED };
     case "caregiverGoals":
       return { id, kind: "extra", title: null, procedure: null, baselinePercent: null, masteryOverride: null, ...UNDECIDED };
+    case "abcExamples":
+      return { id, behaviorId: "", antecedent: null, response: null, consequence: null, ...UNDECIDED };
     case "planInputs":
       return { id, weeklyHours: null, targetOverride: null, ...UNDECIDED };
     case "client":
@@ -791,6 +799,7 @@ const ITEM_INPUTS: Record<PartId, z.ZodType> = {
   }),
   glossary: z.strictObject({ strategyId: ItemIdSchema, definition: textIn(T.text), implementation: textIn(T.definition) }),
   caregiverGoals: z.strictObject({ kind: WordSchema, title: textIn(T.name), procedure: textIn(T.definition), baselinePercent: textIn(T.short), masteryOverride: textIn(T.short) }),
+  abcExamples: z.strictObject({ behaviorId: ItemIdSchema, antecedent: textIn(T.text), response: textIn(T.text), consequence: textIn(T.text) }),
   planInputs: z.strictObject({ weeklyHours: textIn(T.short), targetOverride: textIn(T.short) }),
   client: z.strictObject({
     age: textIn(T.name),
@@ -1414,7 +1423,7 @@ export const nameOfPlanItem = (part: PlanPartId, item: Record<string, unknown>):
 const normalizeName = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** The plan's parts in the order a proposal saves them: the strategies first, so the entries can name them by id. */
-const PLAN_SAVE_ORDER: readonly PlanPartId[] = ["strategies", "programs", "interventions", "glossary", "caregiverGoals"];
+const PLAN_SAVE_ORDER: readonly PlanPartId[] = ["strategies", "programs", "interventions", "glossary", "caregiverGoals", "abcExamples"];
 
 /**
  * Saves a plan answer as new versions of its parts (D1, D2, D4, D8, D18). For each part:
@@ -1612,8 +1621,52 @@ export function planItemsForPrompt(items: readonly Record<string, unknown>[]): u
  */
 export function planBlockInput(data: WithCaseMap): PlanBlockInput {
   const view = mapPartView(data, "behaviors");
-  const behaviors = view.status === "approved" && view.approvedVersion !== null ? { version: view.approvedVersion, names: view.items.map((item) => ({ id: item.id, name: (item as { name?: { value: string } | null }).name?.value.trim() ?? "" })) } : null;
-  return { behaviors, plan: blockPlanOf(planView(data)) };
+  const approved = view.status === "approved" && view.approvedVersion !== null;
+  const behaviors = approved ? { version: view.approvedVersion!, names: view.items.map((item) => ({ id: item.id, name: (item as { name?: { value: string } | null }).name?.value.trim() ?? "" })) } : null;
+  const plan = planView(data);
+  // Sections 13 and 21 only (T6; planBlockSent keeps them for their own section): the approved behaviors' functions, her
+  // accepted ABC examples of those behaviors, and her weekly hours as the number the app reads.
+  const functions = approved
+    ? view.items.map((item) => {
+        const fn = (item as { function?: { primary?: string[]; secondary?: string[] } }).function;
+        return { id: item.id, primary: [...(fn?.primary ?? [])], secondary: [...(fn?.secondary ?? [])] };
+      })
+    : [];
+  const known = new Set(view.items.map((item) => item.id));
+  const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+  // Where an example's parts were taken from, by the app's own ids only (review of T6, M1): a ref id the AI wrote that is not one
+  // of the case's sources or a report section (a title, say, which may hold a name once restored) is left out, never sent.
+  const sourceIds = new Set(((data as { sources?: ReadonlyArray<{ id: string }> }).sources ?? []).map((source) => source.id));
+  const sectionIds = new Set<string>(REPORT_SECTIONS.map((section) => section.id));
+  const fromOf = (claims: ReadonlyArray<{ refs?: ReadonlyArray<{ kind: string; sourceId?: string; sectionId?: string }> } | null>) => [
+    ...new Set(
+      claims.flatMap((claim) =>
+        (claim?.refs ?? []).flatMap((ref) =>
+          ref.kind === "source" && ref.sourceId && sourceIds.has(ref.sourceId)
+            ? [`source ${ref.sourceId}`]
+            : ref.kind === "section" && ref.sectionId && sectionIds.has(ref.sectionId)
+              ? [`her section ${ref.sectionId}`]
+              : ref.kind === "note" || ref.kind === "notes"
+                ? ["her session notes"]
+                : [],
+        ),
+      ),
+    ),
+  ];
+  const abcPart = plan.parts.abcExamples;
+  const examples = approved
+    ? abcPart.items
+        .filter((item) => isAccepted(item) && known.has(item.behaviorId) && text(item.antecedent) !== "" && text(item.response) !== "" && text(item.consequence) !== "")
+        .map((item) => ({ id: item.id, behaviorId: item.behaviorId, antecedent: text(item.antecedent), response: text(item.response), consequence: text(item.consequence), from: fromOf([item.antecedent, item.response, item.consequence]) }))
+    : [];
+  const inputs = plan.parts.planInputs;
+  return {
+    behaviors,
+    plan: blockPlanOf(plan),
+    functions,
+    abc: { version: abcPart.currentVersion, examples },
+    weeklyHours: { version: inputs.currentVersion, hours: weeklyHours(inputs.items[0]?.weeklyHours?.value) },
+  };
 }
 
 /** The accepted plan as the block gets it: values only, and the undecided items counted (proposal §4.6). */
@@ -1671,4 +1724,16 @@ export function planChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ par
     if (!recorded) return sentFingerprint(now, part) !== sentFingerprint({ started: false }, part);
     return field(before(), part) !== field(now, part);
   });
+}
+
+/**
+ * For Assessments Conducted and Summary and Recommendations (T6): whether what the section's own inputs send now (the accepted ABC
+ * examples and the functions; the hours and the program counts) differs from what a version recorded. A version with no record of
+ * them is not marked.
+ */
+export function sectionInputsChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number; sent?: string }> | undefined, section: number): SectionInputPart[] {
+  const recorded = mapUsed?.find((entry) => entry.part === "abcExamples" || entry.part === "planInputs");
+  if (!recorded?.sent) return [];
+  const now = sectionInputFingerprint(planBlockInput(data), section);
+  return now && now.part === recorded.part && now.sent !== recorded.sent ? [now.part] : [];
 }

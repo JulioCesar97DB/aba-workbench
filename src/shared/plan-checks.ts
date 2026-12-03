@@ -44,7 +44,7 @@ export interface ItemRef {
 }
 
 /** Where a finding is looked at: a function's block, the programs, the glossary or the caregiver goals. */
-export type PlanViewId = `fn:${FunctionName}` | "programs" | "glossary" | "goals";
+export type PlanViewId = `fn:${FunctionName}` | "programs" | "glossary" | "goals" | "abc";
 
 export type PlanFinding = { view: PlanViewId; function: FunctionName | null } & (
   | { kind: "prompt-before-latency"; behaviorName: string; latency: number; item: ItemRef; itemName: string; label: string; seconds: number }

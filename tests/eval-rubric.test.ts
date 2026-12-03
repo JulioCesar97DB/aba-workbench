@@ -26,11 +26,13 @@ const PRACTICE_HASHES: Record<string, string> = {
   "medical-necessity": "4ee6deb4a9e6627b",
   "strengths-and-weaknesses": "989b0883b0248d1e",
   "environmental-changes": "3e01fa5d3dc45f84",
+  "assessments-conducted": "91ee77a62c416039",
   "family-caregiver-involvement": "e8a4d3b790e15b09",
   "generalization-and-maintenance": "28ab67c28fb589a6",
   "discharge-and-service-fading-plan": "c5ffcae49c520b92",
   "risk-assessment": "5c2d43b9dbef0179",
-  "crisis-plan": "317a0d1bdd43fd59"
+  "crisis-plan": "317a0d1bdd43fd59",
+  "summary-and-recommendations": "2e1f8e12fb0a08d2"
 };
 
 const finding = (check: Finding["check"], severity: Finding["severity"] = "major"): Finding => ({ check, section: "medical-necessity", message: "x", severity });

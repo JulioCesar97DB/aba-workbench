@@ -109,7 +109,7 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   await expect(page.getByRole("heading", { name: "I already wrote it: paste or type it" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Have the AI draft it" })).toBeVisible();
   await expect(page.getByTestId("state-chip")).toHaveText("Not started");
-  await expect(page.getByTestId("header-eyebrow")).toHaveText("Report · section 2 of 9");
+  await expect(page.getByTestId("header-eyebrow")).toHaveText("Report · section 2 of 11");
   await screenshot(page, "section-1-start-en");
 
   await setDraftingSpeed(app, 15);
@@ -187,7 +187,7 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   expect(Date.parse(stored.copiedAt)).toBeGreaterThan(0);
   // Every request about a case is de-identified (T9, PR 4), an empty client sheet included.
   expect(stored.versions[0].generation.deidentified).toBe(true);
-  expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(9);
+  expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(10);
   // Every request went to the faked Claude: the draft and two changes (no check: no other section of hers yet).
   const log = await draftingStubLog(app);
   expect(log.requests.filter((r) => r.url.includes("/v1/messages"))).toHaveLength(3);

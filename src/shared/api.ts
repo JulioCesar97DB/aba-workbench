@@ -399,7 +399,7 @@ export type GenerationUpdateEvent =
   | { type: "finished"; cancelled: boolean };
 
 /** A request of the plan's AI: the three of the proposal, or a "Cambio" (D18). */
-export type PlanStep = "plan-interventions" | "plan-programs" | "plan-glossary" | "plan-change";
+export type PlanStep = "plan-interventions" | "plan-programs" | "plan-glossary" | "plan-abc" | "plan-change";
 
 /** What a "Cambio" asks to change (D18): one item, or one function's block. */
 export type PlanChangeTarget = { part: DecidedPart; itemId: string } | { function: string };
@@ -747,7 +747,7 @@ export interface AbaApi {
    * programas", after it failed). Progress arrives as "plan-progress", each request's saved
    * parts as "plan-saved", the review as "plan-review-saved"; Stop is cancelGeneration.
    */
-  startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs"): Promise<StartSectionResult>;
+  startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs" | "abc"): Promise<StartSectionResult>;
   /** "Cambio" (D18): one small request for one item, or one for a function's block, in her words; it comes back as a new proposed version. */
   startPlanChange(caseId: string, generationId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string): Promise<StartSectionResult>;
   /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */

@@ -661,11 +661,13 @@ const SHORT: Record<ReportSectionId, string> = {
   "medical-necessity": "MN",
   "strengths-and-weaknesses": "SW",
   "environmental-changes": "EC",
+  "assessments-conducted": "AC",
   "family-caregiver-involvement": "FCI",
   "generalization-and-maintenance": "GM",
   "discharge-and-service-fading-plan": "DC",
   "risk-assessment": "RA",
   "crisis-plan": "CP",
+  "summary-and-recommendations": "SR",
 };
 
 const cell = (score: Score | null | undefined) => (score === null || score === undefined ? "–" : String(score));

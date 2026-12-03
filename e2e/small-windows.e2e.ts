@@ -268,7 +268,7 @@ test("notes that could not be saved are said on a narrow window's bar, which ope
   await expect(page.getByTestId("notes-unsaved-bar")).toHaveCount(0);
 });
 
-test("at 1366x768 the sidebar fits the nine sections and Review and copy, with a case name on two lines", async ({ launch, home }) => {
+test("at 1366x768 the sidebar fits the eleven sections and Review and copy, with a case name on two lines", async ({ launch, home }) => {
   const { app, page } = await start(launch, home, "es", { label: "Sofía R. · evaluación inicial de la escuela de verano (inventado)" });
   for (const { id } of REPORT_SECTIONS) {
     const saved = await aba<{ outcome: string; section: { currentVersion: number } }>(page, "saveSectionText", SAMPLE_CASE.id, id, `${id}: an invented paragraph of hers.`, null);
@@ -278,7 +278,7 @@ test("at 1366x768 the sidebar fits the nine sections and Review and copy, with a
   await sized(app, page, 1366, 768);
   await goTo(page, `/cases/${SAMPLE_CASE.id}/review`);
   await expect(heading(page)).toHaveText("Revisión y copia");
-  await expect(page.getByRole("navigation", { name: "Secciones" }).getByRole("link")).toHaveCount(9);
+  await expect(page.getByRole("navigation", { name: "Secciones" }).getByRole("link")).toHaveCount(11);
   const list = await sidebarList(page);
   expect(list.scroll, `sidebar list ${list.scroll}/${list.client}`).toBeLessThanOrEqual(list.client + 1);
   expect(list.reviewInView).toBe(true);

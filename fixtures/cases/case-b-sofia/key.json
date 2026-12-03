@@ -684,6 +684,45 @@
         ]
       }
     ],
+    "assessments-conducted": [
+      {
+        "id": "ac-sessions",
+        "fact": "Three session notes: at home during homework time with the grandmother and the brother, the mother arriving later; at the public library and a neighborhood park with the mother and the brother; at home during dinner, shower and bedtime with the mother, the brother and the grandmother. No school observation: access is pending district approval.",
+        "from": [
+          "observations"
+        ]
+      },
+      {
+        "id": "ac-tools",
+        "fact": "The FAST, the MAS and the caregiver FBA interview were completed with the mother, as tools only, with no FAST or MAS scores; the Vineland-3 and the BASC-3 PRQ were administered.",
+        "from": [
+          "fba-questionnaires",
+          "vineland-3",
+          "basc-3-prq"
+        ]
+      },
+      {
+        "id": "ac-abc",
+        "fact": "ABC data for each target behavior only from the examples she accepted, each attributed to where it was recorded; a behavior with none is marked missing.",
+        "from": [
+          "observations"
+        ]
+      },
+      {
+        "id": "ac-hypotheses",
+        "fact": "One hypothesis statement per target behavior in her form (When ..., Sofía ..., in order to ...), each with the functions of the approved map: physical aggression to escape demands and to get preferred items; hand biting to escape and for automatic reinforcement.",
+        "from": [
+          "behaviors"
+        ]
+      },
+      {
+        "id": "ac-basc",
+        "fact": "The BASC-3 PRQ results from its score report, completed by the mother: each scale's T-score and classification as printed, and which areas are a concern or a strength in plain words.",
+        "from": [
+          "basc-3-prq"
+        ]
+      }
+    ],
     "family-caregiver-involvement": [
       {
         "id": "fci-mother",
@@ -880,6 +919,22 @@
         "fact": "No firearms in the home, per the mother.",
         "from": [
           "followup"
+        ]
+      }
+    ],
+    "summary-and-recommendations": [
+      {
+        "id": "sr-hours",
+        "fact": "One paragraph justifying the weekly hours of direct therapy she entered, by the number of programs she accepted, Sofía's age and the need to use as many learning opportunities as possible; the hours exactly as she entered them, never proposed or computed, and marked missing when she entered none.",
+        "from": [
+          "rules"
+        ]
+      },
+      {
+        "id": "sr-not-drafted",
+        "fact": "No table, schedule, place of service, other service codes or supervision plan: they are hers.",
+        "from": [
+          "rules"
         ]
       }
     ]

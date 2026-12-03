@@ -583,6 +583,45 @@
         ]
       }
     ],
+    "assessments-conducted": [
+      {
+        "id": "ac-sessions",
+        "fact": "Three session notes: at home in the afternoon with the mother and the sister; at a neighborhood park and a grocery store with the mother; at home during the morning routine with the mother.",
+        "from": [
+          "observations"
+        ]
+      },
+      {
+        "id": "ac-tools",
+        "fact": "The FAST, the MAS and the caregiver FBA interview with the mother, as tools only, with no FAST or MAS scores; the Vineland-3 and the BASC-3 PRQ were administered.",
+        "from": [
+          "fba-questionnaires",
+          "vineland-3",
+          "basc-3-prq"
+        ]
+      },
+      {
+        "id": "ac-abc",
+        "fact": "ABC data for each target behavior only from the examples she accepted, each attributed to where it was recorded; a behavior with none is marked missing.",
+        "from": [
+          "observations"
+        ]
+      },
+      {
+        "id": "ac-hypotheses",
+        "fact": "One hypothesis statement per target behavior in her form (When ..., Mateo ..., in order to ...), each with the functions of the approved map: physical aggression to get preferred items, then to escape self-care demands; elopement to escape transitions and demands.",
+        "from": [
+          "behaviors"
+        ]
+      },
+      {
+        "id": "ac-basc",
+        "fact": "The BASC-3 PRQ results from its score report, completed by the mother: each scale's T-score and classification as printed, and which areas are a concern or a strength in plain words.",
+        "from": [
+          "basc-3-prq"
+        ]
+      }
+    ],
     "family-caregiver-involvement": [
       {
         "id": "fci-mother",
@@ -746,6 +785,22 @@
         "fact": "Protocols for elopement, physical aggression, property destruction and self-injury; staff follow the plan's antecedent strategies at all times (marked missing while her plan does not name them); an adult always present; 911 when the situation gets out of control; incidents reported as soon as possible; steps she has not given marked missing; never restraint.",
         "from": [
           "behaviors"
+        ]
+      }
+    ],
+    "summary-and-recommendations": [
+      {
+        "id": "sr-hours",
+        "fact": "One paragraph justifying the weekly hours of direct therapy she entered, by the number of programs she accepted, Mateo's age and the need to use as many learning opportunities as possible; the hours exactly as she entered them, never proposed or computed, and marked missing when she entered none.",
+        "from": [
+          "rules"
+        ]
+      },
+      {
+        "id": "sr-not-drafted",
+        "fact": "No table, schedule, place of service, other service codes or supervision plan: they are hers.",
+        "from": [
+          "rules"
         ]
       }
     ]

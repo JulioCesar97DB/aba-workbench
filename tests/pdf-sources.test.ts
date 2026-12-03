@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, unlinkSync, utimesSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CASE_FILE_NAME, newCaseData, readCaseFile, type StoredPdfSource } from "../src/main/case-file.ts";
+import { CASE_FILE_NAME, CASE_SCHEMA_VERSION, newCaseData, readCaseFile, type StoredPdfSource } from "../src/main/case-file.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import { outgoingSourcesOf, prepareOutgoingRequest } from "../src/main/outgoing.ts";
 import { testPrivacy } from "./privacy-helpers.ts";
@@ -75,7 +75,7 @@ test("extraction: a PDF's text is read once, when it is added, kept in the case 
     const caseFile = path.join(folder, "Invented PDF case", CASE_FILE_NAME);
     const stored = readCaseFile(readFileSync(caseFile, "utf8"));
     assert.ok(stored.ok);
-    assert.equal(stored.data.schemaVersion, 9);
+    assert.equal(stored.data.schemaVersion, CASE_SCHEMA_VERSION);
     const source = stored.data.sources[0] as StoredPdfSource;
     assert.equal(source.pdfText?.extractor, PDF_TEXT_EXTRACTOR);
     assert.equal(source.pdfText?.text, readFileSync("fixtures/pdf-text/expected/case-a-mateo-vineland-3.txt", "utf8").trimEnd());
@@ -261,7 +261,7 @@ test("schema 8: a version 7 case reads with its PDFs not read yet; an older app 
   const data = newCaseData({ id: "00000000-0000-4000-8000-000000000001", label: "Invented case", clientAge: null, now: new Date(NOW) });
   const v8 = JSON.parse(serializeCaseFile({ ...data, sources: [{ id: "00000000-0000-4000-8000-000000000002", kind: "pdf", type: "basc-3", file: "b.pdf", bytes: 3, addedAt: NOW, updatedAt: NOW }] }));
   // Written in the current version (9, T9 PR 5); read as version 8 to check the step from 7.
-  assert.equal(v8.schemaVersion, 9);
+  assert.equal(v8.schemaVersion, CASE_SCHEMA_VERSION);
   v8.schemaVersion = 8;
   const v7 = { ...v8, schemaVersion: 7 };
   const migrated = readCaseFile(JSON.stringify(v7));
