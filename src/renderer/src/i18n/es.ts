@@ -127,6 +127,8 @@ export const es: Messages = {
     pdfs: {
       title: "PDF y documentos de Word",
       "left-out": "{{name}}: no se envía (no tiene texto que la app pueda leer).",
+      "left-out-raw": "{{name}}: no se envía (su texto parece código o una codificación rota: pégalo como texto normal).",
+      "left-out-password": "{{name}}: no se envía (está protegido con contraseña).",
       partial: "{{name}}: las páginas {{pages}} no tienen texto y no se envían.",
       check: "{{name}}: revisa las páginas {{pages}}; su texto se reconstruyó.",
     },

@@ -58,9 +58,13 @@ export function parseHtml(html: string): Element {
 const BLOCK = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "div", "blockquote", "pre", "dl", "hr"]);
 const attribute = (element: Element, name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`, "u").exec(element.attributes)?.[1] ?? null;
 
-/** A link back to a note's mark ("↑" at the end of a footnote or an endnote, and a comment's): not text of the document. */
-function isBackLink(element: Element): boolean {
-  return element.tag === "a" && /^#(?:footnote|endnote|comment)-ref-/u.test(attribute(element, "href") ?? "");
+/**
+ * A note's mark ("[1]", a link to a footnote, an endnote or a comment) and the link back to it ("↑" at the end of the note): not
+ * text of the document. The mark is dropped (review of task 6): mammoth writes it where Word puts it, which can be inside a word
+ * or a number ("Jan[1]vier", "01/09/[1]2021"), and left there it would cut a value in two; the note itself is still read, at the end.
+ */
+function isNoteLink(element: Element): boolean {
+  return element.tag === "a" && /^#(?:footnote|endnote|comment)-(?:ref-)?[\w-]+$/u.test(attribute(element, "href") ?? "");
 }
 
 /** The inline text of these nodes: line breaks kept, pictures left out. */
@@ -69,7 +73,7 @@ function inline(nodes: readonly Node[]): string {
   for (const node of nodes) {
     if (typeof node === "string") out += node;
     else if (node.tag === "br") out += "\n";
-    else if (node.tag === "img" || isBackLink(node)) continue;
+    else if (node.tag === "img" || isNoteLink(node)) continue;
     else if (BLOCK.has(node.tag) || node.tag === "li" || node.tag === "tr") out += "\n" + blocks(node.children, 0).join("\n") + "\n";
     else out += inline(node.children);
   }

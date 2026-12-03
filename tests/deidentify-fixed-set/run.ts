@@ -68,7 +68,7 @@ export interface Outcome {
 /** The layout of an attempt's PDF: the three in turn, by its place in the round. */
 export const layoutOf = (index: number): Layout => LAYOUTS[index % LAYOUTS.length];
 
-/** The layout of an attempt's Word document: the four in turn. */
+/** The layout of an attempt's Word document: the five in turn. */
 export const docxLayoutOf = (index: number): DocxLayout => DOCX_LAYOUTS[index % DOCX_LAYOUTS.length];
 
 /** A score line: marked in the fixtures (a "score lines" family, and round 9's lines of the fixtures' score tables). */

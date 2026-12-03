@@ -14,7 +14,7 @@ import { extractDocxTextIsolated } from "../src/main/docx-text/isolated.ts";
 import { outgoingSourcesOf, pdfNotesOf, sourcesKeyOf } from "../src/main/outgoing.ts";
 import { sourceHeader, textSourceBlock } from "../src/lib/providers/types.ts";
 import { documentKind, type CaseSources, type SourceSummary } from "../src/shared/sources.ts";
-import { bullets, docxParts, heading, makeDocx, numbered, paragraph, splitRuns, table, zip } from "./make-docx.ts";
+import { bullets, docxParts, footnoteMark, heading, makeDocx, numbered, paragraph, splitRuns, table, zip } from "./make-docx.ts";
 import { spawnNodeChild, STAND_IN, started } from "./pdf-child.ts";
 
 /*
@@ -69,12 +69,21 @@ test("text: headings keep their marks, lists their bullets and numbers, a table 
       "- a\n  - a.1\n  - a.2\n  more\n- b",
       "3. c\n4. d",
       "Score | Value\nFirst / line | in | ner",
-      "Note[1]",
+      "Note",
       "1. A footnote.",
     ].join("\n"),
   );
   assert.equal(htmlToText(""), "");
   assert.equal(htmlToText("<p>   </p><p></p>"), "");
+});
+
+test("a footnote's or an endnote's mark inside a value is dropped, so the value reads whole and is hidden (review of task 6)", async () => {
+  const html = '<p>Client Jan<sup><a href="#footnote-1" id="footnote-ref-1">[1]</a></sup>vier, DOB 01/09/<sup><a href="#endnote-2" id="endnote-ref-2">[2]</a></sup>2021</p>';
+  assert.equal(htmlToText(html), "Client Janvier, DOB 01/09/2021");
+  const read = await extractDocxText(
+    makeDocx([paragraph("Invented client Jan", footnoteMark("An invented note."), "vier, DOB 01/09/", footnoteMark("Another invented note."), "2021"), paragraph("Medicaid 88031", footnoteMark("A third note."), "25579")]),
+  );
+  assert.deepEqual(read, { status: "text", text: "Invented client Janvier, DOB 01/09/2021\nMedicaid 8803125579\n1. An invented note.\n2. Another invented note.\n3. A third note." });
 });
 
 test("extraction: an invented .docx with headings, a table with names in its cells, lists and split runs reads back whole, in order", async () => {
@@ -112,7 +121,11 @@ test("isolated: the reading process reads a .docx, and one that hangs or crashes
 test("kinds: a PDF, a .docx (or a password-protected one), an old .doc, and anything else, from the first bytes and the name", () => {
   const pdf = new TextEncoder().encode("%PDF-1.7 invented");
   const ole = new Uint8Array([...OLE, 0, 0]);
-  assert.equal(documentKind(pdf, "notes.docx"), "pdf");
+  // The name decides (review of task 6): PDF bytes named .docx or .doc are refused, never kept as a PDF under a Word name.
+  assert.equal(documentKind(pdf, "notes.docx"), null);
+  assert.equal(documentKind(pdf, "notes.doc"), null);
+  assert.equal(documentKind(pdf, "scan"), "pdf");
+  assert.deepEqual(checkDocument(pdf, "x.docx"), { ok: false, problem: "not-a-pdf" });
   assert.equal(documentKind(ASSESSMENT, "Intake.DOCX"), "docx");
   assert.equal(documentKind(ole, "locked.docx"), "docx");
   assert.equal(documentKind(ole, "old.doc"), "word-doc");
@@ -209,7 +222,7 @@ test("case: a .docx dropped is copied as it is, read once, kept in the case, and
     const final = readCaseFile(readFileSync(path.join(caseFolder, CASE_FILE_NAME), "utf8"));
     assert.ok(final.ok);
     assert.equal(outgoingSourcesOf(final.data).length, 1);
-    assert.deepEqual(pdfNotesOf(final.data), [{ sourceId: both[1].id, name: "Parent interview.docx", state: "left-out", pages: [] }]);
+    assert.deepEqual(pdfNotesOf(final.data), [{ sourceId: both[1].id, name: "Parent interview.docx", state: "left-out-raw", pages: [] }]);
     // The fingerprint of what is sent moves when a document is read again differently.
     const key = sourcesKeyOf(final.data);
     assert.notEqual(sourcesKeyOf({ ...final.data, sources: final.data.sources.slice(0, 1) }), key);

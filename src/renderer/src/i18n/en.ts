@@ -132,6 +132,8 @@ export const en = {
     pdfs: {
       title: "PDFs and Word documents",
       "left-out": "{{name}}: not sent (it has no text the app can read).",
+      "left-out-raw": "{{name}}: not sent (its text looks like code or broken encoding: paste it as normal text).",
+      "left-out-password": "{{name}}: not sent (it is protected by a password).",
       partial: "{{name}}: pages {{pages}} have no text and are not sent.",
       check: "{{name}}: check pages {{pages}}; their text was rebuilt.",
     },

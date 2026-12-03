@@ -96,15 +96,16 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
  * What kind of document a file is, from its first bytes and its name (task 6 of the stable 1.0): a PDF ("%PDF-" in its first
  * 1024 bytes); a Word document ("docx": a zip archive named .docx, or a password-protected one, which Office wraps in an OLE
  * compound file); an old Word document ("word-doc": an OLE compound file named .doc or .dot, which the app cannot read: she pastes
- * its text instead); or null for anything else.
+ * its text instead); or null for anything else, a file whose bytes do not match its Word name included.
  */
 export function documentKind(head: Uint8Array, name: string): "pdf" | "docx" | "word-doc" | null {
-  if (looksLikePdf(head)) return "pdf";
   const zip = head.byteLength >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
   const ole = head.byteLength >= 8 && [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte, i) => head[i] === byte);
-  if ((zip || ole) && /\.docx$/iu.test(name)) return "docx";
-  if (ole && /\.(?:doc|dot)$/iu.test(name)) return "word-doc";
-  return null;
+  // A Word name decides the kind (review of task 6): a PDF named .docx is refused, never kept as a PDF under a Word name
+  // ("x.docx", which then cannot be opened) nor copied as "x.docx.pdf".
+  if (/\.docx$/iu.test(name)) return zip || ole ? "docx" : null;
+  if (/\.(?:doc|dot)$/iu.test(name)) return ole ? "word-doc" : null;
+  return looksLikePdf(head) ? "pdf" : null;
 }
 
 /** A pasted text as it is saved: line endings made "\n" (Windows pastes "\r\n"); nothing else changes. */

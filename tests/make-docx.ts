@@ -1,16 +1,18 @@
 /*
  * Invented Word documents (.docx) for the tests and the fixed de-identification set: a small writer of the parts Word itself
- * writes (document.xml with paragraphs, runs, headings, lists and tables; styles.xml; numbering.xml), zipped with deflate.
+ * writes (document.xml with paragraphs, runs, headings, lists and tables; styles.xml; numbering.xml; footnotes.xml when a run is
+ * a footnote's mark), zipped with deflate.
  * A paragraph's text can be split into several runs, even mid-word, as Word does after an edit or a spell check ("split runs").
  * Nothing here is real client data: every document the tests build is invented.
  */
 import { crc32, deflateRawSync } from "node:zlib";
 
-/** A run of text; "bold" and "italic" only change how Word shows it. */
+/** A run of text; "bold" and "italic" only change how Word shows it. With "footnote", the run is a footnote's mark where it stands (its text unused) and "footnote" the note's text. */
 export interface DocxRun {
   text: string;
   bold?: boolean;
   italic?: boolean;
+  footnote?: string;
 }
 
 export type Runs = Array<DocxRun | string>;
@@ -41,8 +43,18 @@ const escapeXml = (text: string) => text.replace(/[&<>"]/gu, (c) => (c === "&" ?
 // eslint-disable-next-line no-control-regex -- the control characters XML 1.0 cannot carry, left out on purpose
 export const xmlSafe = (text: string) => text.toWellFormed().replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\u{FFFE}\u{FFFF}\u{FFFD}]/gu, "");
 
+/** The footnotes of the document being written, in order: each mark refers to its note by its place here (ids from 1). */
+let footnotes: string[] = [];
+
+/** A footnote's mark at this place of the text: "[1]" in mammoth's text, the note itself at the end. */
+export const footnoteMark = (note: string): DocxRun => ({ text: "", footnote: note });
+
 function runXml(run: DocxRun | string): string {
   const r = typeof run === "string" ? { text: run } : run;
+  if (r.footnote !== undefined) {
+    footnotes.push(r.footnote);
+    return `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${footnotes.length}"/></w:r>`;
+  }
   const props = r.bold || r.italic ? `<w:rPr>${r.bold ? "<w:b/>" : ""}${r.italic ? "<w:i/>" : ""}</w:rPr>` : "";
   // A tab is Word's <w:tab/>, a line break inside a paragraph its <w:br/>; the rest is text with its spaces kept.
   const lines = xmlSafe(r.text).split(/\r\n|\n|\r/u).map((line) =>
@@ -146,15 +158,25 @@ export function zip(entries: ReadonlyArray<{ name: string; data: Uint8Array | st
   return new Uint8Array(Buffer.concat([...parts, directory, end]));
 }
 
+const FOOTNOTES_TYPE = `<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>`;
+const FOOTNOTES_REL = `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>`;
+const footnotesXml = (notes: readonly string[]) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:footnotes ${W}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${notes.map((note, i) => `<w:footnote w:id="${i + 1}">${paragraphXml([note])}</w:footnote>`).join("")}</w:footnotes>`;
+
 /** The parts of an invented .docx of these blocks (a test can change one before zipping). */
 export function docxParts(blocks: readonly DocxBlock[]): Array<{ name: string; data: string }> {
+  footnotes = [];
+  const document = documentXml(blocks);
+  const notes = footnotes;
+  footnotes = [];
   return [
-    { name: "[Content_Types].xml", data: CONTENT_TYPES },
+    { name: "[Content_Types].xml", data: notes.length ? CONTENT_TYPES.replace("</Types>", FOOTNOTES_TYPE + "</Types>") : CONTENT_TYPES },
     { name: "_rels/.rels", data: ROOT_RELS },
-    { name: "word/document.xml", data: documentXml(blocks) },
-    { name: "word/_rels/document.xml.rels", data: DOCUMENT_RELS },
+    { name: "word/document.xml", data: document },
+    { name: "word/_rels/document.xml.rels", data: notes.length ? DOCUMENT_RELS.replace("</Relationships>", FOOTNOTES_REL + "</Relationships>") : DOCUMENT_RELS },
     { name: "word/styles.xml", data: STYLES },
     { name: "word/numbering.xml", data: NUMBERING },
+    ...(notes.length ? [{ name: "word/footnotes.xml", data: footnotesXml(notes) }] : []),
   ];
 }
 

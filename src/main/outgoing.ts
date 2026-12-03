@@ -108,17 +108,22 @@ export function sourcesKeyOf(data: CaseData, extractor: string = PDF_TEXT_EXTRAC
  * The case's PDFs whose pages are not all sent as read, by name: left out whole (a scan, unreadable), pages without text, pages
  * worth a look; and its Word documents left out whole (unreadable, or their text looks raw or encoded: task 6).
  */
+/** Why a document is left out, as the screen before each send says it: its text looks raw, a password, or no text it can read. */
+const leftOut = (reason: string): PdfNote["state"] => (reason === "raw-text" ? "left-out-raw" : reason === "password" ? "left-out-password" : "left-out");
+
 export function pdfNotesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR, docxExtractor: string = DOCX_TEXT_EXTRACTOR): PdfNote[] {
   const out: PdfNote[] = [];
   for (const source of data.sources) {
     if (source.removedAt || source.kind === "text") continue;
     const name = source.title ?? source.file;
     if (source.kind === "docx") {
-      if (docxTextState(source, docxExtractor).state === "unreadable") out.push({ sourceId: source.id, name, state: "left-out", pages: [] });
+      const docx = docxTextState(source, docxExtractor);
+      if (docx.state === "unreadable") out.push({ sourceId: source.id, name, state: leftOut(docx.reason), pages: [] });
       continue;
     }
     const state = pdfTextState(source, extractor);
-    if (state.state === "scan" || state.state === "unreadable") out.push({ sourceId: source.id, name, state: "left-out", pages: [] });
+    if (state.state === "scan") out.push({ sourceId: source.id, name, state: "left-out", pages: [] });
+    if (state.state === "unreadable") out.push({ sourceId: source.id, name, state: leftOut(state.reason), pages: [] });
     if (state.state !== "text") continue;
     if (state.pagesWithoutText.length > 0) out.push({ sourceId: source.id, name, state: "partial", pages: state.pagesWithoutText });
     if (state.pagesNeedingReview.length > 0) out.push({ sourceId: source.id, name, state: "check", pages: state.pagesNeedingReview });
