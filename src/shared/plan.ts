@@ -58,8 +58,9 @@ export const PLAN_PART_LIMITS: Readonly<Record<PlanPartId, number>> = {
   caregiverGoals: 6,
   // Up to 30 behaviors, a few examples each (T6: at least one per behavior).
   abcExamples: 90,
-  // One per behavior of the map (T7).
-  behaviorGoals: 30,
+  // One per behavior of the map (T7). Goals of behaviors that left the map stay in the part (earlier versions keep them),
+  // so the limit leaves room for a map redrafted a few times, as abcExamples (review of T7, S4).
+  behaviorGoals: 90,
   planInputs: 1,
 };
 /** Steps and targets of a program, parameters of a strategy or a program, sessions of a baseline. */

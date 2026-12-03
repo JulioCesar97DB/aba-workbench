@@ -14,18 +14,19 @@
  *   rounded to a whole number. The three baseline points are each session's count x 5 (a
  *   week at that session's rate), so the weekly baseline is their mean.
  * - The cap. The weekly baseline never goes above 90. When mean x 5 passes 90, every point is
- *   scaled down by the same factor (90 / (mean x 5)) and rounded, and the weekly baseline is 90.
+ *   scaled down by the same factor (90 / (mean x 5)) and rounded, and the weekly baseline is 90. No point
+ *   passes 90 either: one that would is 90, and the screen says so.
  * - A caregiver's count, for a behavior not seen in the three sessions (p6q10): the first
- *   count in the caregiver's lines with its period, "4 a day" (x 5, one session a day) or
- *   "12 a week" (as it is); the three points are that weekly value. No period, no proposal.
+ *   plain count in the caregiver's lines with its period, "4 a day" (x 5, one session a day) or
+ *   "12 a week" (as it is); the three points are that weekly value. No period, no proposal; a
+ *   range, a hedge, a time or a number of days is no count.
  * - Duration (p6q8). Total minutes per session: as frequency (x 5, a week), with no cap, since
  *   the 90 counts incidents. Duration per incident: the weekly value is the mean per incident,
  *   not multiplied, and the points are the sessions' values. A duration that does not say per
  *   incident or total gives nothing.
  * - STO#1, by the agency's step (p6q5): with a step of 5, the weekly baseline minus 5 (93 to
  *   88); with a step of 10, the weekly baseline minus 10 rounded down to a multiple of 10
- *   (93 to 80). Whole numbers, never below 0; a weekly baseline at or below the step gives 0,
- *   said on screen.
+ *   (93 to 80). Whole numbers, never below 0; a STO#1 of 0 is said on screen, to check.
  *
  * When in doubt the code gives nothing and says why: a count that is not one plain number
  * gives no baseline (baselineMean's reading), and she types the value herself.
@@ -58,7 +59,7 @@ export type NoProposal =
   | "measure";
 
 /** Which reading gave the values: the line shown next to them. */
-export type WeeklyReading = "frequency" | "frequency-capped" | "caregiver-day" | "caregiver-week" | "caregiver-capped" | "duration-session" | "duration-incident";
+export type WeeklyReading = "frequency" | "frequency-capped" | "frequency-point-capped" | "caregiver-day" | "caregiver-week" | "caregiver-capped" | "duration-session" | "duration-incident";
 
 export interface WeeklyProposal {
   /** The weekly baseline (per incident for a duration per incident), a whole number; null when none. */
@@ -81,33 +82,51 @@ function counts(observations: readonly Observation[]): number[] | null {
   return values.every((count): count is number => count !== null) ? values : null;
 }
 
-/** Points x 5 and the weekly baseline, capped at 90 when cap is set. */
-function weekOf(values: readonly number[], cap: boolean): { weekly: number; points: number[]; capped: boolean } {
+/**
+ * Points x 5 and the weekly baseline. With the cap: the weekly baseline is at most 90, the points are scaled down by the same
+ * factor when it passes 90, and no point passes 90 either, since each is a week at its session's rate (p6q4: the weekly
+ * value never passes 90 incidents; review of T7, S2). `pointCapped` says a point was cut to 90 while the weekly was not.
+ */
+function weekOf(values: readonly number[], cap: boolean): { weekly: number; points: number[]; capped: boolean; pointCapped: boolean } {
   const mean = values.reduce((sum, count) => sum + count, 0) / values.length;
   const raw = mean * SESSIONS_PER_WEEK;
   const factor = cap && raw > WEEKLY_CAP ? WEEKLY_CAP / raw : 1;
+  const scaled = values.map((count) => Math.round(count * SESSIONS_PER_WEEK * factor));
   return {
     weekly: factor < 1 ? WEEKLY_CAP : Math.round(raw),
-    points: values.map((count) => Math.round(count * SESSIONS_PER_WEEK * factor)),
+    points: cap ? scaled.map((point) => Math.min(WEEKLY_CAP, point)) : scaled,
     capped: factor < 1,
+    pointCapped: cap && factor === 1 && scaled.some((point) => point > WEEKLY_CAP),
   };
 }
 
 const DAY = /^(?:day|días?|dias?)$/iu;
 const WEEK = /^(?:weeks?|semanas?)$/iu;
+/** A count with its period: the number, up to two words ("times", "veces"), the period word, and the period. "a la" before "a". */
+const COUNT_PER = /(\d+(?:[.,]\d+)?)((?:\s+\p{L}+){0,2}?)\s+(?:a\s+la|al|an?|per|each|every|por|cada)\s+(\p{L}+)/giu;
+/** Words between the number and the period that make it no count of incidents: a time unit or a span of days. */
+const NOT_INCIDENTS = /(?<!\p{L})(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|segundos?|minutos?|horas?|días?|dias?|semanas?)(?!\p{L})/iu;
+/** Just before the number: another number, a range or a hedge ("2-3", "2 to 3", "about 4", "unos 4"): no count (review of T7, S3). */
+const HEDGED_BEFORE = /(?:[\d\-‐‑‒–—~≈±<>+/]\s*|(?<!\p{L})(?:to|or|and|about|around|approx|approximately|roughly|nearly|almost|maybe|up\s+to|over|under|between|hasta|entre|unos|unas|casi|aprox|aproximadamente|alrededor\s+de|cerca\s+de|más\s+de|menos\s+de|o|y)\s+)$/iu;
 
 /**
- * A caregiver's count with its period, in English or Spanish: "4 a day", "about 4 per day",
- * "12 times a week", "3 veces al día", "10 por semana". The first line that gives one wins.
- * Null when none does: no period, no guess.
+ * A caregiver's count with its period, in English or Spanish: "4 a day", "12 times a week",
+ * "3 veces al día", "3 veces a la semana", "10 por semana". Every count of every line is tried in
+ * order; the first that reads plainly wins. A range ("2-3 times a day"), a hedge ("about 4 a day"),
+ * a time ("20 minutes a day", "2 hours a day") or a number of days ("2 days a week") is no count:
+ * when in doubt, no proposal (the reading of `baselineMean`).
  */
 export function caregiverCount(lines: ReadonlyArray<{ value: string } | null>): { count: number; per: "day" | "week" } | null {
   for (const line of lines) {
-    const match = /(\d+(?:[.,]\d+)?)\s+(?:[\p{L}]+\s+){0,2}?(?:a|an|per|each|every|por|al|a la|cada)\s+(\p{L}+)/iu.exec(line?.value ?? "");
-    if (!match) continue;
-    const count = Number(match[1].replace(",", "."));
-    if (DAY.test(match[2])) return { count, per: "day" };
-    if (WEEK.test(match[2])) return { count, per: "week" };
+    const text = line?.value ?? "";
+    for (const match of text.matchAll(COUNT_PER)) {
+      const at = match.index ?? 0;
+      if (HEDGED_BEFORE.test(text.slice(Math.max(0, at - 24), at))) continue;
+      if (NOT_INCIDENTS.test(match[2] ?? "")) continue;
+      const count = Number(match[1].replace(",", "."));
+      if (DAY.test(match[3])) return { count, per: "day" };
+      if (WEEK.test(match[3])) return { count, per: "week" };
+    }
   }
   return null;
 }
@@ -135,7 +154,7 @@ export function weeklyBaseline(input: { measure: string | null | undefined; obse
     const values = counts(input.observations);
     if (!values) return none("unreadable");
     const week = weekOf(values, true);
-    return { weekly: week.weekly, points: week.points, unit: "incidents", reading: week.capped ? "frequency-capped" : "frequency", none: null };
+    return { weekly: week.weekly, points: week.points, unit: "incidents", reading: week.capped ? "frequency-capped" : week.pointCapped ? "frequency-point-capped" : "frequency", none: null };
   }
   const reported = caregiverCount(input.caregiver ?? []);
   if (!reported) return none("no-baseline");
@@ -147,13 +166,15 @@ export function weeklyBaseline(input: { measure: string | null | undefined; obse
 /**
  * STO#1 from the weekly baseline and the agency's step: minus 5 with a step of 5; minus 10,
  * rounded down to a multiple of 10, with a step of 10. Never below 0. `floor` is true when
- * the baseline is at or below the step, so STO#1 is 0: the screen says so.
+ * STO#1 comes out at 0 (a baseline at or below the step; with steps of 10, any below 20): the screen says to check it.
  */
 export function firstSto(weekly: number | null, step: AgencyStep): { sto1: number; floor: boolean } | null {
   if (weekly === null || !Number.isFinite(weekly) || weekly < 0) return null;
   const whole = Math.round(weekly);
   const next = step === 10 ? Math.floor((whole - 10) / 10) * 10 : whole - step;
-  return { sto1: Math.max(0, next), floor: whole <= step };
+  // Said whenever STO#1 comes out at 0: with steps of 10 a baseline of 11 to 19 gives 0 too (review of T7, S1).
+  const sto1 = Math.max(0, next);
+  return { sto1, floor: sto1 === 0 };
 }
 
 /** A whole number she typed, alone (spaces around are fine): anything else is not read. */

@@ -25,7 +25,12 @@ test("weekly baseline: the session mean x 5, whole, with each session's point x 
 test("weekly baseline: never above 90; the points are scaled down by the same factor", () => {
   const result = weeklyBaseline({ measure: "frequency", observations: [obs("20"), obs("16"), obs("24")] });
   // Mean 20 a session, 100 a week: factor 0.9.
-  assert.deepEqual(result, { weekly: 90, points: [90, 72, 108], unit: "incidents", reading: "frequency-capped", none: null });
+  // 24 x 5 x 0.9 is 108: no point passes 90 either (review of T7, S2).
+  assert.deepEqual(result, { weekly: 90, points: [90, 72, 90], unit: "incidents", reading: "frequency-capped", none: null });
+  // The weekly under 90, one point over: that point is 90, and the line says so.
+  assert.deepEqual(weeklyBaseline({ measure: "frequency", observations: [obs("40"), obs("0"), obs("0")] }), { weekly: 67, points: [90, 0, 0], unit: "incidents", reading: "frequency-point-capped", none: null });
+  // Duration has no cap, on the points either.
+  assert.deepEqual(weeklyBaseline({ measure: "duration", observations: [obs("40 minutes total"), obs("0 minutes total")] }).points, [200, 0]);
   // Exactly 90 is not capped.
   assert.equal(weeklyBaseline({ measure: "frequency", observations: [obs("18"), obs("18"), obs("18")] }).reading, "frequency");
 });
@@ -38,7 +43,7 @@ test("weekly baseline: a count that is not one plain number gives nothing, never
 });
 
 test("weekly baseline: the caregiver's count when the behavior was not seen in the three sessions", () => {
-  assert.deepEqual(weeklyBaseline({ measure: "frequency", observations: [], caregiver: [line("Mother reports about 4 a day")] }), { weekly: 20, points: [20, 20, 20], unit: "incidents", reading: "caregiver-day", none: null });
+  assert.deepEqual(weeklyBaseline({ measure: "frequency", observations: [], caregiver: [line("Mother reports 4 a day")] }), { weekly: 20, points: [20, 20, 20], unit: "incidents", reading: "caregiver-day", none: null });
   assert.equal(weeklyBaseline({ measure: "frequency", observations: [], caregiver: [line("12 times a week")] }).reading, "caregiver-week");
   assert.equal(weeklyBaseline({ measure: "frequency", observations: [], caregiver: [line("12 times a week")] }).weekly, 12);
   assert.equal(weeklyBaseline({ measure: "frequency", observations: [], caregiver: [line("3 veces al día")] }).weekly, 15);
@@ -48,6 +53,13 @@ test("weekly baseline: the caregiver's count when the behavior was not seen in t
   // No period: no proposal.
   assert.equal(weeklyBaseline({ measure: "frequency", observations: [], caregiver: [line("happens 4 times")] }).none, "no-baseline");
   assert.equal(caregiverCount([null, line("no count given"), line("2 a week")])?.count, 2);
+  // Review of T7, S3: "a la semana", ranges, hedges, times and days, and every count of a line.
+  assert.deepEqual(caregiverCount([line("3 veces a la semana")]), { count: 3, per: "week" });
+  for (const text of ["2-3 times a day", "2 to 3 times a day", "2 o 3 veces al día", "about 4 a day", "around 4 per day", "unos 4 al día", "casi 4 al día", "plays 2 hours a day", "20 minutes a day", "30 minutos al día", "2 days a week"]) {
+    assert.equal(caregiverCount([line(text)]), null, text);
+  }
+  assert.deepEqual(caregiverCount([line("on 2 days a week, hits 4 a day")]), { count: 4, per: "day" });
+  assert.deepEqual(caregiverCount([line("about 4 a day"), line("6 per week")]), { count: 6, per: "week" });
   // Sessions win over the caregiver's count.
   assert.equal(weeklyBaseline({ measure: "frequency", observations: [obs("1"), obs("1"), obs("1")], caregiver: [line("9 a day")] }).weekly, 5);
 });
@@ -71,6 +83,11 @@ test("STO#1: step of 5 is minus 5; step of 10 is minus 10 down to a multiple of 
   assert.deepEqual(firstSto(5, 5), { sto1: 0, floor: true });
   assert.deepEqual(firstSto(3, 5), { sto1: 0, floor: true });
   assert.deepEqual(firstSto(8, 10), { sto1: 0, floor: true });
+  // Steps of 10 under 20 give 0 too, and say so (review of T7, S1).
+  assert.deepEqual(firstSto(15, 10), { sto1: 0, floor: true });
+  assert.deepEqual(firstSto(19, 10), { sto1: 0, floor: true });
+  assert.deepEqual(firstSto(20, 10), { sto1: 10, floor: false });
+  assert.deepEqual(firstSto(6, 5), { sto1: 1, floor: false });
   assert.deepEqual(firstSto(0, 5), { sto1: 0, floor: true });
   assert.equal(firstSto(null, 5), null);
   assert.equal(agencyStep("10"), 10);

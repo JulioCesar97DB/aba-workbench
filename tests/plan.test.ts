@@ -815,3 +815,9 @@ test("weekly baselines: one item per behavior, hers when typed; the step on the 
   assert.doesNotMatch(JSON.stringify(planBlockInput(hours.data)), /bgl-|3 months|stoStep/u, "nothing of it reaches a section request");
   assert.ok(readableCaseFileText(hours.data), "reads back whole");
 });
+
+test("weekly baselines: goals of behaviors that left the map leave room for new ones, up to 90 (review of T7, S4)", () => {
+  let data = withMap();
+  for (let index = 0; index < 31; index++) [data] = add(data, "behaviorGoals", { behaviorId: `beh-${100 + index}`, weekly: claim("10"), point1: null, point2: null, point3: null, sto1: null, period: null });
+  assert.equal(planView(data).parts.behaviorGoals.items.length, 31);
+});
