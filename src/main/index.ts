@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, shell } from "electron";
+import { NsisUpdater } from "electron-updater";
 import { appMenuTemplate } from "./app-menu.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -31,6 +32,7 @@ import { WINDOW_BACKGROUND } from "../shared/theme.ts";
 import { isTrustedFrame } from "./trust.ts";
 import { installSendReviews, SendReviews } from "./send-review.ts";
 import { CaseConfirmations } from "./send-review-store.ts";
+import { LATEST_RELEASE_API, parseLatestRelease, resolveFakeUpdate, UPDATE_REPOSITORY, UpdateService, type UpdateBlocker, type WindowsUpdater } from "./updates.ts";
 
 // electron-vite sets ELECTRON_RENDERER_URL in development (its Vite dev server). A packaged
 // app ignores it, so an environment variable cannot point the window at another page.
@@ -197,7 +199,51 @@ const sendUnreviewed = resolveJudgeEnabled({ isPackaged: app.isPackaged, hidden 
 const sendReviews = sendUnreviewed ? undefined : new SendReviews({ store: new CaseConfirmations(cases), changeSheet: (caseId, change) => clientSheet.change(caseId, change) });
 installSendReviews(sendReviews ?? null);
 
-registerIpc({
+/*
+ * In-app updates (src/main/updates.ts; owner's decisions, 2026-12-03). Checked at launch in
+ * the packaged app only, never in development or tests: the packaged window tests and the
+ * installer checks start it with --no-update-check. A development build can show the
+ * notice with a fake update (--fake-update=ready:<version> or available:<version>), for the
+ * window tests; a packaged app ignores that option.
+ */
+const fakeUpdate = resolveFakeUpdate({ isPackaged: app.isPackaged, value: app.commandLine.getSwitchValue("fake-update") });
+const updates = new UpdateService({
+  platform: fakeUpdate ? (fakeUpdate.kind === "ready" ? "win32" : "darwin") : process.platform,
+  enabled: fakeUpdate !== null || (app.isPackaged && !app.commandLine.hasSwitch("no-update-check")),
+  currentVersion: app.getVersion(),
+  windowsUpdater: () => (fakeUpdate ? fakeUpdate.updater() : makeWindowsUpdater()),
+  latestRelease: fakeUpdate ? fakeUpdate.latestRelease : latestStableRelease,
+  blocker: () => updateBlocker(),
+  quit: () => app.quit(),
+  openExternal: (url) => shell.openExternal(url),
+  onChange: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.updateStateChanged, state);
+  },
+  log: (message) => console.warn(message),
+});
+
+/** electron-updater's Windows updater, on this repository's GitHub Releases (latest.yml; SHA-512 checked). */
+function makeWindowsUpdater(): WindowsUpdater {
+  const updater = new NsisUpdater({ provider: "github", ...UPDATE_REPOSITORY });
+  // Its own log names addresses and paths: the app logs one line of its own instead (updates.ts).
+  updater.logger = null;
+  return updater;
+}
+
+/** Mac: GitHub's latest stable release (never a pre-release or a draft), by the main process; the interface's CSP is untouched. */
+async function latestStableRelease() {
+  const response = await net.fetch(LATEST_RELEASE_API, {
+    headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  // No stable release yet.
+  if (response.status === 404) return null;
+  if (!response.ok) throw Object.assign(new Error("GitHub answered with an error."), { code: `HTTP_${response.status}` });
+  return parseLatestRelease(await response.json());
+}
+
+const ipcHandles = registerIpc({
   rulesDir,
   settings,
   cases,
@@ -211,7 +257,26 @@ registerIpc({
   // The evaluation's judge (pnpm eval) only where scripts drive the app: development, hidden.
   judgeEnabled: resolveJudgeEnabled({ isPackaged: app.isPackaged, hidden }),
   sendReviews,
+  updates,
 });
+
+/**
+ * What stops "Actualizar ahora" now: an AI request running (its screen before sending
+ * included), or what the close guard waits for, the interface's saves and the case work,
+ * within the same SAVE_WAIT_MS. She is told and tries again; nothing quits.
+ */
+async function updateBlocker(): Promise<UpdateBlocker | null> {
+  if (ipcHandles.runningGenerations() > 0) return "ai-running";
+  const deadline = Date.now() + SAVE_WAIT_MS;
+  const window = mainWindow;
+  const answer = window && !window.isDestroyed() ? await flushInterface(window, SAVE_WAIT_MS) : { ok: failedSaves.size === 0 };
+  const idle = await cases.idle(Math.max(0, deadline - Date.now()));
+  if (answer === "timeout" || !idle) return "still-saving";
+  if (answer !== "gone" && !answer.ok) return "not-saved";
+  // One may have started while the saves finished.
+  if (ipcHandles.runningGenerations() > 0) return "ai-running";
+  return null;
+}
 
 /*
  * Nothing typed is lost on close or quit (src/main/close-guard.ts): the window's close
@@ -298,6 +363,8 @@ function createWindow(): void {
       isQuitting: () => quitting,
       cancelQuit: () => {
         quitting = false;
+        // A restart for an update she asked for is off too; the update still installs when she closes the app.
+        updates.quitCancelled();
       },
       isDestroyed: () => window.isDestroyed(),
     }),
@@ -356,6 +423,8 @@ app.whenReady().then(() => {
     console.error(`The writing rules were not found in ${rulesDir}. Generations will fail.`);
   }
   createWindow();
+  // The packaged app looks for an update once, in the background; a failure is only logged.
+  void updates.checkAtLaunch();
   // While the app runs, a ChatGPT sign-in is refreshed before its token expires.
   chatgpt.schedule();
   // macOS only: clicking the Dock icon with no window open opens one again.
@@ -386,6 +455,9 @@ app.on(
     () => app.quit(),
   ),
 );
+
+// The app is really quitting: the update's installer starts now if she chose "Actualizar ahora" (src/main/updates.ts).
+app.on("will-quit", () => updates.willQuit());
 
 // Platform convention: on macOS an app stays running with no windows; elsewhere it quits.
 app.on("window-all-closed", () => {

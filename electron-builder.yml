@@ -3,8 +3,10 @@
 # `pnpm package:windows` builds the Windows installer (below, nsis), `pnpm package:mac` the
 # universal Mac disk image (below, mac and dmg); the release workflow
 # (.github/workflows/release.yml) builds each on its own system and attaches both to the
-# same GitHub release. Nothing is signed with a certificate and nothing updates itself
-# (owner's decisions, 2026-11-23); the Mac app has only an ad-hoc signature (below).
+# same GitHub release. Nothing is signed with a certificate (owner's decisions, 2026-11-23);
+# the Mac app has only an ad-hoc signature (below). The Windows app updates itself from the
+# repository's GitHub Releases with electron-updater (owner's decisions, 2026-12-03; win
+# below, src/main/updates.ts); the Mac app only says when a newer release is out.
 #
 # The app's permanent identity (owner's decision, 2026-11-23). On Windows the installer
 # derives the uninstall entry and the taskbar ID from it (src/main/index.ts sets the same
@@ -39,8 +41,9 @@ extraResources:
       - "*.txt"
 # No native modules to rebuild.
 npmRebuild: false
-# Nothing is published or checked for updates by electron-builder: no update feed
-# (latest.yml) is written, and the release workflow uploads the installer itself.
+# electron-builder never uploads anything (the package scripts pass --publish never; the
+# release workflow uploads the files). The Mac and Linux builds write no update feed; Windows
+# writes one (win.publish below).
 publish: null
 mac:
   # One universal disk image, for Apple Silicon and Intel in one file (owner's decision,
@@ -91,7 +94,8 @@ dmg:
   title: ${productName} ${version}
   # The name says what it is, without spaces, like the Windows installer's.
   artifactName: ABA-Workbench-${version}-macos-${arch}.${ext}
-  # No .blockmap: nothing updates itself.
+  # No .blockmap: the Mac app never installs an update itself (Squirrel.Mac needs an Apple
+  # Developer ID signature); it only links to the newer release (src/main/updates.ts).
   writeUpdateInfo: false
 linux:
   # Stated rather than left to the default (the lowercased package name): the packaged
@@ -106,7 +110,20 @@ win:
   icon: packaging/windows/icon.ico
   # Unsigned (owner's decision, 2026-11-23): Windows SmartScreen warns once and the user
   # chooses "Run anyway". No certificate is configured here or in the release workflow, so
-  # electron-builder skips signing ("no code signing certificate configured").
+  # electron-builder skips signing ("no code signing certificate configured"). No
+  # publisherName either: electron-updater then checks no signature, only the download's
+  # SHA-512 against latest.yml (owner's decision, 2026-12-03).
+  # The update feed (owner's decision, 2026-12-03): with this, the build writes
+  # dist/latest.yml (the installer's file name, size and SHA-512), the installer's .blockmap,
+  # and app-update.yml inside the app. The release workflow uploads latest.yml and the
+  # .blockmap beside the installer; the installed app's electron-updater reads latest.yml
+  # from the latest stable release (src/main/updates.ts). It overrides the top-level
+  # publish: null for Windows only.
+  publish:
+    provider: github
+    owner: JulioCesar97DB
+    repo: aba-workbench
+    releaseType: release
 nsis:
   # One click (owner's decision, 2026-11-23): no wizard. Opening the installer installs the
   # app for the current user only, with no administrator rights, in
@@ -118,7 +135,7 @@ nsis:
   createDesktopShortcut: true
   shortcutName: ABA Workbench
   uninstallDisplayName: ABA Workbench
-  # Uninstalling never deletes what the user made: the app's data folder
+  # Uninstalling, and an update (which runs the installed app's uninstaller first), never deletes what the user made: the app's data folder
   # (%APPDATA%\ABA Workbench: settings, credentials, her standing instructions) stays, and
   # the cases folder is outside the install folder (in the home folder, or a folder Settings
   # refuses if it is inside the install folder: src/main/cases-folder.ts). The uninstaller
@@ -130,7 +147,8 @@ nsis:
   installerLanguages:
     - en_US
     - es_ES
-  # The name says what it is, without spaces (GitHub turns them into dots).
+  # The name says what it is, without spaces (GitHub turns them into dots); latest.yml names
+  # the same file.
   artifactName: ABA-Workbench-Setup-${version}-windows-${arch}.${ext}
-  # No differential update file (.blockmap): nothing updates itself.
-  differentialPackage: false
+  # The differential update file (.blockmap) is written (electron-builder's default), so an
+  # update can download only the blocks that changed.

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import { IPC_CHANNELS, type AbaApi, type Connections, type GenerationUpdate } from "../shared/api.ts";
+import { IPC_CHANNELS, type AbaApi, type Connections, type GenerationUpdate, type UpdateState } from "../shared/api.ts";
 import type { SendReviewUpdate } from "../shared/send-review.ts";
 
 /*
@@ -20,6 +20,17 @@ ipcRenderer.on(IPC_CHANNELS.flushSaves, (_event, requestId: unknown) => {
 
 const api: AbaApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.getAppInfo),
+  getUpdateState: () => ipcRenderer.invoke(IPC_CHANNELS.getUpdateState),
+  onUpdateState: (listener) => {
+    const handler = (_event: IpcRendererEvent, state: UpdateState) => listener(state);
+    ipcRenderer.on(IPC_CHANNELS.updateStateChanged, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.updateStateChanged, handler);
+    };
+  },
+  installUpdateNow: () => ipcRenderer.invoke(IPC_CHANNELS.installUpdateNow),
+  dismissUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.dismissUpdate),
+  openUpdatePage: () => ipcRenderer.invoke(IPC_CHANNELS.openUpdatePage),
   startMockGeneration: (generationId) => ipcRenderer.invoke(IPC_CHANNELS.startMockGeneration, generationId),
   cancelGeneration: (generationId) => ipcRenderer.invoke(IPC_CHANNELS.cancelGeneration, generationId),
   getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getSettings),

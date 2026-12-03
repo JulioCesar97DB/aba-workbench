@@ -14,6 +14,7 @@ import { isNotesOf, NotesPanel, OpenNotesContext, type NotesControl } from "./No
 import { useFailedSaveList } from "../case-saves.tsx";
 import { Eyebrow } from "./WorkArea.tsx";
 import { ANNOUNCE_DELAY_MS, SLOW_OPEN_ANNOUNCE_MS } from "./announcer-timing.ts";
+import { UpdateBar } from "../updates.tsx";
 
 /*
  * The frame of every screen, rendered once for the whole app: the dark sidebar on the
@@ -71,6 +72,7 @@ export function AppShell() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <NarrowBar sidebar={sidebar} caseId={openedId} />
+        <UpdateBar />
         <PrivacyBar caseId={openedId} />
         <div className="@container flex min-h-0 flex-1 flex-col">
           <Outlet />

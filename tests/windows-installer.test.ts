@@ -54,8 +54,26 @@ test("installer: one click, for the current user only, Start menu and Desktop, x
   const win = section("win");
   assert.match(win, /- target: nsis\n\s+arch: x64\n/);
   assert.match(win, /icon: packaging\/windows\/icon\.ico/);
-  // Nothing publishes or updates itself.
+  // electron-builder publishes nothing itself; only Windows writes an update feed (below).
   assert.match(builderSettings, /^publish: null$/m);
+  // Uninstalling and updating keep her data: nothing clears the app's data folder.
+  assert.doesNotMatch(builderSettings, /deleteAppDataOnUninstall: true|include:|script:/);
+});
+
+test("installer: Windows writes the update feed electron-updater reads, from this repository's stable releases, unsigned", () => {
+  const win = section("win");
+  assert.match(win, /^ {2}publish:\n {4}provider: github\n {4}owner: JulioCesar97DB\n {4}repo: aba-workbench\n {4}releaseType: release\n/m);
+  // No publisherName: the installer is unsigned, so electron-updater checks only the SHA-512.
+  assert.doesNotMatch(builderSettings, /publisherName|verifyUpdateCodeSignature/);
+  // The .blockmap is written (electron-builder's default), and the Mac writes no feed.
+  assert.doesNotMatch(section("nsis"), /differentialPackage/);
+  assert.match(section("dmg"), /^\s+writeUpdateInfo: false$/m);
+  // electron-updater is pinned to an exact version.
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { devDependencies: Record<string, string> };
+  assert.match(pkg.devDependencies["electron-updater"] ?? "", /^\d+\.\d+\.\d+$/);
+  // Both installer scripts leave uploading to the release workflow.
+  const scripts = (JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> }).scripts;
+  assert.match(scripts["package:windows"] ?? "", /--publish never$/);
 });
 
 test("installer: unsigned, and nothing in the config points at a certificate", () => {
@@ -274,6 +292,9 @@ test("release workflow: every check passes on windows-2025 before the installer 
     "-Step spanish",
     "--project=packaged windows-installed.e2e.ts",
     "-Step reinstall",
+    "--config.extraMetadata.version=",
+    '-Step update -Installer "dist-update',
+    "--project=packaged windows-updated.e2e.ts",
     "-Step uninstall",
     "sha256sum",
     "actions/upload-artifact@",
@@ -294,4 +315,34 @@ test("release workflow: every check passes on windows-2025 before the installer 
   assert.match(installer, /save-cache: false/);
   // No step is allowed to fail quietly.
   assert.doesNotMatch(release, /continue-on-error/);
+});
+
+test("release workflow: the update feed is checked, kept and published with the installer, and a stable release is checked after publishing", () => {
+  const installer = job("installer");
+  assert.match(installer, /test -f dist\/latest\.yml\n\s+test -f "dist\/\$INSTALLER\.blockmap"/);
+  assert.match(installer, /grep -qx "provider: github" dist\/win-unpacked\/resources\/app-update\.yml/);
+  assert.match(installer, /'path: ' \+ installer, 'sha512: ' \+ sha512/);
+  assert.match(installer, /dist\/\$\{\{ steps\.name\.outputs\.installer \}\}\.blockmap\n\s+dist\/latest\.yml\n/);
+  // The newer build for the update check goes to its own folder; dist/ keeps what is published; the version is raised in the job only.
+  assert.match(installer, /--config\.directories\.output=dist-update/);
+  assert.doesNotMatch(release, /\bp?npm version (?:patch|minor|major|\d)|npm pkg set version/);
+  const publish = job("publish");
+  assert.match(publish, /grep -qxF "sha512: \$sha512" latest\.yml/);
+  assert.match(publish, /gh release create "\$TAG" "\$INSTALLER" "\$INSTALLER\.sha256" "\$DMG" "\$DMG\.sha256" latest\.yml "\$INSTALLER\.blockmap" \\\n/);
+  assert.doesNotMatch(publish, /--draft(?!=false)/);
+  assert.match(publish, /The stable release \$TAG is marked pre-release/);
+});
+
+const installerCheck = readFileSync(path.join("scripts", "windows-installer-check.ps1"), "utf8");
+
+test("installer check: the update step installs as electron-updater does and checks every one of her files", () => {
+  assert.match(installerCheck, /ValidateSet\("onedrive", "install", "spanish", "reinstall", "update", "uninstall"\)/);
+  const update = /^ {2}"update" \{\n([\s\S]*?)\n {2}\}\n/m.exec(installerCheck);
+  assert.ok(update, "an update step");
+  assert.match(update[1], /Invoke-Installer \$Installer @\("\/S", "--updated"\)/);
+  assert.match(update[1], /Get-HerFilesBefore/);
+  assert.match(update[1], /Assert-HerFilesKept \$before "The update"/);
+  assert.match(update[1], /DisplayVersion -ne \$Version/);
+  // ASCII only (Windows PowerShell 5.1 reads it in any code page).
+  assert.ok([...installerCheck].every((char) => char.charCodeAt(0) < 128));
 });

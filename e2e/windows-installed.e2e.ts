@@ -53,9 +53,9 @@ test("the installed app's first start: Spanish from Windows, cases in the home f
   // A first start: the app has never saved settings on this machine.
   expect(existsSync(path.join(appData, "ABA Workbench", "settings.json"))).toBe(false);
 
-  // No --user-data-dir and no --home-folder: the app's own folders, as on her laptop.
+  // No --user-data-dir and no --home-folder: the app's own folders, as on her laptop. No update check during the test.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
-  const app = await electron.launch({ executablePath: executable, args: [], env });
+  const app = await electron.launch({ executablePath: executable, args: ["--no-update-check"], env });
   try {
     const where = await app.evaluate(({ app: electronApp }) => ({
       packaged: electronApp.isPackaged,

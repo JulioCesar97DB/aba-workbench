@@ -43,6 +43,10 @@ To uninstall: Settings, Apps, ABA Workbench, Uninstall. Your cases folder and th
 
 To uninstall: drag ABA Workbench from Applications to the Trash. Your cases folder and the app's data folder (`~/Library/Application Support/ABA Workbench`) stay.
 
+### Updates
+
+From the first version after 0.3.0 (installed by hand once), the app looks for a newer stable release on this repository's GitHub Releases each time it opens. That is the only request it makes besides the AI provider's (and the ChatGPT sign-in's), and nothing about your cases is sent. On Windows it downloads the update in the background and asks: **Actualizar ahora** (it closes and opens again on the new version, once nothing is being saved and the AI is not working) or **Más tarde** (it installs when you close the app). On a Mac it shows a notice with a link to the new version's page; download the new `.dmg` and drag the app onto Applications again. Your cases folder and the app's data folder are never touched. Settings shows the installed version. How a release is published: [docs/releasing.md](docs/releasing.md).
+
 ## Commands
 
 | Command | What it does |

@@ -19,14 +19,23 @@
                uninstaller as every update does. Checks that uninstaller ran (a file put in
                the install folder is gone), the app and its shortcuts are back, and every
                one of her files is still there, unchanged.
+    update     The update electron-updater makes (owner's decision, 2026-12-03): seeds the
+               app's data folder with a settings file if the app wrote none (invented values;
+               the credentials file holds e2e/windows-installed.e2e.ts's fake key), adds an
+               invented folder of hers to the cases folder, records every file in both, then
+               installs a newer build (-Installer, version -Version) over the installed app as
+               electron-updater starts it (/S --updated). Checks the app is that version, in
+               the same place, not started, and every one of her files is still there,
+               unchanged (e2e/windows-updated.e2e.ts then opens her case in it).
     uninstall  Records every file in both folders again, uninstalls silently, and checks
                that the app, its shortcuts and its uninstall entry are gone while every one
                of her files is still there, unchanged.
   Windows PowerShell 5.1; ASCII only, so it reads the same in any code page.
 #>
 param(
-  [Parameter(Mandatory = $true)][ValidateSet("onedrive", "install", "spanish", "reinstall", "uninstall")][string]$Step,
-  [string]$Installer
+  [Parameter(Mandatory = $true)][ValidateSet("onedrive", "install", "spanish", "reinstall", "update", "uninstall")][string]$Step,
+  [string]$Installer,
+  [string]$Version
 )
 
 $ErrorActionPreference = "Stop"
@@ -161,7 +170,7 @@ function Wait-AppEnded {
 
 # Runs the installer silently; a per-user install asks for no administrator rights (the
 # runner would show no prompt, and the install would fail if it did).
-function Invoke-Installer([string]$installer) {
+function Invoke-Installer([string]$installer, [string[]]$arguments = @("/S")) {
   if (-not $installer -or -not (Test-Path -LiteralPath $installer)) { Fail "No installer at '$installer'." }
   $installer = (Resolve-Path -LiteralPath $installer).Path
   $signature = Get-AuthenticodeSignature -LiteralPath $installer
@@ -169,7 +178,7 @@ function Invoke-Installer([string]$installer) {
   Pass "the installer is unsigned, as decided"
   Wait-AppEnded
   # The process ends when the install has (an update first runs the installed app's uninstaller and waits for it).
-  $process = Start-Process -FilePath $installer -ArgumentList "/S" -PassThru -Wait
+  $process = Start-Process -FilePath $installer -ArgumentList $arguments -PassThru -Wait
   if ($process.ExitCode -ne 0) { Fail "The installer ended with exit code $($process.ExitCode)." }
 }
 
@@ -231,6 +240,35 @@ public static extern int SHSetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPt
     if (Test-Path -LiteralPath $marker) { Fail "The installer did not run the installed app's uninstaller first: $marker is still there." }
     Pass "the installed app's uninstaller ran first (the install folder was replaced)"
     Assert-HerFilesKept $before "Updating"
+  }
+
+  "update" {
+    $entry = Find-UninstallEntry $UserUninstall
+    if ($null -eq $entry) { Fail "The app is not installed." }
+    if (-not $Version) { Fail "No -Version given." }
+    if ($entry.DisplayVersion -eq $Version) { Fail "The installed app is already version $Version; the update must be newer." }
+    $executableBefore = Get-InstalledExecutable $entry
+    $cases, $appData = Get-HerFolders
+    # Invented values only. The app writes its settings file when she changes a setting; a
+    # first start may have written none.
+    $settings = Join-Path $appData "settings.json"
+    if (-not (Test-Path -LiteralPath $settings)) {
+      Set-Content -LiteralPath $settings -Value '{"version":1,"language":"es"}' -Encoding ASCII
+      Pass "seeded settings.json (invented values)"
+    }
+    $folder = Join-Path $cases "Invented update check"
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    Set-Content -LiteralPath (Join-Path $folder "invented notes.txt") -Value "Invented notes for the update check." -Encoding ASCII
+    if (-not (Test-Path -LiteralPath (Join-Path $appData "settings.json"))) { Fail "No settings.json to keep." }
+    $before = Get-HerFilesBefore "updating to $Version"
+    # As electron-updater starts the downloaded installer (NsisUpdater): silent, --updated, no --force-run.
+    Invoke-Installer $Installer @("/S", "--updated")
+    $executable = Assert-Installed
+    if ($executable -ne $executableBefore) { Fail "The update moved the app from $executableBefore to $executable." }
+    $entry = Find-UninstallEntry $UserUninstall
+    if ($entry.DisplayVersion -ne $Version) { Fail "After the update the installed version is $($entry.DisplayVersion), not $Version." }
+    Pass "updated in place to version $Version"
+    Assert-HerFilesKept $before "The update"
   }
 
   "uninstall" {

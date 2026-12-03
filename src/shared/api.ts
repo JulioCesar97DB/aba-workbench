@@ -27,6 +27,28 @@ export interface AppInfo {
   developmentBuild: boolean;
 }
 
+/**
+ * An update of the app (src/main/updates.ts). "ready": Windows has downloaded a newer stable
+ * version, which installs when she closes the app or now ("Actualizar ahora"). "available":
+ * the Mac found a newer stable release, which she downloads from its page.
+ */
+export type UpdateNotice = { kind: "none" } | { kind: "ready"; version: string } | { kind: "available"; version: string };
+
+export interface UpdateState {
+  notice: UpdateNotice;
+  /** She chose "Más tarde": the notice is not shown again in this run (Settings still says it). */
+  dismissed: boolean;
+  /** "Actualizar ahora" passed its checks and the app is closing to install it. */
+  restarting: boolean;
+}
+
+/**
+ * "Actualizar ahora": "restarting" when the app is closing to install; otherwise why it did
+ * not: an AI request is running, a change could not be saved, saving has not finished, or
+ * there is no update ready.
+ */
+export type InstallUpdateResult = { outcome: "restarting" | "ai-running" | "not-saved" | "still-saving" | "not-ready" };
+
 /** The languages the screens can be shown in. The assessment itself is always English. */
 export const LANGUAGES = ["en", "es"] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -530,6 +552,16 @@ export type ChatGptSignOutResult =
 
 export interface AbaApi {
   getAppInfo(): Promise<AppInfo>;
+  /** The update's state (src/main/updates.ts); none in development and tests. */
+  getUpdateState(): Promise<UpdateState>;
+  /** Called with each change of the update's state; returns the function that stops it. */
+  onUpdateState(listener: (state: UpdateState) => void): () => void;
+  /** "Actualizar ahora" (Windows): quits and installs, unless an AI request runs or a change is unsaved. */
+  installUpdateNow(): Promise<InstallUpdateResult>;
+  /** "Más tarde": hides the notice for this run. */
+  dismissUpdate(): Promise<void>;
+  /** Mac: opens the newer release's page in the browser; false when there is none. */
+  openUpdatePage(): Promise<boolean>;
   /**
    * Development check: runs the mock provider (no AI call, no key, no cost) with the real
    * prompt builder and rules. The interface picks the id (see isGenerationId) so it can
@@ -767,6 +799,11 @@ export interface AbaApi {
 
 export const IPC_CHANNELS = {
   getAppInfo: "app:get-info",
+  getUpdateState: "updates:get-state",
+  updateStateChanged: "updates:state-changed",
+  installUpdateNow: "updates:install-now",
+  dismissUpdate: "updates:dismiss",
+  openUpdatePage: "updates:open-page",
   startMockGeneration: "generation:start-mock",
   cancelGeneration: "generation:cancel",
   generationUpdate: "generation:update",
