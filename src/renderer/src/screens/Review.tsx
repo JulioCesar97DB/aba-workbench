@@ -41,8 +41,8 @@ import { SOURCE_TYPE_NAMES, type SourceType } from "../../../shared/sources.ts";
  * - one primary "Copiar" on the first section ready and not copied yet; the others secondary,
  *   "Copiar otra vez" once copied; a section not ready offers what comes first (review the
  *   AI's draft, or start it);
- * - a copy is the section screen's copy: the same IPC (plain text and minimal HTML on the
- *   clipboard), the same line (what is still marked, where to paste it, not approved yet);
+ * - a copy is the section screen's copy: the same IPC (plain text only on the clipboard, as
+ *   the plan's fields), the same line (what is still marked, where to paste it, not approved yet);
  * - below, the two ways: "Lee la evaluación completa" [Leer todo] and the AI's whole review,
  *   "Pronto";
  * - the rail: how many are copied, and "Antes de pegar".

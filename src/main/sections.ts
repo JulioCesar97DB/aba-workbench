@@ -15,7 +15,7 @@ import type {
 } from "../shared/api.ts";
 import { defaultModel } from "../shared/models.ts";
 import type { ReportSectionId } from "../shared/report-sections.ts";
-import { abaMatrixClipboard, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, tidySectionText } from "../shared/section-text.ts";
+import { abaMatrixText, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, tidySectionText } from "../shared/section-text.ts";
 import { versionToCopy, type SectionRequestInput, type VersionKind } from "../shared/sections.ts";
 import type { CaseData, GenerationRecord } from "./case-file.ts";
 import {
@@ -87,8 +87,8 @@ export interface SectionServiceOptions {
   rememberProvider: (id: DraftingProvider) => Promise<unknown>;
   /** A Claude key was refused on a request: the connection needs attention. */
   claudeKeyRefused?: () => Promise<void>;
-  /** Writes the clipboard (Electron's clipboard.write in the app). */
-  writeClipboard: (content: { text: string; html: string }) => Promise<void>;
+  /** Writes the clipboard, plain text only (Electron's clipboard.writeText in the app). */
+  writeClipboard: (text: string) => Promise<void>;
   log?: (message: string) => void;
 }
 
@@ -200,7 +200,7 @@ export class SectionService {
     const result = await this.options.cases.changeCase(caseId, (data) => ({ save: null, value: versionText(data, id, number) }));
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     if (result.value === null) return { outcome: "version-not-found" };
-    await this.options.writeClipboard(abaMatrixClipboard(result.value));
+    await this.options.writeClipboard(abaMatrixText(result.value));
     // Marked only once the clipboard holds it (T8): a mark never says more than happened.
     const marked = await this.change(caseId, id, (data, now) => markCopied(data, id, number, now) ?? "version-not-found");
     const markers = findMarkers(result.value);

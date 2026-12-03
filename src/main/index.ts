@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { appMenuTemplate } from "./app-menu.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -154,6 +154,9 @@ const connections = new ConnectionService({
 // The report's sections: her standing instructions per section live in the app's own
 // data folder (instructions.json), everything else in each case's data file.
 const instructionsStore = new InstructionsStore(path.join(app.getPath("userData"), INSTRUCTIONS_FILE_NAME));
+// Every "Copy for ABA Matrix", a section's or the plan's fields, puts plain text only on the
+// clipboard (owner's decision, 2026-12-03): one path for both.
+const writePlainText = async (text: string): Promise<void> => clipboard.writeText(text);
 const sections = new SectionService({
   cases,
   instructions: instructionsStore,
@@ -163,8 +166,7 @@ const sections = new SectionService({
   chosenModel: async (id) => (await settings.get()).models?.[id] ?? null,
   rememberProvider: (id) => settings.setLastProvider(id),
   claudeKeyRefused: () => connections.claudeKeyRefused(),
-  // Both forms in one item, written at once: plain text and minimal HTML.
-  writeClipboard: (content) => clipboard.write([new ClipboardItem({ "text/plain": content.text, "text/html": content.html })]),
+  writeClipboard: writePlainText,
 });
 
 // The case map (step 1 of the AI knowledge plan): inside each case's data file, drafted by
@@ -172,8 +174,7 @@ const sections = new SectionService({
 const caseMap = new CaseMapService({
   cases,
   instructions: instructionsStore,
-  // The plan's fields go to ABA Matrix as plain text only (the Plan step's D22).
-  writeClipboard: (text) => clipboard.writeText(text),
+  writeClipboard: writePlainText,
   ai: {
     instructions: instructionsStore,
     rulesDir,

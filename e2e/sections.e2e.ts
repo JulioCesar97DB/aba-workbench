@@ -491,8 +491,8 @@ for (const [late, channels] of Object.entries(SLOW_ANSWERS)) {
     await app.evaluate(({ clipboard }) => {
       const g = globalThis as unknown as { copied: string[] };
       g.copied = [];
-      clipboard.write = async (items) => {
-        g.copied.push(await (await items[0].getType("text/plain")).text());
+      clipboard.writeText = async (text) => {
+        g.copied.push(text);
       };
     });
     await pasteOrType(page).click();

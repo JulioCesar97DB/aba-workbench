@@ -15,7 +15,7 @@ import { CaseLibrary } from "../src/main/cases.ts";
 import { changeInstructions, EDITING_PASS_MS, INSTRUCTIONS_FILE_NAME, InstructionsStore, readInstructionsFile } from "../src/main/instructions.ts";
 import { SectionService } from "../src/main/sections.ts";
 import type { GenerationUpdateEvent, SectionSaveResult } from "../src/shared/api.ts";
-import { abaMatrixClipboard } from "../src/shared/section-text.ts";
+import { abaMatrixText } from "../src/shared/section-text.ts";
 import { isOlderRevision } from "../src/shared/sections.ts";
 import { createAnthropicProvider } from "../src/lib/providers/anthropic.ts";
 import { CHATGPT_TASK_PREAMBLE, createOpenAIProvider } from "../src/lib/providers/openai.ts";
@@ -78,7 +78,7 @@ async function setup(answers: { consistency?: string; paragraph?: string } = {},
   const caseId = created.case.id;
   await cases.addTextSource(caseId, { type: "cde", text: "Invented CDE notes for a child who does not exist." });
   const model = fakeModel(answers);
-  const clipboard: Array<{ text: string; html: string }> = [];
+  const clipboard: string[] = [];
   const userData = tempFolder();
   const service = new SectionService({
     cases,
@@ -88,7 +88,7 @@ async function setup(answers: { consistency?: string; paragraph?: string } = {},
     credential: async () => options.credential ?? { kind: "api-key", apiKey: "test-key-not-real" },
     chosenModel: async () => null,
     rememberProvider: async () => undefined,
-    writeClipboard: async (content) => void clipboard.push(content),
+    writeClipboard: async (text) => void clipboard.push(text),
     log: () => undefined,
   });
   const caseFile = path.join(folder, "Invented case", CASE_FILE_NAME);
@@ -412,7 +412,7 @@ test("a check records its tokens and cost, as a version does", async () => {
   assert.equal(read.section.costUsd, (version.costUsd ?? 0) + (version.checkCostUsd ?? 0));
 });
 
-test("copy for ABA Matrix puts plain text and minimal HTML on the clipboard and counts the markers", async () => {
+test("copy for ABA Matrix puts plain text only on the clipboard and counts the markers", async () => {
   const { service, caseId, clipboard } = await setup();
   saved(await service.saveText(caseId, "crisis-plan", "One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y].", null));
   const copied = await service.copy(caseId, "crisis-plan", 1);
@@ -420,11 +420,12 @@ test("copy for ABA Matrix puts plain text and minimal HTML on the clipboard and 
   assert.equal(copied.markers, 2);
   // One [MISSING] and one [CHECK]: not all missing. The copied line is chosen from this answer, not from the screen's text (S1).
   assert.equal(copied.allMissing, false);
-  assert.deepEqual(clipboard, [{ text: "One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y].", html: "<p>One &lt;b&gt; &amp; [MISSING: x].</p><p>Two<br>lines [CHECK: y].</p>" }]);
+  // Plain text only (owner's decision, 2026-12-03): no HTML, and nothing escaped.
+  assert.deepEqual(clipboard, ["One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y]."]);
   assert.deepEqual(await service.copy(caseId, "crisis-plan", 9), { outcome: "version-not-found" });
   // Nothing more on the clipboard for a version that is not there.
   assert.equal(clipboard.length, 1);
-  assert.deepEqual(abaMatrixClipboard("\n\nA\n\n\nB\n").text, "A\n\nB");
+  assert.equal(abaMatrixText("\n\nA\n\n\nB\n"), "A\n\nB");
 });
 
 test("T8: a copy is marked in the case once the clipboard holds it; a newer version or another approval makes it not copied again", async () => {
