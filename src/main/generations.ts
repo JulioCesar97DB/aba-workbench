@@ -28,6 +28,8 @@ interface Running {
 export class GenerationRegistry {
   readonly #running = new Map<string, Running>();
   readonly #maxPerOwner: number;
+  /** Set while the app is closing to install an update ("Actualizar ahora"): nothing new is sent. */
+  #refusal: RunEvent | null = null;
 
   constructor(maxPerOwner = MAX_RUNNING_PER_WINDOW) {
     this.#maxPerOwner = maxPerOwner;
@@ -44,7 +46,9 @@ export class GenerationRegistry {
     if (this.countFor(owner) >= this.#maxPerOwner) return "busy";
     const entry: Running = { owner, controller: new AbortController(), orphaned: false };
     this.#running.set(generationId, entry);
-    void this.#pump(generationId, entry, run, emit);
+    // Closing to install an update: the request ends at once with the reason, and nothing is sent to the AI.
+    const refusal = this.#refusal;
+    void this.#pump(generationId, entry, refusal ? async function* () { yield refusal; } : run, emit);
     return "started";
   }
 
@@ -66,6 +70,15 @@ export class GenerationRegistry {
       stopped++;
     }
     return stopped;
+  }
+
+  /**
+   * While the app restarts to install an update, every new request ends at once with
+   * "app_updating" and sends nothing, so none is cut off by the restart; when the restart is
+   * cancelled ("Volver" in the close dialog), requests start again.
+   */
+  refuseNew(refusing: boolean): void {
+    this.#refusal = refusing ? { type: "error", code: "app_updating", message: "ABA Workbench is closing to install an update.", status: null } : null;
   }
 
   countFor(owner: number): number {

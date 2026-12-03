@@ -156,6 +156,8 @@ export class UpdateService {
   /** "Actualizar ahora" passed its checks and asked the app to quit: install with a restart when it really quits. */
   #restartRequested = false;
   #checked = false;
+  /** The "error" listener has logged this check's failure, so the rejection that follows is not logged again. */
+  #failureLogged = false;
   /** Mac: the newer release's page (kept here; the interface never gets an address). */
   #releaseUrl: string | null = null;
 
@@ -184,7 +186,7 @@ export class UpdateService {
       if (this.#options.platform === "win32" && this.#options.windowsUpdater) await this.#checkWindows(this.#options.windowsUpdater);
       else if (this.#options.platform === "darwin" && this.#options.latestRelease) await this.#checkMac(this.#options.latestRelease);
     } catch (error) {
-      this.#log(`the check failed (${failureKind(error)}).`);
+      if (!this.#failureLogged) this.#log(`the check failed (${failureKind(error)}).`);
     }
   }
 
@@ -208,8 +210,15 @@ export class UpdateService {
       this.#set({ notice: { kind: "ready", version }, dismissed: false });
     });
     // electron-updater reports a failed download here as well as rejecting: one quiet line.
-    updater.on("error", (error) => this.#log(`the update could not be checked or downloaded (${failureKind(error)}).`));
-    await updater.checkForUpdates();
+    updater.on("error", (error) => {
+      this.#failureLogged = true;
+      this.#log(`the update could not be checked or downloaded (${failureKind(error)}).`);
+    });
+    const result = (await updater.checkForUpdates()) as { downloadPromise?: Promise<unknown> | null } | null | undefined;
+    // The background download: a failure is logged once by the "error" listener above. Its
+    // rejection is handled here so it never reaches the process as an unhandled rejection,
+    // whose message holds the download's address and her cache folder's path.
+    void result?.downloadPromise?.catch(() => undefined);
   }
 
   async #checkMac(latest: () => Promise<LatestRelease | null>): Promise<void> {

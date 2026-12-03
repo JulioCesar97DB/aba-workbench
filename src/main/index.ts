@@ -217,6 +217,8 @@ const updates = new UpdateService({
   quit: () => app.quit(),
   openExternal: (url) => shell.openExternal(url),
   onChange: (state) => {
+    // Once "Actualizar ahora" passed its checks, no new AI request starts until the app has restarted (or she chose "Volver").
+    ipcHandles.refuseNewGenerations(state.restarting);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.updateStateChanged, state);
   },
   log: (message) => console.warn(message),

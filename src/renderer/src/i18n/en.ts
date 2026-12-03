@@ -1275,6 +1275,7 @@ export const en = {
       pdfNotRead: "Nothing was sent: the app has not been able to read the text of a PDF or Word document of the case yet. Check the case's documents, then try again.",
       notReviewed: "Nothing was sent: this request did not come through the screen before sending. Try again; if it keeps happening, quit and reopen ABA Workbench.",
       notSent: "Nothing was sent: you cancelled it on the screen before sending, or changed what is hidden while the app waited to send. Ask again when you are ready.",
+      updating: "Nothing was sent: ABA Workbench is closing to install the update. Ask again once it opens.",
       other: "Try again in a moment.",
     },
     technicalDetails: "Technical details",

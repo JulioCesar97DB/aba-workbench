@@ -121,7 +121,7 @@ export function UpdateSettings() {
           )}
         </div>
       ) : null}
-      <p role="status" className="max-w-measure text-sm font-medium text-danger empty:hidden">
+      <p role="status" className={state.restarting ? "max-w-measure text-sm text-fg-muted empty:hidden" : "max-w-measure text-sm font-medium text-danger empty:hidden"}>
         {state.restarting ? t("updates.restarting") : message ? t(messageKey(message)) : null}
       </p>
     </div>

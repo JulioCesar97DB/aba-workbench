@@ -94,7 +94,7 @@ export function registerIpc(options: {
   sendReviews?: SendReviews;
   /** In-app updates (src/main/updates.ts). */
   updates?: UpdateService;
-}): { runningGenerations: () => number } {
+}): { runningGenerations: () => number; refuseNewGenerations: (refusing: boolean) => void } {
   const generations = new GenerationRegistry();
   const aiPreferences = async (): Promise<AiPreferences> => {
     const saved = await options.settings.get();
@@ -702,7 +702,7 @@ export function registerIpc(options: {
     return updates ? updates.openReleasePage().catch(() => false) : false;
   });
 
-  return { runningGenerations: () => generations.size };
+  return { runningGenerations: () => generations.size, refuseNewGenerations: (refusing: boolean) => generations.refuseNew(refusing) };
 }
 
 /** Where ChatGPT shows its usage and each app's access to the user's plan (OpenAI's UI guidelines). */

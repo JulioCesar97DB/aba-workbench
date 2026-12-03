@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { UpdateState } from "../src/shared/api.ts";
+import type { GenerationUpdate, UpdateState } from "../src/shared/api.ts";
+import { GenerationRegistry } from "../src/main/generations.ts";
 import {
   isNewerStable,
   LATEST_RELEASE_API,
@@ -24,8 +25,8 @@ class FakeUpdater implements WindowsUpdater {
   allowDowngrade = true;
   readonly listeners = new Map<string, (value: never) => void>();
   readonly installs: Array<[boolean, boolean]> = [];
-  readonly behave: { download?: string; fail?: Error };
-  constructor(behave: { download?: string; fail?: Error } = {}) {
+  readonly behave: { download?: string; fail?: Error; downloadFails?: Error };
+  constructor(behave: { download?: string; fail?: Error; downloadFails?: Error } = {}) {
     this.behave = behave;
   }
   on(event: string, listener: (value: never) => void) {
@@ -36,6 +37,15 @@ class FakeUpdater implements WindowsUpdater {
     if (this.behave.fail) {
       (this.listeners.get("error") as ((error: unknown) => void) | undefined)?.(this.behave.fail);
       throw this.behave.fail;
+    }
+    if (this.behave.downloadFails) {
+      // As electron-updater: the check resolves with the background download's promise, which then rejects, and "error" is emitted.
+      const failure = this.behave.downloadFails;
+      const downloadPromise = new Promise<string[]>((_, reject) => setTimeout(() => {
+        (this.listeners.get("error") as ((error: unknown) => void) | undefined)?.(failure);
+        reject(failure);
+      }, 5));
+      return { downloadPromise };
     }
     if (this.behave.download) (this.listeners.get("update-downloaded") as (info: { version: string }) => void)({ version: this.behave.download });
     return null;
@@ -106,7 +116,8 @@ test("updates: a failed check (offline) shows nothing and logs one line with no 
   await assert.doesNotReject(service.checkAtLaunch());
   assert.equal(service.state.notice.kind, "none");
   assert.deepEqual(states, []);
-  assert.ok(logs.length >= 1);
+  // One line per failure: the "error" event's, not again for the rejection that follows it.
+  assert.equal(logs.length, 1, logs.join("\n"));
   for (const line of logs) {
     assert.doesNotMatch(line, /https?:|github|Users|Ana/i, line);
     assert.match(line, /^Updates: /);
@@ -237,4 +248,57 @@ test("updates: versions, GitHub's answer, and the window tests' fake update (dev
   assert.equal(resolveFakeUpdate({ isPackaged: false, value: "" }), null);
   assert.equal(resolveFakeUpdate({ isPackaged: false, value: "ready:9.9.9-beta" }), null);
   assert.equal(resolveFakeUpdate({ isPackaged: false, value: "available:9.9.9" })?.kind, "available");
+});
+
+test("updates: a background download that fails is never an unhandled rejection (its message holds the address and her cache path), and is logged once", async () => {
+  const failure = Object.assign(new Error("Cannot download https://github.com/JulioCesar97DB/aba-workbench/releases/download/v1.1.0/x.exe to C:\\Users\\Ana\\AppData\\Local\\aba-workbench-updater"), { code: "ERR_UPDATER_ZIP_FILE_NOT_FOUND" });
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const { service, logs } = harness({ updater: new FakeUpdater({ downloadFails: failure }) });
+    await service.checkAtLaunch();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(unhandled, []);
+    assert.equal(service.state.notice.kind, "none");
+    assert.deepEqual(logs, ["Updates: the update could not be checked or downloaded (ERR_UPDATER_ZIP_FILE_NOT_FOUND)."]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("updates: while the app restarts to install, a new AI request ends at once and sends nothing; after \"Volver\" requests run again", async () => {
+  const registry = new GenerationRegistry();
+  const { service } = harness({ onChange: (state) => registry.refuseNew(state.restarting) });
+  await service.checkAtLaunch();
+  const run = async (id: string) => {
+    const updates: GenerationUpdate[] = [];
+    let ran = false;
+    let finished!: () => void;
+    const done = new Promise<void>((resolve) => (finished = resolve));
+    const result = registry.start(
+      1,
+      id,
+      async function* () {
+        ran = true;
+        yield { type: "delta", text: "x" } as never;
+      },
+      (update) => {
+        updates.push(update);
+        if (update.event.type === "finished") finished();
+      },
+    );
+    await done;
+    return { result, ran, events: updates.map((update) => update.event) };
+  };
+  assert.deepEqual(await service.installNow(), { outcome: "restarting" });
+  const refused = await run("0b1c6a3e-5f2d-4a8b-9c7e-1d2f3a4b5c6d");
+  assert.equal(refused.ran, false, "nothing sent to the AI");
+  assert.deepEqual(refused.events, [
+    { type: "error", code: "app_updating", message: "ABA Workbench is closing to install an update.", status: null },
+    { type: "finished", cancelled: false },
+  ]);
+  service.quitCancelled();
+  const allowed = await run("1c2d7b4f-6e3a-4b9c-8d1f-2e3a4b5c6d7e");
+  assert.equal(allowed.ran, true);
 });

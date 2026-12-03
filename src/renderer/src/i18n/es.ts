@@ -1257,6 +1257,7 @@ export const es: Messages = {
       pdfNotRead: "No se envió nada: la app todavía no pudo leer el texto de un PDF o documento de Word del caso. Revisa los documentos del caso y vuelve a intentarlo.",
       notReviewed: "No se envió nada: esta solicitud no pasó por la pantalla antes de enviar. Vuelve a intentarlo; si sigue pasando, cierra y vuelve a abrir ABA Workbench.",
       notSent: "No se envió nada: lo cancelaste en la pantalla antes de enviar, o cambiaste lo que se oculta mientras la app esperaba para enviar. Vuelve a pedirlo cuando quieras.",
+      updating: "No se envió nada: ABA Workbench se está cerrando para instalar la actualización. Cuando se abra de nuevo, vuelve a pedirlo.",
       other: "Vuelve a intentarlo en un momento.",
     },
     technicalDetails: "Detalles técnicos",

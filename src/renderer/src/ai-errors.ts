@@ -5,7 +5,7 @@
  * can check that every error code the app makes has its kind.
  */
 
-export const AI_ERROR_KINDS = ["signIn", "plan", "connection", "busy", "limit", "tooLarge", "notAllowed", "refused", "caseFiles", "appFiles", "rawText", "privacy", "pdfNotRead", "notSent", "notReviewed", "other"] as const;
+export const AI_ERROR_KINDS = ["signIn", "plan", "connection", "busy", "limit", "tooLarge", "notAllowed", "refused", "caseFiles", "appFiles", "rawText", "privacy", "pdfNotRead", "notSent", "notReviewed", "updating", "other"] as const;
 export type AiErrorKind = (typeof AI_ERROR_KINDS)[number];
 
 /**
@@ -57,6 +57,8 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   prepare_again: "notSent",
   // A request that did not come through the screen before sending (a path that skipped it): nothing was sent, as when hiding fails.
   not_reviewed: "notReviewed",
+  // The app is closing to install an update ("Actualizar ahora"): nothing was sent; it starts again on the new version.
+  app_updating: "updating",
   // A "Cambio" on a plan item that is no longer in the plan (another version is shown).
   item_not_found: "caseFiles",
   // A "Cambio" on an item she edited or decided while it ran (her edit wins), and a review of an empty plan: the plan screen says these in its own words.
