@@ -6,7 +6,7 @@ import { FUNCTION_NAMES, type ClientItem, type FunctionName } from "../../../sha
 import { planOutOfDate } from "../../../shared/plan-marks.ts";
 import { FINDING_GROUPS, findingItems, groupOf, planChecks, reviewFindings, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
 import { ageInYears, byName, caregiverBaseline, caregiverMastery, masteryPercent, programTarget, skillBaseline } from "../../../shared/plan-compute.ts";
-import { baselineSentence, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
+import { baselineSentence, caseCopyGroups, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
 import {
   DECIDED_PARTS,
   HBI_INTRO_DRAFT,
@@ -103,7 +103,7 @@ export function PlanScreen() {
     const hbiIntro = state.instructions.hbiIntro?.text ?? null;
     // The code's checks, then the AI review's (PR 2, D19), side by side.
     const findings = [...planChecks({ plan: state.plan, map: mapInput, hbiIntro }), ...reviewFindings({ plan: state.plan, map: mapInput })];
-    const groups = planCopy({ plan: state.plan, map: mapInput, hbiIntro });
+    const groups = caseCopyGroups(state.plan, state.map, hbiIntro);
     const client = state.map.parts.client.items[0] as unknown as ClientItem | undefined;
     const hasPlan = DECIDED_PARTS.some((part) => state.plan.parts[part].items.length > 0);
     return { mapInput, blocks, findings, groups, client, hasPlan };

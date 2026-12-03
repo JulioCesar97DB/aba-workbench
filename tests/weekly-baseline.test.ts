@@ -118,16 +118,19 @@ test("a behavior's goal: hers wins, STO#1 follows her weekly baseline, the perio
   assert.equal(wholeNumber("12.5"), null);
 });
 
-test("copy: sections 8 and 10 per behavior, numbers only, never a ladder or an LTO", () => {
+test("copy: one section 10 block per behavior, its ABA Matrix fields in order, numbers only, never a ladder or an LTO", () => {
   const c = (value: string) => ({ value, refs: [], origin: "her", check: null });
   const behavior = { id: "bhv-1", name: { value: "Tantrum" }, function: { primary: [], secondary: [] }, measure: { value: "frequency" }, intensity: { value: "2" }, baseline: { observations: [obs("4", "05/12/2026"), obs("6", "05/13/2026"), obs("5", "05/14/2026")], other: [] } };
   const goal = { behaviorId: "bhv-1", weekly: c("25"), point1: c("20"), point2: c("30"), point3: c("25"), sto1: c("20"), period: c("3 months") };
   const plan = { parts: { planInputs: { items: [{ id: "plan", stoStep: c("5") }] }, behaviorGoals: { items: [goal] } } } as unknown as Parameters<typeof behaviorCopy>[0]["plan"];
   const groups = behaviorCopy({ plan, map: { behaviors: [behavior], groups: [], risks: [] } });
-  assert.deepEqual(groups.map((group) => [group.section, group.id]), [[8, "s8:bhv-1"], [10, "s10:bhv-1"]]);
+  assert.deepEqual(groups.map((group) => [group.section, group.id]), [[10, "s10:bhv-1"]]);
+  assert.deepEqual(groups[0].fields.map((item) => item.label), ["Name", "Topography", "Measurement procedure", "Baseline", "Weekly baseline", "STO#1", "Period", "Intensity"]);
   const text = Object.fromEntries(groups.flatMap((group) => group.fields).map((item) => [item.id, item.text]));
-  assert.equal(text["s8:bhv-1:baseline"], "A baseline of 5 incidents.");
-  assert.equal(text["s8:bhv-1:intensity"], "2");
+  assert.equal(text["s10:bhv-1:name"], "Tantrum");
+  assert.equal(text["s10:bhv-1:topography"], "[MISSING: definition]");
+  assert.equal(text["s10:bhv-1:measurement"], "Frequency: each occurrence of Tantrum, as defined, is counted and recorded per session.");
+  assert.equal(text["s10:bhv-1:intensity"], "2");
   assert.equal(text["s10:bhv-1:points"], "05/12/2026: 20\n05/13/2026: 30\n05/14/2026: 25");
   assert.equal(text["s10:bhv-1:weekly"], "25");
   assert.equal(text["s10:bhv-1:sto1"], "20");
