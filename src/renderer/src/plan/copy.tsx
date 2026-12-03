@@ -27,12 +27,14 @@ export function sectionTitle(section: number): string {
 export function useCopyFields(caseId: string, onSaved: (result: MapSaveResult) => void) {
   const [last, setLast] = useState<{ ids: string[]; ok: boolean; marked: boolean; markers: number; serial: number } | null>(null);
   const serial = useRef(0);
+  /** Copies, and answers what happened (as `last`), so a screen can say it in its own live region. */
   const copy = async (ids: string[]) => {
     const result = await window.aba.copyPlanFields(caseId, ids).catch(() => null);
-    if (result?.outcome === "copied") {
-      if (result.result) onSaved(result.result);
-      setLast({ ids, ok: true, marked: result.result !== null, markers: result.markers, serial: ++serial.current });
-    } else setLast({ ids, ok: false, marked: false, markers: 0, serial: ++serial.current });
+    const done =
+      result?.outcome === "copied" ? { ids, ok: true, marked: result.result !== null, markers: result.markers, serial: ++serial.current } : { ids, ok: false, marked: false, markers: 0, serial: ++serial.current };
+    if (result?.outcome === "copied" && result.result) onSaved(result.result);
+    setLast(done);
+    return done;
   };
   return { copy, last };
 }

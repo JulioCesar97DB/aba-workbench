@@ -54,6 +54,7 @@ test("matrix order: documents reviewed and the function matrix tick only what th
       { id: "bhv-1", name: claim("Tantrum"), function: { primary: ["escape"], secondary: ["attention"], evidence: [{ tool: "fast", result: claim("Escape") }, { tool: "mas", result: null }] } },
       { id: "bhv-2", name: claim("Mouthing"), function: { primary: [], secondary: [] } },
     ],
+    behaviorsApproved: true,
   });
   const documents = entries[1].notes;
   assert.deepEqual(documents[0], { key: "documentsTick", kind: "tick", items: ["Diagnostic report", "Caregiver reports", "FAST", "Vineland-3"] });
@@ -67,33 +68,44 @@ test("matrix order: documents reviewed and the function matrix tick only what th
   assert.deepEqual(assessments[3], { key: "scoresNone", kind: "no-upload", items: ["BASC-3"] });
 });
 
+test("matrix order: function boxes from a map not approved, or with the function's own doubt, carry a [CHECK] (review of T5, S1)", () => {
+  const behaviors = [{ id: "bhv-1", name: claim("Tantrum"), function: { primary: ["escape"], secondary: ["attention"], check: "FAST and MAS disagree" } }];
+  const draft = matrixOrder({ groups: [], sources: [], behaviors, behaviorsApproved: false })[12].notes[0];
+  assert.deepEqual(draft, { key: "functionsTick", kind: "tick", label: "Tantrum", items: ["Escape", "Attention"], check: "the behaviors are not approved in the case map yet; FAST and MAS disagree" });
+  const approved = matrixOrder({ groups: [], sources: [], behaviors, behaviorsApproved: true })[12].notes[0];
+  assert.equal(approved.check, "FAST and MAS disagree");
+  const clean = matrixOrder({ groups: [], sources: [], behaviors: [{ ...behaviors[0], function: { primary: ["escape"], secondary: [] } }], behaviorsApproved: true })[12].notes[0];
+  assert.equal(clean.check, undefined);
+});
+
 test("behavior fields: topography carries examples and non-examples, checks are kept, the map's approval is said", () => {
   const behavior = {
     id: "bhv-1",
-    name: claim("Elopement"),
+    name: claim("Elopement", "confirm the name"),
     function: { primary: ["escape"], secondary: [] },
-    measure: claim("duration"),
+    measure: claim("duration", "frequency in the notes"),
     definition: claim("Any instance in which the client moves more than 6 ft away from the adult."),
-    onset: claim("Onset: the client is more than 6 ft away."),
+    onset: claim("", "no onset given"),
     offset: claim("Offset: 10 seconds back within 6 ft.", "confirm the offset"),
     examples: [claim("The client runs to the gate.")],
     nonExamples: [claim("The client asks for a break and walks to the agreed spot.")],
-    barriers: { value: ["safety", "following-instructions"] },
+    barriers: { value: ["safety", "following-instructions"], check: "confirm the tags" },
     intensity: claim("3"),
     baseline: { observations: [], other: [] },
   };
   assert.equal(
     topographyText(behavior),
-    "Any instance in which the client moves more than 6 ft away from the adult. Onset: the client is more than 6 ft away. Offset: 10 seconds back within 6 ft. [CHECK: confirm the offset]\nExamples: The client runs to the gate.\nNon-examples: The client asks for a break and walks to the agreed spot.",
+    "Any instance in which the client moves more than 6 ft away from the adult. [CHECK: no onset given] Offset: 10 seconds back within 6 ft. [CHECK: confirm the offset]\nExamples: The client runs to the gate.\nNon-examples: The client asks for a break and walks to the agreed spot.",
   );
-  assert.match(measurementText(behavior, "duration-incident"), /^Duration per occurrence:/u);
+  assert.match(measurementText(behavior, "duration-incident"), /^Duration per occurrence: .* \[CHECK: frequency in the notes\]$/u);
   assert.equal(measurementText({ ...behavior, measure: null }, null), "[MISSING: measurement procedure]");
   const plan = { parts: { planInputs: { items: [] }, behaviorGoals: { items: [] } } } as unknown as Parameters<typeof behaviorCopy>[0]["plan"];
   const [group] = behaviorCopy({ plan, map: { behaviors: [behavior], groups: [], risks: [] }, behaviorsApproved: false });
-  assert.deepEqual(group.values[0], { label: "Barrier (tick)", value: "Safety, Following Instructions" });
+  assert.deepEqual(group.values[0], { label: "Barrier (tick)", value: "Safety, Following Instructions [CHECK: confirm the tags]" });
+  assert.equal(group.fields[0].text, "Elopement [CHECK: confirm the name]");
   const topography = group.fields.find((item) => item.label === "Topography")!;
   assert.match(topography.text, /\[CHECK: the behaviors are not approved in the case map yet\]$/u);
-  assert.equal(topography.markers, 2);
+  assert.equal(topography.markers, 3);
   const approved = behaviorCopy({ plan, map: { behaviors: [behavior], groups: [], risks: [] }, behaviorsApproved: true })[0];
-  assert.equal(approved.fields.find((item) => item.label === "Topography")!.markers, 1);
+  assert.equal(approved.fields.find((item) => item.label === "Topography")!.markers, 2);
 });

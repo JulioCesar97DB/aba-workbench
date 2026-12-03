@@ -85,6 +85,8 @@ export interface MatrixNote {
   kind: "generated" | "template" | "tick" | "untick" | "no-box" | "upload" | "no-upload" | "unknown";
   label?: string;
   items?: string[];
+  /** A doubt on the boxes, shown after them as [CHECK: ...]: the map's behaviors not approved, or the function's own check. */
+  check?: string;
 }
 
 export interface MatrixEntry {
@@ -105,8 +107,10 @@ export interface MatrixInput {
   behaviors: ReadonlyArray<{
     id: string;
     name: { value: string } | null;
-    function: { primary: readonly string[]; secondary: readonly string[]; evidence?: ReadonlyArray<{ tool: string; result?: { value: string } | null }> };
+    function: { primary: readonly string[]; secondary: readonly string[]; check?: string | null; evidence?: ReadonlyArray<{ tool: string; result?: { value: string } | null }> };
   }>;
+  /** Whether the case map's behaviors part is approved: when false, every function line carries a [CHECK] (never ticked silently). Absent reads as approved. */
+  behaviorsApproved?: boolean;
 }
 
 /** The 22 sections, each with what is copied, ticked or left to ABA Matrix there. */
@@ -145,7 +149,9 @@ export function matrixOrder(input: MatrixInput): MatrixEntry[] {
         const name = behavior.name?.value.trim() || behavior.id;
         const functions = [...behavior.function.primary, ...behavior.function.secondary].filter((fn, at, all) => all.indexOf(fn) === at);
         const titles = functions.map((fn) => FUNCTION_TITLES[fn as FunctionName] ?? fn);
-        notes.push(titles.length > 0 ? { key: "functionsTick", kind: "tick", label: name, items: titles } : { key: "functionsNone", kind: "unknown", label: name });
+        const checks = [input.behaviorsApproved === false ? "the behaviors are not approved in the case map yet" : null, behavior.function.check?.trim() || null].filter((text): text is string => text !== null);
+        const check = checks.length > 0 ? { check: checks.join("; ") } : {};
+        notes.push(titles.length > 0 ? { key: "functionsTick", kind: "tick", label: name, items: titles, ...check } : { key: "functionsNone", kind: "unknown", label: name, ...check });
       }
       // The score reports (p8q7): uploaded, never typed.
       const present = SCORE_REPORTS.filter((report) => types.has(report.type)).map((report) => report.name);

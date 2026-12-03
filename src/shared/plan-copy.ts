@@ -124,7 +124,8 @@ export function topographyText(behavior: PlanMapInput["behaviors"][number]): str
   const parts = [definition];
   for (const extra of [behavior.onset, behavior.offset]) {
     const text = checked(extra);
-    if (text !== "" && !definition.includes(value(extra))) parts.push(text);
+    // An empty value with a [CHECK] is kept too (includes("") is always true).
+    if (text !== "" && (value(extra) === "" || !definition.includes(value(extra)))) parts.push(text);
   }
   const lines = [or(parts.filter((part) => part !== "").join(" "), "definition")];
   const examples = (behavior.examples ?? []).map(checked).filter((text) => text !== "");
@@ -140,6 +141,11 @@ export function topographyText(behavior: PlanMapInput["behaviors"][number]): str
  * and per what. A measure she has not set is [MISSING].
  */
 export function measurementText(behavior: PlanMapInput["behaviors"][number], reading: string | null): string {
+  const sentence = measurementSentence(behavior, reading);
+  return behavior.measure?.check ? `${sentence} [CHECK: ${behavior.measure.check}]` : sentence;
+}
+
+function measurementSentence(behavior: PlanMapInput["behaviors"][number], reading: string | null): string {
   const measure = value(behavior.measure);
   const name = value(behavior.name) || "the behavior";
   if (measure === "frequency") return `Frequency: each occurrence of ${name}, as defined, is counted and recorded per session.`;
@@ -180,7 +186,7 @@ export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map" | "behavi
       section: 10,
       label: view.name,
       fields: [
-        field(`${id}:name`, "Name", or(value(behavior.name), "name")),
+        field(`${id}:name`, "Name", or(checked(behavior.name), "name")),
         field(`${id}:topography`, "Topography", topographyText(behavior) + notApproved),
         field(`${id}:measurement`, "Measurement procedure", measurementText(behavior, view.proposal.reading ?? null)),
         field(`${id}:points`, "Baseline", points),
@@ -190,7 +196,7 @@ export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map" | "behavi
         field(`${id}:intensity`, "Intensity", or(checked(behavior.intensity), "intensity")),
       ],
       values: [
-        { label: "Barrier (tick)", value: barriers.length > 0 ? barriers.join(", ") : "[MISSING: barrier]" },
+        { label: "Barrier (tick)", value: (barriers.length > 0 ? barriers.join(", ") : "[MISSING: barrier]") + (behavior.barriers?.check ? ` [CHECK: ${behavior.barriers.check}]` : "") },
         { label: "Unit", value: unit },
         { label: "Step", value: String(step) },
       ],

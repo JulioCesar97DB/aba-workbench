@@ -135,6 +135,8 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await name.getByRole("button", { name: /^Copy / }).click();
   await expect.poll(() => deps.clipboard()).toBe(label);
   await expect(name.getByTestId("plan-copied")).toBeVisible();
+  // Said in the screen's live region, as a section's copy is (review of T5, S2).
+  await expect(page.getByTestId("review-announcer")).toHaveText(/^Copied/);
   await expect(behavior.locator('[data-field$=":topography"]')).toBeVisible();
   // What ABA Matrix has as boxes or template: what to tick, or nothing to write.
   await expect(matrix.locator('[data-matrix="13"] [data-note="functionsTick"]').first()).toContainText("tick");

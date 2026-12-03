@@ -102,14 +102,14 @@ export function ReviewScreen() {
   const patch = usePatchOpenedCase();
   const { rows, failed, read } = useReport();
   const [last, setLast] = useState<LastCopy | null>(null);
-  /** Emptied while a copy runs, so the same sentence after "Copiar otra vez" is announced again. */
-  const [announced, setAnnounced] = useState(false);
+  /** What the live region says after a copy, a section's or a field's (review of T5, S2); emptied while a copy runs, so the same sentence after "Copiar otra vez" is announced again. */
+  const [said, setSaid] = useState("");
   const primaryId = firstToCopy(rows.map((row) => row.summary));
   const copied = copiedSections(rows.map((row) => row.summary));
   const total = REPORT_SECTIONS.length;
   const plan = useReviewPlan(opened.id);
   const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
-  const entries = matrixOrder({ groups: plan.groups, sources: opened.sources.sources, behaviors });
+  const entries = matrixOrder({ groups: plan.groups, sources: opened.sources.sources, behaviors, behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined });
   const rowById = new Map(rows.map((row) => [row.summary.id, row]));
 
   /** The sections being copied now: a second press while one runs does nothing (review round 1, minor 7). */
@@ -120,16 +120,26 @@ export function ReviewScreen() {
     const version = versionToCopy(summary);
     if (version === null || copying.current.has(summary.id)) return;
     copying.current.add(summary.id);
-    setAnnounced(false);
+    setSaid("");
     const result = await window.aba.copySection(opened.id, summary.id, version).catch(() => null);
     copying.current.delete(summary.id);
+    let next: LastCopy;
     if (result?.outcome === "copied") {
       if (result.marked) patch(opened.id, { sections: result.marked.sections });
-      setLast({ sectionId: summary.id, outcome: "copied", version, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, approved: summary.approvedVersion === version, marked: result.marked !== null });
+      next = { sectionId: summary.id, outcome: "copied", version, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, approved: summary.approvedVersion === version, marked: result.marked !== null };
     } else {
-      setLast({ sectionId: summary.id, outcome: "failed" });
+      next = { sectionId: summary.id, outcome: "failed" };
     }
-    setAnnounced(true);
+    setLast(next);
+    setSaid(copySentence(t, next));
+  }
+
+  /** A field's copy (T5): the same live region says it, done, done with markers, or failed. */
+  async function copyFields(ids: string[]) {
+    setSaid("");
+    const done = await plan.copy(ids);
+    const words = done.ok ? (done.markers > 0 ? t("planStep.copy.doneMarked", { count: done.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed");
+    setSaid(done.ok && !done.marked ? `${words} ${t("planStep.copy.notMarked")}` : words);
   }
 
   const header = <StepHeader eyebrow={reviewEyebrow(t)} title={stepTitle(t, "review")} />;
@@ -137,7 +147,7 @@ export function ReviewScreen() {
     <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} groups={plan.groups} plan={plan.read?.plan ?? null} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
       <div className="flex flex-col gap-5">
         <p role="status" data-testid="review-announcer" className="sr-only">
-          {announced && last ? copySentence(t, last) : ""}
+          {said}
         </p>
         <p className="max-w-reading text-md">{t("review.intro")}</p>
         {copied === total ? (
@@ -170,7 +180,7 @@ export function ReviewScreen() {
                 ) : (
                   <MatrixHeading entry={entry} />
                 )}
-                <MatrixBody caseId={opened.id} entry={entry} plan={plan} />
+                <MatrixBody caseId={opened.id} entry={entry} plan={plan} onCopy={(ids) => void copyFields(ids)} />
               </li>
             );
           })}
@@ -299,13 +309,13 @@ function MatrixHeading({ entry }: { entry: MatrixEntry }) {
 const FIELD_SECTIONS = new Set([10, 11, 12, 14, 15]);
 
 /** Under a section's heading: its field groups (T5), and what ABA Matrix expects where it has boxes or template text. */
-function MatrixBody({ caseId, entry, plan }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan> }) {
+function MatrixBody({ caseId, entry, plan, onCopy }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan>; onCopy: (ids: string[]) => void }) {
   const { t } = useTranslation();
   const empty = plan.read !== null && entry.groups.length === 0 && FIELD_SECTIONS.has(entry.number);
   if (entry.groups.length === 0 && entry.notes.length === 0 && !empty) return null;
   return (
     <div className="flex flex-col gap-2 pr-4 pl-12.5">
-      {entry.groups.length > 0 && plan.read ? <FieldGroups groups={entry.groups} plan={plan.read.plan} onCopy={(ids) => void plan.copy(ids)} last={plan.last} /> : null}
+      {entry.groups.length > 0 && plan.read ? <FieldGroups groups={entry.groups} plan={plan.read.plan} onCopy={onCopy} last={plan.last} /> : null}
       {empty ? (
         <p className="text-sm text-fg-muted">
           {entry.number === 10 ? (
@@ -322,7 +332,15 @@ function MatrixBody({ caseId, entry, plan }: { caseId: string; entry: MatrixEntr
           {entry.notes.map((note, index) => (
             <li key={`${note.key}-${index}`} data-note={note.key} className="flex items-start gap-2">
               <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", note.kind === "tick" || note.kind === "upload" ? "bg-accent" : "bg-border")} />
-              <span className="break-words">{noteText(t, note)}</span>
+              <span className="break-words">
+                {noteText(t, note)}
+                {note.check ? (
+                  <span lang="en" data-testid="note-check" className="font-medium text-warning">
+                    {" "}
+                    [CHECK: {note.check}]
+                  </span>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
