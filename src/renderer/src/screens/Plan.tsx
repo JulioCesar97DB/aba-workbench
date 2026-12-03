@@ -819,6 +819,11 @@ function AbcView(props: ViewProps & { behaviorsApproved: boolean }) {
             <dt className="font-semibold">{t(`planStep.field.${field}`)}</dt>
             <dd className="whitespace-pre-wrap">
               <span lang="en">{example[field]?.value ?? ""}</span>
+              {example[field]?.check ? (
+                <span lang="en" data-testid="plan-abc-check" className="mt-1 block w-fit rounded-sm bg-warning-subtle px-1.5 py-0.5 text-xs text-warning">
+                  {t("caseMap.checkText", { text: example[field]!.check })}
+                </span>
+              ) : null}
               {origin(example[field]) ? (
                 <span className="block text-xs text-fg-muted">
                   {t("planStep.abc.from")} {origin(example[field])}

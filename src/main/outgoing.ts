@@ -343,7 +343,8 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
  * Keys of the block's input that hold only ids the app made, never her or the sources' text: sent as they are, so the block still
  * finds its behaviors and strategies by id. Every other string is de-identified, whatever its key.
  */
-const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "glossary", "behaviorId", "from"]);
+// "from" (section 13's ABC examples) is not here: its labels are de-identified like any text (review of T6, M1).
+const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "glossary", "behaviorId"]);
 
 /**
  * The block's input with every text de-identified (T9): each string value, a key at a time, except the ids the app made

@@ -45,6 +45,7 @@ import {
   isAccepted,
 } from "../shared/plan.ts";
 import { weeklyHours } from "../shared/plan-compute.ts";
+import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 
 /** A part of the case map or of the plan (the plan lives in the case map: D1 of the Plan step). */
 export type PartId = MapPartId | PlanPartId;
@@ -1633,8 +1634,24 @@ export function planBlockInput(data: WithCaseMap): PlanBlockInput {
     : [];
   const known = new Set(view.items.map((item) => item.id));
   const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+  // Where an example's parts were taken from, by the app's own ids only (review of T6, M1): a ref id the AI wrote that is not one
+  // of the case's sources or a report section (a title, say, which may hold a name once restored) is left out, never sent.
+  const sourceIds = new Set(((data as { sources?: ReadonlyArray<{ id: string }> }).sources ?? []).map((source) => source.id));
+  const sectionIds = new Set<string>(REPORT_SECTIONS.map((section) => section.id));
   const fromOf = (claims: ReadonlyArray<{ refs?: ReadonlyArray<{ kind: string; sourceId?: string; sectionId?: string }> } | null>) => [
-    ...new Set(claims.flatMap((claim) => (claim?.refs ?? []).flatMap((ref) => (ref.kind === "source" ? [`source ${ref.sourceId ?? ""}`] : ref.kind === "section" ? [`her section ${ref.sectionId ?? ""}`] : ref.kind === "note" || ref.kind === "notes" ? ["her session notes"] : [])))),
+    ...new Set(
+      claims.flatMap((claim) =>
+        (claim?.refs ?? []).flatMap((ref) =>
+          ref.kind === "source" && ref.sourceId && sourceIds.has(ref.sourceId)
+            ? [`source ${ref.sourceId}`]
+            : ref.kind === "section" && ref.sectionId && sectionIds.has(ref.sectionId)
+              ? [`her section ${ref.sectionId}`]
+              : ref.kind === "note" || ref.kind === "notes"
+                ? ["her session notes"]
+                : [],
+        ),
+      ),
+    ),
   ];
   const abcPart = plan.parts.abcExamples;
   const examples = approved

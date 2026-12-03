@@ -116,3 +116,41 @@ test("privacy (T6): a client name in an ABC example, a hypothesis statement or h
     for (const name of NAMES) assert.ok(!sent.includes(name), label + ": " + name + " left unhidden");
   }
 });
+
+/** Every stored ABC example of the case, as saved (to plant refs the AI might have written). */
+function storedExamples(data: Data): Array<Record<string, { refs?: unknown[] } | null>> {
+  const found: Array<Record<string, { refs?: unknown[] } | null>> = [];
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") {
+      const node = value as Record<string, unknown>;
+      if ("behaviorId" in node && "antecedent" in node && "consequence" in node) found.push(node as never);
+      Object.values(node).forEach(walk);
+    }
+  };
+  walk(data);
+  return found;
+}
+
+test("review of T6, M1: an AI-written ref id holding a client name never reaches section 13's prompt; only the case's own ids name where an example came from", async () => {
+  const { data } = invented("20");
+  const withSources = { ...data, sources: [{ id: "src-obs" }] } as unknown as Data;
+  for (const example of storedExamples(withSources)) {
+    example.antecedent = { ...example.antecedent!, refs: [{ kind: "source", sourceId: "Quillon Ficticio Varga IEP", quote: "asked to put on his shoes" }, { kind: "source", sourceId: "src-obs", quote: "asked to put on his shoes" }] };
+    example.response = { ...example.response!, refs: [{ kind: "section", sectionId: "Odalinda notes", quote: "hit her arm" }] };
+    example.consequence = { ...example.consequence!, refs: [{ kind: "note", quote: "put the shoes on" }] };
+  }
+  const input = planBlockInput(withSources);
+  assert.deepEqual(input.abc?.examples[0].from, ["source src-obs", "her session notes"], "a ref the case does not have is left out");
+  const rulesDir = path.join(process.cwd(), "rules");
+  const sources = [{ id: "src-obs", title: "Observation notes", kind: "text" as const, text: "Invented notes with no names." }];
+  const prepared = await prepareOutgoingRequest({ section: "assessments-conducted", request: { kind: "draft" }, sources, herSections: [], instructions: null, notes: null, caseMap: input, rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
+  assert.match(prepared.prompt.caseMap ?? "", /\(from: source src-obs, her session notes\)/u);
+  // And should a label ever hold a name, it is de-identified like any text of the block.
+  const planted: PlanBlockInput = { ...input, abc: { version: 1, examples: [{ ...input.abc!.examples[0], from: ["source Quillon Ficticio Varga IEP", "her section Odalinda notes"] }] } };
+  const direct = await prepareOutgoingRequest({ section: "assessments-conducted", request: { kind: "draft" }, sources, herSections: [], instructions: null, notes: null, caseMap: planted, rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
+  for (const prompt of [prepared.prompt, direct.prompt]) {
+    const sent = JSON.stringify(prompt);
+    for (const name of NAMES) assert.ok(!sent.includes(name), name + " left unhidden");
+  }
+});
