@@ -383,7 +383,8 @@ export function registerIpc(options: {
       message: words.title,
       buttonLabel: words.button,
       defaultPath: app.getPath("home"),
-      filters: [{ name: "PDF", extensions: ["pdf"] }],
+      // PDFs and Word documents (.docx); an old .doc is not offered (dropped onto the window, it is refused with the reason).
+      filters: [{ name: words.filter, extensions: ["pdf", "docx"] }],
       properties: ["openFile", "multiSelections", "dontAddToRecent"],
     };
     const result = window ? await dialog.showOpenDialog(window, dialogOptions) : await dialog.showOpenDialog(dialogOptions);
@@ -681,10 +682,10 @@ export function registerIpc(options: {
 /** Where ChatGPT shows its usage and each app's access to the user's plan (OpenAI's UI guidelines). */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
-/** The PDF dialog's words, in the screen language. */
-const PDF_DIALOG: Record<Language, { title: string; button: string }> = {
-  en: { title: "Choose PDFs to add to this case", button: "Add" },
-  es: { title: "Elige los PDF que quieres agregar a este caso", button: "Agregar" },
+/** The documents dialog's words, in the screen language. */
+const PDF_DIALOG: Record<Language, { title: string; button: string; filter: string }> = {
+  en: { title: "Choose PDFs or Word documents to add to this case", button: "Add", filter: "PDF or Word (.docx)" },
+  es: { title: "Elige los PDF o documentos de Word que quieres agregar a este caso", button: "Agregar", filter: "PDF o Word (.docx)" },
 };
 
 /** The folder dialog's words, in the screen language (the main process draws that dialog). */

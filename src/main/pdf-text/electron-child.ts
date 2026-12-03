@@ -1,7 +1,8 @@
 /*
- * The reading process in the app: an Electron utility process running the bundled
- * child (out/main/pdf-text-child.js, a second main-process entry in electron.vite.config.ts).
- * Used through extractPdfTextIsolated (isolated.ts).
+ * The reading processes in the app: an Electron utility process running a bundled child
+ * (out/main/pdf-text-child.js for a PDF, out/main/docx-text-child.js for a Word document: main-process
+ * entries of their own in electron.vite.config.ts).
+ * Used through extractPdfTextIsolated (isolated.ts) and extractDocxTextIsolated (src/main/docx-text/isolated.ts).
  * - Its heap is capped and code generation from strings is off (CHILD_JS_FLAGS): a utility
  *   process takes V8 flags through --js-flags; a bare --max-old-space-size is ignored
  *   (checked on Electron 45.4.1).
@@ -17,8 +18,17 @@ import { CHILD_JS_FLAGS, CHILD_MEMORY_LIMIT_MB, type ChildHandle } from "./isola
 
 /** `script`: the child to run; the bundled reader next to the main process by default (the check script points it elsewhere). */
 export function spawnElectronPdfChild(script = path.join(import.meta.dirname, "pdf-text-child.js")): ChildHandle {
+  return spawnElectronReader(script, "ABA Workbench PDF reader");
+}
+
+/** The Word document reader (out/main/docx-text-child.js, src/main/docx-text/child.ts): the same limits, flags and environment. */
+export function spawnElectronDocxChild(script = path.join(import.meta.dirname, "docx-text-child.js")): ChildHandle {
+  return spawnElectronReader(script, "ABA Workbench Word reader");
+}
+
+function spawnElectronReader(script: string, serviceName: string): ChildHandle {
   const child = utilityProcess.fork(script, [], {
-    serviceName: "ABA Workbench PDF reader",
+    serviceName,
     execArgv: [`--js-flags=${CHILD_JS_FLAGS}`],
     // Electron 45 reads an empty env as "inherit everything"; one variable of our own replaces the whole environment.
     env: { ABA_WORKBENCH_PDF_READER: "1" },

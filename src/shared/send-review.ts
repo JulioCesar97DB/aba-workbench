@@ -64,8 +64,12 @@ export interface PdfNote {
   sourceId: string;
   /** Her title for it, or its file name. */
   name: string;
-  /** "left-out": nothing of it is sent (a scan, unreadable); "partial": pages without text are not sent; "check": pages rebuilt, worth a look. */
-  state: "left-out" | "partial" | "check";
+  /**
+   * "left-out": nothing of it is sent (a scan, unreadable); "left-out-raw": nothing of it is sent, its text looks raw or encoded;
+   * "left-out-password": nothing of it is sent, it is protected by a password; "partial": pages without text are not sent;
+   * "check": pages rebuilt, worth a look.
+   */
+  state: "left-out" | "left-out-raw" | "left-out-password" | "partial" | "check";
   pages: number[];
 }
 

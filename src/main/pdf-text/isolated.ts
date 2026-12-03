@@ -24,7 +24,7 @@ export type SpawnChild = () => ChildHandle;
 export const CHILD_HEAP_MB = 1024;
 /** Its whole memory (heap, decompressed streams, everything), checked by the parent every 250 ms; above it the process is killed. */
 export const CHILD_MEMORY_LIMIT_MB = 1536;
-/** V8 flags of the reading process: its heap cap, and no code built from strings (PDF.js 6.5 needs none). */
+/** V8 flags of the reading process: its heap cap, and no code built from strings (neither PDF.js 6.5 nor mammoth 1.13 needs any). */
 export const CHILD_JS_FLAGS = `--max-old-space-size=${CHILD_HEAP_MB} --disallow-code-generation-from-strings`;
 
 const REASONS: ReadonlySet<UnreadableReason> = new Set(["not-a-pdf", "password", "damaged", "too-many-pages", "too-large", "timed-out", "crashed"]);
@@ -41,7 +41,7 @@ function checked(message: unknown): PdfTextResult {
   return { status: "unreadable", reason: "crashed" };
 }
 
-/** At most this many PDFs are read at once: each reading process may use up to CHILD_MEMORY_LIMIT_MB. */
+/** At most this many documents (PDFs and Word documents together) are read at once: each reading process may use up to CHILD_MEMORY_LIMIT_MB. */
 export const MAX_READERS = 2;
 let reading = 0;
 const waiting: Array<() => void> = [];
@@ -61,31 +61,42 @@ async function inTurn<T>(task: () => Promise<T>): Promise<T> {
 export function extractPdfTextIsolated(bytes: Uint8Array, spawn: SpawnChild, limits: PdfReadLimits = DEFAULT_LIMITS): Promise<PdfTextResult> {
   if (bytes.length > limits.maxBytes) return Promise.resolve({ status: "unreadable", reason: "too-large" });
   if (!looksLikePdf(bytes)) return Promise.resolve({ status: "unreadable", reason: "not-a-pdf" });
-  return inTurn(() => readInChild(bytes, spawn, limits));
+  // The child's own soft limit comes first, so a slow PDF it can stop gets its proper answer.
+  return readInChild(spawn, { bytes, limits: { ...limits, timeoutMs: Math.max(1, limits.timeoutMs - 2_000) } }, limits.timeoutMs, checked, (reason) => ({ status: "unreadable", reason }));
 }
 
-function readInChild(bytes: Uint8Array, spawn: SpawnChild, limits: PdfReadLimits): Promise<PdfTextResult> {
-  return new Promise((resolve) => {
-    let child: ChildHandle;
-    try {
-      child = spawn();
-    } catch {
-      resolve({ status: "unreadable", reason: "crashed" });
-      return;
-    }
-    let settled = false;
-    const finish = (result: PdfTextResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.kill();
-      resolve(result);
-    };
-    // The hard limit: the process is killed, whatever it is doing.
-    const timer = setTimeout(() => finish({ status: "unreadable", reason: "timed-out" }), limits.timeoutMs);
-    child.onMessage((message) => finish(checked(message)));
-    child.onExit((_code, reason) => finish({ status: "unreadable", reason: reason && REASONS.has(reason) ? reason : "crashed" }));
-    // The child's own soft limit comes first, so a slow PDF it can stop gets its proper answer.
-    child.postMessage({ bytes, limits: { ...limits, timeoutMs: Math.max(1, limits.timeoutMs - 2_000) } });
-  });
+/** Why a reading process ended without an answer: killed at the time limit, past its memory limit, or crashed. */
+export type ChildFailure = "timed-out" | "too-large" | "crashed";
+
+/**
+ * Sends `request` to a new reading process (a PDF's or a Word document's) and answers with its reply, checked by `answer`, or with
+ * `failed` when the process hangs past `timeoutMs` (killed), passes its memory limit, crashes or cannot start. Both kinds of
+ * document share the MAX_READERS slots: each process may use up to CHILD_MEMORY_LIMIT_MB.
+ */
+export function readInChild<R>(spawn: SpawnChild, request: unknown, timeoutMs: number, answer: (message: unknown) => R, failed: (reason: ChildFailure) => R): Promise<R> {
+  return inTurn(
+    () =>
+      new Promise<R>((resolve) => {
+        let child: ChildHandle;
+        try {
+          child = spawn();
+        } catch {
+          resolve(failed("crashed"));
+          return;
+        }
+        let settled = false;
+        const finish = (result: R) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          child.kill();
+          resolve(result);
+        };
+        // The hard limit: the process is killed, whatever it is doing.
+        const timer = setTimeout(() => finish(failed("timed-out")), timeoutMs);
+        child.onMessage((message) => finish(answer(message)));
+        child.onExit((_code, reason) => finish(failed(reason === "too-large" || reason === "timed-out" ? reason : "crashed")));
+        child.postMessage(request);
+      }),
+  );
 }

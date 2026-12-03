@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultCasesFolder, expect, firstScreen, goTo, resize, SAMPLE_CASE, seedCase, test } from "./app.ts";
+import { bullets, heading as docxHeading, makeDocx, paragraph, splitRuns, table } from "../tests/make-docx.ts";
 
 /*
  * The Sources step as the clinician meets it: pasting texts, adding PDFs through the
@@ -79,7 +80,7 @@ function checklistRow(page: Page, name: string) {
 
 /** "Add PDF" of the step: on the "By hand" card while it is empty, in the header once it has documents (each checklist row has its own too). */
 function addPdf(page: Page) {
-  return page.getByRole("region", { name: "By hand" }).getByRole("button", { name: "Add PDF" }).or(page.getByRole("main").locator("header").getByRole("button", { name: "Add PDF" }));
+  return page.getByRole("region", { name: "By hand" }).getByRole("button", { name: "Add PDF or Word" }).or(page.getByRole("main").locator("header").getByRole("button", { name: "Add PDF or Word" }));
 }
 
 /** The "⋯" menu of a document's row, and one of its items. */
@@ -133,7 +134,7 @@ test("paste a text: saved as it is typed, no Save button, and there after a rest
 
   // On disk: version 2, one source, the text exactly as typed.
   let data = caseData(casesFolder);
-  expect(data.schemaVersion).toBe(11);
+  expect(data.schemaVersion).toBe(12);
   expect(data.sources).toEqual([
     {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -219,7 +220,7 @@ test("PDFs from the dialog and dropped onto the window are copied as they are; t
 
     await stubFileDialog(app, [vineland, basc]);
     await addPdf(page).click();
-    await expect(page.getByText("2 PDFs added.")).toBeVisible();
+    await expect(page.getByText("2 documents added.")).toBeVisible();
     await expect(sourceRow(page, "Vineland-3 report.pdf")).toContainText("Vineland-3");
     await expect(sourceRow(page, "basc-3-prq.pdf")).toContainText("BASC-3");
     // Copies in the case's folder, byte for byte; the originals exactly as they were.
@@ -235,9 +236,9 @@ test("PDFs from the dialog and dropped onto the window are copied as they are; t
       { name: "copy of vineland.pdf", bytes: readFileSync(vineland) },
       { name: "notes.docx", bytes: Buffer.from("not a pdf") },
     ]);
-    await expect(page.getByText("2 PDFs added.")).toBeVisible();
+    await expect(page.getByText("2 documents added.")).toBeVisible();
     await expect(page.getByText("copy of vineland.pdf is already one of this case's documents.")).toBeVisible();
-    await expect(page.getByText("notes.docx is not a PDF, so it was not added.")).toBeVisible();
+    await expect(page.getByText("notes.docx is not a PDF or a Word document (.docx), so it was not added.")).toBeVisible();
     expect(readdirSync(caseFolder).sort()).toEqual(["Vineland-3 report.pdf", "aba-case.json", "ablls-r.pdf", "basc-3-prq.pdf", "outside.pdf"]);
     expect(readdirSync(casesFolder)).toEqual([SAMPLE_CASE.label]);
     const data = caseData(casesFolder);
@@ -302,6 +303,59 @@ test("a PDF's text in Spanish: a scan says so and 'Pegar el texto' opens the pas
   expect(stored.pdfText.text).toContain("--- Page 1 of");
 });
 
+test("Word documents (task 6): one chosen or dropped is copied as it is and its text read; an old .doc is refused, a .docx whose text looks raw is never sent and asks to paste it, and one in the folder is listed to add", async ({ launch, home }) => {
+  const { app, page, caseFolder, casesFolder } = await openSources(launch, home);
+  const originals = tempFolder();
+  try {
+    const intake = path.join(originals, "CDE intake.docx");
+    const bytes = Buffer.from(
+      makeDocx([docxHeading(1, "Invented intake"), paragraph(...splitRuns("Invented client seen at home.")), table(["Name", "Relation"], ["Invented Mother", "Mother"]), bullets("Elopement", "Aggression")]),
+    );
+    writeFileSync(intake, bytes);
+    await stubFileDialog(app, [intake]);
+    await addPdf(page).click();
+    await expect(page.getByText("1 document added.")).toBeVisible();
+    const row = sourceRow(page, "CDE intake.docx");
+    await expect(row).toContainText("Word");
+    await expect(row.getByTestId("docx-text-state")).toHaveAttribute("data-state", "text");
+    await expect(row).toContainText("Its text is sent, read on your computer; the Word file itself is never sent.");
+    expect(readFileSync(path.join(caseFolder, "CDE intake.docx"))).toEqual(bytes);
+    await expect
+      .poll(() => caseData(casesFolder).sources[0]?.docxText?.text)
+      .toBe("# Invented intake\nInvented client seen at home.\nName | Relation\nInvented Mother | Mother\n- Elopement\n- Aggression");
+    expect(caseData(casesFolder).schemaVersion).toBe(12);
+
+    // Dropped: an old .doc is refused with its reason; a .docx whose text is HTML source is added but never sent.
+    const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
+    await dropFiles(page, [
+      { name: "old notes.doc", bytes: ole },
+      { name: "raw.docx", bytes: Buffer.from(makeDocx([paragraph('<div class="x">Invented</div>')])) },
+    ]);
+    await expect(page.getByText("old notes.doc is an old Word document (.doc), which the app cannot read, so it was not added.", { exact: false })).toBeVisible();
+    const raw = sourceRow(page, "raw.docx");
+    await expect(raw.getByTestId("docx-text-state")).toHaveAttribute("data-reason", "raw-text");
+    await expect(raw).toContainText("Copy the text from Word and paste it as normal text.");
+    await expect(raw.getByRole("link", { name: "Paste the text" })).toBeVisible();
+    // "Read the document again" reads it again; it stays unreadable.
+    await rowAction(page, "raw.docx", "Read the document again");
+    await expect(raw.getByTestId("docx-text-state")).toHaveAttribute("data-reason", "raw-text");
+    expect(readdirSync(caseFolder).sort()).toEqual(["CDE intake.docx", "aba-case.json", "raw.docx"]);
+
+    // A .docx put in the folder: listed for a one-click Add, never added by itself.
+    writeFileSync(path.join(caseFolder, "school notes.docx"), Buffer.from(makeDocx([paragraph("Invented school notes.")])));
+    await goTo(page, "/");
+    await expect(heading(page)).toHaveText("Cases");
+    await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
+    const card = page.getByRole("region", { name: "There is 1 document in the case's folder you have not added" });
+    await expect(card.getByRole("listitem")).toHaveText([/^school notes\.docx · /]);
+    await card.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(sourceRow(page, "school notes.docx").getByTestId("docx-text-state")).toHaveAttribute("data-state", "text");
+    await screenshot(page, "sources-word-en");
+  } finally {
+    rmSync(originals, { recursive: true, force: true });
+  }
+});
+
 test("removing asks first, keeps the text and the file, and Undo or Restore brings it back", async ({ launch, home }) => {
   const { page, casesFolder, caseFolder } = await openSources(launch, home);
   await dropFiles(page, [{ name: "vineland-3.pdf", bytes: inventedPdf("Vineland-3") }]);
@@ -353,7 +407,7 @@ test("details: rename, retype and date a source from the keyboard; PDFs put in t
   // replace it before it shows, and the case is then never left, so it is not read again.
   await expect(heading(page)).toHaveText("Cases");
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
-  const folderPdfs = page.getByRole("heading", { name: "There is 1 PDF in the case's folder you have not added" });
+  const folderPdfs = page.getByRole("heading", { name: "There is 1 document in the case's folder you have not added" });
   await expect(folderPdfs).toBeVisible();
   await expect(page.getByText("The AI does not use it until you add it.")).toBeVisible();
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -395,9 +449,9 @@ test("Add PDF from a checklist row gives the PDF that row's type unless its name
     writeFileSync(scan, inventedPdf("Vineland-3 scanned"));
     await stubFileDialog(app, [scan]);
     // From the keyboard: the row (here the whole checklist) goes, so the focus moves to the new document's Open (review S2).
-    await checklistRow(page, "Vineland-3").getByRole("button", { name: "Add PDF" }).focus();
+    await checklistRow(page, "Vineland-3").getByRole("button", { name: "Add PDF or Word" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByText("1 PDF added.")).toBeVisible();
+    await expect(page.getByText("1 document added.")).toBeVisible();
     await expect.poll(() => caseData(casesFolder).sources.map((source: { type: string }) => source.type)).toEqual(["vineland-3"]);
     await expect(sourceRow(page, "scan 0042.pdf")).toContainText("Vineland-3");
     await expect(sourceRow(page, "scan 0042.pdf").getByRole("button", { name: "Open" })).toBeFocused();
@@ -407,7 +461,7 @@ test("Add PDF from a checklist row gives the PDF that row's type unless its name
     const basc = path.join(originals, "basc-3-prq.pdf");
     writeFileSync(basc, inventedPdf("BASC-3"));
     await stubFileDialog(app, [basc]);
-    await checklistRow(page, "CDE").getByRole("button", { name: "Add PDF" }).click();
+    await checklistRow(page, "CDE").getByRole("button", { name: "Add PDF or Word" }).click();
     await expect(sourceRow(page, "basc-3-prq.pdf")).toContainText("BASC-3");
     await expect.poll(() => caseData(casesFolder).sources.map((source: { type: string }) => source.type)).toEqual(["vineland-3", "basc-3"]);
     await expect(checklistRow(page, "CDE")).toBeVisible();
@@ -436,17 +490,17 @@ test("Ignore hides a PDF of the folder for this run of the app only: nothing is 
   // replace it before it shows, and the case is then never left, so it is not read again.
   await expect(heading(page)).toHaveText("Cases");
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
-  const card = page.getByRole("region", { name: "There are 2 PDFs in the case's folder you have not added" });
+  const card = page.getByRole("region", { name: "There are 2 documents in the case's folder you have not added" });
   await expect(card).toBeVisible();
   const before = readFileSync(path.join(casesFolder, SAMPLE_CASE.label, "aba-case.json"), "utf8");
 
   // From the keyboard: the focus goes to the next PDF's Add, not back to the top of the page (review S2).
   await card.getByRole("listitem").filter({ hasText: "ot notes.pdf" }).getByRole("button", { name: "Ignore" }).focus();
   await page.keyboard.press("Enter");
-  const one = page.getByRole("region", { name: "There is 1 PDF in the case's folder you have not added" });
+  const one = page.getByRole("region", { name: "There is 1 document in the case's folder you have not added" });
   await expect(one.getByRole("listitem")).toHaveText([/^school report\.pdf/]);
   await expect(one.getByRole("button", { name: "Add", exact: true })).toBeFocused();
-  await expect(page.getByText("Ignored PDFs (1) · until you open the app again ·")).toBeVisible();
+  await expect(page.getByText("Ignored documents (1) · until you open the app again ·")).toBeVisible();
   // The last one ignored: the card goes and the focus goes to Show; Show brings both back and focuses the first Add.
   await page.keyboard.press("Tab");
   await expect(one.getByRole("button", { name: "Ignore" })).toBeFocused();
@@ -475,8 +529,8 @@ test("Ignore hides a PDF of the folder for this run of the app only: nothing is 
   page = await firstScreen(app);
   await goTo(page, `/cases/${SAMPLE_CASE.id}/sources`);
   // A new window: its own locator.
-  await expect(page.getByRole("region", { name: "There are 2 PDFs in the case's folder you have not added" })).toBeVisible();
-  await expect(page.getByText(/Ignored PDFs/)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "There are 2 documents in the case's folder you have not added" })).toBeVisible();
+  await expect(page.getByText(/Ignored documents/)).toHaveCount(0);
 });
 
 test("in Spanish and at a narrow window: the step fits, and the clinical terms stay English", async ({ launch, home }) => {
@@ -484,7 +538,7 @@ test("in Spanish and at a narrow window: the step fits, and the clinical terms s
   await resize(app, 520, 760);
   await expect(page.getByRole("heading", { name: "Lo que suele tener una evaluación inicial" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Con la IA" })).toContainText("La IA no agrega documentos");
-  await expect(checklistRow(page, "Otro documento")).toContainText("Informes de terapias, notas de la escuela… · Texto o PDF");
+  await expect(checklistRow(page, "Otro documento")).toContainText("Informes de terapias, notas de la escuela… · Texto, PDF o Word");
   await screenshot(page, "sources-empty-es-narrow");
   await expect(checklistRow(page, "Parent interview").getByRole("heading", { name: "Parent interview" })).toHaveAttribute("lang", "en");
   await checklistRow(page, "Direct observation").getByRole("link", { name: "Pegar texto" }).click();
@@ -496,7 +550,7 @@ test("in Spanish and at a narrow window: the step fits, and the clinical terms s
   await page.getByRole("link", { name: "Volver a Documentos" }).click();
   await expect(heading(page)).toHaveText("Documentos");
   await dropFiles(page, [{ name: "basc-3.pdf", bytes: inventedPdf("BASC-3") }]);
-  await expect(page.getByText("Se agregó 1 PDF.")).toBeVisible();
+  await expect(page.getByText("Se agregó 1 documento.")).toBeVisible();
   await expect(sourceRow(page, "Direct observation")).toContainText("Texto pegado · 44 caracteres");
   // Nothing spills sideways.
   const overflow = await page.evaluate(() => {

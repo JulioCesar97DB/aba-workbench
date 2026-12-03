@@ -57,7 +57,7 @@ test("create a case, see it in the list, restart the app and open it again", asy
   expect(readdirSync(caseFolder)).toEqual(["aba-case.json"]);
   const data = JSON.parse(readFileSync(path.join(caseFolder, "aba-case.json"), "utf8"));
   expect(data).toEqual({
-    schemaVersion: 11,
+    schemaVersion: 12,
     id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
     label: "R.T. initial assessment",
     clientAge: { years: 5, months: 3 },
@@ -161,7 +161,7 @@ test("a PDF put into the case's folder shows when the case is opened again, and 
   await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
   await expect(heading(page)).toHaveText("Case summary");
   await page.getByRole("navigation", { name: "Steps of the case" }).getByRole("link", { name: "Documents" }).click();
-  await expect(folderPdfs).toHaveAccessibleName("There is 1 PDF in the case's folder you have not added");
+  await expect(folderPdfs).toHaveAccessibleName("There is 1 document in the case's folder you have not added");
   await expect(folderPdfs.getByRole("listitem")).toHaveText([/^vineland-3\.pdf · /]);
   const data = JSON.parse(readFileSync(path.join(caseFolder, "aba-case.json"), "utf8"));
   expect(data.files).toEqual([{ name: "vineland-3.pdf", bytes: 27, modifiedAt: statSync(path.join(caseFolder, "vineland-3.pdf")).mtime.toISOString() }]);

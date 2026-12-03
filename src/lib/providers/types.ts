@@ -18,7 +18,7 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
  * A source as a provider receives it: always text (T9, PR 3: a PDF is never sent as a file; its text, read on the clinician's
  * computer, is sent instead, marked "fromPdf").
  */
-export type SourceDocument = { id: string; title: string; kind: "text"; text: string; fromPdf?: true };
+export type SourceDocument = { id: string; title: string; kind: "text"; text: string; fromPdf?: true; fromDocx?: true };
 
 export interface PromptParts {
   system: string;
@@ -157,9 +157,13 @@ export class ProviderError extends Error {
   }
 }
 
-/** How a source is shown to the model. The text of a PDF says so, and how its tables read. */
+/** How a source is shown to the model. The text of a PDF or of a Word document says so, and how its tables read. */
 export function sourceHeader(source: SourceDocument): string {
-  const format = source.fromPdf ? ' format="pdf-text" note="text read from a PDF: each table row on one line with its cells joined by |; charts and pictures are not included"' : "";
+  const format = source.fromPdf
+    ? ' format="pdf-text" note="text read from a PDF: each table row on one line with its cells joined by |; charts and pictures are not included"'
+    : source.fromDocx
+      ? ' format="docx-text" note="text read from a Word document: headings start with #, list items keep their bullet or number, each table row is on one line with its cells joined by |; pictures, headers and footers are not included"'
+      : "";
   return `<source id="${source.id}" title="${source.title}"${format}>`;
 }
 

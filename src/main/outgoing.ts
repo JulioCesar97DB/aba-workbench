@@ -11,6 +11,7 @@ import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
 import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
+import { DOCX_TEXT_EXTRACTOR, docxTextState, sendableDocxText } from "./docx-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
 import { PLACEHOLDER_WORDS } from "./deidentify/index.ts";
 import { placeholderInstructions } from "./deidentify/placeholders.ts";
@@ -33,10 +34,13 @@ import { OutgoingPrivacy, PrivacyFailure } from "./outgoing-privacy.ts";
  * A PDF is never sent as a file (owner's decision, 2026-11-22; T9, PR 3): its text, read once when
  * it was added (src/main/pdf-sources.ts), is sent as a text source. A scan, a PDF that could not be
  * read and one not read yet are not sent at all; a partly scanned one sends its pages with text.
+ * A Word document (.docx) is the same (task 6 of the stable 1.0): its text, read once when it was added
+ * (src/main/docx-sources.ts), is sent as a text source marked "fromDocx"; one that could not be read, or
+ * whose text looks raw or encoded, is never sent.
  */
 
-/** A source of the case as it is about to be sent: a pasted text, or the text read from a PDF ("fromPdf"). */
-export type OutgoingSource = { id: string; title: string; kind: "text"; text: string; fromPdf?: true };
+/** A source of the case as it is about to be sent: a pasted text, or the text read from a PDF ("fromPdf") or a Word document ("fromDocx"). */
+export type OutgoingSource = { id: string; title: string; kind: "text"; text: string; fromPdf?: true; fromDocx?: true };
 
 export interface OutgoingInput {
   section: SectionId;
@@ -84,25 +88,42 @@ export function privacyFor(data: CaseData, options: { today?: Date } = {}): Outg
  * its reader's version and state). A new source, an edited, removed or restored one, or a PDF read again changes it. Never stored
  * as text: only this hash.
  */
-export function sourcesKeyOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR): string {
+export function sourcesKeyOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR, docxExtractor: string = DOCX_TEXT_EXTRACTOR): string {
   const hash = createHash("sha256");
   for (const source of data.sources) {
     if (source.removedAt) continue;
-    const text = source.kind === "text" ? source.text : JSON.stringify([source.pdfText?.extractor === extractor ? (source.pdfText?.status ?? null) : "reading", sendablePdfText(source, extractor)]);
-    hash.update(JSON.stringify([source.id, outgoingSourceTitle(source.kind === "pdf" ? { ...source } : source), text]));
+    const text =
+      source.kind === "text"
+        ? source.text
+        : source.kind === "pdf"
+          ? JSON.stringify([source.pdfText?.extractor === extractor ? (source.pdfText?.status ?? null) : "reading", sendablePdfText(source, extractor)])
+          : JSON.stringify(["docx", source.docxText?.extractor === docxExtractor ? (source.docxText?.status ?? null) : "reading", sendableDocxText(source, docxExtractor)]);
+    hash.update(JSON.stringify([source.id, outgoingSourceTitle(source.kind === "text" ? source : { ...source }), text]));
     hash.update("\n");
   }
   return hash.digest("hex");
 }
 
-/** The case's PDFs whose pages are not all sent as read, by name: left out whole (a scan, unreadable), pages without text, pages worth a look. */
-export function pdfNotesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR): PdfNote[] {
+/**
+ * The case's PDFs whose pages are not all sent as read, by name: left out whole (a scan, unreadable), pages without text, pages
+ * worth a look; and its Word documents left out whole (unreadable, or their text looks raw or encoded: task 6).
+ */
+/** Why a document is left out, as the screen before each send says it: its text looks raw, a password, or no text it can read. */
+const leftOut = (reason: string): PdfNote["state"] => (reason === "raw-text" ? "left-out-raw" : reason === "password" ? "left-out-password" : "left-out");
+
+export function pdfNotesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR, docxExtractor: string = DOCX_TEXT_EXTRACTOR): PdfNote[] {
   const out: PdfNote[] = [];
   for (const source of data.sources) {
-    if (source.removedAt || source.kind !== "pdf") continue;
+    if (source.removedAt || source.kind === "text") continue;
     const name = source.title ?? source.file;
+    if (source.kind === "docx") {
+      const docx = docxTextState(source, docxExtractor);
+      if (docx.state === "unreadable") out.push({ sourceId: source.id, name, state: leftOut(docx.reason), pages: [] });
+      continue;
+    }
     const state = pdfTextState(source, extractor);
-    if (state.state === "scan" || state.state === "unreadable") out.push({ sourceId: source.id, name, state: "left-out", pages: [] });
+    if (state.state === "scan") out.push({ sourceId: source.id, name, state: "left-out", pages: [] });
+    if (state.state === "unreadable") out.push({ sourceId: source.id, name, state: leftOut(state.reason), pages: [] });
     if (state.state !== "text") continue;
     if (state.pagesWithoutText.length > 0) out.push({ sourceId: source.id, name, state: "partial", pages: state.pagesWithoutText });
     if (state.pagesNeedingReview.length > 0) out.push({ sourceId: source.id, name, state: "check", pages: state.pagesNeedingReview });
@@ -154,14 +175,20 @@ export function outgoingSourceTitle(source: { type: string; title?: string; date
  * A PDF with nothing to send (a scan, unreadable) is left out: the Documents step says why. A PDF still not read by this reader
  * (its reading failed or has not run at send time) stops the request: nothing is sent (fail closed, item 62 decision 7).
  */
-export function outgoingSourcesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR): OutgoingSource[] {
+export function outgoingSourcesOf(data: CaseData, extractor: string = PDF_TEXT_EXTRACTOR, docxExtractor: string = DOCX_TEXT_EXTRACTOR): OutgoingSource[] {
   const out: OutgoingSource[] = [];
   for (const source of data.sources) {
     if (source.removedAt) continue;
     if (source.kind === "pdf" && pdfTextState(source, extractor).state === "reading") throw new PrivacyFailure("pdf_not_read", "A PDF of the case has not been read yet, so nothing was sent.");
-    const title = outgoingSourceTitle(source.kind === "pdf" ? { ...source } : source);
+    if (source.kind === "docx" && docxTextState(source, docxExtractor).state === "reading") throw new PrivacyFailure("pdf_not_read", "A Word document of the case has not been read yet, so nothing was sent.");
+    const title = outgoingSourceTitle(source.kind === "text" ? source : { ...source });
     if (source.kind === "text") {
       out.push({ id: source.id, title, kind: "text", text: source.text });
+      continue;
+    }
+    if (source.kind === "docx") {
+      const docx = sendableDocxText(source, docxExtractor);
+      if (docx !== null) out.push({ id: source.id, title, kind: "text", text: docx, fromDocx: true });
       continue;
     }
     const text = sendablePdfText(source, extractor);
@@ -182,7 +209,7 @@ async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSou
     const where = `Document ${index + 1} (${source.title.split(/: | \(/u)[0]})`;
     const title = await privacy.text(source.title, `The title of document ${index + 1}`);
     const text = await privacy.text(source.text, where);
-    out.push({ id: source.id, title, kind: "text", text, ...(source.fromPdf ? { fromPdf: true as const } : {}) });
+    out.push({ id: source.id, title, kind: "text", text, ...(source.fromPdf ? { fromPdf: true as const } : {}), ...(source.fromDocx ? { fromDocx: true as const } : {}) });
     privacy.recordSource({ id: source.id, title, text });
   }
   privacy.markSourcesDone();
