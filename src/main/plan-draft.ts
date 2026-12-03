@@ -33,6 +33,7 @@ import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/pr
 import type { DraftingProvider, GenerationUpdateEvent, PlanChangeTarget, PlanStep } from "../shared/api.ts";
 import type { ClientItem } from "../shared/case-map.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
+import { stepWithoutNumber } from "../shared/copy-text.ts";
 import { reviewFingerprints, type PlanReviewFinding } from "../shared/plan-review.ts";
 import { functionBlocks, isRejected, planMapInputOf, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
 import type { CaseData } from "./case-file.ts";
@@ -676,7 +677,8 @@ export function programsParts(answer: ProgramsAnswer, checks: PlanCheckResult, c
     area: program.area,
     answers: program.answers.slice(0, 30).map((value) => claims.quoted(value, T.text)!),
     definition: proposedClaim(program.definition, T.definition),
-    procedure: program.procedure.map((step) => proposedClaim(step, T.text)!),
+    // A step is stored without its own number: the copy numbers the steps (task 8, step 2).
+    procedure: program.procedure.map((step) => proposedClaim(stepWithoutNumber(step), T.text)!),
     targets: program.targets.map((target) => proposedClaim(target, T.name)!),
     measure: program.measure,
     parameters: parameters(program.parameters),

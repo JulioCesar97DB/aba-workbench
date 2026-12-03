@@ -417,11 +417,11 @@ test("copy for ABA Matrix puts plain text only on the clipboard and counts the m
   saved(await service.saveText(caseId, "crisis-plan", "One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y].", null));
   const copied = await service.copy(caseId, "crisis-plan", 1);
   assert.ok(copied.outcome === "copied");
-  assert.equal(copied.markers, 2);
-  // One [MISSING] and one [CHECK]: not all missing. The copied line is chosen from this answer, not from the screen's text (S1).
-  assert.equal(copied.allMissing, false);
+  // The [CHECK] stays on screen but never reaches the clipboard (task 8, step 2): only the [MISSING] is counted.
+  assert.equal(copied.markers, 1);
+  assert.equal(copied.allMissing, true);
   // Plain text only (owner's decision, 2026-12-03): no HTML, and nothing escaped.
-  assert.deepEqual(clipboard, ["One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y]."]);
+  assert.deepEqual(clipboard, ["One <b> & [MISSING: x].\n\nTwo\nlines."]);
   assert.deepEqual(await service.copy(caseId, "crisis-plan", 9), { outcome: "version-not-found" });
   // Nothing more on the clipboard for a version that is not there.
   assert.equal(clipboard.length, 1);
