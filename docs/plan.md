@@ -13,7 +13,8 @@ The plan lives in the case map: six more parts inside `caseMap.parts`, each with
 | `programs` | `prg` | A replacement (with its `function` and what it gets the child, `outcome`) or a skill program: title, definition, numbered procedure, targets, measure, baseline sessions, the caregiver's report, mastery category, parameters, and her overrides. |
 | `glossary` | `glo` | One entry for one strategy, by its id: a definition sentence and how it is done with this child. Its name is the strategy's (D15). |
 | `caregiverGoals` | `cgg` | One goal block of Family/Caregiver Involvement (D9): title, procedure, baseline (0, 10 or 20%). |
-| `planInputs` | `plan` (one item) | The weekly hours of 97153 she types (D10), and her override of the program target. |
+| `behaviorGoals` | `bgl` | One per behavior of the map (T7, schema version 11): her weekly baseline, its three points, STO#1 and the period. Not decided item by item, and never sent to the AI. |
+| `planInputs` | `plan` (one item) | The weekly hours of 97153 she types (D10), her override of the program target, and the agency's step for STO#1 (T7). |
 
 **The function blocks are never stored (D7).** Code computes which blocks exist and which behaviors each lists (`functionBlocks`). There is one block for each of her five functions (Tangibles, Attention, Escape, Sensory, Automatic Reinforcement, in that order) that is primary or secondary for a behavior of the map. A behavior sits in every block of its functions. A group of the map whose members are all in a block is one unit, so it gets one management entry. A behavior the map marks dangerous (a risk names it, it has risks, or its barriers include Safety) asks for the safety step first. A replacement belongs to the block of its own `function`, and a preventive strategy to the blocks its `functions` name. The blocks read the behaviors part as shown. When that part is not approved, the screen says so.
 
@@ -127,12 +128,32 @@ The narrative ABC data of Assessments Conducted (section 13) are a part of the p
 
 **What reaches the section.** Only accepted examples of behaviors in her approved behaviors part, with their parts and where they came from (`planBlockInput`, `src/main/case-map.ts`); see [sections.md](sections.md#assessments-conducted-and-summary-and-recommendations-t6).
 
+## Weekly baseline and STO#1 (T7)
+
+For each maladaptive behavior of the map, code computes the weekly baseline with her formula and proposes STO#1 (`src/shared/weekly-baseline.ts`, never the AI). ABA Matrix generates the STO ladder and the LTO from STO#1 and the period, so the app gives only those numbers: never a ladder, an LTO, hours, units or a date of mastery. The period is hers alone; the app never proposes it.
+
+**Her formula, and the readings chosen** (questionnaire answers p6q4 to p6q10; each reading is said on screen in one plain line next to its value, so she can correct it):
+
+- *Frequency.* "The total" is read as the session mean: her weekly schedule has the RBT five days a week, one session a day, so the mean × 5 is a week (the sum × 5 would count 15 sessions). Weekly baseline = mean × 5, rounded to a whole number. The three baseline points are each session's count × 5, so the weekly baseline is their mean. A count is read as the map reads it (`baselineMean`); one that is not a plain number gives no proposal.
+- *The cap.* The weekly baseline is never above 90. When the mean × 5 passes 90, the weekly baseline is 90 and every point is scaled down by the same factor (90 ÷ (mean × 5)), rounded.
+- *Caregiver's count* (p6q10), for a behavior with no sessions: the first count with its period in the behavior's caregiver lines (`baseline.other`): "4 a day" × 5, "12 a week" as it is; the three points are that weekly value. No period, no proposal.
+- *Duration* (p6q8). Total minutes per session: the mean × 5, per week, with no cap (the 90 counts incidents). Duration per incident: the mean per incident, not multiplied; the points are the sessions' values. A duration that says neither gives no proposal. Latency and intensity measures get none.
+- *STO#1, by the agency's step* (p6q5): with steps of 5 (the default), the weekly baseline minus 5 (93 gives 88); with steps of 10, minus 10 rounded down to a multiple of 10 (93 gives 80). Whole numbers, never below 0: a weekly baseline at or below the step gives 0, and the screen says to check it. STO#1 follows the weekly baseline she accepted or typed.
+
+**Propose, she decides.** The view "Baseline semanal y STO#1" (`?view=baseline`, after the ABC examples) shows each behavior of the map (the version shown) with its weekly baseline, three points (with their sessions' dates), STO#1 and period. A box left empty shows the proposal; "Aceptar" (or "Aceptar los tres" for the points) stores it as hers, an edit stores hers, and clearing a box brings the proposal back. Proposals are computed when shown and never stored. The behavior's item is made on her first change and saved as she types. The agency's step is one choice for the case ("De 5 en 5" or "De 10 en 10"), stored on `planInputs` next to the weekly hours. Intensity is not part of T7: the map already suggests it by her rule (`suggestedIntensity`, case-map.md).
+
+**Copy.** "Copiar para ABA Matrix" and Revisión y copia list, before the plan's sections, each behavior's section 8 (Baseline: the map's mean per session, "A baseline of 5 incidents.", as D20 and her documents; Intensity: hers from the map) and section 10 (Baseline: the three points, one per line with their dates; Weekly baseline; STO#1; Period). A value she has not accepted is copied with a [CHECK]; a missing one is [MISSING].
+
+**Never sent.** `behaviorGoals` and the step are in no plan request (`<plan-so-far>` lists only the parts it names) and no section block (`planBlockInput`), so nothing the AI receives or writes changed (`tests/plan.test.ts`, "weekly baselines").
+
 ## Files
 
 | File | What it holds |
 | --- | --- |
 | `src/shared/plan.ts` | The plan's parts, item shapes, limits and closed lists; the computed blocks; `acceptedPlan`; the summary; the HBI intro draft; fingerprints |
 | `src/shared/plan-compute.ts` | The computations of §4.4 |
+| `src/shared/weekly-baseline.ts` | T7: the weekly baseline, its points and STO#1, with her readings |
+| `src/renderer/src/plan/baseline.tsx` | T7: the view "Baseline semanal y STO#1" |
 | `src/shared/plan-checks.ts` | The code checks of §5 |
 | `src/shared/plan-copy.ts` | The plain text of each ABA Matrix field, and the copied marks |
 | `src/main/case-map.ts` | The plan's stored schema and inputs, decisions (`decidePlanItems`), copied marks, `planView` |

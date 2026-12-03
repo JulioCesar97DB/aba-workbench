@@ -14,8 +14,11 @@
  * - glossary: one entry per strategy, by its strategy's id; its name is the strategy's (D15).
  * - caregiverGoals: the goal blocks of Family/Caregiver Involvement (D9).
  * - abcExamples: the ABC examples of Assessments Conducted (T6), one item per example, by behavior.
+ * - behaviorGoals: her weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
+ *   schema version 11). Not decided item by item: each value is the app's proposal until she accepts or types it. Never
+ *   sent to the AI.
  * - planInputs: one item, "plan": the weekly hours she types (D10), her override of the
- *   program target, and (T7) the agency's STO step and her weekly baseline and STO#1 values per behavior.
+ *   program target, and (T7) the agency's step for STO#1.
  *
  * The function blocks themselves are never stored: which blocks exist and which behaviors
  * each lists are computed by code from the map's primary and secondary functions, in her
@@ -26,7 +29,7 @@
 import type { PlanReviewView } from "./plan-review.ts";
 import { FUNCTION_NAMES, type BehaviorItem, type CaseMapView, type FunctionName, type MapPartVersionInfo, type RiskItem, type TextClaim } from "./case-map.ts";
 
-export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "planInputs"] as const;
+export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "behaviorGoals", "planInputs"] as const;
 export type PlanPartId = (typeof PLAN_PARTS)[number];
 
 export function isPlanPartId(value: unknown): value is PlanPartId {
@@ -41,6 +44,7 @@ export const PLAN_ID_PREFIX: Readonly<Record<PlanPartId, string>> = {
   glossary: "glo",
   caregiverGoals: "cgg",
   abcExamples: "abc",
+  behaviorGoals: "bgl",
   planInputs: "plan",
 };
 
@@ -54,6 +58,8 @@ export const PLAN_PART_LIMITS: Readonly<Record<PlanPartId, number>> = {
   caregiverGoals: 6,
   // Up to 30 behaviors, a few examples each (T6: at least one per behavior).
   abcExamples: 90,
+  // One per behavior of the map (T7).
+  behaviorGoals: 30,
   planInputs: 1,
 };
 /** Steps and targets of a program, parameters of a strategy or a program, sessions of a baseline. */
@@ -61,8 +67,6 @@ export const MAX_PROGRAM_STEPS = 20;
 export const MAX_PROGRAM_TARGETS = 30;
 export const MAX_PARAMETERS = 12;
 export const MAX_BASELINE_SESSIONS = 10;
-/** One goal per behavior of the map (30 at most). */
-export const MAX_BEHAVIOR_GOALS = 30;
 
 export const PLAN_DECISIONS = ["proposed", "accepted", "rejected"] as const;
 export type PlanDecision = (typeof PLAN_DECISIONS)[number];
@@ -207,8 +211,6 @@ export interface PlanInputsItem extends PlanDecisionFields {
   targetOverride: TextClaim | null;
   /** The agency's step for STO#1 (T7): "5" (the default when empty) or "10". */
   stoStep: TextClaim | null;
-  /** Her values for each behavior's weekly baseline and STO#1 (T7, schema version 11), by behavior id. */
-  behaviorGoals: BehaviorGoal[];
 }
 
 /**
@@ -216,7 +218,8 @@ export interface PlanInputsItem extends PlanDecisionFields {
  * period. A value left empty is the app's proposal, computed when shown (src/shared/weekly-baseline.ts) and never stored;
  * "Accept" or an edit stores it as hers, and clearing it brings the proposal back. The period is hers only.
  */
-export interface BehaviorGoal {
+export interface BehaviorGoalItem extends PlanDecisionFields {
+  id: string;
   behaviorId: string;
   weekly: TextClaim | null;
   point1: TextClaim | null;
@@ -233,6 +236,7 @@ export interface PlanItemByPart {
   glossary: GlossaryItem;
   caregiverGoals: CaregiverGoalItem;
   abcExamples: AbcExampleItem;
+  behaviorGoals: BehaviorGoalItem;
   planInputs: PlanInputsItem;
 }
 

@@ -40,6 +40,7 @@ import { usePlanData, type PlanData } from "../plan/data.ts";
 import { useOnPlanSaved } from "../plan/ai.ts";
 import { AbcAiButton, PlanAiButton, PlanAiPanel, PlanChangeButton, PlanEntryUpdateButton, PlanReviewLine, ProposeProgramsOffer } from "../plan/PlanAi.tsx";
 import { planInput, type PlanFormContext } from "../plan/forms.tsx";
+import { BaselineView } from "../plan/baseline.tsx";
 import { DecisionChip, findingText, ItemCard, parameterLine, RejectedList } from "../plan/items.tsx";
 import { StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
@@ -58,18 +59,18 @@ import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
  * "checks", "copy"; none, while the plan is empty, shows its two ways.
  */
 
-type View = PlanViewId | "checks" | "copy" | "start";
+type View = PlanViewId | "baseline" | "checks" | "copy" | "start";
 
 function isView(value: string | null): value is Exclude<View, "start"> {
   if (value === null) return false;
   if (value.startsWith("fn:")) return (FUNCTION_NAMES as readonly string[]).includes(value.slice(3));
-  return ["programs", "glossary", "goals", "abc", "checks", "copy"].includes(value);
+  return ["programs", "glossary", "goals", "abc", "baseline", "checks", "copy"].includes(value);
 }
 
 type Entry = ReturnType<typeof viewItems>[number];
 
 /** The items a view decides (src/shared/plan.ts). */
-const viewEntries = (plan: PlanView, view: View): Entry[] => viewItems(plan, view);
+const viewEntries = (plan: PlanView, view: View): Entry[] => (view === "baseline" ? [] : viewItems(plan, view));
 
 function counts(entries: readonly Entry[]) {
   const live = entries.filter((entry) => !isRejected(entry.item));
@@ -256,6 +257,7 @@ export function PlanScreen() {
             {view === "glossary" ? <GlossaryView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} /> : null}
             {view === "goals" ? <GoalsView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} /> : null}
             {view === "abc" ? <AbcView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} behaviorsApproved={behaviorsApproved} /> : null}
+            {view === "baseline" ? <BaselineView caseId={caseId} plan={plan} map={derived.mapInput} data={data} /> : null}
             {view === "checks" ? <PlanReviewLine caseId={caseId} plan={plan} /> : null}
             {view === "checks" ? <ChecksView t={t} findings={findings} onSee={(finding) => go(finding.view, findingItems(finding)[0]?.id ?? null)} /> : null}
             {view === "copy" ? <CopyView caseId={caseId} plan={plan} groups={groups} data={data} undecided={undecidedCount(plan)} onReport={() => navigate(casePath(caseId, "report"))} /> : null}
@@ -318,6 +320,7 @@ function ViewTabs({ t, plan, blocks, view, findings, copied, fields, onGo }: { t
         {tab("glossary", t("planStep.view.glossary"), of("glossary"))}
         {tab("goals", t("planStep.view.goals"), of("goals"))}
         {tab("abc", t("planStep.view.abc"), of("abc"))}
+        {tab("baseline", t("planStep.view.baseline"), null)}
         {tab("checks", t("planStep.view.checks"), String(findings))}
         {tab("copy", t("planStep.view.copy"), fields > 0 ? `${copied}/${fields}` : null)}
       </ul>

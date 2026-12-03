@@ -32,7 +32,7 @@
  */
 
 import { baselineDurationMean, baselineMean } from "./case-map.ts";
-import type { BehaviorGoal, PlanMapInput } from "./plan.ts";
+import type { BehaviorGoalItem, PlanMapInput } from "./plan.ts";
 
 /** Her week: one 2-hour session a day, five days. */
 export const SESSIONS_PER_WEEK = 5;
@@ -190,7 +190,9 @@ const hersOf = (claim: { value: string } | null | undefined) => {
 type MapBehavior = PlanMapInput["behaviors"][number];
 
 /** A behavior's weekly baseline, points, STO#1 and period: hers where she gave them, the app's proposal elsewhere. */
-export function behaviorGoalView(behavior: MapBehavior, goal: BehaviorGoal | undefined, step: AgencyStep): BehaviorGoalView {
+type GoalValues = Pick<BehaviorGoalItem, "weekly" | "point1" | "point2" | "point3" | "sto1" | "period">;
+
+export function behaviorGoalView(behavior: MapBehavior, goal: GoalValues | undefined, step: AgencyStep): BehaviorGoalView {
   const observations = behavior.baseline?.observations ?? [];
   const proposal = weeklyBaseline({ measure: behavior.measure?.value ?? null, observations, caregiver: behavior.baseline?.other ?? [] });
   const weeklyHers = hersOf(goal?.weekly);

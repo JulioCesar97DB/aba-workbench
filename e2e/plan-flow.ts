@@ -33,7 +33,7 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await expect(heading(page)).toHaveText("Escape");
   // The blocks come from the map's functions, in her order; a behavior is in every block of its functions.
   // Every function has its tab; one with no behavior is dashed ("no behaviors").
-  await expect(tabs(page).getByRole("button")).toHaveText([/^Tangiblesno behaviors/, /^Attention/, /^Escape/, /^Sensory/, /^Automatic Reinforcementno behaviors/, /^Programs/, /^Interventions glossary/, /^Caregiver goals/, /^ABC examples/, /^Before QA/, /^Copy for ABA Matrix/]);
+  await expect(tabs(page).getByRole("button")).toHaveText([/^Tangiblesno behaviors/, /^Attention/, /^Escape/, /^Sensory/, /^Automatic Reinforcementno behaviors/, /^Programs/, /^Interventions glossary/, /^Caregiver goals/, /^ABC examples/, /^Weekly baseline and STO#1/, /^Before QA/, /^Copy for ABA Matrix/]);
   // T6: the ABC examples, by behavior of the approved map; with none, each says so and the AI can propose them.
   await tabs(page).getByRole("button", { name: /^ABC examples/ }).click();
   await expect(page.getByTestId("plan-abc-behavior").filter({ hasText: "Physical aggression" })).toContainText("No example yet: Assessments Conducted will mark it missing.");
@@ -169,4 +169,40 @@ export async function byHandFlow(page: Page, deps: PlanFlowDeps): Promise<void> 
   await expect(page.getByTestId("plan-baseline")).toContainText("A baseline of 40%.");
   await expect(page.getByTestId("plan-mastery")).toContainText("Mastery criterion: 90%");
   await expect(page.getByTestId("plan-program-count")).toHaveText("Programs · 1 of ~20");
+}
+
+/** T7: each behavior's weekly baseline and STO#1, proposed by code, accepted or corrected, the agency's step, her period, and their copy fields. */
+export async function weeklyFlow(page: Page, deps: PlanFlowDeps): Promise<void> {
+  await deps.goTo(`${PLAN}?view=baseline`);
+  await expect(heading(page)).toHaveText("Weekly baseline and STO#1");
+  const mouthing = page.locator('[data-behavior="beh-5"]');
+  // 4, 6 and 5 a session: a mean of 5, 25 a week; each point is its session x 5; STO#1 is 25 - 5.
+  await expect(mouthing.getByTestId("line-weekly")).toContainText("the mean of the three sessions × 5");
+  await expect(mouthing.getByTestId("goal-weekly")).toHaveAttribute("placeholder", "25");
+  await expect(mouthing.getByTestId("goal-sto1")).toHaveAttribute("placeholder", "20");
+  await expect(mouthing.getByTestId("goal-point2")).toHaveAttribute("placeholder", "30");
+  await mouthing.getByTestId("accept-weekly").click();
+  await expect(mouthing.getByTestId("goal-weekly")).toHaveValue("25");
+  await mouthing.getByTestId("accept-points").click();
+  await mouthing.getByTestId("goal-period").fill("12 weeks");
+  await mouthing.getByTestId("goal-period").blur();
+  const goal = () => deps.caseData().caseMap?.parts.behaviorGoals?.versions.at(-1)?.content.items.find((item) => item.behaviorId === "beh-5") as Record<string, { value: string } | null> | undefined;
+  await expect.poll(() => [goal()?.weekly?.value, goal()?.point2?.value, goal()?.period?.value]).toEqual(["25", "30", "12 weeks"]);
+  // The agency's step of 10: STO#1 is 25 - 10, down to the ten below.
+  await page.getByTestId("plan-sto-step").selectOption("10");
+  await expect(mouthing.getByTestId("goal-sto1")).toHaveAttribute("placeholder", "10");
+  await expect.poll(() => (itemOf(deps, "planInputs", "plan")?.stoStep as { value: string } | undefined)?.value).toBe("10");
+  // A behavior with no counts gets no proposal, and says why.
+  await expect(page.locator('[data-behavior="beh-1"]').getByTestId("line-weekly")).toContainText("No session counts");
+
+  // Copy: section 10 of the behavior, field by field; STO#1 not accepted yet is copied with a [CHECK].
+  await tabs(page).getByRole("button", { name: /^Copy for ABA Matrix/ }).click();
+  await page.locator('[data-group="s10:beh-5"]').click();
+  await page.locator('[data-field="s10:beh-5:points"]').click();
+  await expect(page.getByTestId("plan-copy-text")).toHaveText("11/17/2026: 20\n11/18/2026: 30\n11/19/2026: 25");
+  await page.locator('[data-field="s10:beh-5:sto1"]').click();
+  await expect(page.getByTestId("plan-copy-text")).toHaveText("10 [CHECK: proposed by the app; accept or correct it]");
+  await page.locator('[data-field="s10:beh-5:period"]').click();
+  await page.getByTestId("plan-copy-field").click();
+  await expect.poll(() => deps.clipboard()).toBe("12 weeks");
 }

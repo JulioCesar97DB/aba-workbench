@@ -88,7 +88,7 @@ test("a behavior's goal: hers wins, STO#1 follows her weekly baseline, the perio
   assert.equal(proposed.period, null);
   assert.deepEqual(proposed.points.map((point) => [point.date, point.proposed]), [["05/12/2026", 20], ["05/13/2026", 30], ["05/14/2026", 25]]);
   const c = (value: string) => ({ value, refs: [], origin: "her", check: null });
-  const hers = behaviorGoalView(behavior, { behaviorId: "bhv-1", weekly: c("40"), point1: null, point2: c("35"), point3: null, sto1: null, period: c("3 months") }, 10);
+  const hers = behaviorGoalView(behavior, { weekly: c("40"), point1: null, point2: c("35"), point3: null, sto1: null, period: c("3 months") }, 10);
   assert.equal(hers.weekly.hers, "40");
   assert.equal(hers.sto1.proposed, 30, "from her 40, with a step of 10");
   assert.equal(hers.points[1].hers, "35");
@@ -96,7 +96,7 @@ test("a behavior's goal: hers wins, STO#1 follows her weekly baseline, the perio
   assert.equal(goalValueText(hers.weekly, "weekly baseline"), "40");
   assert.equal(goalValueText(proposed.weekly, "weekly baseline"), "25 [CHECK: proposed by the app; accept or correct it]");
   assert.equal(goalValueText({ proposed: null, hers: null }, "STO#1"), "[MISSING: STO#1]");
-  assert.equal(behaviorGoalView(behavior, { behaviorId: "bhv-1", weekly: c("about 40"), point1: null, point2: null, point3: null, sto1: null, period: null }, 5).sto1.proposed, null);
+  assert.equal(behaviorGoalView(behavior, { weekly: c("about 40"), point1: null, point2: null, point3: null, sto1: null, period: null }, 5).sto1.proposed, null);
   assert.equal(wholeNumber(" 12 "), 12);
   assert.equal(wholeNumber("12.5"), null);
 });
@@ -105,7 +105,7 @@ test("copy: sections 8 and 10 per behavior, numbers only, never a ladder or an L
   const c = (value: string) => ({ value, refs: [], origin: "her", check: null });
   const behavior = { id: "bhv-1", name: { value: "Tantrum" }, function: { primary: [], secondary: [] }, measure: { value: "frequency" }, intensity: { value: "2" }, baseline: { observations: [obs("4", "05/12/2026"), obs("6", "05/13/2026"), obs("5", "05/14/2026")], other: [] } };
   const goal = { behaviorId: "bhv-1", weekly: c("25"), point1: c("20"), point2: c("30"), point3: c("25"), sto1: c("20"), period: c("3 months") };
-  const plan = { parts: { planInputs: { items: [{ id: "plan", stoStep: c("5"), behaviorGoals: [goal] }] } } } as unknown as Parameters<typeof behaviorCopy>[0]["plan"];
+  const plan = { parts: { planInputs: { items: [{ id: "plan", stoStep: c("5") }] }, behaviorGoals: { items: [goal] } } } as unknown as Parameters<typeof behaviorCopy>[0]["plan"];
   const groups = behaviorCopy({ plan, map: { behaviors: [behavior], groups: [], risks: [] } });
   assert.deepEqual(groups.map((group) => [group.section, group.id]), [[8, "s8:bhv-1"], [10, "s10:bhv-1"]]);
   const text = Object.fromEntries(groups.flatMap((group) => group.fields).map((item) => [item.id, item.text]));
@@ -117,7 +117,7 @@ test("copy: sections 8 and 10 per behavior, numbers only, never a ladder or an L
   assert.equal(text["s10:bhv-1:period"], "3 months");
   assert.ok(groups.every((group) => group.fields.every((item) => !/STO#2|LTO|hours|units|mastery/iu.test(item.text))));
   // Nothing accepted: proposals marked, the period missing.
-  const empty = { parts: { planInputs: { items: [] } } } as unknown as Parameters<typeof behaviorCopy>[0]["plan"];
+  const empty = { parts: { planInputs: { items: [] }, behaviorGoals: { items: [] } } } as unknown as Parameters<typeof behaviorCopy>[0]["plan"];
   const fresh = Object.fromEntries(behaviorCopy({ plan: empty, map: { behaviors: [behavior], groups: [], risks: [] } }).flatMap((group) => group.fields).map((item) => [item.id, item]));
   assert.equal(fresh["s10:bhv-1:weekly"].markers, 1);
   assert.equal(fresh["s10:bhv-1:period"].text, "[MISSING: period to reach the objective]");

@@ -94,6 +94,10 @@ export function planInput<P extends PlanPartId>(part: P, raw: PlanItemByPart[P])
       const item = raw as PlanItemByPart["abcExamples"];
       return { behaviorId: item.behaviorId, antecedent: claimIn(item.antecedent), response: claimIn(item.response), consequence: claimIn(item.consequence) };
     }
+    case "behaviorGoals": {
+      const item = raw as PlanItemByPart["behaviorGoals"];
+      return { behaviorId: item.behaviorId, weekly: claimIn(item.weekly), point1: claimIn(item.point1), point2: claimIn(item.point2), point3: claimIn(item.point3), sto1: claimIn(item.sto1), period: claimIn(item.period) };
+    }
     default: {
       const item = raw as PlanItemByPart["planInputs"];
       return { weeklyHours: claimIn(item.weeklyHours), targetOverride: claimIn(item.targetOverride) };

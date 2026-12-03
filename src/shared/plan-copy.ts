@@ -101,7 +101,8 @@ export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map">): CopyGr
   const inputs = input.plan.parts.planInputs.items[0];
   const step = agencyStep(inputs?.stoStep?.value);
   const groups: CopyGroup[] = [];
-  const views = input.map.behaviors.map((behavior) => ({ behavior, view: behaviorGoalView(behavior, inputs?.behaviorGoals?.find((goal) => goal.behaviorId === behavior.id), step) }));
+  const goals = input.plan.parts.behaviorGoals?.items ?? [];
+  const views = input.map.behaviors.map((behavior) => ({ behavior, view: behaviorGoalView(behavior, goals.find((goal) => goal.behaviorId === behavior.id), step) }));
   for (const { behavior, view } of views) {
     const observations = behavior.baseline?.observations ?? [];
     const duration = view.measure === "duration" ? baselineDurationMean(observations) : null;
