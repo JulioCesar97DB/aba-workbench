@@ -23,10 +23,17 @@ export default defineConfig(({ mode }) => ({
     build: {
       rollupOptions: {
         // The PDF reading process is a second entry: out/main/pdf-text-child.js, started as an
-        // Electron utility process for each PDF (src/main/pdf-text/electron-child.ts). The
-        // de-identification worker thread is a third: out/main/deidentify-worker.js
+        // Electron utility process for each PDF (src/main/pdf-text/electron-child.ts). The Word
+        // document reading process is a third: out/main/docx-text-child.js (src/main/docx-text/
+        // child.ts, task 6 of the stable 1.0). The de-identification worker thread is a fourth:
+        // out/main/deidentify-worker.js
         // (src/main/deidentify/off-thread.ts).
-        input: { index: "src/main/index.ts", "pdf-text-child": "src/main/pdf-text/child.ts", "deidentify-worker": "src/main/deidentify/thread.ts" },
+        input: {
+          index: "src/main/index.ts",
+          "pdf-text-child": "src/main/pdf-text/child.ts",
+          "docx-text-child": "src/main/docx-text/child.ts",
+          "deidentify-worker": "src/main/deidentify/thread.ts",
+        },
       },
     },
   },

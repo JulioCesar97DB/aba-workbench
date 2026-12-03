@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
-  looksLikePdf,
+  documentKind,
   MAX_PDF_BYTES,
   type AddPdfsResult,
   type CaseSources,
@@ -103,7 +103,7 @@ export function SourcesScreen() {
   // A PDF this version of the app has not read yet (a case from before T9's PR 3, a newer reader, one just added, one back in the
   // folder or replaced), or one whose file could not be opened: read now, once per set (review round 1 of PR 3, N6 and N7).
   const unread = active
-    .filter((source) => source.kind === "pdf" && (source.text.state === "reading" || (source.present && source.text.state === "unreadable" && source.text.reason === "cannot-read")))
+    .filter((source) => source.kind !== "text" && (source.text.state === "reading" || (source.present && source.text.state === "unreadable" && source.text.reason === "cannot-read")))
     .map((source) => source.id)
     .join(",");
   useEffect(() => {
@@ -119,7 +119,7 @@ export function SourcesScreen() {
       current = false;
     };
   }, [caseId, unread, setSources]);
-  const used = new Set(sources.sources.flatMap((source) => (source.kind === "pdf" ? [source.fileName] : [])));
+  const used = new Set(sources.sources.flatMap((source) => (source.kind === "text" ? [] : [source.fileName])));
   const loose = sources.files.filter((file) => !used.has(file.name));
   const looseShown = loose.filter((file) => !ignored.isIgnored(file));
   const looseIgnored = loose.length - looseShown.length;
@@ -184,9 +184,11 @@ export function SourcesScreen() {
           }
           let data: Uint8Array;
           try {
-            // Only a PDF is read whole: a large video dropped by mistake is refused from its first bytes.
-            if (!looksLikePdf(new Uint8Array(await dropped.slice(0, 1024).arrayBuffer()))) {
-              earlier.problems.push({ name: dropped.name, problem: "not-a-pdf" });
+            // Only a PDF or a Word document is read whole: a large video dropped by mistake is refused from its first bytes, and
+            // an old .doc with its own reason (task 6 of the stable 1.0).
+            const kind = documentKind(new Uint8Array(await dropped.slice(0, 1024).arrayBuffer()), dropped.name);
+            if (kind === null || kind === "word-doc") {
+              earlier.problems.push({ name: dropped.name, problem: kind === null ? "not-a-pdf" : "word-doc" });
               continue;
             }
             data = new Uint8Array(await dropped.arrayBuffer());
@@ -611,9 +613,9 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
   const detail =
     source.kind === "text"
       ? [t("sources.kindText"), t("sources.characters", { count: source.characters, formatted: formatCount(language, source.characters) })]
-      : [t("sources.kindPdf"), formatFileSize(language, source.bytes)];
+      : [t(source.kind === "pdf" ? "sources.kindPdf" : "sources.kindDocx"), formatFileSize(language, source.bytes)];
   if (source.date) detail.splice(1, 0, formatSourceDate(language, source.date));
-  if (source.kind === "pdf" && source.title) detail.push(source.fileName);
+  if (source.kind !== "text" && source.title) detail.push(source.fileName);
   if (source.kind === "text" && source.preview) detail.push(source.preview);
 
   return (
@@ -632,8 +634,9 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
         <p data-testid="document-meta" className="truncate text-sm text-fg-muted">
           {detail.join(" · ")}
         </p>
-        {source.kind === "pdf" && !source.present ? <p className="text-sm font-medium text-danger">{t("sources.missingFile", { name: source.fileName })}</p> : null}
+        {source.kind !== "text" && !source.present ? <p className="text-sm font-medium text-danger">{t("sources.missingFile", { name: source.fileName })}</p> : null}
         {source.kind === "pdf" ? <PdfTextStatus caseId={caseId} source={source} nameId={nameId} /> : null}
+        {source.kind === "docx" ? <DocxTextStatus caseId={caseId} source={source} nameId={nameId} /> : null}
         {rereadFailed ? (
           <p role="alert" className="text-sm font-medium text-danger">
             {t("sources.rereadFailed")}
@@ -676,7 +679,7 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
           }
           items={[
             { key: "details", label: t("sources.nameAndDate"), onSelect: () => setDetails(true) },
-            ...(source.kind === "pdf" && source.present ? [{ key: "reread", label: t("sources.reread"), onSelect: reread }] : []),
+            ...(source.kind !== "text" && source.present ? [{ key: "reread", label: t(source.kind === "pdf" ? "sources.reread" : "sources.rereadDocx"), onSelect: reread }] : []),
             { key: "remove", label: t("sources.remove"), onSelect: () => setConfirming(true) },
           ]}
         />
@@ -691,7 +694,7 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
         onConfirm={onRemove}
       >
         <p>{t("sources.confirmRemoveBody")}</p>
-        <p className="text-fg-muted">{source.kind === "pdf" ? t("sources.confirmRemovePdf") : t("sources.confirmRemoveText")}</p>
+        <p className="text-fg-muted">{source.kind === "pdf" ? t("sources.confirmRemovePdf") : source.kind === "docx" ? t("sources.confirmRemoveDocx") : t("sources.confirmRemoveText")}</p>
       </ConfirmDialog>
     </li>
   );
@@ -933,6 +936,41 @@ function PdfTextStatus({ caseId, source, nameId }: { caseId: string; source: Ext
         {t(UNREADABLE_KEYS[state.reason])}
       </p>
       {state.reason === "missing" ? null : paste}
+    </>
+  );
+}
+
+/**
+ * What the app sends of a Word document (task 6 of the stable 1.0): its text, read on her computer; nothing of one it could not
+ * read or whose text looks raw or encoded, with the reason and "Pegar el texto", which opens the paste flow for the same type.
+ */
+function DocxTextStatus({ caseId, source, nameId }: { caseId: string; source: Extract<SourceSummary, { kind: "docx" }>; nameId: string }) {
+  const { t } = useTranslation();
+  const state = source.text;
+  if (state.state === "reading") {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        {t("sources.docxReading")}
+      </p>
+    );
+  }
+  if (state.state === "text") {
+    return (
+      <p data-testid="docx-text-state" data-state="text" className="text-sm text-fg-muted">
+        {t("sources.docxTextRead")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <p data-testid="docx-text-state" data-state="unreadable" data-reason={state.reason} className={state.reason === "missing" ? "text-sm text-fg-muted" : "max-w-measure text-sm font-medium text-danger"}>
+        {t(`sources.docxUnreadable.${state.reason}`)}
+      </p>
+      {state.reason === "missing" ? null : (
+        <ButtonLink size="sm" to={newTextPath(caseId, source.type)} aria-describedby={nameId} className="self-start">
+          {t("sources.pasteInstead")}
+        </ButtonLink>
+      )}
     </>
   );
 }

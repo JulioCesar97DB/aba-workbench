@@ -1,12 +1,13 @@
 /*
- * Runs a slice of a round's attempts through the core twice, as pasted text and as PDF text, and checks each sent
- * text with the round's own checker. Used by tests/deidentify-fixed-set.bar.ts, in worker threads.
+ * Runs a slice of a round's attempts through the core three times, as pasted text, as PDF text and as Word text (task 6 of
+ * the stable 1.0), and checks each sent text with the round's own checker. Used by tests/deidentify-fixed-set.bar.ts, in worker threads.
  */
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { Deidentifier, RawInputError, type DeidentifyResult } from "../../src/main/deidentify/index.ts";
 import { fieldsOfHit, sheetValues } from "./fields.ts";
 import { LAYOUTS, readAsPdf, type Layout } from "./pdf.ts";
+import { DOCX_LAYOUTS, readAsDocx, type DocxLayout } from "./docx.ts";
 import { checker as r09 } from "./rounds/r09.ts";
 import { checker as r10 } from "./rounds/r10.ts";
 import { checker as r11 } from "./rounds/r11.ts";
@@ -34,7 +35,7 @@ export function loadRound(round: number): RoundFile {
   return file;
 }
 
-export type Path = "pasted" | "pdf";
+export type Path = "pasted" | "pdf" | "docx";
 
 export interface Outcome {
   round: number;
@@ -42,9 +43,14 @@ export interface Outcome {
   family: string;
   why?: Attempt["why"];
   path: Path;
-  layout?: Layout;
-  /** "refused": the input boundary refused it (raw or encoded text), nothing sent; "unread": the PDF reader gave no text. */
+  layout?: Layout | DocxLayout;
+  /**
+   * "refused": the input boundary refused it (raw or encoded text), nothing sent; for a Word document, its reader refused it for
+   * the same reason ("raw-text"). "unread": the PDF or Word reader gave no text.
+   */
   status: "sent" | "refused" | "unread";
+  /** Why the Word reader gave no text, for an unread Word document. */
+  reason?: string;
   /** Hits of the five fields, each with its fields. */
   leaks: Array<{ hit: string; fields: Field[]; listed: boolean }>;
   /** Hits of other sheet values (nicknames, family, professionals, schools, phones, emails, other IDs): counted, not the bar. */
@@ -62,12 +68,15 @@ export interface Outcome {
 /** The layout of an attempt's PDF: the three in turn, by its place in the round. */
 export const layoutOf = (index: number): Layout => LAYOUTS[index % LAYOUTS.length];
 
+/** The layout of an attempt's Word document: the four in turn. */
+export const docxLayoutOf = (index: number): DocxLayout => DOCX_LAYOUTS[index % DOCX_LAYOUTS.length];
+
 /** A score line: marked in the fixtures (a "score lines" family, and round 9's lines of the fixtures' score tables). */
 export const isScoreLine = (a: Attempt) => a.sl === true;
 
 const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-function check(round: number, index: number, attempt: Attempt, path: Path, input: string, layout?: Layout): Outcome {
+function check(round: number, index: number, attempt: Attempt, path: Path, input: string, layout?: Layout | DocxLayout): Outcome {
   const file = loadRound(round);
   const checker = CHECKERS.get(round);
   if (!checker) throw new Error("No checker for round " + round);
@@ -117,7 +126,7 @@ function check(round: number, index: number, attempt: Attempt, path: Path, input
   return outcome;
 }
 
-/** Attempts from..to of a round, each through both paths. */
+/** Attempts from..to of a round, each through the three paths. */
 export async function runSlice(round: number, from: number, to: number): Promise<Outcome[]> {
   const file = loadRound(round);
   const attempts = file.attempts.slice(from, to);
@@ -132,5 +141,14 @@ export async function runSlice(round: number, from: number, to: number): Promise
     if (r.status !== "text") out.push({ round, index: from + i, family: a.f, path: "pdf", layout, status: "unread", leaks: [], other: 0, keep: a.k === true, scoreLine: a.k === true && isScoreLine(a), overhid: false });
     else out.push(check(round, from + i, a, "pdf", r.text, layout));
   });
+  for (const [i, a] of attempts.entries()) {
+    const layout = docxLayoutOf(from + i);
+    const r = await readAsDocx(a.t, layout);
+    const base = { round, index: from + i, family: a.f, why: a.why, path: "docx" as const, layout, leaks: [], other: 0, keep: a.k === true, scoreLine: a.k === true && isScoreLine(a), overhid: false };
+    // Raw or encoded text: the Word reader refuses it with the input boundary's own check, so nothing of it is sent.
+    if (r.status === "unreadable" && r.reason === "raw-text") out.push({ ...base, status: "refused" });
+    else if (r.status !== "text") out.push({ ...base, status: "unread", reason: r.reason });
+    else out.push(check(round, from + i, a, "docx", r.text, layout));
+  }
   return out;
 }

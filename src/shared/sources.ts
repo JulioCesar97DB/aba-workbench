@@ -7,7 +7,8 @@
  * or a PDF copied into the case's folder (a Vineland-3 or BASC-3 score report...). Each
  * has a type from SOURCE_TYPES, and optionally a short title and a date. A PDF is never sent
  * as a file (owner's decision, 2026-11-22): its text is read once, when it is added, and
- * kept in the case; that text is what a request sends.
+ * kept in the case; that text is what a request sends. A Word document (.docx) is added and read
+ * the same way (task 6 of the stable 1.0).
  */
 
 /**
@@ -56,7 +57,7 @@ export const MAX_SOURCE_TEXT_LENGTH = 1_000_000;
 /** The most sources one case holds, removed ones included. */
 export const MAX_SOURCES = 500;
 export const MAX_SOURCE_TITLE_LENGTH = 120;
-/** The largest PDF the app copies into a case; the reader reads up to 20 MB of it (src/main/pdf-text/extract.ts). */
+/** The largest PDF or Word document the app copies into a case; the readers read up to 20 MB of it (src/main/pdf-text/extract.ts, src/main/docx-text/extract.ts). */
 export const MAX_PDF_BYTES = 200_000_000;
 
 export type SourceTitleProblem = "too-long" | "control-characters";
@@ -91,6 +92,21 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * What kind of document a file is, from its first bytes and its name (task 6 of the stable 1.0): a PDF ("%PDF-" in its first
+ * 1024 bytes); a Word document ("docx": a zip archive named .docx, or a password-protected one, which Office wraps in an OLE
+ * compound file); an old Word document ("word-doc": an OLE compound file named .doc or .dot, which the app cannot read: she pastes
+ * its text instead); or null for anything else.
+ */
+export function documentKind(head: Uint8Array, name: string): "pdf" | "docx" | "word-doc" | null {
+  if (looksLikePdf(head)) return "pdf";
+  const zip = head.byteLength >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+  const ole = head.byteLength >= 8 && [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte, i) => head[i] === byte);
+  if ((zip || ole) && /\.docx$/iu.test(name)) return "docx";
+  if (ole && /\.(?:doc|dot)$/iu.test(name)) return "word-doc";
+  return null;
+}
+
 /** A pasted text as it is saved: line endings made "\n" (Windows pastes "\r\n"); nothing else changes. */
 export function normalizeSourceText(raw: string): string {
   return raw.replace(/\r\n?/g, "\n");
@@ -114,6 +130,18 @@ export type PdfTextState =
   | { state: "text"; pageCount: number; pagesWithoutText: number[]; pagesNeedingReview: number[]; characters: number }
   | { state: "scan"; pageCount: number }
   | { state: "unreadable"; reason: PdfUnreadableReason };
+
+/**
+ * Why a Word document's text cannot be sent (task 6 of the stable 1.0): "old-word" (an old .doc renamed .docx), "password",
+ * "damaged", "no-text" (nothing to read), "raw-text" (it looks raw or encoded: HTML or RTF source, email encodings, mojibake),
+ * "too-large", "timed-out", "crashed", and "missing" or "cannot-read" for the file, as for a PDF. Each asks her to paste the
+ * text as normal text.
+ */
+export const DOCX_UNREADABLE_REASONS = ["old-word", "password", "damaged", "no-text", "raw-text", "too-large", "timed-out", "crashed", "missing", "cannot-read"] as const;
+export type DocxUnreadableReason = (typeof DOCX_UNREADABLE_REASONS)[number];
+
+/** What the app has of a Word document's text: "reading" (not read yet by this reader), "text" (what is sent), or "unreadable" (never sent). */
+export type DocxTextState = { state: "reading" } | { state: "text"; characters: number } | { state: "unreadable"; reason: DocxUnreadableReason };
 
 interface SourceSummaryBase {
   id: string;
@@ -146,13 +174,22 @@ export type SourceSummary =
       present: boolean;
       /** Its text, as the app read it: what is sent. */
       text: PdfTextState;
+    })
+  | (SourceSummaryBase & {
+      kind: "docx";
+      /** The copy's name in the case's folder. */
+      fileName: string;
+      bytes: number;
+      present: boolean;
+      /** Its text, as the app read it: what is sent. */
+      text: DocxTextState;
     });
 
-/** A case's sources and the PDFs in its folder, as the Sources step shows them. */
+/** A case's sources and the PDFs and Word documents in its folder, as the Sources step shows them. */
 export interface CaseSources {
   /** Oldest first, removed ones included (removedAt). */
   sources: SourceSummary[];
-  /** Every PDF at the top of the case's folder, by name. */
+  /** Every PDF and Word document (.docx) at the top of the case's folder, by name. */
   files: Array<{ name: string; bytes: number; modifiedAt: string }>;
   updatedAt: string;
 }
@@ -185,9 +222,12 @@ export type SourceSaveFailure =
 
 export type SourceSaveResult = { outcome: "saved"; sources: CaseSources; sourceId: string } | SourceSaveFailure;
 
-/** Why one PDF was not added. */
+/** Why one PDF or Word document was not added. */
 export type PdfProblem =
+  /** Neither a PDF nor a Word document (.docx). */
   | "not-a-pdf"
+  /** An old Word document (.doc): she pastes its text, or saves it as .docx. */
+  | "word-doc"
   | "too-large"
   | "cannot-read"
   /** Writing the copy into the case's folder failed (a full disk, say). */

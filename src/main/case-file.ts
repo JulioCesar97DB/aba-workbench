@@ -36,6 +36,11 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
  * and hashes of what was found, never a value. A version 8 case reads as never confirmed. The
  * version is raised so that an app with no screen before sending never writes to a case whose
  * sends she confirms.
+ * Version 10 adds the ABC examples (T6) and version 11 her weekly baselines and STO#1 (T7), both inside the plan.
+ * Version 12 adds Word documents (task 6 of the stable 1.0): a source of kind "docx", copied into the folder like a PDF, with
+ * its text as the app read it in "docxText" (the same record as a PDF's "pdfText"); the list of files also lists the .docx files
+ * at the top of the folder. An older app does not know the kind and would drop the documents from what it sends without a
+ * word, so the version is raised and an older app refuses the case.
  * Later phases add their own keys and raise the version, with a migration.
  *
  * Rules that keep a user's data safe:
@@ -47,14 +52,14 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 11;
+export const CASE_SCHEMA_VERSION = 12;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
  * megabytes.
  */
 export const MAX_CASE_FILE_BYTES = 50_000_000;
-/** The most PDFs a case lists. */
+/** The most files (PDFs and Word documents) a case lists. */
 export const MAX_LISTED_FILES = 10_000;
 
 /** UTC only, as the app writes it ("2026-11-22T15:00:00.000Z"). */
@@ -126,7 +131,7 @@ const TextSourceSchema = z.looseObject({
   text: z.string().max(MAX_SOURCE_TEXT_LENGTH),
 });
 
-/** The most characters of a PDF's text the app keeps: the reader stops there (src/main/pdf-text/extract.ts). */
+/** The most characters of a PDF's or a Word document's text the app keeps: the readers stop there (src/main/pdf-text/extract.ts, src/main/docx-text/extract.ts). */
 export const MAX_PDF_TEXT_LENGTH = 2_000_000;
 const PageListSchema = z.array(z.int().min(1).max(100_000)).max(10_000);
 
@@ -159,10 +164,26 @@ const PdfSourceSchema = z.looseObject({
   pdfText: StoredPdfTextSchema.optional(),
 });
 
-const SourceSchema = z.discriminatedUnion("kind", [TextSourceSchema, PdfSourceSchema]);
+/** A Word document (version 12): its copy in the folder, and its text in the same record as a PDF's (src/main/docx-sources.ts). */
+const DocxSourceSchema = z.looseObject({
+  ...SourceShape,
+  kind: z.literal("docx"),
+  /** The copy's name in the case's folder. */
+  file: StoredFileNameSchema,
+  bytes: z.int().min(0),
+  /** Its text, once read. */
+  docxText: StoredPdfTextSchema.optional(),
+});
+
+const SourceSchema = z.discriminatedUnion("kind", [TextSourceSchema, PdfSourceSchema, DocxSourceSchema]);
 export type StoredSource = z.infer<typeof SourceSchema>;
 export type StoredTextSource = z.infer<typeof TextSourceSchema>;
 export type StoredPdfSource = z.infer<typeof PdfSourceSchema>;
+export type StoredDocxSource = z.infer<typeof DocxSourceSchema>;
+/** A source copied into the case's folder: a PDF or a Word document. */
+export type StoredFileSource = StoredPdfSource | StoredDocxSource;
+/** A Word document's text, as stored: the same record as a PDF's. */
+export type StoredDocxText = StoredPdfText;
 
 /*
  * The report's sections (version 3), by section id. Each keeps every version ever made,
@@ -321,7 +342,9 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * version 8 file as version 9 never confirmed (T9, PR 5: the screen before sending shows in full), and a version 9 file as
  * version 10 with no ABC examples (T6: the migration adds nothing; an older app refuses a version 10 file), and a version 10
  * file as version 11 with no weekly baselines or STO#1 of hers (T7: the migration adds nothing; the plan inputs' new fields are
- * optional, and an older app refuses a version 11 file); it is
+ * optional, and an older app refuses a version 11 file), and a version 11 file as version 12 with no Word documents (task 6 of the
+ * stable 1.0: the migration adds nothing; the next opening lists the folder's .docx files, and an older app refuses a version 12
+ * file); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -345,6 +368,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   9: (data) => data,
   // Nothing to add: the agency's step and her weekly baselines are optional fields of the plan's inputs (T7).
   10: (data) => data,
+  // Nothing to add: a case has no Word document until she adds one; opening the case lists the folder's .docx files (task 6).
+  11: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";

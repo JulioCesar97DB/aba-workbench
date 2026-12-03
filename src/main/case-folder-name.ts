@@ -85,18 +85,19 @@ export function caseFolderName(label: string, taken: Iterable<string> = []): str
  * most MAX_PDF_STEM_LENGTH characters, "Document" when nothing is left), then ".pdf". A
  * name already in the folder, compared the same way, gets " 2", " 3" and so on before
  * ".pdf". The file is then made with an exclusive create, so nothing is ever overwritten.
+ * A Word document's name is made the same way with ".docx" (extension "docx").
  */
 export const MAX_PDF_STEM_LENGTH = 100;
 export const EMPTY_PDF_STEM = "Document";
 
-export function* pdfFileNames(original: string, taken: Iterable<string> = []): Generator<string> {
+export function* pdfFileNames(original: string, taken: Iterable<string> = [], extension: "pdf" | "docx" = "pdf"): Generator<string> {
   const used = new Set([...taken].map(folderNameKey));
-  const stem = original.normalize("NFC").replace(/\.pdf$/i, "");
-  const first = `${baseName(stem, 0, MAX_PDF_STEM_LENGTH, EMPTY_PDF_STEM)}.pdf`;
+  const stem = original.normalize("NFC").replace(new RegExp(`\\.${extension}$`, "i"), "");
+  const first = `${baseName(stem, 0, MAX_PDF_STEM_LENGTH, EMPTY_PDF_STEM)}.${extension}`;
   if (!used.has(folderNameKey(first))) yield first;
   for (let n = 2; ; n++) {
     const suffix = ` ${n}`;
-    const candidate = `${baseName(stem, suffix.length, MAX_PDF_STEM_LENGTH, EMPTY_PDF_STEM)}${suffix}.pdf`;
+    const candidate = `${baseName(stem, suffix.length, MAX_PDF_STEM_LENGTH, EMPTY_PDF_STEM)}${suffix}.${extension}`;
     if (!used.has(folderNameKey(candidate))) yield candidate;
   }
 }

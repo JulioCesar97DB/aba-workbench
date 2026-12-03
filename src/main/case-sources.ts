@@ -14,8 +14,9 @@ import {
   type SourceSummary,
   type SourceType,
 } from "../shared/sources.ts";
-import type { CaseData, StoredPdfSource, StoredSource } from "./case-file.ts";
+import type { CaseData, StoredFileSource, StoredSource } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, hasCurrentText, pdfTextState } from "./pdf-sources.ts";
+import { DOCX_TEXT_EXTRACTOR, docxTextState, hasCurrentDocxText } from "./docx-sources.ts";
 
 /*
  * A case's sources, inside its data file (src/main/case-file.ts, version 2): what the
@@ -105,9 +106,10 @@ export function addTextSource(data: CaseData, input: z.infer<typeof NewTextSourc
   return { ...data, sources: [...data.sources, entry] };
 }
 
-export function addPdfSource(data: CaseData, input: { id: string; file: string; bytes: number; type: SourceType; now: string }): CaseData {
+/** A PDF, or a Word document (kind "docx"), copied into the case's folder. */
+export function addPdfSource(data: CaseData, input: { id: string; file: string; bytes: number; type: SourceType; now: string; kind?: "pdf" | "docx" }): CaseData {
   assertRoom(data, 1);
-  const entry: StoredPdfSource = { id: input.id, kind: "pdf", type: input.type, addedAt: input.now, updatedAt: input.now, file: input.file, bytes: input.bytes };
+  const entry: StoredFileSource = { id: input.id, kind: input.kind ?? "pdf", type: input.type, addedAt: input.now, updatedAt: input.now, file: input.file, bytes: input.bytes };
   return { ...data, sources: [...data.sources, entry] };
 }
 
@@ -167,8 +169,8 @@ export function textPreview(text: string, length = 160): string {
   return `${[...line.slice(0, length + 1)].slice(0, -1).join("").trimEnd()}…`;
 }
 
-/** The sources as the interface sees them, with the PDFs found in the folder and each PDF's text as read by `extractor`. */
-export function caseSources(data: CaseData, folderFiles: readonly CaseFile[], extractor: string = PDF_TEXT_EXTRACTOR): CaseSources {
+/** The sources as the interface sees them, with the files found in the folder and each PDF's and Word document's text as read by their readers. */
+export function caseSources(data: CaseData, folderFiles: readonly CaseFile[], extractor: string = PDF_TEXT_EXTRACTOR, docxExtractor: string = DOCX_TEXT_EXTRACTOR): CaseSources {
   const sources = data.sources.map((source): SourceSummary => {
     const base = {
       id: source.id,
@@ -183,6 +185,10 @@ export function caseSources(data: CaseData, folderFiles: readonly CaseFile[], ex
     // A file back in the folder after it was missing, or replaced under the same name (its size or time differ), is read again:
     // shown as "reading", which the Documents step reads at once (review round 1 of PR 3, N4 and N6).
     const entry = folderFiles.find((file) => file.name === source.file);
+    if (source.kind === "docx") {
+      const staleDocx = entry !== undefined && source.docxText?.reason !== "cannot-read" && !hasCurrentDocxText(source, docxExtractor, entry);
+      return { ...base, kind: "docx", fileName: source.file, bytes: source.bytes, present: entry !== undefined, text: staleDocx ? { state: "reading" } : docxTextState(source, docxExtractor) };
+    }
     const stale = entry !== undefined && source.pdfText?.reason !== "cannot-read" && !hasCurrentText(source, extractor, entry);
     return { ...base, kind: "pdf", fileName: source.file, bytes: source.bytes, present: entry !== undefined, text: stale ? { state: "reading" } : pdfTextState(source, extractor) };
   });
