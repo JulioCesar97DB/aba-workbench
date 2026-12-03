@@ -550,10 +550,10 @@ test("Revisión y copia reads every section with the text she would copy: the ap
   assert.ok(report.outcome === "read");
   assert.deepEqual(
     report.sections.map((item) => item.summary.id),
-    ["background-information", "medical-necessity", "strengths-and-weaknesses", "environmental-changes", "family-caregiver-involvement", "generalization-and-maintenance", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan"],
+    ["background-information", "medical-necessity", "strengths-and-weaknesses", "environmental-changes", "assessments-conducted", "family-caregiver-involvement", "generalization-and-maintenance", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "summary-and-recommendations"],
   );
   assert.deepEqual(report.sections[0], { summary: report.sections[0].summary, version: 1, text: "Version one." });
-  assert.deepEqual({ version: report.sections[8].version, text: report.sections[8].text }, { version: 1, text: "Her plan [MISSING: phone]." });
+  assert.deepEqual({ version: report.sections[9].version, text: report.sections[9].text }, { version: 1, text: "Her plan [MISSING: phone]." });
   assert.deepEqual({ version: report.sections[1].version, text: report.sections[1].text }, { version: null, text: null });
   await assert.rejects(service.readReport("not-a-case"), /not a case id/);
   assert.deepEqual(await service.readReport("00000000-0000-4000-8000-999999999999"), { outcome: "case-unavailable" });

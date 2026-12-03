@@ -391,7 +391,7 @@ test("schema 9: a version 8 case opens as never confirmed; a confirmation is kep
     assert.equal(read.migratedFrom, 8);
     assert.equal(read.data.sendReview, undefined);
   }
-  assert.equal(CASE_SCHEMA_VERSION, 9);
+  assert.ok(CASE_SCHEMA_VERSION >= 9);
   const confirmation = { sheet: "a".repeat(64), sources: "b".repeat(64), found: ["c".repeat(64)], asIs: [], confirmedAt: "2026-11-30T12:00:00.000Z" };
   const again = readCaseFile(serializeCaseFile({ ...data, sendReview: confirmation }));
   assert.ok(again.ok && again.data.sendReview?.found[0] === "c".repeat(64));
@@ -543,7 +543,7 @@ test("the confirmation in a real case folder: written and read back as hashes on
     assert.deepEqual(await store.get(caseId), confirmation);
     const caseFile = path.join(folder, readdirSync(folder)[0], CASE_FILE_NAME);
     const onDisk = JSON.parse(readFileSync(caseFile, "utf8"));
-    assert.equal(onDisk.schemaVersion, 9);
+    assert.equal(onDisk.schemaVersion, CASE_SCHEMA_VERSION);
     assert.deepEqual(onDisk.sendReview, confirmation);
     // A case written by a newer app: never read as confirmed, never written to.
     writeFileSync(caseFile, JSON.stringify({ ...onDisk, schemaVersion: 10 }));

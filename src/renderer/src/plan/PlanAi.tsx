@@ -12,7 +12,7 @@ import { PROVIDER_NAMES, useProviders } from "../drafting-provider.tsx";
 import { formatDateTime } from "../format.ts";
 import { useLanguage } from "../language.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
-import { dismissPlanRun, isRunning, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
+import { dismissPlanRun, isRunning, startAbcDraft, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
 import { programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
 import { failedLine } from "../ai-errors-line.ts";
 
@@ -70,6 +70,44 @@ export function PlanAiButton({ caseId, hasPlan, behaviorsApproved, align = "end"
   );
 }
 
+/** "Proponer ejemplos ABC" (T6): the ABC request on its own, gated like the plan's, in the AI's color. */
+export function AbcAiButton({ caseId, hasExamples, behaviorsApproved }: { caseId: string; hasExamples: boolean; behaviorsApproved: boolean }) {
+  const { t } = useTranslation();
+  const providers = useProviders();
+  const run = usePlanRun(caseId);
+  const [refused, setRefused] = useState<string | null>(null);
+  const noteId = useId();
+  const offered = providers.provider !== null && !isRunning(run) && behaviorsApproved;
+  async function start() {
+    if (!providers.provider) return;
+    setRefused(null);
+    dismissPlanRun(caseId);
+    const outcome = await startAbcDraft(caseId, providers.provider);
+    if (outcome !== "started") setRefused(outcome);
+  }
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <Button variant="ai" disabled={!offered} onClick={() => void start()} aria-describedby={noteId} data-testid="plan-abc-propose">
+        <Icon name="sparkle" />
+        {hasExamples ? t("planStep.abc.proposeAgain") : t("planStep.abc.propose")}
+      </Button>
+      <span id={noteId} className="text-xs text-fg-muted">
+        {behaviorsApproved ? t("planStep.abc.proposeNote") : t("planStep.ai.gate")}
+      </span>
+      {providers.provider === null && !providers.loading ? (
+        <span className="text-xs text-fg-muted">
+          {t("planStep.ai.notConnected")} <TextLink to="/settings">{t("planStep.ai.settingsLink")}</TextLink>
+        </span>
+      ) : null}
+      {refused ? (
+        <span role="alert" className="text-xs font-medium text-danger">
+          {refusedText(t, refused)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -85,7 +123,7 @@ function formatElapsed(ms: number): string {
   return minutes > 0 ? minutes + " min " + (seconds % 60) + " s" : seconds + " s";
 }
 
-const STEP_KEYS: Record<Exclude<PlanStep, "plan-change">, "planStep.ai.stepInterventions" | "planStep.ai.stepPrograms" | "planStep.ai.stepGlossary"> = {
+const STEP_KEYS: Record<Exclude<PlanStep, "plan-change" | "plan-abc">, "planStep.ai.stepInterventions" | "planStep.ai.stepPrograms" | "planStep.ai.stepGlossary"> = {
   "plan-interventions": "planStep.ai.stepInterventions",
   "plan-programs": "planStep.ai.stepPrograms",
   "plan-glossary": "planStep.ai.stepGlossary",
@@ -154,7 +192,7 @@ function Running({ run }: { run: PlanAiRun }) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Eyebrow as="p" className="text-fg-on-accent-subtle">
-          {run.kind === "draft" ? t("planStep.ai.working") : run.kind === "change" ? t("planStep.ai.workingChange") : t("planStep.ai.workingReview")}
+          {run.kind === "draft" ? t("planStep.ai.working") : run.kind === "change" ? t("planStep.ai.workingChange") : run.kind === "abc" ? t("planStep.ai.workingAbc") : t("planStep.ai.workingReview")}
         </Eyebrow>
         <span className="flex-1" />
         <Button size="sm" onClick={() => stopPlanRun(run)}>
@@ -209,7 +247,9 @@ function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
         ? t("planStep.ai.savedReview", { count: run.findings })
         : run.kind === "change"
           ? t("planStep.ai.savedChange")
-          : t("planStep.ai.saved")
+          : run.kind === "abc"
+            ? t("planStep.ai.savedAbc")
+            : t("planStep.ai.saved")
       : outcome?.kind === "partial"
         ? t("planStep.ai.partial")
         : outcome?.kind === "stopped"
@@ -248,7 +288,7 @@ function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
         </p>
       ) : null}
       {run.kind === "draft" && run.review === "failed" ? <p className="text-sm text-warning">{t("planStep.ai.reviewFailedLine")}</p> : null}
-      {run.kind !== "review" ? <ProposeProgramsOffer caseId={run.caseId} plan={plan} /> : null}
+      {run.kind === "draft" || run.kind === "change" ? <ProposeProgramsOffer caseId={run.caseId} plan={plan} /> : null}
       <div>
         <Button size="sm" onClick={() => dismissPlanRun(run.caseId)}>
           {t("planStep.ai.dismiss")}

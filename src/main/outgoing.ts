@@ -334,7 +334,7 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   // What was used is recorded from her plan as she wrote it, not from the de-identified projection: planChangedSince compares
   // it with her plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
   // section right after drafting (the recheck of PR 4, must-fix B).
-  const mapUsed = input.caseMap ? mapUsedOf(input.caseMap) : fromSent;
+  const mapUsed = input.caseMap ? mapUsedOf(input.caseMap, SECTIONS[input.section].templateNumber) : fromSent;
   return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
 }
 
@@ -343,7 +343,7 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
  * Keys of the block's input that hold only ids the app made, never her or the sources' text: sent as they are, so the block still
  * finds its behaviors and strategies by id. Every other string is de-identified, whatever its key.
  */
-const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "glossary"]);
+const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "glossary", "behaviorId", "from"]);
 
 /**
  * The block's input with every text de-identified (T9): each string value, a key at a time, except the ids the app made

@@ -38,7 +38,7 @@ import { useOpenedCase } from "../open-case.tsx";
 import { CopyList, CopyPreview, useCopyFields } from "../plan/copy.tsx";
 import { usePlanData, type PlanData } from "../plan/data.ts";
 import { useOnPlanSaved } from "../plan/ai.ts";
-import { PlanAiButton, PlanAiPanel, PlanChangeButton, PlanEntryUpdateButton, PlanReviewLine, ProposeProgramsOffer } from "../plan/PlanAi.tsx";
+import { AbcAiButton, PlanAiButton, PlanAiPanel, PlanChangeButton, PlanEntryUpdateButton, PlanReviewLine, ProposeProgramsOffer } from "../plan/PlanAi.tsx";
 import { planInput, type PlanFormContext } from "../plan/forms.tsx";
 import { DecisionChip, findingText, ItemCard, parameterLine, RejectedList } from "../plan/items.tsx";
 import { StepHeader } from "../shell/PageHeader.tsx";
@@ -63,7 +63,7 @@ type View = PlanViewId | "checks" | "copy" | "start";
 function isView(value: string | null): value is Exclude<View, "start"> {
   if (value === null) return false;
   if (value.startsWith("fn:")) return (FUNCTION_NAMES as readonly string[]).includes(value.slice(3));
-  return ["programs", "glossary", "goals", "checks", "copy"].includes(value);
+  return ["programs", "glossary", "goals", "abc", "checks", "copy"].includes(value);
 }
 
 type Entry = ReturnType<typeof viewItems>[number];
@@ -143,7 +143,10 @@ export function PlanScreen() {
   const entries = viewEntries(plan, view);
   const viewCounts = counts(entries);
   const viewFindings = findings.filter((finding) => finding.view === view);
-  const context: PlanFormContext = { strategies: plan.parts.strategies.items.filter((item) => !isRejected(item)).map((item) => ({ id: item.id, label: strategyName(item) })) };
+  const context: PlanFormContext = {
+    strategies: plan.parts.strategies.items.filter((item) => !isRejected(item)).map((item) => ({ id: item.id, label: strategyName(item) })),
+    behaviors: derived.mapInput.behaviors.map((behavior) => ({ id: behavior.id, label: behavior.name?.value.trim() || behavior.id })),
+  };
   const findingsOf = (id: string) => findings.filter((finding) => findingItems(finding).some((ref) => ref.id === id));
   const target = programTarget({ ageYears: ageInYears(client?.age?.value, opened.clientAge), hoursText: plan.parts.planInputs.items[0]?.weeklyHours?.value, overrideText: plan.parts.planInputs.items[0]?.targetOverride?.value });
   const add = async <P extends DecidedPart>(part: P, input: Record<string, unknown>, then?: View) => {
@@ -252,6 +255,7 @@ export function PlanScreen() {
             ) : null}
             {view === "glossary" ? <GlossaryView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} /> : null}
             {view === "goals" ? <GoalsView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} /> : null}
+            {view === "abc" ? <AbcView caseId={caseId} plan={plan} data={data} context={context} fresh={fresh} findingsOf={findingsOf} onAdd={add} behaviorsApproved={behaviorsApproved} /> : null}
             {view === "checks" ? <PlanReviewLine caseId={caseId} plan={plan} /> : null}
             {view === "checks" ? <ChecksView t={t} findings={findings} onSee={(finding) => go(finding.view, findingItems(finding)[0]?.id ?? null)} /> : null}
             {view === "copy" ? <CopyView caseId={caseId} plan={plan} groups={groups} data={data} undecided={undecidedCount(plan)} onReport={() => navigate(casePath(caseId, "report"))} /> : null}
@@ -266,7 +270,7 @@ export function PlanScreen() {
 function nextStep(t: TFunction, plan: PlanView, blocks: readonly FunctionBlock[], view: View, findings: number): { name: string; nameLang?: string; body: string; to?: string; action?: string; primary: boolean } {
   // The plan empty: after it, the report (mockup 01).
   if (view === "start") return { name: stepTitle(t, "report"), body: t("planStep.next.report"), to: "/report", action: t("planStep.next.toReport"), primary: false };
-  const views: View[] = [...blocks.map((block) => `fn:${block.function}` as View), "programs", "glossary", "goals"];
+  const views: View[] = [...blocks.map((block) => `fn:${block.function}` as View), "programs", "glossary", "goals", "abc"];
   for (const candidate of views) {
     if (candidate === view) continue;
     const left = counts(viewEntries(plan, candidate)).proposed.length;
@@ -313,6 +317,7 @@ function ViewTabs({ t, plan, blocks, view, findings, copied, fields, onGo }: { t
         {tab("programs", t("planStep.view.programs"), of("programs"))}
         {tab("glossary", t("planStep.view.glossary"), of("glossary"))}
         {tab("goals", t("planStep.view.goals"), of("goals"))}
+        {tab("abc", t("planStep.view.abc"), of("abc"))}
         {tab("checks", t("planStep.view.checks"), String(findings))}
         {tab("copy", t("planStep.view.copy"), fields > 0 ? `${copied}/${fields}` : null)}
       </ul>
@@ -786,6 +791,71 @@ function GoalsView(props: ViewProps) {
         {goals.filter(isRejected).map((goal) => (
           <ItemCard key={goal.id} caseId={caseId} part="caregiverGoals" item={goal} title={goal.title?.value || t("planStep.untitled")} findings={[]} data={data} context={context} />
         ))}
+      </RejectedList>
+    </>
+  );
+}
+
+/**
+ * "Ejemplos ABC" (T6): by behavior of the map, the ABC examples the AI proposed from what she recorded, each with where its
+ * parts came from, to accept, edit or reject; "Proponer ejemplos ABC" asks for them. Only accepted ones reach Assessments
+ * Conducted; a behavior with none is marked missing there.
+ */
+function AbcView(props: ViewProps & { behaviorsApproved: boolean }) {
+  const { t } = useTranslation();
+  const { caseId, plan, data, context, fresh, findingsOf, onAdd, behaviorsApproved } = props;
+  const examples = plan.parts.abcExamples.items;
+  const behaviors = context.behaviors ?? [];
+  const known = new Set(behaviors.map((behavior) => behavior.id));
+  const sources = useOpenedCase().sources.sources;
+  const sourceTitle = (id: string) => sources.find((source) => source.id === id)?.title ?? id;
+  const origin = (claim: PlanItemByPart["abcExamples"]["antecedent"]) =>
+    [...new Set((claim?.refs ?? []).map((ref) => (ref.kind === "source" ? sourceTitle(ref.sourceId ?? "") : ref.kind === "section" ? (ref.sectionId ?? "") : t("planStep.abc.from"))))].filter((text) => text !== "").join(", ");
+  const card = (example: PlanItemByPart["abcExamples"], name: string) => (
+    <ItemCard key={example.id} caseId={caseId} part="abcExamples" item={example} title={name} findings={findingsOf(example.id)} data={data} context={context} startEditing={fresh === example.id}>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        {(["antecedent", "response", "consequence"] as const).map((field) => (
+          <div key={field} className="contents">
+            <dt className="font-semibold">{t(`planStep.field.${field}`)}</dt>
+            <dd className="whitespace-pre-wrap">
+              <span lang="en">{example[field]?.value ?? ""}</span>
+              {origin(example[field]) ? (
+                <span className="block text-xs text-fg-muted">
+                  {t("planStep.abc.from")} {origin(example[field])}
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </ItemCard>
+  );
+  const orphans = examples.filter((example) => !isRejected(example) && !known.has(example.behaviorId));
+  return (
+    <>
+      <p className="max-w-reading text-sm text-fg-muted">{t("planStep.abc.note")}</p>
+      <AbcAiButton caseId={caseId} hasExamples={examples.length > 0} behaviorsApproved={behaviorsApproved} />
+      {behaviors.length === 0 ? <p className="text-md text-fg-muted">{t("planStep.abc.noBehaviors")}</p> : null}
+      {behaviors.map((behavior) => {
+        const own = examples.filter((example) => example.behaviorId === behavior.id && !isRejected(example));
+        return (
+          <section key={behavior.id} data-testid="plan-abc-behavior" data-behavior={behavior.id} className="flex flex-col gap-2">
+            <h2 lang="en" className="text-md font-semibold">
+              {behavior.label}
+            </h2>
+            {own.map((example) => card(example, behavior.label))}
+            {own.length === 0 ? <p className="text-sm text-warning">{t("planStep.abc.none")}</p> : null}
+            <div>
+              <Button size="sm" onClick={() => void onAdd("abcExamples", { behaviorId: behavior.id })}>
+                {t("planStep.abc.add")}
+              </Button>
+            </div>
+          </section>
+        );
+      })}
+      {orphans.map((example) => card(example, t("planStep.abc.unknownBehavior")))}
+      <RejectedList count={examples.filter(isRejected).length}>
+        {examples.filter(isRejected).map((example) => card(example, behaviors.find((behavior) => behavior.id === example.behaviorId)?.label ?? t("planStep.abc.unknownBehavior")))}
       </RejectedList>
     </>
   );

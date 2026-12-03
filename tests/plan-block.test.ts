@@ -25,7 +25,10 @@ test("plan block input: the behaviors' names only while the version shown is the
   data = approveMapPart(data, "behaviors", added.version, T1) as Data;
   const input = planBlockInput(data);
   assert.deepEqual(input.behaviors, { version: added.version, names: [{ id: "beh-1", name: "Spitting" }] }, "the name only: no definition, no quote");
-  assert.deepEqual(Object.keys(input).sort(), ["behaviors", "plan"]);
+  assert.deepEqual(Object.keys(input).sort(), ["abc", "behaviors", "functions", "plan", "weeklyHours"]);
+  assert.deepEqual(input.functions, [{ id: "beh-1", primary: [], secondary: [] }], "the functions, for Assessments Conducted only");
+  assert.deepEqual(input.abc?.examples, []);
+  assert.equal(input.weeklyHours?.hours, null);
   const edited = saveMapItem(data, "behaviors", "items", "beh-1", { name: { value: "Spitting at peers", check: null } }, null, T2);
   assert.ok(edited !== null && typeof edited === "object" && "data" in edited);
   assert.equal(planBlockInput(edited.data).behaviors, null, "an edit after approval waits for her approval again");

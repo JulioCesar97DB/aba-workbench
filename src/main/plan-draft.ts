@@ -13,6 +13,7 @@ import {
   PLAN_SCHEMA_NAMES,
   PLAN_TEXT_LIMITS as T,
   refusedFormat,
+  type AbcAnswer,
   type GlossaryAnswer,
   type InterventionsAnswer,
   type PlanAnswer,
@@ -82,6 +83,7 @@ const MAX_OUTPUT_TOKENS: Record<PlanRequestKind | "change" | "review", number> =
   "plan-interventions": 64_000,
   "plan-programs": 64_000,
   "plan-glossary": 32_000,
+  "plan-abc": 32_000,
   change: 16_000,
   review: 16_000,
 };
@@ -148,6 +150,8 @@ const OWNS: Record<PlanRequestKind, Partial<Record<PlanPartId, (item: Item) => b
     caregiverGoals: () => true,
   },
   "plan-glossary": { glossary: () => true },
+  // Every undecided example of the AI is replaced by the new proposal; what she accepted, edited, added or rejected stays.
+  "plan-abc": { abcExamples: () => true },
 };
 
 /* The context of a request: what it sends and what its checks read */
@@ -220,7 +224,7 @@ const isStub = (program: Item) => program.kind === "replacement" && program.defi
 /** The plan's items a request sends as the plan so far: every item not rejected, except the AI's undecided ones it is about to replace (unless this run wrote them). */
 function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>): string | null {
   const out: Record<string, unknown[]> = {};
-  for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {
+  for (const part of partsSent(kind)) {
     const owns = OWNS[kind][part];
     const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && !(owns && isUndecidedAi(item) && owns(item) && !writtenThisRun.has(String(item.id))));
     if (items.length > 0) out[part] = planItemsForPrompt(items);
@@ -228,14 +232,23 @@ function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: Read
   return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
 }
 
+/** The plan's parts of the proposal's three requests and of a "Cambio". */
+const PLAN_PROPOSAL_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const;
+
+/** The plan's parts a request sends as the plan so far and as "do not propose again": the ABC request only the examples (T6). */
+function partsSent(kind: PlanRequestKind): readonly PlanPartId[] {
+  return kind === "plan-abc" ? ["abcExamples"] : PLAN_PROPOSAL_PARTS;
+}
+
 /** What she rejected, as "do not propose again" (D4): each item's part, id and what names it. */
-export function doNotProposeOf(plan: PlanView): string | null {
+export function doNotProposeOf(plan: PlanView, kind: PlanRequestKind | "change" = "change"): string | null {
   const out: Array<{ part: string; id: string; name: string }> = [];
-  for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {
+  for (const part of kind === "change" ? PLAN_PROPOSAL_PARTS : partsSent(kind)) {
     for (const item of plan.parts[part].items as unknown as Item[]) {
       if (!isRejected(item as { decision: string })) continue;
       const named = (item.name ?? item.title ?? item.text ?? item.definition) as { value?: string } | null | undefined;
-      out.push({ part, id: String(item.id), name: cutText(named?.value ?? "", 200) });
+      const abc = part === "abcExamples" ? [item.antecedent, item.response, item.consequence].map((claim) => (claim as { value?: string } | null)?.value ?? "").join(" / ") : null;
+      out.push({ part, id: String(item.id), name: cutText(abc ?? named?.value ?? "", 200) });
     }
   }
   return out.length > 0 ? JSON.stringify(out) : null;
@@ -294,7 +307,7 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
         })),
       ),
       planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun) : null,
-      doNotPropose: doNotProposeOf(plan),
+      doNotPropose: doNotProposeOf(plan, mode === "full" ? kind : "change"),
       notes,
       target:
         kind === "plan-programs"
@@ -510,7 +523,7 @@ async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, cont
 }
 
 /** The part each list of an answer fills. */
-const PART_OF_LIST: Record<string, PlanPartId> = { strategies: "strategies", management: "interventions", replacements: "programs", programs: "programs", procedures: "strategies", caregiverGoals: "caregiverGoals", entries: "glossary" };
+const PART_OF_LIST: Record<string, PlanPartId> = { strategies: "strategies", management: "interventions", replacements: "programs", programs: "programs", procedures: "strategies", caregiverGoals: "caregiverGoals", entries: "glossary", examples: "abcExamples" };
 
 /** An item that arrived, read alone: its part and its title, or null when it does not read. */
 function previewOf(kind: PlanRequestKind, list: string, index: number | null, text: string, context: RequestContext, privacy: OutgoingPrivacy): { part: PlanPartId; id: string; title: string } | null {
@@ -533,6 +546,10 @@ function previewOf(kind: PlanRequestKind, list: string, index: number | null, te
   if (list === "entries") {
     const strategy = context.plan.parts.strategies.items.find((candidate) => candidate.id === item.strategy);
     title = strategy?.name?.value ?? String(item.strategy);
+  }
+  if (list === "examples") {
+    const behavior = context.check.behaviors.get(String(item.behavior));
+    title = behavior?.name ?? "";
   }
   if (title.trim() === "") return null;
   // An item arrives in placeholder form, and is shown restored.
@@ -700,19 +717,43 @@ export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, f
   return { glossary: entries };
 }
 
+/** The ABC answer as the plan's part (T6): every part of an example keeps the quotes it was taken from; an example of a behavior not in the map is left out. */
+export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+  const claims = storedClaims(converterOf(checks, context));
+  const examples = answer.examples
+    .filter((example) => context.check.behaviors.has(example.behavior) && example.antecedent && example.response && example.consequence)
+    .map((example) => ({
+      key: example.key,
+      behaviorId: example.behavior,
+      antecedent: claims.quoted(example.antecedent, T.text),
+      response: claims.quoted(example.response, T.text),
+      consequence: claims.quoted(example.consequence, T.text),
+    }));
+  return { abcExamples: examples };
+}
+
 function partsOf(kind: PlanRequestKind, answer: PlanAnswer, checks: PlanCheckResult, context: RequestContext) {
-  return kind === "plan-interventions" ? interventionsParts(answer as InterventionsAnswer, checks, context) : kind === "plan-programs" ? programsParts(answer as ProgramsAnswer, checks, context) : glossaryParts(answer as GlossaryAnswer, context);
+  return kind === "plan-interventions"
+    ? interventionsParts(answer as InterventionsAnswer, checks, context)
+    : kind === "plan-programs"
+      ? programsParts(answer as ProgramsAnswer, checks, context)
+      : kind === "plan-abc"
+        ? abcParts(answer as AbcAnswer, checks, context)
+        : glossaryParts(answer as GlossaryAnswer, context);
 }
 
 /* The runs */
 
 const KINDS: readonly PlanRequestKind[] = ["plan-interventions", "plan-programs", "plan-glossary"];
 
-/** The whole proposal (D8): the three requests, each saved as soon as it passes, then the review. \`from\` "programs" starts at the programs request. */
-export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" }): AsyncGenerator<RunEvent> {
+/**
+ * The whole proposal (D8): the three requests, each saved as soon as it passes, then the review. \`from\` "programs" starts at
+ * the programs request; "abc" is "Proponer ejemplos ABC" (T6), its own request outside the proposal, with no review.
+ */
+export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" | "abc" }): AsyncGenerator<RunEvent> {
   const run = randomUUID();
   const written = new Set<string>();
-  const kinds = options.from === "programs" ? KINDS.slice(1) : KINDS;
+  const kinds: readonly PlanRequestKind[] = options.from === "abc" ? ["plan-abc"] : options.from === "programs" ? KINDS.slice(1) : KINDS;
   for (const kind of kinds) {
     const current = await readCase(options);
     if (!current) return void (yield unavailable);
@@ -750,7 +791,7 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
     yield { type: "plan-saved", step: kind, result: savedResult(saved), written: writtenParts, problems, ...(kind === "plan-programs" ? { shortfall: shortfall || null } : {}) };
     if (saved.kind === "failed") return;
   }
-  if (options.signal.aborted) return;
+  if (options.signal.aborted || options.from === "abc") return;
   yield* runPlanReview({ ...options, run });
 }
 

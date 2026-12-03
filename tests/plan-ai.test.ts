@@ -375,10 +375,17 @@ test("a plan request: the sections' cached prefix, the plan's three rules files 
     const { prompt, rulesVersions } = await buildPlanPrompt({ kind, ...base });
     assert.equal(prompt.system, section.prompt.system, kind + ": the cached prefix is the sections'");
     assert.equal(prompt.kind, "plan");
-    for (const id of ["plan", "interventions", "programs"]) assert.ok(id in rulesVersions, kind + " sends " + id);
-    assert.match(prompt.task, /# Proposing the plan/);
-    assert.match(prompt.task, /# Interventions: what she uses/);
-    assert.match(prompt.task, /# Programs: replacements/);
+    if (kind === "plan-abc") {
+      // The ABC examples (T6) send their own rules only.
+      assert.deepEqual(Object.keys(rulesVersions).filter((id) => ["plan", "interventions", "programs", "abc"].includes(id)), ["abc"], kind + " sends abc only");
+      assert.match(prompt.task, /# Proposing the ABC examples/);
+      assert.doesNotMatch(prompt.task, /# Proposing the plan|# Interventions: what she uses|# Programs: replacements/);
+    } else {
+      for (const id of ["plan", "interventions", "programs"]) assert.ok(id in rulesVersions, kind + " sends " + id);
+      assert.match(prompt.task, /# Proposing the plan/);
+      assert.match(prompt.task, /# Interventions: what she uses/);
+      assert.match(prompt.task, /# Programs: replacements/);
+    }
     assert.doesNotMatch(prompt.system, /# Proposing the plan|# Interventions: what she uses/);
     assert.match(prompt.task, /<case-map>\n\{"behaviors":\{"approved":true\}\}/);
     assert.match(prompt.task, /<do-not-propose>[\s\S]*Planned ignoring/);

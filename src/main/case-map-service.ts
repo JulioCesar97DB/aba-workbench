@@ -64,7 +64,8 @@ const DecisionsSchema = z
 const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
 const FieldIdsSchema = z.array(z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/)).min(1).max(10);
 const IntroSchema = z.string().min(1).max(5_000);
-const ChangeTargetSchema = z.union([z.strictObject({ part: z.enum(DECIDED_PARTS), itemId: ItemIdSchema }), z.strictObject({ function: z.enum(FUNCTION_NAMES) })]);
+// An ABC example has no "Cambio": she edits it, or asks for the examples again (T6).
+const ChangeTargetSchema = z.union([z.strictObject({ part: z.enum(DECIDED_PARTS).exclude(["abcExamples"]), itemId: ItemIdSchema }), z.strictObject({ function: z.enum(FUNCTION_NAMES) })]);
 const ChangeRequestSchema = z.string().min(1).max(4_000);
 
 /** An item's fields as she typed them: a JSON object (the failed-saves path keeps it as text). */
@@ -251,7 +252,7 @@ export class CaseMapService {
     providerId: unknown,
     from: unknown,
   ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
-    if (from !== "all" && from !== "programs") refuse("not a part of the proposal.");
+    if (from !== "all" && from !== "programs" && from !== "abc") refuse("not a part of the proposal.");
     const ready = await this.planAi(caseId, providerId, true);
     if (ready.outcome !== "ready") return ready;
     return { outcome: "ready", run: (signal) => runPlanDraft({ ...ready.base, signal, from }) };

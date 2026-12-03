@@ -48,7 +48,7 @@ import { cutText, MIN_QUOTE_WORDS, normalizeForQuote, numbersIn, placeholderMess
  * from the quoted counts, the mastery percent from the category.
  */
 
-export const PLAN_REQUEST_KINDS = ["plan-interventions", "plan-programs", "plan-glossary"] as const;
+export const PLAN_REQUEST_KINDS = ["plan-interventions", "plan-programs", "plan-glossary", "plan-abc"] as const;
 export type PlanRequestKind = (typeof PLAN_REQUEST_KINDS)[number];
 
 /** The names the schemas are sent under. */
@@ -56,6 +56,7 @@ export const PLAN_SCHEMA_NAMES: Record<PlanRequestKind, string> = {
   "plan-interventions": "plan_interventions",
   "plan-programs": "plan_programs",
   "plan-glossary": "plan_glossary",
+  "plan-abc": "plan_abc",
 };
 
 export type PlanAnswerFormat = "json-schema" | "plain-json";
@@ -127,8 +128,11 @@ const programsSchema = object({
 
 const glossarySchema = object({ entries: list(object({ strategy: str, definition: str, implementation: str })) });
 
+/** The ABC examples of Assessments Conducted (T6): per behavior, what came before, what the child did and what came after, each quoted. */
+const abcSchema = object({ examples: list(object({ key: str, behavior: str, antecedent: quotedSchema, response: quotedSchema, consequence: quotedSchema })), missing: list(str) });
+
 export function planAnswerSchema(kind: PlanRequestKind): Schema {
-  return kind === "plan-interventions" ? interventionsSchema : kind === "plan-programs" ? programsSchema : glossarySchema;
+  return kind === "plan-interventions" ? interventionsSchema : kind === "plan-programs" ? programsSchema : kind === "plan-abc" ? abcSchema : glossarySchema;
 }
 
 /* The same shapes, read with Zod. Lengths are not Zod's (one long value would cost the whole answer): a value over its field's limit is cut when it is stored, with a [CHECK]. */
@@ -222,20 +226,30 @@ export const GlossaryAnswerSchema = z.strictObject({
   entries: z.array(z.strictObject({ strategy: z.string().max(200), definition: Text, implementation: Text })).max(PLAN_PART_LIMITS.glossary),
 });
 
+export const AbcAnswerSchema = z.strictObject({
+  examples: z
+    .array(z.strictObject({ key: KeyZ, behavior: z.string().max(200), antecedent: QuotedZ, response: QuotedZ, consequence: QuotedZ }))
+    .max(PLAN_PART_LIMITS.abcExamples),
+  /** The behaviors (by id) the sources give no example for: the app shows them, the section marks them [MISSING]. */
+  missing: z.array(z.string().max(200)).max(MAX_MAP_LIST * 2),
+});
+
 export type InterventionsAnswer = z.output<typeof InterventionsAnswerSchema>;
 export type ProgramsAnswer = z.output<typeof ProgramsAnswerSchema>;
 export type GlossaryAnswer = z.output<typeof GlossaryAnswerSchema>;
-export type PlanAnswer = InterventionsAnswer | ProgramsAnswer | GlossaryAnswer;
+export type AbcAnswer = z.output<typeof AbcAnswerSchema>;
+export type PlanAnswer = InterventionsAnswer | ProgramsAnswer | GlossaryAnswer | AbcAnswer;
 export type PlanRef = z.output<typeof RefZ>;
 export type QuotedValue = NonNullable<z.output<typeof QuotedZ>>;
 
-const ANSWER_SCHEMAS = { "plan-interventions": InterventionsAnswerSchema, "plan-programs": ProgramsAnswerSchema, "plan-glossary": GlossaryAnswerSchema } as const;
+const ANSWER_SCHEMAS = { "plan-interventions": InterventionsAnswerSchema, "plan-programs": ProgramsAnswerSchema, "plan-glossary": GlossaryAnswerSchema, "plan-abc": AbcAnswerSchema } as const;
 
 /** The lists of each answer, in its order: what a preview and a repair name. */
 export const ANSWER_LISTS: Record<PlanRequestKind, readonly string[]> = {
   "plan-interventions": ["strategies", "management", "replacements"],
   "plan-programs": ["programs", "procedures", "caregiverGoals"],
   "plan-glossary": ["entries"],
+  "plan-abc": ["examples"],
 };
 
 /** The JSON object in an answer: the whole text, a fenced block, or the text from the first { to the last }. */
@@ -490,6 +504,17 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       required(goal.procedure, "caregiverGoals", index, goal.key, "procedure");
       if (goal.baselinePercent !== "0" && !goal.evidence) fail("caregiverGoals", index, goal.key, "evidence", "quote-not-found", "a baseline above 0% quotes what shows the earlier training.");
       quoted(goal.evidence, "caregiverGoals", index, goal.key, "evidence", false);
+    });
+  } else if (kind === "plan-abc") {
+    const found = answer as AbcAnswer;
+    found.examples.forEach((example, index) => {
+      uniqueKey(example.key);
+      if (!context.behaviors.has(example.behavior)) fail("examples", index, example.key, "behavior", "unknown-link", 'behavior “ ' + cutText(example.behavior, 60) + '” is not a behavior id of <case-map>.');
+      // Never invented (T6): each of the three parts is taken from what she recorded, with its quote; the numbers in it too.
+      for (const field of ["antecedent", "response", "consequence"] as const) {
+        if (!example[field]) fail("examples", index, example.key, field, "empty", "each part of an example is taken from a source, her section or her notes, with its quote.");
+        else quoted(example[field], "examples", index, example.key, field, true);
+      }
     });
   } else {
     const found = answer as GlossaryAnswer;

@@ -90,6 +90,10 @@ export function planInput<P extends PlanPartId>(part: P, raw: PlanItemByPart[P])
       const item = raw as PlanItemByPart["caregiverGoals"];
       return { kind: item.kind, title: claimIn(item.title), procedure: claimIn(item.procedure), baselinePercent: claimIn(item.baselinePercent), masteryOverride: claimIn(item.masteryOverride) };
     }
+    case "abcExamples": {
+      const item = raw as PlanItemByPart["abcExamples"];
+      return { behaviorId: item.behaviorId, antecedent: claimIn(item.antecedent), response: claimIn(item.response), consequence: claimIn(item.consequence) };
+    }
     default: {
       const item = raw as PlanItemByPart["planInputs"];
       return { weeklyHours: claimIn(item.weeklyHours), targetOverride: claimIn(item.targetOverride) };
@@ -319,6 +323,8 @@ function Sessions({ value, onChange }: { value: SessionIn[]; onChange: (next: Se
 /** What a form may offer: the plan's strategies (an entry names them) and the map's functions. */
 export interface PlanFormContext {
   strategies: ReadonlyArray<{ id: string; label: string }>;
+  /** The map's behaviors, for an ABC example (T6). */
+  behaviors?: ReadonlyArray<{ id: string; label: string }>;
 }
 
 /** The fields of one part's form. */
@@ -397,6 +403,19 @@ function PlanFields({ part, value, set, context }: { part: PlanPartId; value: Va
           <TextBox label={field("masteryOverride")} value={value.masteryOverride as Claimish} max={T.short} hint={t("planStep.form.overrideHint")} onChange={(next) => set("masteryOverride", next)} />
         </>
       );
+    case "abcExamples": {
+      const behaviors = context.behaviors ?? [];
+      const labelOf = (id: string) => behaviors.find((behavior) => behavior.id === id)?.label ?? id;
+      return (
+        <>
+          {/* Its behavior stays one of the map's: a behavior must be chosen (T6). */}
+          <Choice label={field("behaviorId")} value={value.behaviorId as string} options={behaviors.map((behavior) => behavior.id)} labelOf={labelOf} onChange={(next) => set("behaviorId", next ?? value.behaviorId)} english />
+          <TextBox label={field("antecedent")} value={value.antecedent as Claimish} multiline onChange={(next) => set("antecedent", next)} />
+          <TextBox label={field("response")} value={value.response as Claimish} multiline onChange={(next) => set("response", next)} />
+          <TextBox label={field("consequence")} value={value.consequence as Claimish} multiline onChange={(next) => set("consequence", next)} />
+        </>
+      );
+    }
     default:
       return null;
   }

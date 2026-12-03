@@ -7,7 +7,8 @@ import type { PlanPartId, PlanView } from "../../../shared/plan.ts";
  * the store in ai.ts holds one per case.
  */
 
-export type PlanAiKind = "draft" | "change" | "review";
+/** "abc": "Proponer ejemplos ABC" (T6), one request of its own. */
+export type PlanAiKind = "draft" | "change" | "review" | "abc";
 
 export interface PlanPreview {
   step: PlanStep;

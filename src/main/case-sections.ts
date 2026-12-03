@@ -3,9 +3,9 @@ import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
 import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
-import { PLAN_NAMING_SECTIONS } from "../lib/plan-block.ts";
+import { ASSESSMENTS_SECTION, PLAN_NAMING_SECTIONS, SUMMARY_SECTION } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
-import { planChangedSince } from "./case-map.ts";
+import { planChangedSince, sectionInputsChangedSince } from "./case-map.ts";
 import type { CaseData, GenerationRecord, StoredSection, StoredUsage, StoredVersion } from "./case-file.ts";
 
 /*
@@ -178,8 +178,12 @@ export function setConsistency(data: CaseData, id: ReportSectionId, number: numb
 export function sectionDetail(data: CaseData, id: ReportSectionId, instructions: string, shape: SectionShape = { paragraphs: null, words: null }): SectionDetail {
   const context = contextSections(data, id).map(({ id: sectionId, version }) => ({ id: sectionId, version }));
   // An AI version of a section that names accepted plan items, drafted before her accepted plan changed (D27; the Plan step's PR 4).
-  const names = PLAN_NAMING_SECTIONS.has(SECTIONS[id].templateNumber);
-  const planChanged = (version: StoredVersion) => (names && version.generation ? planChangedSince(data, version.generation.mapUsed) : null);
+  const templateNumber = SECTIONS[id].templateNumber;
+  const names = PLAN_NAMING_SECTIONS.has(templateNumber);
+  // Assessments Conducted and Summary and Recommendations (T6): their own inputs (the ABC examples, the hours), not the plan's parts.
+  const own = templateNumber === ASSESSMENTS_SECTION || templateNumber === SUMMARY_SECTION;
+  const planChanged = (version: StoredVersion) =>
+    version.generation ? (names ? planChangedSince(data, version.generation.mapUsed) : own ? sectionInputsChangedSince(data, version.generation.mapUsed, templateNumber) : null) : null;
   return { ...sectionSummary(data, id), versions: storedSection(data, id).versions.map((version) => versionView(version, context, planChanged)), instructions, shape, revision: data.updatedAt };
 }
 

@@ -75,6 +75,11 @@ export function startPlanDraft(caseId: string, provider: DraftingProvider, from:
   return start(caseId, provider, "draft", null, (id) => window.aba.startPlanDraft(caseId, id, provider, from));
 }
 
+/** "Proponer ejemplos ABC" (T6): the ABC request on its own. */
+export function startAbcDraft(caseId: string, provider: DraftingProvider) {
+  return start(caseId, provider, "abc", null, (id) => window.aba.startPlanDraft(caseId, id, provider, "abc"));
+}
+
 /** "Cambio" on an item or on a block (D18). */
 export function startPlanChange(caseId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string) {
   return start(caseId, provider, "change", "function" in target ? "fn:" + target.function : target.itemId, (id) => window.aba.startPlanChange(caseId, id, provider, target, request));

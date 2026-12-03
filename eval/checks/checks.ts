@@ -305,6 +305,8 @@ export const BANNED_PATTERNS: Array<{
   /** Not a finding when the sentence matches every one of these. */
   unlessAll?: readonly RegExp[];
   sections?: readonly ReportSectionId[];
+  /** Sections the pattern is not checked in (T6: Summary and Recommendations is where the hours go). */
+  notIn?: readonly ReportSectionId[];
 }> = [
   { id: "meta-not-evidence", pattern: /\bthese are\b[^.]{0,100}\bnot evidence\b/iu, what: "a comment on the evidence (meta sentence)" },
   { id: "meta-depend", pattern: /\bwill depend on whether\b[^.]{0,160}\bnot on\b/iu, what: "a comment on the evidence (meta sentence)" },
@@ -332,6 +334,7 @@ export const BANNED_PATTERNS: Array<{
     // Only a recommendation attributed to the CDE or the IEP may give hours here (review S5).
     unlessAll: [/\b(?:CDE|evaluator|psychologist|IEP)\b/iu, /\brecommend\w*/iu],
     what: "hours of service (only Summary and Recommendations gives hours)",
+    notIn: ["summary-and-recommendations"],
   },
   {
     id: "scores-in-background",
@@ -355,6 +358,7 @@ export function checkBannedPatterns(section: ReportSectionId, text: string): Fin
   for (const sentence of sentences(withoutQuotes(withoutMarkers(text)))) {
     for (const banned of BANNED_PATTERNS) {
       if (banned.sections && !banned.sections.includes(section)) continue;
+      if (banned.notIn?.includes(section)) continue;
       if (!banned.pattern.test(sentence.text)) continue;
       if (banned.unless?.test(sentence.text)) continue;
       if (banned.unlessAll && banned.unlessAll.every((pattern) => pattern.test(sentence.text))) continue;
