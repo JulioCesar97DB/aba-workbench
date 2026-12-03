@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Provider, ProviderCredential } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent, GetCaseMapResult, GetPlanResult, HbiIntroResult, MapSaveResult, PlanCopyResult, StartSectionResult } from "../shared/api.ts";
 import { DECIDED_PARTS, PLAN_PARTS, fingerprint, functionBlocks, isPlanPartId, isRejected, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
-import { planCopy } from "../shared/plan-copy.ts";
+import { caseCopyGroups } from "../shared/plan-copy.ts";
 import { defaultModel } from "../shared/models.ts";
 import { runMapDraft } from "./case-map-draft.ts";
 import { runDefinitionReview } from "./definition-review.ts";
@@ -150,7 +150,7 @@ export class CaseMapService {
     const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
     const instructions = await this.planInstructions();
-    const groups = planCopy({ plan: planView(read.data), map: planMapInputOf(caseMapView(read.data)), hbiIntro: instructions.hbiIntro?.text ?? null });
+    const groups = caseCopyGroups(planView(read.data), caseMapView(read.data), instructions.hbiIntro?.text ?? null);
     const fields = ids.map((id) => groups.flatMap((group) => group.fields).find((field) => field.id === id));
     if (fields.some((field) => field === undefined)) return { outcome: "field-not-found" };
     const chosen = fields as NonNullable<(typeof fields)[number]>[];

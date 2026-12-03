@@ -551,13 +551,14 @@ function planForCopy(): CaseData {
 
 const viewOf = (data: CaseData): { plan: PlanView; map: ReturnType<typeof planMapInputOf> } => ({ plan: planView(data), map: planMapInputOf(caseMapView(data)) });
 
-/** The plan's own groups (11 and on); the behaviors' sections 8 and 10 come first (T7, tests/weekly-baseline.test.ts). */
+/** The plan's own groups (11 and on); the behaviors' blocks of section 10 come first (T7, T5; tests/weekly-baseline.test.ts). */
 const planGroups = (groups: ReturnType<typeof planCopy>) => groups.filter((group) => group.section >= 11);
 
 test("copy: only accepted items, field by field, in ABA Matrix's order, plain text", () => {
   const all = planCopy({ ...viewOf(planForCopy()), hbiIntro: null });
-  // Each behavior of the map: section 8, then section 10, before the plan's sections.
-  assert.deepEqual([...new Set(all.slice(0, 8).map((group) => group.section))], [8, 10]);
+  // Each behavior of the map: its section 10 block, before the plan's sections (table 8 is ABA Matrix's, T5).
+  assert.deepEqual([...new Set(all.filter((group) => group.section < 11).map((group) => group.section))], [10]);
+  assert.equal(all.findIndex((group) => group.section >= 11), all.filter((group) => group.section === 10).length);
   const groups = planGroups(all);
   assert.deepEqual(groups.map((group) => [group.section, group.label]), [
     [11, "Requesting a break"],

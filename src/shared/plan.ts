@@ -357,14 +357,20 @@ export interface FunctionBlock {
 export interface PlanMapInput {
   behaviors: ReadonlyArray<{
     id: string;
-    name: { value: string } | null;
+    name: { value: string; check?: string | null } | null;
     function: { primary: readonly string[]; secondary: readonly string[] };
     risks?: ReadonlyArray<{ value: string }>;
-    barriers?: { value: readonly string[] } | null;
+    barriers?: { value: readonly string[]; check?: string | null } | null;
     /** For the weekly baseline and STO#1 (T7) and their copy fields. */
-    measure?: { value: string } | null;
+    measure?: { value: string; check?: string | null } | null;
     baseline?: { observations: ReadonlyArray<{ date: { value: string } | null; value: { value: string } | null }>; other: ReadonlyArray<{ value: string }> };
-    intensity?: { value: string } | null;
+    intensity?: { value: string; check?: string | null } | null;
+    /** For the behavior's ABA Matrix fields (T5): Topography and the function boxes. */
+    definition?: { value: string; check?: string | null } | null;
+    onset?: { value: string; check?: string | null } | null;
+    offset?: { value: string; check?: string | null } | null;
+    examples?: ReadonlyArray<{ value: string; check?: string | null }>;
+    nonExamples?: ReadonlyArray<{ value: string; check?: string | null }>;
   }>;
   groups: ReadonlyArray<{ id: string; behaviorIds: readonly string[]; nature: string; function: string | null }>;
   /** The map's risks part: a behavior it names is dangerous (reading 13). */

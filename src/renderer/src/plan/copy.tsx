@@ -16,7 +16,7 @@ import { Eyebrow } from "../shell/WorkArea.tsx";
  * plain text exactly as pasted, "Copiar este campo", and "Copiar el bloque entero" for a
  * function block. The text is rendered and put on the clipboard by the main process, from
  * what is saved (src/shared/plan-copy.ts); the screen only shows the same rendering.
- * Revisión y copia lists the same fields (`compact`).
+ * Revisión y copia lists the same fields under their sections (review-fields.tsx).
  */
 
 export function sectionTitle(section: number): string {
@@ -27,12 +27,14 @@ export function sectionTitle(section: number): string {
 export function useCopyFields(caseId: string, onSaved: (result: MapSaveResult) => void) {
   const [last, setLast] = useState<{ ids: string[]; ok: boolean; marked: boolean; markers: number; serial: number } | null>(null);
   const serial = useRef(0);
+  /** Copies, and answers what happened (as `last`), so a screen can say it in its own live region. */
   const copy = async (ids: string[]) => {
     const result = await window.aba.copyPlanFields(caseId, ids).catch(() => null);
-    if (result?.outcome === "copied") {
-      if (result.result) onSaved(result.result);
-      setLast({ ids, ok: true, marked: result.result !== null, markers: result.markers, serial: ++serial.current });
-    } else setLast({ ids, ok: false, marked: false, markers: 0, serial: ++serial.current });
+    const done =
+      result?.outcome === "copied" ? { ids, ok: true, marked: result.result !== null, markers: result.markers, serial: ++serial.current } : { ids, ok: false, marked: false, markers: 0, serial: ++serial.current };
+    if (result?.outcome === "copied" && result.result) onSaved(result.result);
+    setLast(done);
+    return done;
   };
   return { copy, last };
 }
@@ -170,58 +172,5 @@ export function CopyPreview({ group, field, plan, onCopy, last }: { group: CopyG
         {lastHere?.ok && !lastHere.marked ? ` ${t("planStep.copy.notMarked")}` : ""}
       </p>
     </section>
-  );
-}
-
-/** Revisión y copia's list of the plan's fields: each with its mark and its own Copiar, and a block's "entero". */
-export function CompactCopyList({ groups, plan, onCopy, last }: { groups: readonly CopyGroup[]; plan: PlanView; onCopy: (ids: string[]) => void; last: ReturnType<typeof useCopyFields>["last"] }) {
-  const { t } = useTranslation();
-  const sections = [...new Set(groups.map((group) => group.section))];
-  return (
-    <div data-testid="review-plan-fields" className="flex flex-col gap-3">
-      {sections.map((section) => (
-        <section key={section} className="flex flex-col gap-1.5">
-          <Eyebrow className="text-fg-muted">
-            <span lang="en">{sectionTitle(section)}</span>
-          </Eyebrow>
-          <ul className="flex flex-col rounded-lg border border-border bg-surface">
-            {groups
-              .filter((group) => group.section === section)
-              .map((group) => (
-                <li key={group.id} className="flex flex-col gap-1 border-b border-border px-3 py-2 last:border-b-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span lang="en" className="flex-1 text-sm font-semibold">
-                      {group.label}
-                    </span>
-                    {group.whole ? (
-                      <Button size="sm" onClick={() => onCopy(group.fields.map((field) => field.id))}>
-                        {t("planStep.copy.block", { name: group.label })}
-                      </Button>
-                    ) : null}
-                  </div>
-                  <ul className="flex flex-col gap-1">
-                    {group.fields.map((field) => (
-                      <li key={field.id} data-field={field.id} className="flex flex-wrap items-center gap-2 text-sm">
-                        <span lang="en" className="min-w-0 flex-1">
-                          {field.label}
-                        </span>
-                        {field.markers > 0 ? <span className="text-xs text-warning">{t("planStep.copy.markers", { count: field.markers })}</span> : null}
-                        {isCopied(plan, field) ? <CopiedMark /> : null}
-                        <Button size="sm" aria-label={t("planStep.copy.fieldNamed", { name: `${group.label} · ${field.label}` })} onClick={() => onCopy([field.id])}>
-                          <Icon name="copy" />
-                          {t("section.copyShort")}
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-          </ul>
-        </section>
-      ))}
-      <p role="status" className="text-sm">
-        {last ? (last.ok ? (last.marked ? t("planStep.copy.done") : `${t("planStep.copy.done")} ${t("planStep.copy.notMarked")}`) : t("planStep.copy.failed")) : ""}
-      </p>
-    </div>
   );
 }

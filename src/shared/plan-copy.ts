@@ -16,10 +16,11 @@
  * marks' fingerprints) and in the interface (what it shows), so the two always agree.
  */
 
-import { baselineDurationMean, baselineMean, FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
+import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
 import { agencyStep, behaviorGoalView, goalValueText } from "./weekly-baseline.ts";
 import { byName, caregiverBaseline, caregiverMastery, masteryPercent, skillBaseline } from "./plan-compute.ts";
-import { acceptedPlan, entryCovers, fingerprint, functionBlocks, HBI_INTRO_DRAFT, isAccepted, type PlanMapInput, type PlanView, type ProgramItem } from "./plan.ts";
+import type { CaseMapView } from "./case-map.ts";
+import { acceptedPlan, entryCovers, fingerprint, functionBlocks, HBI_INTRO_DRAFT, isAccepted, planMapInputOf, type PlanMapInput, type PlanView, type ProgramItem } from "./plan.ts";
 
 /** Her functions' names as ABA Matrix writes them. */
 export const FUNCTION_TITLES: Readonly<Record<FunctionName, string>> = {
@@ -48,12 +49,12 @@ export interface CopyField {
 
 export interface CopyGroup {
   id: string;
-  /** The ABA Matrix section number: 8, 10, 11, 12, 14, 15 or 16. */
-  section: 8 | 10 | 11 | 12 | 14 | 15 | 16;
+  /** The ABA Matrix section number: 10, 11, 12, 14, 15 or 16. */
+  section: 10 | 11 | 12 | 14 | 15 | 16;
   /** Its name, in English (a program's title, a function's name, "Glossary"). */
   label: string;
   fields: CopyField[];
-  /** Values she types in ABA Matrix herself (a program's measure and mastery criterion). */
+  /** Values she chooses in ABA Matrix herself (a program's measure and mastery criterion, a behavior's barrier boxes). */
   values: Array<{ label: string; value: string }>;
   /** A function block: all its fields in one text ("Copiar el bloque entero"). */
   whole: string | null;
@@ -64,6 +65,8 @@ export interface PlanCopyInput {
   map: PlanMapInput;
   /** The HBI intro she confirmed, or null: our draft is used, marked to confirm. */
   hbiIntro: string | null;
+  /** Whether the case map's behaviors part is approved (T5): when false, each behavior's Topography carries a [CHECK]. Absent reads as approved. */
+  behaviorsApproved?: boolean;
 }
 
 const MARKER = /\[(?:MISSING|CHECK):/gu;
@@ -91,53 +94,109 @@ function procedureText(program: ProgramItem): string {
   return or(lines.join("\n"), "procedure");
 }
 
+/** Her barrier tags as ABA Matrix names its boxes (D18). */
+export const BARRIER_TITLES: Readonly<Record<string, string>> = {
+  safety: "Safety",
+  communication: "Communication",
+  "social-interaction": "Social Interaction",
+  "following-instructions": "Following Instructions",
+  "learning-and-task-engagement": "Learning and Task Engagement",
+  "daily-living-skills": "Daily Living Skills",
+  "community-participation": "Community Participation",
+  "transitions-and-flexibility": "Transitions and Flexibility",
+  "emotional-regulation": "Emotional Regulation",
+};
+
+/** A claim's text with its [CHECK: ...] when the map holds one on it (today's rule: never dropped silently). */
+const checked = (claim: { value: string; check?: string | null } | null | undefined) => {
+  const text = value(claim);
+  return claim?.check ? `${text} [CHECK: ${claim.check}]`.trim() : text;
+};
+
 /**
- * Sections 8 and 10 of each behavior (T7): only the numbers. Section 8's baseline is the mean per session the map computes
- * (D20; her documents write "A baseline of X incidents.") and its intensity is hers from the map. Section 10 gets the three
- * baseline points with their dates, the weekly baseline, STO#1 and the period: what ABA Matrix needs to generate the STO
- * ladder and the LTO, which the app never writes. A value she has not accepted is copied with a [CHECK].
+ * A behavior's Topography field (T5). ABA Matrix's behavior block has only Name and Topography
+ * (her answer p14q15), so the definition carries its onset and offset (when the definition
+ * does not already say them), then its examples and non-examples, as her section 10 has them
+ * (reading T5-1). The barrier is a tick of her list, not text: it is shown as boxes to tick.
  */
-export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map">): CopyGroup[] {
+export function topographyText(behavior: PlanMapInput["behaviors"][number]): string {
+  const definition = checked(behavior.definition);
+  const parts = [definition];
+  for (const extra of [behavior.onset, behavior.offset]) {
+    const text = checked(extra);
+    // An empty value with a [CHECK] is kept too (includes("") is always true).
+    if (text !== "" && (value(extra) === "" || !definition.includes(value(extra)))) parts.push(text);
+  }
+  const lines = [or(parts.filter((part) => part !== "").join(" "), "definition")];
+  const examples = (behavior.examples ?? []).map(checked).filter((text) => text !== "");
+  const nonExamples = (behavior.nonExamples ?? []).map(checked).filter((text) => text !== "");
+  if (examples.length > 0) lines.push(`Examples: ${examples.join(" ")}`);
+  if (nonExamples.length > 0) lines.push(`Non-examples: ${nonExamples.join(" ")}`);
+  return lines.join("\n");
+}
+
+/**
+ * A behavior's measurement procedure (its own ABA Matrix field, her answer p6q9), rendered by
+ * code from the map's measure only, never written by the AI (reading T5-2): what is recorded
+ * and per what. A measure she has not set is [MISSING].
+ */
+export function measurementText(behavior: PlanMapInput["behaviors"][number], reading: string | null): string {
+  const sentence = measurementSentence(behavior, reading);
+  return behavior.measure?.check ? `${sentence} [CHECK: ${behavior.measure.check}]` : sentence;
+}
+
+function measurementSentence(behavior: PlanMapInput["behaviors"][number], reading: string | null): string {
+  const measure = value(behavior.measure);
+  const name = value(behavior.name) || "the behavior";
+  if (measure === "frequency") return `Frequency: each occurrence of ${name}, as defined, is counted and recorded per session.`;
+  if (measure === "duration") {
+    if (reading === "duration-incident") return `Duration per occurrence: the time from onset to offset of each episode of ${name} is recorded, per session.`;
+    return `Duration: the total time of ${name}, from onset to offset of each episode, is recorded per session.`;
+  }
+  if (measure === "latency") return `Latency: the time from the instruction to the start of the response is recorded for each opportunity, per session.`;
+  if (measure === "intensity") return `Intensity: the intensity of each occurrence of ${name} is rated and recorded per session.`;
+  return "[MISSING: measurement procedure]";
+}
+
+/**
+ * Each behavior's block of section 10 (T5, building on T7), one field per ABA Matrix field, in
+ * the block's order: Name, Topography (definition, examples and non-examples), Measurement
+ * procedure, Baseline (three dated points), Weekly baseline, STO#1, Period, Intensity. Table 8
+ * (Maladaptive Behaviors Summary) is built by ABA Matrix from these blocks (her answer p14q16),
+ * so it has no fields of its own any more (reading T5-3; T7 copied a section 8 baseline sentence).
+ * Barrier tags are boxes to tick (values). The ladders and the LTO are never written. A value she
+ * has not accepted is copied with a [CHECK]; with the map's behaviors not approved, the
+ * Topography says so with a [CHECK].
+ */
+export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map" | "behaviorsApproved">): CopyGroup[] {
   const inputs = input.plan.parts.planInputs.items[0];
   const step = agencyStep(inputs?.stoStep?.value);
   const groups: CopyGroup[] = [];
   const goals = input.plan.parts.behaviorGoals?.items ?? [];
-  const views = input.map.behaviors.map((behavior) => ({ behavior, view: behaviorGoalView(behavior, goals.find((goal) => goal.behaviorId === behavior.id), step) }));
-  for (const { behavior, view } of views) {
-    const observations = behavior.baseline?.observations ?? [];
-    const duration = view.measure === "duration" ? baselineDurationMean(observations) : null;
-    const mean = view.measure === "duration" ? (duration?.mean ?? null) : baselineMean(observations);
-    const per = duration ? `${duration.unit}${duration.per === "incident" ? " per incident" : duration.per === "session" ? " per session" : ""}` : "incidents";
-    const sentence =
-      mean !== null
-        ? `A baseline of ${mean} ${per}.`
-        : view.proposal.reading?.startsWith("caregiver")
-          ? `A baseline of ${view.weekly.hers ?? view.weekly.proposed} incidents per week, per the caregiver's report. [CHECK: not seen in the three sessions]`
-          : "[MISSING: baseline]";
-    groups.push({
-      id: `s8:${behavior.id}`,
-      section: 8,
-      label: view.name,
-      fields: [field(`s8:${behavior.id}:baseline`, "Baseline", sentence), field(`s8:${behavior.id}:intensity`, "Intensity", or(value(behavior.intensity), "intensity"))],
-      values: [],
-      whole: null,
-    });
-  }
-  for (const { behavior, view } of views) {
+  const notApproved = input.behaviorsApproved === false ? " [CHECK: the behaviors are not approved in the case map yet]" : "";
+  for (const behavior of input.map.behaviors) {
+    const view = behaviorGoalView(behavior, goals.find((goal) => goal.behaviorId === behavior.id), step);
     const caregiver = view.proposal.reading?.startsWith("caregiver") ?? false;
     const points = view.points.map((point) => `${point.date ?? (caregiver ? "Caregiver's report" : "[MISSING: date]")}: ${goalValueText(point, "baseline point")}`).join("\n");
     const unit = view.proposal.reading === "duration-incident" ? `${view.proposal.unit} per incident` : `${view.proposal.unit} per week`;
+    const barriers = (behavior.barriers?.value ?? []).map((tag) => BARRIER_TITLES[tag] ?? tag);
+    const id = `s10:${behavior.id}`;
     groups.push({
-      id: `s10:${behavior.id}`,
+      id,
       section: 10,
       label: view.name,
       fields: [
-        field(`s10:${behavior.id}:points`, "Baseline", points),
-        field(`s10:${behavior.id}:weekly`, "Weekly baseline", goalValueText(view.weekly, "weekly baseline")),
-        field(`s10:${behavior.id}:sto1`, "STO#1", goalValueText(view.sto1, "STO#1")),
-        field(`s10:${behavior.id}:period`, "Period", view.period ?? "[MISSING: period to reach the objective]"),
+        field(`${id}:name`, "Name", or(checked(behavior.name), "name")),
+        field(`${id}:topography`, "Topography", topographyText(behavior) + notApproved),
+        field(`${id}:measurement`, "Measurement procedure", measurementText(behavior, view.proposal.reading ?? null)),
+        field(`${id}:points`, "Baseline", points),
+        field(`${id}:weekly`, "Weekly baseline", goalValueText(view.weekly, "weekly baseline")),
+        field(`${id}:sto1`, "STO#1", goalValueText(view.sto1, "STO#1")),
+        field(`${id}:period`, "Period", view.period ?? "[MISSING: period to reach the objective]"),
+        field(`${id}:intensity`, "Intensity", or(checked(behavior.intensity), "intensity")),
       ],
       values: [
+        { label: "Barrier (tick)", value: (barriers.length > 0 ? barriers.join(", ") : "[MISSING: barrier]") + (behavior.barriers?.check ? ` [CHECK: ${behavior.barriers.check}]` : "") },
         { label: "Unit", value: unit },
         { label: "Step", value: String(step) },
       ],
@@ -228,6 +287,11 @@ export function planCopy(input: PlanCopyInput): CopyGroup[] {
     });
   }
   return groups;
+}
+
+/** The copy's groups from the plan and the map as read (the main process and the screens alike): the behaviors' approval travels with the map. */
+export function caseCopyGroups(plan: PlanView, map: Pick<CaseMapView, "parts">, hbiIntro: string | null): CopyGroup[] {
+  return planCopy({ plan, map: planMapInputOf(map), hbiIntro, behaviorsApproved: map.parts.behaviors.status === "approved" });
 }
 
 /** Whether a field is copied as it is now: its mark's fingerprint is the text's. */

@@ -20,20 +20,29 @@ import { StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { copiedSections } from "../step-states.ts";
 import { Highlighted, MarkNotSaved } from "./Section.tsx";
-import { ReviewPlanFields } from "../plan/review-fields.tsx";
+import { FieldGroups, useReviewPlan } from "../plan/review-fields.tsx";
+import { TextLink } from "../components/Link.tsx";
+import { fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
+import { isCopied as isFieldCopied, type CopyGroup } from "../../../shared/plan-copy.ts";
+import type { PlanView } from "../../../shared/plan.ts";
+import { SOURCE_TYPE_NAMES, type SourceType } from "../../../shared/sources.ts";
 
 /*
  * Step 5, Revisión y copia (#/cases/<id>/review), owner's proposal §4 "5 · Revisión y copia"
  * and mockup 10; decisions T8 (copied marks stored per section), P2 (copy and approval) and
  * P4 (this v0 now, the AI's whole review later):
  *
- * - the eleven sections in ABA Matrix's order, each with its number, title, state, words and
- *   what is still marked; "✓ Copiada" once what she copied last is what she would copy now;
+ * - the 22 sections of ABA Matrix, in its order (T5, src/shared/matrix-order.ts): each of the
+ *   eleven report sections with its number, title, state, words and what is still marked,
+ *   "✓ Copiada" once what she copied last is what she would copy now; the behaviors' blocks
+ *   and the plan's fields under their sections, field by field, each with its own copied mark
+ *   (D23); and where ABA Matrix has boxes or template text, what to tick or that there is
+ *   nothing to write;
  * - one primary "Copiar" on the first section ready and not copied yet; the others secondary,
  *   "Copiar otra vez" once copied; a section not ready offers what comes first (review the
  *   AI's draft, or start it);
- * - a copy is the section screen's copy: the same IPC (plain text and minimal HTML on the
- *   clipboard), the same line (what is still marked, where to paste it, not approved yet);
+ * - a copy is the section screen's copy: the same IPC (plain text only on the clipboard, as
+ *   the plan's fields), the same line (what is still marked, where to paste it, not approved yet);
  * - below, the two ways: "Lee la evaluación completa" [Leer todo] and the AI's whole review,
  *   "Pronto";
  * - the rail: how many are copied, and "Antes de pegar".
@@ -93,11 +102,15 @@ export function ReviewScreen() {
   const patch = usePatchOpenedCase();
   const { rows, failed, read } = useReport();
   const [last, setLast] = useState<LastCopy | null>(null);
-  /** Emptied while a copy runs, so the same sentence after "Copiar otra vez" is announced again. */
-  const [announced, setAnnounced] = useState(false);
+  /** What the live region says after a copy, a section's or a field's (review of T5, S2); emptied while a copy runs, so the same sentence after "Copiar otra vez" is announced again. */
+  const [said, setSaid] = useState("");
   const primaryId = firstToCopy(rows.map((row) => row.summary));
   const copied = copiedSections(rows.map((row) => row.summary));
   const total = REPORT_SECTIONS.length;
+  const plan = useReviewPlan(opened.id);
+  const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
+  const entries = matrixOrder({ groups: plan.groups, sources: opened.sources.sources, behaviors, behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined });
+  const rowById = new Map(rows.map((row) => [row.summary.id, row]));
 
   /** The sections being copied now: a second press while one runs does nothing (review round 1, minor 7). */
   const copying = useRef(new Set<ReportSectionId>());
@@ -107,24 +120,34 @@ export function ReviewScreen() {
     const version = versionToCopy(summary);
     if (version === null || copying.current.has(summary.id)) return;
     copying.current.add(summary.id);
-    setAnnounced(false);
+    setSaid("");
     const result = await window.aba.copySection(opened.id, summary.id, version).catch(() => null);
     copying.current.delete(summary.id);
+    let next: LastCopy;
     if (result?.outcome === "copied") {
       if (result.marked) patch(opened.id, { sections: result.marked.sections });
-      setLast({ sectionId: summary.id, outcome: "copied", version, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, approved: summary.approvedVersion === version, marked: result.marked !== null });
+      next = { sectionId: summary.id, outcome: "copied", version, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, approved: summary.approvedVersion === version, marked: result.marked !== null };
     } else {
-      setLast({ sectionId: summary.id, outcome: "failed" });
+      next = { sectionId: summary.id, outcome: "failed" };
     }
-    setAnnounced(true);
+    setLast(next);
+    setSaid(copySentence(t, next));
+  }
+
+  /** A field's copy (T5): the same live region says it, done, done with markers, or failed. */
+  async function copyFields(ids: string[]) {
+    setSaid("");
+    const done = await plan.copy(ids);
+    const words = done.ok ? (done.markers > 0 ? t("planStep.copy.doneMarked", { count: done.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed");
+    setSaid(done.ok && !done.marked ? `${words} ${t("planStep.copy.notMarked")}` : words);
   }
 
   const header = <StepHeader eyebrow={reviewEyebrow(t)} title={stepTitle(t, "review")} />;
   return (
-    <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
+    <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} groups={plan.groups} plan={plan.read?.plan ?? null} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
       <div className="flex flex-col gap-5">
         <p role="status" data-testid="review-announcer" className="sr-only">
-          {announced && last ? copySentence(t, last) : ""}
+          {said}
         </p>
         <p className="max-w-reading text-md">{t("review.intro")}</p>
         {copied === total ? (
@@ -139,21 +162,29 @@ export function ReviewScreen() {
           </p>
         ) : null}
         <ol data-testid="review-list" aria-busy={!read} className="flex flex-col rounded-lg border border-border bg-surface">
-          {rows.map((row, index) => (
-            <ReviewRow
-              key={row.summary.id}
-              caseId={opened.id}
-              section={REPORT_SECTIONS[index]}
-              number={index + 1}
-              summary={row.summary}
-              text={row.text}
-              primary={row.summary.id === primaryId}
-              last={last?.sectionId === row.summary.id ? last : null}
-              onCopy={() => void copy(row.summary)}
-            />
-          ))}
+          {entries.map((entry) => {
+            const row = entry.section ? rowById.get(entry.section) : undefined;
+            return (
+              <li key={entry.number} data-matrix={entry.number} className="flex flex-col gap-2 border-b border-border py-2.5 last:border-b-0">
+                {row ? (
+                  <ReviewRow
+                    caseId={opened.id}
+                    section={REPORT_SECTIONS.find((section) => section.id === row.summary.id)!}
+                    number={entry.number}
+                    summary={row.summary}
+                    text={row.text}
+                    primary={row.summary.id === primaryId}
+                    last={last?.sectionId === row.summary.id ? last : null}
+                    onCopy={() => void copy(row.summary)}
+                  />
+                ) : (
+                  <MatrixHeading entry={entry} />
+                )}
+                <MatrixBody caseId={opened.id} entry={entry} plan={plan} onCopy={(ids) => void copyFields(ids)} />
+              </li>
+            );
+          })}
         </ol>
-        <ReviewPlanFields caseId={opened.id} />
         <TwoWays
           layout="cards"
           hand={{
@@ -215,7 +246,7 @@ function ReviewRow({
   // She copied another version before (a newer one since, or another approved): say which, so the mark is not a surprise.
   const copiedBefore = !summary.copied && summary.copiedVersion !== null && summary.state !== "not-started";
   return (
-    <li data-section={section.id} data-copied={summary.copied || undefined} className="flex flex-col gap-1.5 border-b border-border px-4 py-2.5 last:border-b-0">
+    <div data-section={section.id} data-copied={summary.copied || undefined} className="flex flex-col gap-1.5 px-4">
       <div className="flex items-center gap-3.5">
         <span aria-hidden="true" className="w-5 shrink-0 text-right font-mono text-sm text-fg-muted tabular-nums">
           {number}
@@ -255,7 +286,89 @@ function ReviewRow({
         </div>
       </div>
       {last ? <CopiedLine last={last} section={section} copiedVersion={summary.copiedVersion} /> : null}
-    </li>
+    </div>
+  );
+}
+
+/** A section of ABA Matrix with no report section of the app: its number and title. */
+function MatrixHeading({ entry }: { entry: MatrixEntry }) {
+  return (
+    <div className="flex items-center gap-3.5 px-4">
+      <span aria-hidden="true" className="w-5 shrink-0 text-right font-mono text-sm text-fg-muted tabular-nums">
+        {entry.number}
+      </span>
+      <h2 className="text-base font-semibold">
+        <span className="sr-only">{entry.number}. </span>
+        <span lang="en">{entry.title}</span>
+      </h2>
+    </div>
+  );
+}
+
+/** The sections copied field by field: with nothing to copy yet, they say what is missing. */
+const FIELD_SECTIONS = new Set([10, 11, 12, 14, 15]);
+
+/** Under a section's heading: its field groups (T5), and what ABA Matrix expects where it has boxes or template text. */
+function MatrixBody({ caseId, entry, plan, onCopy }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan>; onCopy: (ids: string[]) => void }) {
+  const { t } = useTranslation();
+  const empty = plan.read !== null && entry.groups.length === 0 && FIELD_SECTIONS.has(entry.number);
+  if (entry.groups.length === 0 && entry.notes.length === 0 && !empty) return null;
+  return (
+    <div className="flex flex-col gap-2 pr-4 pl-12.5">
+      {entry.groups.length > 0 && plan.read ? <FieldGroups groups={entry.groups} plan={plan.read.plan} onCopy={onCopy} last={plan.last} /> : null}
+      {empty ? (
+        <p className="text-sm text-fg-muted">
+          {entry.number === 10 ? (
+            t("review.matrix.behaviorsEmpty")
+          ) : (
+            <>
+              {t("review.matrix.planEmpty")} <TextLink to={casePath(caseId, "interventions")}>{t("review.matrix.toPlan")}</TextLink>
+            </>
+          )}
+        </p>
+      ) : null}
+      {entry.notes.length > 0 ? (
+        <ul data-testid="matrix-notes" className="flex flex-col gap-1 text-sm">
+          {entry.notes.map((note, index) => (
+            <li key={`${note.key}-${index}`} data-note={note.key} className="flex items-start gap-2">
+              <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", note.kind === "tick" || note.kind === "upload" ? "bg-accent" : "bg-border")} />
+              <span className="break-words">
+                {noteText(t, note)}
+                {note.check ? (
+                  <span lang="en" data-testid="note-check" className="font-medium text-warning">
+                    {" "}
+                    [CHECK: {note.check}]
+                  </span>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+// Private-use characters stand for the English parts inside a translated sentence.
+const ITEMS = "\u{E000}";
+const LABEL = "\u{E001}";
+
+/** A note's words; the box names and the behavior's name stay in English, as ABA Matrix writes them. */
+function noteText(t: TFunction, note: MatrixNote): ReactNode {
+  const items = (note.items ?? []).map((item) => (note.kind === "no-box" ? (item === "other" ? t("sources.typeOther") : (SOURCE_TYPE_NAMES[item as Exclude<SourceType, "other">] ?? item)) : item));
+  const text = t(`review.matrix.${note.key}`, { items: ITEMS, label: LABEL });
+  return text.split(/(\u{E000}|\u{E001})/u).map((part, index) =>
+    part === ITEMS ? (
+      <span key={index} lang="en" className="font-medium">
+        {items.join(", ")}
+      </span>
+    ) : part === LABEL ? (
+      <span key={index} lang="en" className="font-medium">
+        {note.label}
+      </span>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -319,8 +432,9 @@ function copySentence(t: TFunction, last: LastCopy): string {
 }
 
 /** The rail (layout rule 7): how many are copied, then "Antes de pegar". */
-function ReviewRail({ rows, copied }: { rows: Array<{ summary: SectionSummary; text: string | null }>; copied: number }) {
+function ReviewRail({ rows, copied, groups, plan }: { rows: Array<{ summary: SectionSummary; text: string | null }>; copied: number; groups: readonly CopyGroup[]; plan: PlanView | null }) {
   const { t } = useTranslation();
+  const fields = plan ? fieldTotals(groups, (field) => isFieldCopied(plan, field)) : null;
   const progressId = useId();
   const pasteId = useId();
   const total = REPORT_SECTIONS.length;
@@ -337,6 +451,16 @@ function ReviewRail({ rows, copied }: { rows: Array<{ summary: SectionSummary; t
             <span key={row.summary.id} className={cn("h-1.5 flex-1 rounded-full", row.summary.copied ? "bg-dot-done" : "bg-border")} />
           ))}
         </span>
+        {fields && fields.fields > 0 ? (
+          <>
+            <p data-testid="fields-progress" className="text-sm font-medium">
+              {t("review.matrix.fieldsProgress", { copied: fields.copied, total: fields.fields })}
+            </p>
+            <p data-testid="fields-markers" className={cn("text-sm", fields.markers > 0 ? "text-warning" : "text-fg-muted")}>
+              {fields.markers > 0 ? t("review.matrix.fieldsMarked", { count: fields.markers }) : t("review.matrix.fieldsNoMarkers")}
+            </p>
+          </>
+        ) : null}
         <p className="text-sm text-fg-muted">{t("review.progressNote")}</p>
       </section>
       <section aria-labelledby={pasteId} data-testid="before-pasting" className="flex flex-col gap-1.5">
