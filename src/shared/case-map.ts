@@ -400,7 +400,7 @@ export function mapPartStatus(versions: ReadonlyArray<{ number: number; kind: st
  * 2.5. Null when any count is missing or does not start with a plain number ("about 3", "3-4",
  * "3 to 4", "3:30", an empty value), or there is none: the app never guesses.
  */
-export function baselineMean(observations: ReadonlyArray<Pick<BaselineObservation, "value">>): number | null {
+export function baselineMean(observations: ReadonlyArray<{ value: { value: string } | null }>): number | null {
   if (observations.length === 0) return null;
   let sum = 0;
   for (const observation of observations) {
@@ -429,7 +429,7 @@ export interface DurationMean {
  * incident and total, a missing value, or mixed units gives no mean: the app never converts or
  * guesses (check 3); she fills it in herself.
  */
-export function baselineDurationMean(observations: ReadonlyArray<Pick<BaselineObservation, "value">>): DurationMean | null {
+export function baselineDurationMean(observations: ReadonlyArray<{ value: { value: string } | null }>): DurationMean | null {
   if (observations.length === 0) return null;
   let sum = 0;
   let unit: DurationMean["unit"] | undefined;

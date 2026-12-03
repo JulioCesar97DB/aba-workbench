@@ -47,7 +47,7 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 10;
+export const CASE_SCHEMA_VERSION = 11;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
@@ -319,7 +319,9 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * version 6 file as version 7 with an empty client sheet (T9, PR 2), and a version 7 file as
  * version 8 with no PDF text yet (T9, PR 3: each PDF is read again when the case is used), and a
  * version 8 file as version 9 never confirmed (T9, PR 5: the screen before sending shows in full), and a version 9 file as
- * version 10 with no ABC examples (T6: the migration adds nothing; an older app refuses a version 10 file); it is
+ * version 10 with no ABC examples (T6: the migration adds nothing; an older app refuses a version 10 file), and a version 10
+ * file as version 11 with no weekly baselines or STO#1 of hers (T7: the migration adds nothing; the plan inputs' new fields are
+ * optional, and an older app refuses a version 11 file); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -341,6 +343,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   8: (data) => data,
   // Nothing to add: the ABC examples are an optional plan part of the case map (T6).
   9: (data) => data,
+  // Nothing to add: the agency's step and her weekly baselines are optional fields of the plan's inputs (T7).
+  10: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";

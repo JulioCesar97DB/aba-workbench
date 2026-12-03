@@ -27,6 +27,7 @@ import { undecidedCount } from "../shared/plan-copy.ts";
 import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
 import {
   MAX_BASELINE_SESSIONS,
+  MAX_BEHAVIOR_GOALS,
   MAX_PARAMETERS,
   MAX_PROGRAM_STEPS,
   MAX_PROGRAM_TARGETS,
@@ -297,7 +298,16 @@ const CaregiverGoalSchema = z.looseObject({
 });
 /** An ABC example of a behavior for Assessments Conducted (T6, schema version 10): each part with where it was taken from. */
 const AbcExampleSchema = z.looseObject({ id: ItemIdSchema, behaviorId: ItemIdSchema.optional(), antecedent: text(T.text), response: text(T.text), consequence: text(T.text), ...decided });
-const PlanInputsSchema = z.looseObject({ id: z.literal("plan"), weeklyHours: text(T.short), targetOverride: text(T.short), ...decided });
+/** A behavior's weekly baseline and STO#1 as she accepted or typed them (T7, schema version 11). */
+const BehaviorGoalSchema = z.looseObject({ behaviorId: ItemIdSchema, weekly: text(T.short), point1: text(T.short), point2: text(T.short), point3: text(T.short), sto1: text(T.short), period: text(T.short) });
+const PlanInputsSchema = z.looseObject({
+  id: z.literal("plan"),
+  weeklyHours: text(T.short),
+  targetOverride: text(T.short),
+  stoStep: text(T.short),
+  behaviorGoals: z.array(BehaviorGoalSchema).max(MAX_BEHAVIOR_GOALS).optional(),
+  ...decided,
+});
 
 const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
   strategies: StrategySchema,
@@ -458,7 +468,7 @@ function blankItem(part: PartId, id: string): Record<string, unknown> {
     case "abcExamples":
       return { id, behaviorId: "", antecedent: null, response: null, consequence: null, ...UNDECIDED };
     case "planInputs":
-      return { id, weeklyHours: null, targetOverride: null, ...UNDECIDED };
+      return { id, weeklyHours: null, targetOverride: null, stoStep: null, behaviorGoals: [], ...UNDECIDED };
     case "client":
       return { id, age: null, diagnosis: null, severityLevel: null, evaluator: null, evaluationDate: null, medications: [], school: null, grade: null, schedule: null, iep: null, otherServices: [], languages: [] };
     case "caregivers":
@@ -800,7 +810,15 @@ const ITEM_INPUTS: Record<PartId, z.ZodType> = {
   glossary: z.strictObject({ strategyId: ItemIdSchema, definition: textIn(T.text), implementation: textIn(T.definition) }),
   caregiverGoals: z.strictObject({ kind: WordSchema, title: textIn(T.name), procedure: textIn(T.definition), baselinePercent: textIn(T.short), masteryOverride: textIn(T.short) }),
   abcExamples: z.strictObject({ behaviorId: ItemIdSchema, antecedent: textIn(T.text), response: textIn(T.text), consequence: textIn(T.text) }),
-  planInputs: z.strictObject({ weeklyHours: textIn(T.short), targetOverride: textIn(T.short) }),
+  planInputs: z.strictObject({
+    weeklyHours: textIn(T.short),
+    targetOverride: textIn(T.short),
+    stoStep: textIn(T.short).optional(),
+    behaviorGoals: z
+      .array(z.strictObject({ behaviorId: ItemIdSchema, weekly: textIn(T.short), point1: textIn(T.short), point2: textIn(T.short), point3: textIn(T.short), sto1: textIn(T.short), period: textIn(T.short) }))
+      .max(MAX_BEHAVIOR_GOALS)
+      .optional(),
+  }),
   client: z.strictObject({
     age: textIn(T.name),
     diagnosis: textIn(T.text),

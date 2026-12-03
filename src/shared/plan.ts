@@ -14,8 +14,8 @@
  * - glossary: one entry per strategy, by its strategy's id; its name is the strategy's (D15).
  * - caregiverGoals: the goal blocks of Family/Caregiver Involvement (D9).
  * - abcExamples: the ABC examples of Assessments Conducted (T6), one item per example, by behavior.
- * - planInputs: one item, "plan": the weekly hours she types (D10), and her override of the
- *   program target.
+ * - planInputs: one item, "plan": the weekly hours she types (D10), her override of the
+ *   program target, and (T7) the agency's STO step and her weekly baseline and STO#1 values per behavior.
  *
  * The function blocks themselves are never stored: which blocks exist and which behaviors
  * each lists are computed by code from the map's primary and secondary functions, in her
@@ -61,6 +61,8 @@ export const MAX_PROGRAM_STEPS = 20;
 export const MAX_PROGRAM_TARGETS = 30;
 export const MAX_PARAMETERS = 12;
 export const MAX_BASELINE_SESSIONS = 10;
+/** One goal per behavior of the map (30 at most). */
+export const MAX_BEHAVIOR_GOALS = 30;
 
 export const PLAN_DECISIONS = ["proposed", "accepted", "rejected"] as const;
 export type PlanDecision = (typeof PLAN_DECISIONS)[number];
@@ -203,6 +205,25 @@ export interface PlanInputsItem extends PlanDecisionFields {
   id: "plan";
   weeklyHours: TextClaim | null;
   targetOverride: TextClaim | null;
+  /** The agency's step for STO#1 (T7): "5" (the default when empty) or "10". */
+  stoStep: TextClaim | null;
+  /** Her values for each behavior's weekly baseline and STO#1 (T7, schema version 11), by behavior id. */
+  behaviorGoals: BehaviorGoal[];
+}
+
+/**
+ * What she accepted or typed for one maladaptive behavior (T7): the weekly baseline, its three points, STO#1 and the
+ * period. A value left empty is the app's proposal, computed when shown (src/shared/weekly-baseline.ts) and never stored;
+ * "Accept" or an edit stores it as hers, and clearing it brings the proposal back. The period is hers only.
+ */
+export interface BehaviorGoal {
+  behaviorId: string;
+  weekly: TextClaim | null;
+  point1: TextClaim | null;
+  point2: TextClaim | null;
+  point3: TextClaim | null;
+  sto1: TextClaim | null;
+  period: TextClaim | null;
 }
 
 export interface PlanItemByPart {
@@ -335,6 +356,10 @@ export interface PlanMapInput {
     function: { primary: readonly string[]; secondary: readonly string[] };
     risks?: ReadonlyArray<{ value: string }>;
     barriers?: { value: readonly string[] } | null;
+    /** For the weekly baseline and STO#1 (T7) and their copy fields. */
+    measure?: { value: string } | null;
+    baseline?: { observations: ReadonlyArray<{ date: { value: string } | null; value: { value: string } | null }>; other: ReadonlyArray<{ value: string }> };
+    intensity?: { value: string } | null;
   }>;
   groups: ReadonlyArray<{ id: string; behaviorIds: readonly string[]; nature: string; function: string | null }>;
   /** The map's risks part: a behavior it names is dangerous (reading 13). */
