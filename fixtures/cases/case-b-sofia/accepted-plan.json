@@ -1,5 +1,5 @@
 {
-  "about": "An invented accepted plan for invented case B (Sofía, who does not exist), for pnpm eval --map --plan (the Plan step's PR 4). Built from the AI's proposal in run 1 of the plan baseline plan-t9-deid-pdf-text-2026-12-01 on this case's invented approved map, then decided as a BCBA might: every item accepted, except three skill programs left undecided and one rejected, so the block's count and its leaving-out are exercised. Behaviors are named as in approved-map.json; strategies by their key here.",
+  "about": "An invented accepted plan for invented case B (Sofía, who does not exist), for pnpm eval --map --plan (the Plan step's PR 4). Built from the AI's proposal in run 1 of the plan baseline plan-t9-deid-pdf-text-2026-12-01 on this case's invented approved map, then decided as a BCBA might: every item accepted, except three skill programs left undecided and one rejected, so the block's count and its leaving-out are exercised. Behaviors are named as in approved-map.json; strategies by their key here. T6: five ABC examples she accepted, from the direct observation notes, for four of the five behaviors (Property destruction has none, so Assessments Conducted must mark it missing), and 25 weekly hours of 97153 typed by her, which Summary and Recommendations justifies.",
   "plan": {
     "strategies": [
       {
@@ -987,7 +987,45 @@
         "procedure": "In traffic-free rehearsal, each caregiver will identify the stopping place (stg-7), practice an immediate stop cue and accompany Sofía to safety without waiting for a break request. In a separate home rehearsal, each will practice moving her brother out of reach, checking for injury and following the Crisis Plan, including calling 911 if safety cannot be maintained. The BCBA will give feedback on whether protection came before prompting; neither child will be exposed to a hazard to test caregiver performance.",
         "baselinePercent": "0"
       }
-    ]
+    ],
+    "abcExamples": [
+      {
+        "behavior": "Physical aggression",
+        "antecedent": "Diego picked up Sofía's train book during homework time at home.",
+        "response": "Sofía pushed Diego to the floor and kicked his leg once.",
+        "consequence": "Diego cried and the book was left with Sofía.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Verbal outbursts",
+        "antecedent": "The grandmother asked Sofía to start her math worksheet.",
+        "response": "Sofía said she was done with school and screamed and yelled insults for 12 minutes.",
+        "consequence": "The grandmother gave her the tablet, and she calmed within 2 minutes.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Verbal outbursts",
+        "antecedent": "At the public library, Sofía was told it was time to leave the train section.",
+        "response": "She refused, sat on the floor and screamed for 9 minutes.",
+        "consequence": "A staff member asked the mother to take her outside.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Leaving the area and school refusal",
+        "antecedent": "Sofía was walking to the park holding her mother's hand.",
+        "response": "She pulled her wrist out of her mother's hand and ran across the street without looking.",
+        "consequence": "No cars were coming; the family went on to the park.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Hand biting",
+        "antecedent": "Sofía's tablet was taken at bedtime.",
+        "response": "She bit her right wrist once and screamed for 15 minutes.",
+        "consequence": "The tablet was not given back.",
+        "from": "observations"
+      }
+    ],
+    "weeklyHours": "25"
   },
   "decisions": {
     "undecided": [

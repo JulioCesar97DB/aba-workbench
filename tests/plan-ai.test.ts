@@ -146,6 +146,7 @@ interface Script {
   glossary?: Turn[] | ((plan: PlanView) => Turn[]);
   change?: Turn[];
   review?: Turn[];
+  abc?: Turn[];
 }
 
 /** A fake provider: answers each request from the script by what its task asks, and records what it was sent. */
@@ -164,7 +165,7 @@ function scripted(script: Script, read: () => Promise<PlanView>) {
     async *generate(options): AsyncIterable<GenerateEvent> {
       sent.push(options);
       const task = options.prompt.task;
-      const which = task.includes("Review request:") ? "review" : task.includes("Change request") ? "change" : task.includes("Plan request: interventions") ? "interventions" : task.includes("Plan request: programs") ? "programs" : "glossary";
+      const which = task.includes("Review request:") ? "review" : task.includes("ABC request:") ? "abc" : task.includes("Change request") ? "change" : task.includes("Plan request: interventions") ? "interventions" : task.includes("Plan request: programs") ? "programs" : "glossary";
       // A list is taken turn by turn; a function is read again on each turn, from the plan as saved then.
       const entry = script[which as keyof Script];
       const count = (counts[which] = (counts[which] ?? 0) + 1);
@@ -337,6 +338,39 @@ test("the checks: a quote not word for word, a count not in its quote, a PDF's q
   assert.ok(glossary.ok);
   const glossaryChecks = checkPlanAnswer("plan-glossary", glossary.answer, checkContext());
   assert.deepEqual(Object.keys(glossaryChecks.causes).sort(), ["unknown-link"], "the Implementation label is the plan's soft check, not a repair (nit 14)");
+});
+
+test("the ABC checks (T6): a behavior the map has, each part quoted word for word, keys unique; a part with no quote fails", () => {
+  const answer = {
+    examples: [
+      { key: "new-1", behavior: "beh-1", antecedent: quoted("He was asked to say his address.", [ref("o", "asked to say his address")]), response: quoted("He answered.", [ref("o", "Tomás answered 1 of 10 trials correctly")]), consequence: quoted("Trials went on.", [ref("o", "2 of 10 trials correct")]) },
+      { key: "new-2", behavior: "beh-404", antecedent: quoted("A.", [ref("o", "asked to say his address")]), response: quoted("B.", [ref("o", "asked to say his address")]), consequence: quoted("C.", [ref("o", "asked to say his address")]) },
+      { key: "new-3", behavior: "beh-1", antecedent: quoted("Invented.", [ref("o", "words that are not there")]), response: quoted("B.", []), consequence: quoted("C.", [ref("o", "asked to say his address")]) },
+    ],
+    missing: [],
+  };
+  const parsed = parsePlanAnswer("plan-abc", JSON.stringify(answer));
+  assert.ok(parsed.ok);
+  const checks = checkPlanAnswer("plan-abc", parsed.answer, checkContext());
+  assert.deepEqual(checks.failed.map((item) => item.key + ":" + [...item.fields].sort().join(",")), ["new-2:behavior", "new-3:antecedent,response"]);
+});
+
+test("ABC examples (T6): their own request only, no review; saved as proposed items of the approved behaviors, each part with its quote", async () => {
+  const { service, caseId, model, read } = await setup((ids) => ({
+    abc: [{ answer: { examples: [{ key: "new-1", behavior: "beh-1", antecedent: quoted("He was asked to say his address.", [ref(ids.obs, "asked to say his address")]), response: quoted("He answered 1 of 10 trials correctly.", [ref(ids.obs, "Tomás answered 1 of 10 trials correctly")]), consequence: quoted("The trials went on.", [ref(ids.obs, "2 of 10 trials correct")]) }], missing: ["beh-2"] } }],
+  }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "abc"));
+  assert.equal(model.sent.length, 1, "one request, no review");
+  assert.match(model.sent[0].prompt.task, /# Proposing the ABC examples/);
+  assert.doesNotMatch(model.sent[0].prompt.task, /# Proposing the plan/);
+  const plan = await read();
+  const examples = plan.parts.abcExamples.items;
+  assert.equal(examples.length, 1);
+  assert.equal(examples[0].decision, "proposed");
+  assert.equal(examples[0].behaviorId, "beh-1");
+  assert.equal(examples[0].response?.value, "He answered 1 of 10 trials correctly.");
+  assert.ok((examples[0].antecedent?.refs ?? []).some((r) => r.quote === "asked to say his address"));
+  assert.equal(plan.parts.strategies.items.length, 0, "nothing else of the plan is proposed");
 });
 
 test("the repair quotes only the values that failed, under their keys, and merges back field by field; a key used twice asks for the whole answer", () => {

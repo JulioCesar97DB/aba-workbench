@@ -171,7 +171,7 @@ export const en = {
       sources: "What you already have",
       caseMap: "Behaviors and functions",
       plan: "Interventions",
-      report: "The 9 sections",
+      report: "The 11 sections",
       review: "All together, into ABA Matrix",
     },
   },

@@ -546,11 +546,11 @@ test("the confirmation in a real case folder: written and read back as hashes on
     assert.equal(onDisk.schemaVersion, CASE_SCHEMA_VERSION);
     assert.deepEqual(onDisk.sendReview, confirmation);
     // A case written by a newer app: never read as confirmed, never written to.
-    writeFileSync(caseFile, JSON.stringify({ ...onDisk, schemaVersion: 10 }));
+    writeFileSync(caseFile, JSON.stringify({ ...onDisk, schemaVersion: CASE_SCHEMA_VERSION + 1 }));
     const fresh = new CaseConfirmations(new CaseLibrary({ location: async () => ({ folder, isDefault: false }), log: () => undefined }));
     assert.equal(await fresh.get(caseId), null);
     assert.equal(await fresh.set(caseId, confirmation), false);
-    assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, 10);
+    assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, CASE_SCHEMA_VERSION + 1);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

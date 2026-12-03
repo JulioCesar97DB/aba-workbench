@@ -164,7 +164,7 @@ export const es: Messages = {
       sources: "Lo que ya tienes del cliente",
       caseMap: "Conductas y funciones",
       plan: "Intervenciones",
-      report: "Las 9 secciones",
+      report: "Las 11 secciones",
       review: "Todo junto, a ABA Matrix",
     },
   },

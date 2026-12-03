@@ -117,6 +117,16 @@ Each request's items are saved as soon as its answer passes, as new versions of 
 
 **The first real check (D30).** `pnpm plan-verify` runs it on the hidden app: invented case B with the approved map fixture of the paused PR 0 (`fixtures/cases/case-b-sofia/approved-map.json`, answered inside the app by `eval/map-fixture.ts`), the proposal, one Cambio, and the review of a planted plan (`fixtures/plans/planted-review.json`): 6 requests, at most 9. `--rehearse` runs it with fakes only (`eval/plan-rehearsal.ts`).
 
+## ABC examples (T6)
+
+The narrative ABC data of Assessments Conducted (section 13) are a part of the plan, `abcExamples` (schema version 10; the owner's decision of 2026-12-02): one item per example, with the behavior of the approved map it is for (`behaviorId`) and three quoted claims, `antecedent`, `response` and `consequence`, each with the refs and quotes it was taken from. They are decided like every plan item: proposed by the AI, accepted, edited (an edit accepts it) or rejected by her; one she adds is hers and accepted. They have no "Cambio": she edits one or proposes them again.
+
+**The view.** "Ejemplos ABC" ("ABC examples"), after the caregiver goals: each behavior of the map with its examples (each part with "From:" and where it was taken from), "No example yet: Assessments Conducted will mark it missing." for one with none, and "Add an example". "Proponer ejemplos ABC con la IA" sits at the top, outside "Proponer el plan" and its chain, and waits for the behaviors part to be approved (the same gate).
+
+**The request** (`plan-abc`, schema `plan_abc`, `startPlanDraft(…, "abc")`): one request, no review. Its task holds `rules/abc.md` only (not the plan's three rules files), then the same tags as the plan's requests, with `<plan-so-far>` and `<do-not-propose>` holding only ABC examples. The answer is `examples` (key, behavior id, the three quoted parts) and `missing` (the ids of behaviors the records give no episode for). Code checks that the behavior is one of the map's and that each part is quoted word for word (at least three words), with the one repair; an example still failing is left out. It replaces only the AI's undecided ABC examples (`OWNS`). Output cap: 32,000 tokens.
+
+**What reaches the section.** Only accepted examples of behaviors in her approved behaviors part, with their parts and where they came from (`planBlockInput`, `src/main/case-map.ts`); see [sections.md](sections.md#assessments-conducted-and-summary-and-recommendations-t6).
+
 ## Files
 
 | File | What it holds |

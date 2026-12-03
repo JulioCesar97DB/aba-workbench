@@ -28,6 +28,10 @@ export interface PlanFixtureData {
     programs: Array<{ kind: string; title: string; function: string | null; outcome: string | null; area: string | null; definition: string; procedure: string[]; targets: string[]; measure: string; parameters: Parameter[]; mastery: { category: string } }>;
     glossary: Array<{ strategy: string; definition: string; implementation: string }>;
     caregiverGoals: Array<{ kind: string; title: string; procedure: string; baselinePercent: string }>;
+    /** T6: the ABC examples she accepted, by behavior name, each part as she would keep it, with the source it was taken from. */
+    abcExamples?: Array<{ behavior: string; antecedent: string; response: string; consequence: string; from: string }>;
+    /** T6: the weekly hours of 97153 she typed. */
+    weeklyHours?: string;
   };
   decisions: { undecided: Array<{ part: string; title: string }>; rejected: Array<{ part: string; title: string }> };
 }
@@ -71,6 +75,9 @@ export function acceptedPlanForJudge(fixture: PlanFixture | null): string | null
     ...plan.programs.filter((p) => accepted(fixture.data, "programs", p.title)).map((p) => `- ${p.title}: ${p.kind === "replacement" ? `replacement for ${p.function}` : "skill acquisition"}${p.area ? `, area ${p.area}` : ""}`),
     "Caregiver goals she accepted:",
     ...plan.caregiverGoals.filter((g) => accepted(fixture.data, "caregiverGoals", g.title)).map((g) => `- ${g.title}: ${g.procedure}${g.baselinePercent ? ` Baseline ${g.baselinePercent}%.` : ""}`),
+    // T6: what Assessments Conducted and Summary and Recommendations are given, so a section that uses them is not read as inventing them.
+    ...(plan.abcExamples?.length ? ["ABC examples she accepted (Assessments Conducted):", ...plan.abcExamples.map((e) => `- ${e.behavior}: before: ${e.antecedent} | behavior: ${e.response} | after: ${e.consequence} (from ${e.from})`)] : []),
+    ...(plan.weeklyHours ? [`Weekly hours of direct therapy (97153) she entered: ${plan.weeklyHours}.`] : []),
   ];
   return lines.join("\n");
 }
@@ -102,6 +109,13 @@ export async function enterPlanFromFixture(page: Page, caseId: string, fixture: 
         await add("programs", { kind: p.kind, title: value(p.title), function: p.function, outcome: p.outcome, area: p.area, definition: value(p.definition), procedure: p.procedure.map(value), targets: p.targets.map(value), measure: p.measure, parameters: p.parameters.map((q) => ({ ...q, value: value(q.value) })), mastery: { category: p.mastery.category, override: null } }, p.title);
       for (const g of data.plan.glossary) await add("glossary", { strategyId: strategyIds.get(g.strategy)!, definition: value(g.definition), implementation: value(g.implementation) }, g.strategy);
       for (const g of data.plan.caregiverGoals) await add("caregiverGoals", { kind: g.kind, title: value(g.title), procedure: value(g.procedure), baselinePercent: value(g.baselinePercent), masteryOverride: null }, g.title);
+      // T6: her accepted ABC examples, typed as she would (so with no ref: the section attributes them from the sources), and her weekly hours.
+      for (const [index, e] of (data.plan.abcExamples ?? []).entries()) {
+        const behaviorId = behaviorIds.get(e.behavior);
+        if (!behaviorId) throw new Error("an ABC example names a behavior the approved map does not have: " + e.behavior);
+        await add("abcExamples", { behaviorId, antecedent: value(e.antecedent), response: value(e.response), consequence: value(e.consequence) }, e.behavior + ":" + index);
+      }
+      if (data.plan.weeklyHours) await add("planInputs", { weeklyHours: value(data.plan.weeklyHours) }, "planInputs");
       const pick = (list: Array<{ part: string; title: string }>, decision: "proposed" | "rejected") =>
         list.map((entry) => {
           const item = added.find((candidate) => candidate.part === entry.part && candidate.title === entry.title);
