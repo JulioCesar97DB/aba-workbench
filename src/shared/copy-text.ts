@@ -28,7 +28,9 @@ export function stepWithoutNumber(step: string): string {
 
 /** The ids of the app's items: the plan's parts and the case map's parts and groups. */
 const ID = "(?:stg|hbi|prg|glo|cgg|abc|bgl|beh|def|str|grp)-\\d+";
-const ID_LIST = new RegExp(`[ \\t]*\\(\\s*(${ID}(?:\\s*(?:,|;|and)\\s*${ID})*)\\s*\\)`, "giu");
+/** Between two ids in a list: a comma, a semicolon or the word "and". */
+const BETWEEN = "(?:\\s*[,;]\\s*|\\s+and\\s+)";
+const ID_LIST = new RegExp(`[ \\t]*\\(\\s*(${ID}(?:${BETWEEN}${ID})*)\\s*\\)`, "giu");
 const BARE_ID = new RegExp(`\\b${ID}\\b`, "giu");
 const ONE_ID = new RegExp(ID, "giu");
 
