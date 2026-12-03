@@ -121,11 +121,25 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await expect(page.locator('[data-field="hbi:escape:preventive"]').getByTestId("plan-copied")).toHaveCount(0);
   await expect(page.locator('[data-field="hbi:escape:behaviors"]').getByTestId("plan-copied")).toBeVisible();
 
-  // Review and copy lists the same fields, with the same marks.
+  // Review and copy (T5): the 22 sections of ABA Matrix in order, the same fields under theirs, with the same marks.
   await deps.goTo(`/cases/${PLAN_CASE.id}/review`);
-  const fields = page.getByTestId("review-plan-fields");
-  await expect(fields).toContainText("14 · Hypothesis Based Interventions");
-  await expect(fields.locator('[data-field="hbi:escape:behaviors"]').getByTestId("plan-copied")).toBeVisible();
+  const matrix = page.getByTestId("review-list");
+  await expect(matrix.locator("[data-matrix]")).toHaveCount(22);
+  const hbi = matrix.locator('[data-matrix="14"]');
+  await expect(hbi).toContainText("Hypothesis Based Interventions");
+  await expect(hbi.locator('[data-field="hbi:escape:behaviors"]').getByTestId("plan-copied")).toBeVisible();
+  // A behavior's Name, copied from here as plain text, and marked.
+  const behavior = matrix.locator('[data-matrix="10"] [data-group^="s10:"]').first();
+  const name = behavior.locator('[data-field$=":name"]');
+  const label = (await behavior.locator("span[lang='en']").first().textContent())?.trim() ?? "";
+  await name.getByRole("button", { name: /^Copy / }).click();
+  await expect.poll(() => deps.clipboard()).toBe(label);
+  await expect(name.getByTestId("plan-copied")).toBeVisible();
+  await expect(behavior.locator('[data-field$=":topography"]')).toBeVisible();
+  // What ABA Matrix has as boxes or template: what to tick, or nothing to write.
+  await expect(matrix.locator('[data-matrix="13"] [data-note="functionsTick"]').first()).toContainText("tick");
+  await expect(matrix.locator('[data-matrix="20"] [data-note="crisisBlocks"]')).toBeVisible();
+  await expect(matrix.locator('[data-matrix="22"]')).toContainText("nothing to write");
 }
 
 /** An empty plan, written by hand: the two ways, her weekly hours and the count, a strategy, a program with its computed baseline and mastery. */

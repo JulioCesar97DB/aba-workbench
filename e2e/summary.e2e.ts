@@ -206,7 +206,9 @@ test("Review and copy: the eleven sections in order, one primary Copy on the fir
   await expect(page.getByTestId("coming-later")).toHaveCount(0);
 
   const list = page.getByTestId("review-list");
-  const rows = list.getByRole("listitem");
+  // The 22 sections of ABA Matrix (T5); the eleven of the app's report are rows of their own.
+  await expect(list.locator("[data-matrix]")).toHaveCount(22);
+  const rows = list.locator("[data-section]");
   await expect(rows).toHaveCount(REPORT_SECTIONS.length);
   await expect(rows.locator("h2 [lang='en']")).toHaveText(REPORT_SECTIONS.map((section) => section.title));
   const row = (index: number) => rows.nth(index);
@@ -306,7 +308,7 @@ test("a copy whose mark cannot be saved says so on both screens, and the section
   await expect(page.getByTestId("next-step")).toHaveAttribute("data-primary", "true");
 
   await goTo(page, `/cases/${id}/review`);
-  const row = page.getByTestId("review-list").getByRole("listitem").first();
+  const row = page.getByTestId("review-list").locator("[data-section]").first();
   await expect(row.getByTestId("copied-mark")).toHaveCount(0);
   await row.getByTestId("review-copy").click();
   await expect(row.getByTestId("copied-line")).toHaveText("Copied with 1 detail to complete: look for [MISSING: …] when you paste. Paste it into ABA Matrix, in “Background Information”.");
@@ -332,7 +334,7 @@ test("Lo siguiente, rule 7: the first section ready and not copied, in Spanish, 
   await expect(page.getByTestId("summary-steps").getByRole("listitem").nth(4)).toContainText("1 de 11 secciones copiadas.");
   await next.getByRole("link", { name: "Ir a Revisión y copia" }).click();
   await expect(heading(page)).toHaveText("Revisión y copia");
-  await expect(page.getByTestId("review-list").getByRole("listitem").nth(1).getByTestId("review-copy")).toHaveClass(/bg-accent/);
+  await expect(page.getByTestId("review-list").locator("[data-section]").nth(1).getByTestId("review-copy")).toHaveClass(/bg-accent/);
   // No "Pronto" in the sidebar any more: the plan is built too.
   const steps = page.getByRole("navigation", { name: "Pasos del caso" });
   await expect(steps.getByText("Pronto", { exact: true })).toHaveCount(0);
