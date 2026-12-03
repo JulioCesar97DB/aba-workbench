@@ -16,7 +16,8 @@
  * marks' fingerprints) and in the interface (what it shows), so the two always agree.
  */
 
-import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
+import { baselineDurationMean, baselineMean, FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
+import { agencyStep, behaviorGoalView, goalValueText } from "./weekly-baseline.ts";
 import { byName, caregiverBaseline, caregiverMastery, masteryPercent, skillBaseline } from "./plan-compute.ts";
 import { acceptedPlan, entryCovers, fingerprint, functionBlocks, HBI_INTRO_DRAFT, isAccepted, type PlanMapInput, type PlanView, type ProgramItem } from "./plan.ts";
 
@@ -47,8 +48,8 @@ export interface CopyField {
 
 export interface CopyGroup {
   id: string;
-  /** The ABA Matrix section number: 11, 12, 14, 15 or 16. */
-  section: 11 | 12 | 14 | 15 | 16;
+  /** The ABA Matrix section number: 8, 10, 11, 12, 14, 15 or 16. */
+  section: 8 | 10 | 11 | 12 | 14 | 15 | 16;
   /** Its name, in English (a program's title, a function's name, "Glossary"). */
   label: string;
   fields: CopyField[];
@@ -90,9 +91,65 @@ function procedureText(program: ProgramItem): string {
   return or(lines.join("\n"), "procedure");
 }
 
+/**
+ * Sections 8 and 10 of each behavior (T7): only the numbers. Section 8's baseline is the mean per session the map computes
+ * (D20; her documents write "A baseline of X incidents.") and its intensity is hers from the map. Section 10 gets the three
+ * baseline points with their dates, the weekly baseline, STO#1 and the period: what ABA Matrix needs to generate the STO
+ * ladder and the LTO, which the app never writes. A value she has not accepted is copied with a [CHECK].
+ */
+export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map">): CopyGroup[] {
+  const inputs = input.plan.parts.planInputs.items[0];
+  const step = agencyStep(inputs?.stoStep?.value);
+  const groups: CopyGroup[] = [];
+  const goals = input.plan.parts.behaviorGoals?.items ?? [];
+  const views = input.map.behaviors.map((behavior) => ({ behavior, view: behaviorGoalView(behavior, goals.find((goal) => goal.behaviorId === behavior.id), step) }));
+  for (const { behavior, view } of views) {
+    const observations = behavior.baseline?.observations ?? [];
+    const duration = view.measure === "duration" ? baselineDurationMean(observations) : null;
+    const mean = view.measure === "duration" ? (duration?.mean ?? null) : baselineMean(observations);
+    const per = duration ? `${duration.unit}${duration.per === "incident" ? " per incident" : duration.per === "session" ? " per session" : ""}` : "incidents";
+    const sentence =
+      mean !== null
+        ? `A baseline of ${mean} ${per}.`
+        : view.proposal.reading?.startsWith("caregiver")
+          ? `A baseline of ${view.weekly.hers ?? view.weekly.proposed} incidents per week, per the caregiver's report. [CHECK: not seen in the three sessions]`
+          : "[MISSING: baseline]";
+    groups.push({
+      id: `s8:${behavior.id}`,
+      section: 8,
+      label: view.name,
+      fields: [field(`s8:${behavior.id}:baseline`, "Baseline", sentence), field(`s8:${behavior.id}:intensity`, "Intensity", or(value(behavior.intensity), "intensity"))],
+      values: [],
+      whole: null,
+    });
+  }
+  for (const { behavior, view } of views) {
+    const caregiver = view.proposal.reading?.startsWith("caregiver") ?? false;
+    const points = view.points.map((point) => `${point.date ?? (caregiver ? "Caregiver's report" : "[MISSING: date]")}: ${goalValueText(point, "baseline point")}`).join("\n");
+    const unit = view.proposal.reading === "duration-incident" ? `${view.proposal.unit} per incident` : `${view.proposal.unit} per week`;
+    groups.push({
+      id: `s10:${behavior.id}`,
+      section: 10,
+      label: view.name,
+      fields: [
+        field(`s10:${behavior.id}:points`, "Baseline", points),
+        field(`s10:${behavior.id}:weekly`, "Weekly baseline", goalValueText(view.weekly, "weekly baseline")),
+        field(`s10:${behavior.id}:sto1`, "STO#1", goalValueText(view.sto1, "STO#1")),
+        field(`s10:${behavior.id}:period`, "Period", view.period ?? "[MISSING: period to reach the objective]"),
+      ],
+      values: [
+        { label: "Unit", value: unit },
+        { label: "Step", value: String(step) },
+      ],
+      whole: null,
+    });
+  }
+  return groups;
+}
+
 export function planCopy(input: PlanCopyInput): CopyGroup[] {
   const accepted = acceptedPlan(input.plan);
-  const groups: CopyGroup[] = [];
+  const groups: CopyGroup[] = behaviorCopy(input);
 
   for (const kind of ["replacement", "skill"] as const) {
     for (const program of accepted.programs.filter((item) => item.kind === kind)) {

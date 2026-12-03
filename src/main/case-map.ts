@@ -297,7 +297,19 @@ const CaregiverGoalSchema = z.looseObject({
 });
 /** An ABC example of a behavior for Assessments Conducted (T6, schema version 10): each part with where it was taken from. */
 const AbcExampleSchema = z.looseObject({ id: ItemIdSchema, behaviorId: ItemIdSchema.optional(), antecedent: text(T.text), response: text(T.text), consequence: text(T.text), ...decided });
-const PlanInputsSchema = z.looseObject({ id: z.literal("plan"), weeklyHours: text(T.short), targetOverride: text(T.short), ...decided });
+/** A behavior's weekly baseline and STO#1 as she accepted or typed them (T7, schema version 11). */
+const BehaviorGoalSchema = z.looseObject({
+  id: ItemIdSchema,
+  behaviorId: ItemIdSchema.optional(),
+  weekly: text(T.short),
+  point1: text(T.short),
+  point2: text(T.short),
+  point3: text(T.short),
+  sto1: text(T.short),
+  period: text(T.short),
+  ...decided,
+});
+const PlanInputsSchema = z.looseObject({ id: z.literal("plan"), weeklyHours: text(T.short), targetOverride: text(T.short), stoStep: text(T.short), ...decided });
 
 const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
   strategies: StrategySchema,
@@ -306,6 +318,7 @@ const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
   glossary: GlossarySchema,
   caregiverGoals: CaregiverGoalSchema,
   abcExamples: AbcExampleSchema,
+  behaviorGoals: BehaviorGoalSchema,
   planInputs: PlanInputsSchema,
   client: ClientSchema,
   caregivers: CaregiverSchema,
@@ -458,7 +471,9 @@ function blankItem(part: PartId, id: string): Record<string, unknown> {
     case "abcExamples":
       return { id, behaviorId: "", antecedent: null, response: null, consequence: null, ...UNDECIDED };
     case "planInputs":
-      return { id, weeklyHours: null, targetOverride: null, ...UNDECIDED };
+      return { id, weeklyHours: null, targetOverride: null, stoStep: null, ...UNDECIDED };
+    case "behaviorGoals":
+      return { id, behaviorId: "", weekly: null, point1: null, point2: null, point3: null, sto1: null, period: null, ...UNDECIDED };
     case "client":
       return { id, age: null, diagnosis: null, severityLevel: null, evaluator: null, evaluationDate: null, medications: [], school: null, grade: null, schedule: null, iep: null, otherServices: [], languages: [] };
     case "caregivers":
@@ -800,7 +815,8 @@ const ITEM_INPUTS: Record<PartId, z.ZodType> = {
   glossary: z.strictObject({ strategyId: ItemIdSchema, definition: textIn(T.text), implementation: textIn(T.definition) }),
   caregiverGoals: z.strictObject({ kind: WordSchema, title: textIn(T.name), procedure: textIn(T.definition), baselinePercent: textIn(T.short), masteryOverride: textIn(T.short) }),
   abcExamples: z.strictObject({ behaviorId: ItemIdSchema, antecedent: textIn(T.text), response: textIn(T.text), consequence: textIn(T.text) }),
-  planInputs: z.strictObject({ weeklyHours: textIn(T.short), targetOverride: textIn(T.short) }),
+  behaviorGoals: z.strictObject({ behaviorId: ItemIdSchema, weekly: textIn(T.short), point1: textIn(T.short), point2: textIn(T.short), point3: textIn(T.short), sto1: textIn(T.short), period: textIn(T.short) }),
+  planInputs: z.strictObject({ weeklyHours: textIn(T.short), targetOverride: textIn(T.short), stoStep: textIn(T.short).optional() }),
   client: z.strictObject({
     age: textIn(T.name),
     diagnosis: textIn(T.text),
@@ -1024,7 +1040,8 @@ export function approveMapPart<D extends WithCaseMap>(data: D, part: MapPartId, 
  * strategy marks it out of date. The plan's inputs carry no decision.
  */
 function planEdited(data: WithCaseMap, part: PartId, item: StoredItem, now: string): StoredItem {
-  if (!isPlanPartId(part) || part === "planInputs") return item;
+  // Her weekly baselines are not decided item by item (T7): a value she types is hers, the rest stays the app's proposal.
+  if (!isPlanPartId(part) || part === "planInputs" || part === "behaviorGoals") return item;
   const out: StoredItem = { ...item, decision: "accepted", decidedAt: item.decision === "accepted" && typeof item.decidedAt === "string" ? item.decidedAt : now };
   if (part === "glossary") {
     const strategy = currentContent(storedPart(data, "strategies")).items.find((candidate) => candidate.id === item.strategyId);
@@ -1067,7 +1084,7 @@ export function planSummaryOf(data: WithCaseMap): PlanSummary {
 }
 
 /** One decision on one item: accept it, reject it, or bring a rejected one back to undecided ("Recuperar", D4). */
-export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs">; itemId: string; decision: "accepted" | "rejected" | "proposed" };
+export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed" };
 
 /**
  * Her decisions on plan items (D2, D4): each part written once, into her editing pass (a

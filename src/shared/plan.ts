@@ -14,8 +14,11 @@
  * - glossary: one entry per strategy, by its strategy's id; its name is the strategy's (D15).
  * - caregiverGoals: the goal blocks of Family/Caregiver Involvement (D9).
  * - abcExamples: the ABC examples of Assessments Conducted (T6), one item per example, by behavior.
- * - planInputs: one item, "plan": the weekly hours she types (D10), and her override of the
- *   program target.
+ * - behaviorGoals: her weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
+ *   schema version 11). Not decided item by item: each value is the app's proposal until she accepts or types it. Never
+ *   sent to the AI.
+ * - planInputs: one item, "plan": the weekly hours she types (D10), her override of the
+ *   program target, and (T7) the agency's step for STO#1.
  *
  * The function blocks themselves are never stored: which blocks exist and which behaviors
  * each lists are computed by code from the map's primary and secondary functions, in her
@@ -26,7 +29,7 @@
 import type { PlanReviewView } from "./plan-review.ts";
 import { FUNCTION_NAMES, type BehaviorItem, type CaseMapView, type FunctionName, type MapPartVersionInfo, type RiskItem, type TextClaim } from "./case-map.ts";
 
-export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "planInputs"] as const;
+export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "behaviorGoals", "planInputs"] as const;
 export type PlanPartId = (typeof PLAN_PARTS)[number];
 
 export function isPlanPartId(value: unknown): value is PlanPartId {
@@ -41,6 +44,7 @@ export const PLAN_ID_PREFIX: Readonly<Record<PlanPartId, string>> = {
   glossary: "glo",
   caregiverGoals: "cgg",
   abcExamples: "abc",
+  behaviorGoals: "bgl",
   planInputs: "plan",
 };
 
@@ -54,6 +58,9 @@ export const PLAN_PART_LIMITS: Readonly<Record<PlanPartId, number>> = {
   caregiverGoals: 6,
   // Up to 30 behaviors, a few examples each (T6: at least one per behavior).
   abcExamples: 90,
+  // One per behavior of the map (T7). Goals of behaviors that left the map stay in the part (earlier versions keep them),
+  // so the limit leaves room for a map redrafted a few times, as abcExamples (review of T7, S4).
+  behaviorGoals: 90,
   planInputs: 1,
 };
 /** Steps and targets of a program, parameters of a strategy or a program, sessions of a baseline. */
@@ -203,6 +210,24 @@ export interface PlanInputsItem extends PlanDecisionFields {
   id: "plan";
   weeklyHours: TextClaim | null;
   targetOverride: TextClaim | null;
+  /** The agency's step for STO#1 (T7): "5" (the default when empty) or "10". */
+  stoStep: TextClaim | null;
+}
+
+/**
+ * What she accepted or typed for one maladaptive behavior (T7): the weekly baseline, its three points, STO#1 and the
+ * period. A value left empty is the app's proposal, computed when shown (src/shared/weekly-baseline.ts) and never stored;
+ * "Accept" or an edit stores it as hers, and clearing it brings the proposal back. The period is hers only.
+ */
+export interface BehaviorGoalItem extends PlanDecisionFields {
+  id: string;
+  behaviorId: string;
+  weekly: TextClaim | null;
+  point1: TextClaim | null;
+  point2: TextClaim | null;
+  point3: TextClaim | null;
+  sto1: TextClaim | null;
+  period: TextClaim | null;
 }
 
 export interface PlanItemByPart {
@@ -212,6 +237,7 @@ export interface PlanItemByPart {
   glossary: GlossaryItem;
   caregiverGoals: CaregiverGoalItem;
   abcExamples: AbcExampleItem;
+  behaviorGoals: BehaviorGoalItem;
   planInputs: PlanInputsItem;
 }
 
@@ -335,6 +361,10 @@ export interface PlanMapInput {
     function: { primary: readonly string[]; secondary: readonly string[] };
     risks?: ReadonlyArray<{ value: string }>;
     barriers?: { value: readonly string[] } | null;
+    /** For the weekly baseline and STO#1 (T7) and their copy fields. */
+    measure?: { value: string } | null;
+    baseline?: { observations: ReadonlyArray<{ date: { value: string } | null; value: { value: string } | null }>; other: ReadonlyArray<{ value: string }> };
+    intensity?: { value: string } | null;
   }>;
   groups: ReadonlyArray<{ id: string; behaviorIds: readonly string[]; nature: string; function: string | null }>;
   /** The map's risks part: a behavior it names is dangerous (reading 13). */

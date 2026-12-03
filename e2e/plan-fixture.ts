@@ -46,7 +46,15 @@ export function planCaseData({ withPlan = true }: { withPlan?: boolean } = {}): 
   });
   add("behaviors", { name: claim("Elopement"), measure: claim("frequency"), definition: claim("Any instance in which Tomás moves more than 6 feet away from the supervising adult without permission."), function: fn(["escape"]) });
   add("behaviors", { name: claim("Screaming"), measure: claim("frequency"), definition: claim("Any instance in which Tomás yells above conversational volume for 3 seconds or longer."), function: fn(["attention"]) });
-  const last = add("behaviors", { name: claim("Mouthing"), measure: claim("frequency"), definition: claim("Any instance in which Tomás puts a non-food object past his lips."), function: fn(["sensory"]) });
+  // Three observed sessions, for the weekly baseline and STO#1 (T7): 4, 6 and 5 incidents.
+  const observation = (date: string, value: string) => ({ date: claim(date), setting: null, length: null, minutes: null, value: claim(value) });
+  const last = add("behaviors", {
+    name: claim("Mouthing"),
+    measure: claim("frequency"),
+    definition: claim("Any instance in which Tomás puts a non-food object past his lips."),
+    function: fn(["sensory"]),
+    baseline: { observations: [observation("11/17/2026", "4"), observation("11/18/2026", "6"), observation("11/19/2026", "5")], other: [] },
+  });
   data = approveMapPart(data, "behaviors", last.version, T) ?? data;
   if (!withPlan) return data;
 

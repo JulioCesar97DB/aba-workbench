@@ -551,8 +551,14 @@ function planForCopy(): CaseData {
 
 const viewOf = (data: CaseData): { plan: PlanView; map: ReturnType<typeof planMapInputOf> } => ({ plan: planView(data), map: planMapInputOf(caseMapView(data)) });
 
+/** The plan's own groups (11 and on); the behaviors' sections 8 and 10 come first (T7, tests/weekly-baseline.test.ts). */
+const planGroups = (groups: ReturnType<typeof planCopy>) => groups.filter((group) => group.section >= 11);
+
 test("copy: only accepted items, field by field, in ABA Matrix's order, plain text", () => {
-  const groups = planCopy({ ...viewOf(planForCopy()), hbiIntro: null });
+  const all = planCopy({ ...viewOf(planForCopy()), hbiIntro: null });
+  // Each behavior of the map: section 8, then section 10, before the plan's sections.
+  assert.deepEqual([...new Set(all.slice(0, 8).map((group) => group.section))], [8, 10]);
+  const groups = planGroups(all);
   assert.deepEqual(groups.map((group) => [group.section, group.label]), [
     [11, "Requesting a break"],
     [12, "Crossing the street with an adult"],
@@ -574,7 +580,7 @@ test("copy: only accepted items, field by field, in ABA Matrix's order, plain te
   assert.deepEqual(groups[1].values[1], { label: "Mastery criterion", value: "100%" });
   // The intro: our draft, marked to confirm, until she confirms hers.
   assert.equal(groups[2].fields[0].text, `${HBI_INTRO_DRAFT} [CHECK: confirm the intro]`);
-  assert.equal(planCopy({ ...viewOf(planForCopy()), hbiIntro: "Her own intro." })[2].fields[0].text, "Her own intro.");
+  assert.equal(planGroups(planCopy({ ...viewOf(planForCopy()), hbiIntro: "Her own intro." }))[2].fields[0].text, "Her own intro.");
   const escape = groups[3];
   assert.deepEqual(
     escape.fields.map((field) => [field.label, field.text]),
@@ -607,7 +613,7 @@ test("copy: a baseline that cannot be read is [MISSING], never a guess", () => {
 
 test("copy: a copied mark holds while the field's text is the same, and goes when it changes (D23)", () => {
   let data = planForCopy();
-  const field = planCopy({ ...viewOf(data), hbiIntro: null })[0].fields[1];
+  const field = planGroups(planCopy({ ...viewOf(data), hbiIntro: null }))[0].fields[1];
   data = markPlanCopied(data, [{ id: field.id, fingerprint: fingerprint(field.text) }], T2);
   const marked = planView(data);
   assert.equal(isCopied(marked, field), true);
@@ -616,7 +622,7 @@ test("copy: a copied mark holds while the field's text is the same, and goes whe
   assert.ok(readableCaseFileText(data), "the marks read back whole");
   const edited = saveMapItem(data, "programs", "items", "prg-1", { definition: claim("When presented with a task, Tomás asks for a break.") }, null, T2);
   assert.ok(edited && edited !== "item-not-found");
-  const now = planCopy({ ...viewOf(edited.data), hbiIntro: null })[0].fields[1];
+  const now = planGroups(planCopy({ ...viewOf(edited.data), hbiIntro: null }))[0].fields[1];
   assert.equal(isCopied(planView(edited.data), now), false);
 });
 
@@ -779,4 +785,39 @@ test("plan service: a case from a newer app is never written to, through any pla
   }
   assert.equal(readFileSync(caseFile, "utf8"), before);
   assert.deepEqual(clipboard, []);
+});
+
+/* The weekly baseline and STO#1 (T7) */
+
+test("weekly baselines: one item per behavior, hers when typed; the step on the plan's inputs; never in what a section is sent", async () => {
+  const behaviorId = caseMapView(withMap()).parts.behaviors.items[0].id;
+  const [first, goalId] = add(withMap(), "behaviorGoals", { behaviorId, weekly: claim("40"), point1: null, point2: null, point3: null, sto1: null, period: claim("3 months") });
+  let data = first;
+  const goal = planView(data).parts.behaviorGoals.items[0];
+  assert.equal(goal.id, goalId);
+  assert.ok(goalId.startsWith("bgl-"));
+  assert.equal(goal.weekly?.value, "40");
+  assert.equal(goal.weekly?.origin, "her");
+  // Not decided item by item: the sidebar's count is the plan's other items.
+  assert.equal(planSummaryOf(data).total, 0);
+  const saved = saveMapItem(data, "behaviorGoals", "items", goalId, { behaviorId, weekly: null, point1: claim("20"), point2: null, point3: null, sto1: null, period: claim("3 months") }, null, T2);
+  assert.ok(saved && saved !== "item-not-found");
+  assert.equal(planView(saved.data).parts.behaviorGoals.items[0].weekly, null, "clearing brings the proposal back");
+  const [withInputs, inputsId] = add(saved.data, "planInputs", { weeklyHours: claim("25"), targetOverride: null, stoStep: claim("10") });
+  data = withInputs;
+  assert.equal(inputsId, "plan");
+  assert.equal(planView(data).parts.planInputs.items[0].stoStep?.value, "10");
+  // Her hours alone, as the count's form sends them, keep the step.
+  const hours = saveMapItem(data, "planInputs", "items", "plan", { weeklyHours: claim("30"), targetOverride: null }, null, T2);
+  assert.ok(hours && hours !== "item-not-found");
+  assert.equal(planView(hours.data).parts.planInputs.items[0].stoStep?.value, "10");
+  const { planBlockInput } = await import("../src/main/case-map.ts");
+  assert.doesNotMatch(JSON.stringify(planBlockInput(hours.data)), /bgl-|3 months|stoStep/u, "nothing of it reaches a section request");
+  assert.ok(readableCaseFileText(hours.data), "reads back whole");
+});
+
+test("weekly baselines: goals of behaviors that left the map leave room for new ones, up to 90 (review of T7, S4)", () => {
+  let data = withMap();
+  for (let index = 0; index < 31; index++) [data] = add(data, "behaviorGoals", { behaviorId: `beh-${100 + index}`, weekly: claim("10"), point1: null, point2: null, point3: null, sto1: null, period: null });
+  assert.equal(planView(data).parts.behaviorGoals.items.length, 31);
 });

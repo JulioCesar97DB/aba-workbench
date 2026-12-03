@@ -17,6 +17,7 @@ export const PLAN_MAP_DEPENDENCIES: Readonly<Record<PlanPartId, readonly MapPart
   glossary: [],
   caregiverGoals: ["caregivers", "behaviors"],
   abcExamples: ["behaviors"],
+  behaviorGoals: ["behaviors"],
   planInputs: [],
 };
 
