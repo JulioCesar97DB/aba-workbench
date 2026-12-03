@@ -47,7 +47,8 @@ test("the updated app: the new version, her settings and her key still read, her
     expect(connections.claude.state).not.toBe("not-connected");
     // Her case: listed and opened.
     const list = await page.evaluate(() => (globalThis as unknown as { aba: AbaApi }).aba.listCases());
-    expect(list.unreadable).toEqual([]);
+    // The invented folder the update step put in the cases folder holds no case: listed as such, untouched.
+    expect(list.unreadable).toEqual([{ folderName: "Invented update check", reason: "not-a-case" }]);
     const listed = list.cases.find((item) => item.label === CASE_LABEL);
     expect(listed, "her case is listed").toBeTruthy();
     const opened = await page.evaluate((caseId) => (globalThis as unknown as { aba: AbaApi }).aba.openCase(caseId), listed!.id);
