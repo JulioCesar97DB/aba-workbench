@@ -211,13 +211,15 @@ export async function weeklyFlow(page: Page, deps: PlanFlowDeps): Promise<void> 
   // A behavior with no counts gets no proposal, and says why.
   await expect(page.locator('[data-behavior="beh-1"]').getByTestId("line-weekly")).toContainText("No session counts");
 
-  // Copy: section 10 of the behavior, field by field; STO#1 not accepted yet is copied with a [CHECK].
+  // Copy: section 10 of the behavior, field by field; STO#1 not accepted yet shows a [CHECK], and the clipboard gets it without the note (task 8, step 2).
   await tabs(page).getByRole("button", { name: /^Copy for ABA Matrix/ }).click();
   await page.locator('[data-group="s10:beh-5"]').click();
   await page.locator('[data-field="s10:beh-5:points"]').click();
   await expect(page.getByTestId("plan-copy-text")).toHaveText("11/17/2026: 20\n11/18/2026: 30\n11/19/2026: 25");
   await page.locator('[data-field="s10:beh-5:sto1"]').click();
   await expect(page.getByTestId("plan-copy-text")).toHaveText("10 [CHECK: proposed by the app; accept or correct it]");
+  await page.getByTestId("plan-copy-field").click();
+  await expect.poll(() => deps.clipboard()).toBe("10");
   await page.locator('[data-field="s10:beh-5:period"]').click();
   await page.getByTestId("plan-copy-field").click();
   await expect.poll(() => deps.clipboard()).toBe("12 weeks");

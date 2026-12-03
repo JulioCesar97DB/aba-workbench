@@ -822,3 +822,18 @@ test("weekly baselines: goals of behaviors that left the map leave room for new 
   for (let index = 0; index < 31; index++) [data] = add(data, "behaviorGoals", { behaviorId: `beh-${100 + index}`, weekly: claim("10"), point1: null, point2: null, point3: null, sto1: null, period: null });
   assert.equal(planView(data).parts.behaviorGoals.items.length, 31);
 });
+
+test("task 8, step 2: a copied procedure is numbered once, names its items instead of their ids, and the clipboard gets no [CHECK]", async () => {
+  let data = planForCopy();
+  [data] = add(data, "programs", { kind: "skill", title: claim("Taking turns"), procedure: [claim("1. Show the turn card (stg-4)."), claim("2. 2. Wait 5 s (stg-1, hbi-9).")] });
+  const group = planGroups(planCopy({ ...viewOf(data), hbiIntro: null })).find((item) => item.label === "Taking turns");
+  assert.ok(group);
+  const procedure = group.fields.find((item) => item.label === "Procedure")?.text ?? "";
+  assert.doesNotMatch(procedure, /\b\d+\. \d+\./u);
+  assert.doesNotMatch(procedure, /\b(?:stg|prg|hbi)-\d+/u);
+  assert.match(procedure, /^1\. Show the turn card \(Visual schedule\)\.\n2\. Wait 5 s \(/u);
+  // A [CHECK] the field holds stays on screen (the field's text) and its count.
+  const baseline = planGroups(planCopy({ ...viewOf(data), hbiIntro: null })).find((item) => item.label === "Crossing the street with an adult")?.fields.find((item) => item.label === "Baseline");
+  assert.match(baseline?.text ?? "", /\[CHECK: not measured in session\]/u);
+  assert.equal(baseline?.markers, 1);
+});

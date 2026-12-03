@@ -52,7 +52,10 @@ import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import { isPrepareAgain } from "./send-review.ts";
-import { planBlockInput } from "./case-map.ts";
+import { caseMapView, planBlockInput, planView } from "./case-map.ts";
+import { clipboardText } from "../shared/copy-text.ts";
+import { planMapInputOf } from "../shared/plan.ts";
+import { planItemNames } from "../shared/plan-copy.ts";
 
 /*
  * The report's sections, as the interface reaches them (src/main/ipc.ts): reading a
@@ -197,10 +200,14 @@ export class SectionService {
   async copy(caseId: unknown, sectionId: unknown, version: unknown): Promise<CopySectionResult> {
     const id = parse(SectionIdSchema, sectionId, "not a section.");
     const number = parse(VersionSchema, version, "not a version.");
-    const result = await this.options.cases.changeCase(caseId, (data) => ({ save: null, value: versionText(data, id, number) }));
+    // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2).
+    const result = await this.options.cases.changeCase(caseId, (data) => {
+      const text = versionText(data, id, number);
+      return { save: null, value: text === null ? null : abaMatrixText(clipboardText(text, planItemNames(planView(data), planMapInputOf(caseMapView(data)).behaviors))) };
+    });
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     if (result.value === null) return { outcome: "version-not-found" };
-    await this.options.writeClipboard(abaMatrixText(result.value));
+    await this.options.writeClipboard(result.value);
     // Marked only once the clipboard holds it (T8): a mark never says more than happened.
     const marked = await this.change(caseId, id, (data, now) => markCopied(data, id, number, now) ?? "version-not-found");
     const markers = findMarkers(result.value);

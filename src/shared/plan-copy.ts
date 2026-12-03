@@ -17,6 +17,7 @@
  */
 
 import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
+import { resolveItemIds, stepWithoutNumber } from "./copy-text.ts";
 import { agencyStep, behaviorGoalView, goalValueText } from "./weekly-baseline.ts";
 import { byName, caregiverBaseline, caregiverMastery, masteryPercent, skillBaseline } from "./plan-compute.ts";
 import type { CaseMapView } from "./case-map.ts";
@@ -87,7 +88,8 @@ export function baselineSentence(program: ProgramItem): string {
 }
 
 function procedureText(program: ProgramItem): string {
-  const steps = program.procedure.map(value).filter((step) => step !== "");
+  // A step that starts with its own number loses it: the copy numbers the steps (never "1. 1. ...").
+  const steps = program.procedure.map((step) => stepWithoutNumber(value(step))).filter((step) => step !== "");
   const targets = program.targets.map(value).filter((target) => target !== "");
   const lines = steps.map((step, index) => `${index + 1}. ${step}`);
   if (targets.length > 0) lines.push(`Targets: ${targets.join("; ")}.`);
@@ -206,7 +208,34 @@ export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map" | "behavi
   return groups;
 }
 
+/**
+ * The names the app's item ids stand for in a copied text: the plan's strategies, programs and
+ * caregiver goals, and the map's behaviors. An item with no name (a management entry, an ABC
+ * example) is left out, so its id goes.
+ */
+export function planItemNames(plan: PlanView, behaviors: ReadonlyArray<{ id: string; name?: { value: string } | null }>): Map<string, string> {
+  const names = new Map<string, string>();
+  const add = (id: string, name: string) => {
+    if (name.trim() !== "") names.set(id.toLowerCase(), name.trim());
+  };
+  for (const strategy of plan.parts.strategies.items) add(strategy.id, value(strategy.name));
+  for (const program of plan.parts.programs.items) add(program.id, value(program.title));
+  for (const goal of plan.parts.caregiverGoals.items) add(goal.id, value(goal.title));
+  for (const behavior of behaviors) add(behavior.id, value(behavior.name));
+  return names;
+}
+
+/** Every copy field with the app's item ids resolved to names (or gone): the screen shows what the clipboard gets. */
 export function planCopy(input: PlanCopyInput): CopyGroup[] {
+  const names = planItemNames(input.plan, input.map.behaviors);
+  return renderPlanCopy(input).map((group) => ({
+    ...group,
+    fields: group.fields.map((item) => field(item.id, item.label, resolveItemIds(item.text, names))),
+    whole: group.whole === null ? null : resolveItemIds(group.whole, names),
+  }));
+}
+
+function renderPlanCopy(input: PlanCopyInput): CopyGroup[] {
   const accepted = acceptedPlan(input.plan);
   const groups: CopyGroup[] = behaviorCopy(input);
 
