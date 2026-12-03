@@ -112,7 +112,9 @@ export const test = base.extend<Fixtures>({
       // --hidden (development only): the built app never shows its window, has no Dock icon
       // and never takes the focus, so the tests can run while someone works on this
       // computer. The packaged app ignores it and shows its window.
-      const args = [`--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden", ...extraArgs];
+      // --no-update-check: the packaged app looks for no update during a test (src/main/updates.ts);
+      // a development build never does.
+      const args = [`--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden", "--no-update-check", ...extraArgs];
       // Never point the window at a dev server.
       const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
       const app =

@@ -1,6 +1,8 @@
 # Builds the Windows installer on Windows and the universal Mac disk image on macOS, checks
 # each the way she will use it, and, for a version tag only, attaches both with their
-# SHA-256 to one GitHub release (owner's decisions, 2026-11-23). It uses no secrets and
+# SHA-256 to one GitHub release (owner's decisions, 2026-11-23), with the Windows update feed
+# (latest.yml and the installer's .blockmap) that the installed app's electron-updater reads
+# (owner's decisions, 2026-12-03; docs/releasing.md). It uses no secrets and
 # calls no AI provider: the window tests fake the providers inside the app, and the only
 # token is GitHub's own, which can write releases in the publish job only.
 #
@@ -8,8 +10,9 @@
 #   A version tag (the same as package.json's version), pushed or chosen in a manual run:
 #   build and check, then publish the release. A plain tag (vX.Y.Z) publishes a normal
 #   release marked Latest; a tag with a suffix (vX.Y.Z-beta.1 and so on) publishes a
-#   pre-release, never marked Latest (owner's decision, 2026-11-23, for v0.2.0). Publishing
-#   never replaces a release that exists already. (A manual run needs this file on the
+#   pre-release, never marked Latest (owner's decision, 2026-11-23, for v0.2.0); the app's
+#   updater offers only the release marked Latest, so never a pre-release. Publishing never
+#   replaces a release that exists already, and never makes a draft. (A manual run needs this file on the
 #   default branch.)
 name: Release
 
@@ -121,6 +124,35 @@ jobs:
           ls -l dist
           test -f "dist/$INSTALLER"
 
+      # The update feed electron-updater reads (electron-builder.yml, win.publish): latest.yml
+      # names this installer, by the same file name, with its size and SHA-512, and the
+      # .blockmap is beside it. The installed app checks the SHA-512 before it installs.
+      - name: Check the update feed (latest.yml and the .blockmap) names this installer
+        env:
+          INSTALLER: ${{ steps.name.outputs.installer }}
+        run: |
+          test -f dist/latest.yml
+          test -f "dist/$INSTALLER.blockmap"
+          cat dist/latest.yml
+          # Inside the app: electron-updater reads its cache folder's name from it.
+          cat dist/win-unpacked/resources/app-update.yml
+          grep -qx "provider: github" dist/win-unpacked/resources/app-update.yml
+          grep -qx "owner: JulioCesar97DB" dist/win-unpacked/resources/app-update.yml
+          grep -qx "repo: aba-workbench" dist/win-unpacked/resources/app-update.yml
+          node -e "
+            const fs = require('fs'), crypto = require('crypto');
+            const feed = fs.readFileSync('dist/latest.yml', 'utf8');
+            const installer = process.env.INSTALLER;
+            const bytes = fs.readFileSync('dist/' + installer);
+            const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
+            const version = require('./package.json').version;
+            for (const line of ['version: ' + version, 'path: ' + installer, 'sha512: ' + sha512, '    size: ' + bytes.length]) {
+              if (!feed.split(/\r?\n/).includes(line)) { console.error('latest.yml lacks: ' + line); process.exit(1); }
+            }
+            if (/publisherName/.test(feed)) { console.error('latest.yml names a publisher: the installer is unsigned.'); process.exit(1); }
+            console.log('ok - latest.yml names ' + installer + ' with its SHA-512');
+          "
+
       # The PDF reading process and the de-identification thread from the app the installer
       # holds (dist/win-unpacked, the same files), started from its archive, no window.
       - name: Check the PDF reading process in the packaged app
@@ -168,6 +200,39 @@ jobs:
           INSTALLER: ${{ steps.name.outputs.installer }}
         run: ./scripts/windows-installer-check.ps1 -Step reinstall -Installer "dist\$env:INSTALLER"
 
+      # The update electron-updater makes (owner's decisions, 2026-12-03): a newer build of the
+      # same app, its version raised for this job only (electron-builder's extraMetadata; the
+      # repository's version is never changed), into its own folder so dist/ keeps what is
+      # published. Installed over the app as electron-updater starts it (/S --updated), every
+      # file she made checked byte for byte, then her case opened in the updated app.
+      - name: Build a newer version for the update check (its version raised in this job only)
+        id: newer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          version=$(node -p "require('./package.json').version")
+          next=$(node -p "const [a, b, c] = process.argv[1].split('-')[0].split('.').map(Number); [a, b, c + 1].join('.')" "$version")
+          pnpm exec electron-builder --win --publish never --config.extraMetadata.version="$next" --config.directories.output=dist-update
+          ls -l dist-update
+          test -f "dist-update/ABA-Workbench-Setup-$next-windows-x64.exe"
+          test -f dist-update/latest.yml
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "installer=ABA-Workbench-Setup-$next-windows-x64.exe" >> "$GITHUB_OUTPUT"
+
+      - name: Update over it as electron-updater does (/S --updated), keeping every file she made
+        shell: powershell
+        env:
+          INSTALLER: ${{ steps.newer.outputs.installer }}
+          VERSION: ${{ steps.newer.outputs.version }}
+        run: ./scripts/windows-installer-check.ps1 -Step update -Installer "dist-update\$env:INSTALLER" -Version $env:VERSION
+
+      # The updated app, with her real folders: the new version, her settings and key, her case opens.
+      - name: Start the updated app and open her case
+        env:
+          ABA_UPDATED_APP_CHECK: "1"
+          ABA_UPDATED_VERSION: ${{ steps.newer.outputs.version }}
+        run: pnpm exec playwright test --project=packaged windows-updated.e2e.ts
+
       - name: Uninstall, keeping every file she made
         shell: powershell
         run: ./scripts/windows-installer-check.ps1 -Step uninstall
@@ -180,13 +245,15 @@ jobs:
           sha256sum "$INSTALLER" > "$INSTALLER.sha256"
           cat "$INSTALLER.sha256"
 
-      - name: Keep the installer and its SHA-256 with this run
+      - name: Keep the installer, its SHA-256 and the update feed with this run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
           path: |
             dist/${{ steps.name.outputs.installer }}
             dist/${{ steps.name.outputs.installer }}.sha256
+            dist/${{ steps.name.outputs.installer }}.blockmap
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 14
 
@@ -356,11 +423,24 @@ jobs:
         working-directory: release
         run: sha256sum --check --strict -- *.sha256
 
+      # The update feed is the installer's: latest.yml names it with the SHA-512 of the bytes downloaded here.
+      - name: Check the update feed names the installer
+        working-directory: release
+        env:
+          INSTALLER: ${{ needs.installer.outputs.installer }}
+        run: |
+          test -f "$INSTALLER.blockmap"
+          sha512=$(openssl dgst -sha512 -binary "$INSTALLER" | base64 -w 0)
+          grep -qxF "path: $INSTALLER" latest.yml
+          grep -qxF "sha512: $sha512" latest.yml
+          echo "ok - latest.yml names $INSTALLER with its SHA-512"
+
       # gh is preinstalled on the runner. --verify-tag: the tag must already be on GitHub;
       # gh never creates one. An existing release is never replaced: create fails instead.
       # The tag decides the kind: a plain vX.Y.Z is a normal release marked Latest; any
       # other tag (one with a suffix, vX.Y.Z-beta.1) is a pre-release, not marked Latest.
-      - name: Create the release (a pre-release for a tag with a suffix) with both installers and their SHA-256
+      # Never a draft. The update feed (latest.yml, the .blockmap) goes with the installer.
+      - name: Create the release (a pre-release for a tag with a suffix) with both installers, their SHA-256 and the update feed
         working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -401,8 +481,23 @@ jobs:
             kind=(--prerelease --latest=false)
             title="ABA Workbench ${TAG#v} (Windows and Mac, pre-release)"
           fi
-          gh release create "$TAG" "$INSTALLER" "$INSTALLER.sha256" "$DMG" "$DMG.sha256" \
+          gh release create "$TAG" "$INSTALLER" "$INSTALLER.sha256" "$DMG" "$DMG.sha256" latest.yml "$INSTALLER.blockmap" \
             --verify-tag \
             "${kind[@]}" \
             --title "$title" \
             --notes-file notes.md
+          # What the installed apps read: a stable tag's release is published (not a draft),
+          # not a pre-release, marked Latest, with latest.yml and the .blockmap beside the installer.
+          gh release view "$TAG" --json isDraft,isPrerelease,assets --jq '[.isDraft, .isPrerelease, ([.assets[].name] | sort | join(","))] | @tsv' > view.tsv
+          cat view.tsv
+          IFS=$'\t' read -r draft prerelease assets < view.tsv
+          [ "$draft" = "false" ] || { echo "::error::The release $TAG is a draft."; exit 1; }
+          for name in latest.yml "$INSTALLER" "$INSTALLER.blockmap" "$INSTALLER.sha256"; do
+            [[ ",$assets," == *",$name,"* ]] || { echo "::error::The release $TAG lacks $name."; exit 1; }
+          done
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            [ "$prerelease" = "false" ] || { echo "::error::The stable release $TAG is marked pre-release: installed apps would not update to it."; exit 1; }
+            latest=$(gh release view --json tagName --jq .tagName)
+            [ "$latest" = "$TAG" ] || { echo "::error::GitHub's latest release is $latest, not $TAG."; exit 1; }
+          fi
+          echo "ok - $TAG: published, pre-release $prerelease, with latest.yml and the .blockmap"

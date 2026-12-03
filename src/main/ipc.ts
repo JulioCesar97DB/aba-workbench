@@ -24,6 +24,8 @@ import {
   type InstructionsSaveResult,
   type NotesSaveResult,
   type MapSaveResult,
+  type InstallUpdateResult,
+  type UpdateState,
   isGenerationId,
 } from "../shared/api.ts";
 import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
@@ -43,6 +45,7 @@ import { defaultModel } from "../shared/models.ts";
 import { z } from "zod";
 import type { SendReviewAnswer, SendReviewAnswerResult, SentSourceResult } from "../shared/send-review.ts";
 import type { SendReviews } from "./send-review.ts";
+import type { UpdateService } from "./updates.ts";
 
 /** Her answer on the screen before sending, as the interface sends it: nothing else is accepted. */
 const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
@@ -89,7 +92,9 @@ export function registerIpc(options: {
    * (pnpm eval, a development build started with --hidden and --send-unreviewed): then nothing is held.
    */
   sendReviews?: SendReviews;
-}): void {
+  /** In-app updates (src/main/updates.ts). */
+  updates?: UpdateService;
+}): { runningGenerations: () => number; refuseNewGenerations: (refusing: boolean) => void } {
   const generations = new GenerationRegistry();
   const aiPreferences = async (): Promise<AiPreferences> => {
     const saved = await options.settings.get();
@@ -677,6 +682,27 @@ export function registerIpc(options: {
     assertTrusted(event);
     if (typeof generationId === "string") generations.cancel(event.sender.id, generationId);
   });
+
+  // In-app updates (src/main/updates.ts): the state, and the notice's three actions.
+  const updates = options.updates;
+  ipcMain.handle(IPC_CHANNELS.getUpdateState, (event): UpdateState => {
+    assertTrusted(event);
+    return updates?.state ?? { notice: { kind: "none" }, dismissed: false, restarting: false };
+  });
+  ipcMain.handle(IPC_CHANNELS.installUpdateNow, async (event): Promise<InstallUpdateResult> => {
+    assertTrusted(event);
+    return updates ? updates.installNow() : { outcome: "not-ready" };
+  });
+  ipcMain.handle(IPC_CHANNELS.dismissUpdate, (event): void => {
+    assertTrusted(event);
+    updates?.dismiss();
+  });
+  ipcMain.handle(IPC_CHANNELS.openUpdatePage, async (event): Promise<boolean> => {
+    assertTrusted(event);
+    return updates ? updates.openReleasePage().catch(() => false) : false;
+  });
+
+  return { runningGenerations: () => generations.size, refuseNewGenerations: (refusing: boolean) => generations.refuseNew(refusing) };
 }
 
 /** Where ChatGPT shows its usage and each app's access to the user's plan (OpenAI's UI guidelines). */

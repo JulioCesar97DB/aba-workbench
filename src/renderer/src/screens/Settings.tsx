@@ -14,6 +14,7 @@ import { PageHeader } from "../shell/PageHeader.tsx";
 import { WorkArea } from "../shell/WorkArea.tsx";
 import { ConnectionsSection } from "./Connections.tsx";
 import { SettingsSection } from "./SettingsSection.tsx";
+import { UpdateSettings } from "../updates.tsx";
 
 /**
  * Settings, in the order she needs them (owner's decision U12): the AI connection first,
@@ -73,6 +74,7 @@ export function SettingsScreen() {
             </TableBody>
           </Table>
         ) : null}
+        <UpdateSettings />
       </SettingsSection>
     </WorkArea>
   );

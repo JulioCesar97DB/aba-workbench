@@ -44,6 +44,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11",
     "electron-vite": "6.0.0",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
