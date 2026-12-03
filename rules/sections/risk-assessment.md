@@ -1,10 +1,10 @@
 ---
 id: section-risk-assessment
-version: 6
-updated: 2026-11-27
+version: 10
+updated: 2026-12-02
 paragraphs: 3-4
 words: 250-450
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 19, read 2026-11-21), the payer facts on safety (Florida Medicaid policy 2.2 and 5.2), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 889 words, and a closing paragraph that described an upcoming change).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 19, read 2026-11-21), the payer facts on safety (Florida Medicaid policy 2.2 and 5.2), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 889 words, and a closing paragraph that described an upcoming change); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -32,3 +32,9 @@ This section states risks, their evidence and the family's current crisis respon
 ## Not yet settled with the BCBA
 
 Whether she ever rates risk, and on what basis.
+
+## From the accepted plan
+
+This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+
+From the plan, its accepted items by exact name: the strategies with their parameters and the replacement programs, so a risk can name the accepted strategy that addresses it. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].

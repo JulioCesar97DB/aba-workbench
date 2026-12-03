@@ -128,7 +128,8 @@ test("the whole-assessment rules keep the four kinds of content and the line on 
   const text = readFileSync("rules/assessment.md", "utf8");
   assert.match(text, /## Four kinds of content/);
   assert.match(text, /Her standard practice/);
-  assert.match(text, /you never write a proposal into a section/);
+  assert.match(text, /Name only accepted plan items, by their exact name/, "the Plan step's PR 4: kind 4 names accepted plan items only");
+  assert.match(text, /Anything else stays \[MISSING: what she needs to decide\]/);
 });
 
 test("the interventions rules go with the Plan step's requests only (D26): listed in the README, never with a section", async () => {

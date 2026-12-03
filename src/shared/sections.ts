@@ -50,6 +50,11 @@ export interface SectionVersion {
   sourcesUsed: Array<{ id: string; title: string }>;
   /** For an AI version: whether it contradicts her sections, checked by the AI right after it was written. */
   consistency: ConsistencyResult | null;
+  /**
+   * For an AI version of a section that names accepted plan items: the plan parts whose accepted items changed since it was
+   * drafted ("strategies", "programs", ...; D27). Empty when none did; null for her versions and the other sections.
+   */
+  planChanged: string[] | null;
   /** What that check cost, when known. */
   checkCostUsd: number | null;
   text: string;

@@ -17,6 +17,7 @@ import { createAnthropicProvider } from "../src/lib/providers/anthropic.ts";
 import { createOpenAIProvider } from "../src/lib/providers/openai.ts";
 import type { Provider, ProviderCredential } from "../src/lib/providers/types.ts";
 import type { JudgeInput } from "../src/lib/judge.ts";
+import type { PlanBlockInput } from "../src/lib/plan-block.ts";
 import type { PlanJudgeInput } from "../src/lib/plan-judge.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
 import { fold, foldString } from "../src/main/deidentify/fold.ts";
@@ -60,11 +61,11 @@ const RULES_DIR = fileURLToPath(new URL("../rules", import.meta.url));
 /* Every request kind, and the input fields each one takes */
 
 export const SWEEP_KINDS = {
-  draft: ["source-text", "source-title", "her-section", "instructions", "notes"],
-  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "her-request"],
-  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "her-request"],
-  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text"],
-  consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "her-request"],
+  draft: ["source-text", "source-title", "her-section", "instructions", "notes", "accepted-plan"],
+  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "her-request", "accepted-plan"],
+  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "her-request", "accepted-plan"],
+  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan"],
+  consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "her-request", "accepted-plan"],
   "map-facts": ["source-text", "source-title", "her-section", "her-map", "instructions", "notes"],
   "map-behaviors": ["source-text", "source-title", "her-section", "her-map", "instructions", "notes", "map-facts"],
   "map-repair": ["source-text", "source-title", "her-section", "her-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems"],
@@ -93,8 +94,23 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
   const t = text;
   const sources: OutgoingSource[] = [{ id: ID.source, title: t("source-title"), kind: "text", text: t("source-text") }];
   const herSections = [{ id: "background-information", title: "Background Information", text: t("her-section") }];
+  // Her accepted plan block (the Plan step's PR 4; review of PR 4, S2): a behavior's name, a strategy's name and a parameter's
+  // label, a program's title, and a caregiver goal's title and procedure (the procedure goes only to Family/Caregiver Involvement).
+  const acceptedPlan: PlanBlockInput = {
+    behaviors: { version: 1, names: [{ id: ID.behavior, name: t("accepted-plan") }] },
+    plan: {
+      started: true,
+      versions: { strategies: 1, interventions: 1, programs: 1, caregiverGoals: 1 },
+      strategies: [{ id: ID.strategy, name: t("accepted-plan"), kind: "antecedent", functions: ["escape"], parameters: [{ label: t("accepted-plan"), value: "5", unit: "s" }] }],
+      management: [{ function: "escape", kind: "maladaptive", behaviorIds: [ID.behavior], groupId: null, strategyIds: [ID.strategy] }],
+      programs: [{ id: ID.item, title: t("accepted-plan"), kind: "replacement", function: "escape", area: "communication", parameters: [] }],
+      glossary: [],
+      caregiverGoals: [{ id: ID.item, kind: "interventions", title: t("accepted-plan"), procedure: t("accepted-plan"), baselinePercent: "10" }],
+      undecided: 0,
+    },
+  };
   const section = async (request: Parameters<typeof prepareOutgoingRequest>[0]["request"]) =>
-    prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), rulesDir: RULES_DIR, privacy });
+    prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), caseMap: acceptedPlan, rulesDir: RULES_DIR, privacy });
   const claim = (value: string) => ({ value, check: null });
   const herMap = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: claim(t("her-map")), availability: t("her-map") }] }, facts: { approved: true, items: [{ id: ID.item, text: t("her-map") }] } });
   const mapFacts = JSON.stringify({ settings: [{ id: ID.setting, name: t("map-facts"), kind: "home", evidence: "observed" }], caregivers: [{ id: ID.item, role: t("map-facts") }] });

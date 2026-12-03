@@ -17,7 +17,16 @@ Each folder here is one accepted run of `pnpm eval` (owner's decision, 2026-11-2
 
 ## The section baselines
 
-- **`t9-deid-pdf-text-2026-12-02`** (current, the newest; owner's decision 9 of item 62, accepted 2026-12-02 after the re-judge he chose).
+- **`pr4-plan-only-2026-12-02`** (current, the newest; the Plan step's PR 4, accepted by the owner on 2026-12-02 with the downs below).
+  - **What it is:** case B only, 3 runs, section requests carrying her accepted plan only (no part of the case map): each run's case given the approved map fixture and the accepted plan fixture (`fixtures/cases/case-b-sofia/accepted-plan.json`), PDFs as text, every request de-identified. Drafted and judged at cb97fcd (run 2026-12-02T22-14-33-pr4-plan-only-ship) with judge prompt v5, which reads her accepted plan; accepted offline from it with no request (run 2026-12-02T22-48-51-pr4-accept).
+  - **Requests:** 78 (27 drafts, 24 consistency checks, 27 judge). The comparison reuses the T9 baseline's drafts as judged again under v5 in run 2026-12-02T20-17-47-pr4-plan-in-report (27 requests there).
+  - **Against `t9-deid-pdf-text-2026-12-02`** (case B, both judged by judge v5): judge 105 of 144 against 107, code 204 of 216 against 205. The owner accepted these downs:
+    - **BI repetition 1 → 0** (runs 1·1·1 → 1·0·0, hard): 12-word overlaps with sections drafted after it (the diagnosis's full name, as in T9, and shared incidents); Background Information gets no plan. Borderline.
+    - **RA shape 2 → 1** (hard): 401 and 404 words against her 300 to 400 in 2 of 3 runs. Borderline.
+    - **Judge items 2 → 1:** MN structure (1·2·1), MN nothing-invented (1·1·1), SW attribution (1·1·1), FCI attribution (1·1·2), DC structure (1·1·1), DC nothing-invented (1·1·2), DC key-facts (1·1·1). Discharge's three come from one criterion for all skill programs (the judge wants the skills each criterion covers); a per-skill-area criterion comes in a later update.
+    - Up: BI ownership, MN thread, FCI nothing-invented, GM style, CP ownership (judge), CP repetition (code).
+  - **Case A** is not in it; a comparison with it on case A uses `t9-deid-pdf-text-2026-12-02`.
+- **`t9-deid-pdf-text-2026-12-02`** (the previous one; owner's decision 9 of item 62, accepted 2026-12-02 after the re-judge he chose).
   - **What it is:** both cases, 3 runs each, with every PDF sent as its text and every request de-identified (T9).
     - Drafted at f52ea9e (run 2026-12-01T20-16-16-t9-deid-client-fix), with the placeholder instructions that tell the model [CLIENT] is the child's first name.
     - Judged again at d897c6f with judge prompt v3, which reads her confirmed practice (run 2026-12-02T13-55-01-t9-judge-v3).

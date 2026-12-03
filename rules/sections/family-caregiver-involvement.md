@@ -1,10 +1,10 @@
 ---
 id: section-family-caregiver-involvement
-version: 6
-updated: 2026-11-27
+version: 10
+updated: 2026-12-02
 paragraphs: 1-4
 words: 200-400
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 16, read 2026-11-21), the BCBA's answers of 2026-11-21 (ABA Matrix builds the goal ladders), the payer facts on caregiver participation (Florida Medicaid policy 4.2.2; Molina guide sections 2 and 4), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 835 words describing training procedure by procedure, and a delivery choice no source gave).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 16, read 2026-11-21), the BCBA's answers of 2026-11-21 (ABA Matrix builds the goal ladders), the payer facts on caregiver participation (Florida Medicaid policy 4.2.2; Molina guide sections 2 and 4), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 835 words describing training procedure by procedure, and a delivery choice no source gave); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -31,3 +31,11 @@ Do not state hours, units or service codes; they belong to Summary and Recommend
 ## Length
 
 As in her assessments: 1 to 4 paragraphs, about 200 to 400 words. Density over coverage: who, how, where, what and why, not how each procedure works.
+
+## From the accepted plan
+
+This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+
+From the plan, this section gets in full the accepted caregiver goals, its own (title, procedure, baseline), and every other accepted item by exact name: the strategies with their parameters and the programs with their function and area, so the training can name what the caregivers learn to carry out. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+
+The plan's names say what the caregivers will learn; they never stand in for what the sources say about the caregivers. Before the plan's items, keep from the sources each caregiver's language as the sources state it (a caregiver who speaks only one language, and so the language of her training) and every current response of the caregivers the sources report that keeps a behavior going (each one, for example a task dropped, an item given to calm her, staying home), as what the training addresses.

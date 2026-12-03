@@ -26,6 +26,11 @@ function body(text: string): { header: string; body: string } {
   return match ? { header: match[1], body: text.replace(/\r\n/gu, "\n").slice(match[0].length) } : { header: "", body: text };
 }
 
+/** A section's rules without its "From the accepted plan" part: how the app sends her accepted plan, never her practice (the coordinator's answer of 2026-12-02). */
+export function withoutAppPart(rules: string): string {
+  return rules.replace(/\n## From the accepted plan\n[\s\S]*?(?=\n## |$)/u, "");
+}
+
 /** Her confirmed practice in `rulesDir`: rules/assessment.md's kind 3, then each confirmed section's rules in report order. */
 export function herPractice(rulesDir: string): PracticeDocument[] {
   const out: PracticeDocument[] = [];
@@ -43,7 +48,9 @@ export function herPractice(rulesDir: string): PracticeDocument[] {
     } catch {
       continue;
     }
-    const { header, body: rules } = body(text);
+    const { header, body: full } = body(text);
+    // The app's own part (what the case map block sends the section; the Plan step's PR 4) is not her practice.
+    const rules = withoutAppPart(full);
     if (!/^confirmed: yes\b/mu.test(header)) continue;
     const [kept, ...rest] = rules.split(/\n(?=## Not yet settled)/u);
     out.push({ title: "the rules of " + id + " (rules/sections/" + id + ".md)", text: kept.trim() });

@@ -1,10 +1,10 @@
 ---
 id: section-strengths-and-weaknesses
-version: 5
-updated: 2026-11-27
+version: 9
+updated: 2026-12-02
 paragraphs: 2-3
 words: 300-450
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 6, read 2026-11-21), the pattern of stating strengths and then qualifying them seen in her corrected example (2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: weaknesses that restated Medical Necessity's counts; a qualification inferred rather than sourced).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 6, read 2026-11-21), the pattern of stating strengths and then qualifying them seen in her corrected example (2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: weaknesses that restated Medical Necessity's counts; a qualification inferred rather than sourced); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -26,3 +26,9 @@ Written as prose in 2 or 3 paragraphs (about 300 to 450 words) without bullets. 
 - The needs are the deficit areas named in Medical Necessity, in the same order and with the same terms, each in a sentence or two saying what the child does not yet do, with its source. Use examples other than the ones Medical Necessity used, so each section has its own support; when the sources give no other, say the same need in other words, without retelling its incident or its numbers.
 - Close with a sentence or two on what ABA will address: what the child needs to learn for each need, stated as its plain reverse, in line with Medical Necessity's closing and the family's priorities. Name no procedure, program, strategy or support (see the four kinds of content).
 - Do not turn a deficit into a strength, or praise without a source.
+
+## From the accepted plan
+
+This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+
+From the plan, its accepted items by exact name, mainly the replacement and skill programs with their function and area: a weakness may say which accepted program will teach the skill it lacks. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].

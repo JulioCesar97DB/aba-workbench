@@ -772,7 +772,7 @@ test("the completeness checks: a unit, a Positive or a replacement left out, a s
 });
 
 test("nits: the plan's tags guarded in plan requests only; the review gated; an empty plan has nothing to review; a not-equivalent finding for a function with no block left out", async () => {
-  assert.equal(quoteForPrompt("<plan-so-far> and <behaviors>"), "<plan-so-far> and <behaviors>", "the requests that existed before do not change (nit 9)");
+  assert.equal(quoteForPrompt("<plan-so-far> and <plan-blocks>"), "<plan-so-far> and <plan-blocks>", "the requests that existed before do not change (nit 9); <behaviors> is the case map block's own tag in section requests since PR 4");
   assert.equal(quoteForPlanPrompt("<plan-so-far> and </her-request>"), "‹plan-so-far> and ‹/her-request>");
   const gated = await setup({}, { approve: false });
   assert.equal((await gated.service.preparePlanReview(gated.caseId, "anthropic")).outcome, "map-not-approved", "nit 10");

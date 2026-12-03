@@ -4,6 +4,7 @@ import type { PromptParts, SourceDocument } from "./providers/types.ts";
 import { splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { mapAnswerSchema, type MapAnswerFormat, type MapRequestKind } from "./case-map-extraction.ts";
 import { planAnswerSchema, type PlanAnswerFormat, type PlanRequestKind } from "./plan-extraction.ts";
+import { mapUsedOf, PLAN_BLOCK_TAGS, renderPlanBlock, type MapUsed, type PlanBlockInput } from "./plan-block.ts";
 
 export type { SectionShape } from "../shared/section-text.ts";
 
@@ -176,7 +177,12 @@ export interface SectionPromptInput {
   instructions: string | null;
   /** Her notes for this session. */
   notes: string | null;
+  /** Her accepted plan and the behaviors' names it uses (src/main/case-map.ts, planBlockInput); nothing accepted when left out. */
+  caseMap?: PlanBlockInput;
 }
+
+/** No plan yet, and no approved behaviors: the block says nothing is accepted. */
+export const NO_PLAN: PlanBlockInput = { behaviors: null, plan: { started: false } };
 
 /** The tags the section prompt uses: text she typed can never open or close one of them. */
 const PROMPT_TAGS = [
@@ -193,6 +199,7 @@ const PROMPT_TAGS = [
   "her-map",
   "map-facts",
   "previous-answer",
+  ...PLAN_BLOCK_TAGS,
 ];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
 /** The tags only the plan's requests use: guarded in those requests only, so the requests that existed before do not change (D26; review of PR 2, nit 9). */
@@ -220,13 +227,14 @@ function currentTextBlock(text: string, markedIndex: number | null): string {
 /**
  * The prompt of one request of the section workspace. The cached prefix (system: the
  * assessment rules, the payer facts, the instruments and how requests work; then the
- * sources) is the same for every request of one case; everything that changes from one
- * request to the next goes in the task, after it.
+ * sources) is the same for every request of one case; her accepted plan block after it is the
+ * same for every request of one section until her plan changes; everything that changes from one request to the next
+ * goes in the task, after them.
  */
 export async function buildSectionPrompt(
   input: SectionPromptInput,
   rulesDir: string = DEFAULT_RULES_DIR,
-): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string> }> {
+): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string>; mapUsed: MapUsed }> {
   const section = SECTIONS[input.section];
   const [systemFiles, sectionFile] = await Promise.all([
     Promise.all(SECTION_REQUEST_SYSTEM_FILES.map((file) => loadRulesFile(rulesDir, file))),
@@ -302,7 +310,9 @@ export async function buildSectionPrompt(
       break;
     }
   }
-  return { prompt: { system, sources: input.sources, task: parts.join("\n\n") }, rulesVersions };
+  // Her accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/plan-block.ts).
+  const caseMap = input.caseMap ?? NO_PLAN;
+  return { prompt: { system, sources: input.sources, caseMap: renderPlanBlock(caseMap, quoteForPrompt, section.templateNumber), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap) };
 }
 
 /* The case map's requests (step 1, pull request 2: D12 to D15) */

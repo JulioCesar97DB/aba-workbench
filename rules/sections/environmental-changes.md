@@ -1,10 +1,10 @@
 ---
 id: section-environmental-changes
-version: 5
-updated: 2026-11-27
+version: 9
+updated: 2026-12-02
 paragraphs: 2-3
 words: 150-450
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 7, read 2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision that clinical proposals live only in the case formulation (2026-11-23), and the quality runs on an invented case (2026-11-23).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 7, read 2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision that clinical proposals live only in the case formulation (2026-11-23), and the quality runs on an invented case (2026-11-23); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -29,3 +29,11 @@ If the sources report no coming change, say so in one sentence, naming who was a
 ## Not yet settled with the BCBA
 
 Which supports she uses for every child: they reach the AI through her standing instructions for this section once she gives them; the ones chosen for one child will be proposed in the case formulation, which does not exist yet.
+
+## From the accepted plan
+
+This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+
+From the plan, nothing: this section names no procedure, program or goal, accepted or not; its supports come from what she gives, as its rules say.
+
+The sources give the dates: write a date in the narrative as a month and year, or as "December 15, 2026" when the exact start of a coming change matters; never a numeric date, and never the date a change was reported.

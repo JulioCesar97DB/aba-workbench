@@ -1,10 +1,10 @@
 ---
 id: section-background-information
-version: 6
-updated: 2026-11-27
+version: 10
+updated: 2026-12-02
 paragraphs: 5-7
 words: 600-900
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 3, read 2026-11-21), the BCBA's answers of 2026-11-21 on where other therapies go, the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: a background that retold the behaviors and the environmental changes later sections give).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 3, read 2026-11-21), the BCBA's answers of 2026-11-21 on where other therapies go, the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: a background that retold the behaviors and the environmental changes later sections give); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -57,3 +57,9 @@ This section owns the child's history and circumstances. Other sections refer to
 ## Not yet settled with the BCBA
 
 How much developmental history she wants when the CDE gives a lot.
+
+## From the accepted plan
+
+This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+
+From the plan, nothing: this section names no procedure, program or goal, accepted or not.

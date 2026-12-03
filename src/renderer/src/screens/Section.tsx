@@ -1738,6 +1738,11 @@ function BeforeApprove({
           </CheckItem>
         ))}
         {markers.length === 0 && issues.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
+        {version.planChanged && version.planChanged.length > 0 ? (
+          <CheckItem tone="warning">
+            <span data-testid="section-plan-changed">{t("section.planChanged", { parts: version.planChanged.map((part) => t(`planStep.partNames.${part as "programs"}`)).join(", ") })}</span>
+          </CheckItem>
+        ) : null}
         {checking ? (
           <CheckItem tone="neutral">
             <span role="status">{t("section.checking")}</span>

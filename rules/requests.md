@@ -1,8 +1,8 @@
 ---
 id: requests
-version: 3
-updated: 2026-11-23
-sources: The owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents).
+version: 7
+updated: 2026-12-02
+sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents); the owner's decision of 2026-12-02 (PR 4) that section requests carry the accepted plan only, no part of the map.
 ---
 
 # How each request works
@@ -12,6 +12,16 @@ You draft and revise one section at a time, in a conversation spread over many r
 ## Her sections
 
 <her-sections> holds sections the BCBA wrote herself or approved. They are final. Never contradict them: use the same names, numbers, dates, behaviors and terms, and build on what they already say instead of repeating it at length. If a source disagrees with one of her sections, follow her section and mark the disagreement [CHECK: ...] where it matters.
+
+## Her accepted plan
+
+After the sources, the request carries her accepted plan as this section gets it, the same in every request of this section, inside <accepted-plan>. It holds no part of the case map; everything else comes from her sections, her instructions and notes, and the sources, as before.
+
+- <accepted-plan> holds only what she accepted or edited in her plan; the last line counts the items she has not decided, which are not given and are not hers yet.
+- Name a plan item only by its exact name, only in a section whose rules allow it, and never describe it beyond what the block gives this section. A section the plan is "not for" names none.
+- Anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+- The plan's names never stand in for the sources' facts: the incidents, baselines, people and their languages still come from her sections and the sources.
+- This section's rules say, in their last part, which plan items it gets and how it uses them.
 
 ## Her standing instructions for this section
 

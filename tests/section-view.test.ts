@@ -26,6 +26,7 @@ function version(number: number, kind: SectionVersion["kind"], basedOn: number |
     deidentified: null,
     sourcesUsed: [],
     consistency: null,
+    planChanged: null,
     checkCostUsd: null,
     text,
   };

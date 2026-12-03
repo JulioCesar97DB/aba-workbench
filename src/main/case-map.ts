@@ -22,6 +22,8 @@ import {
   type MapVersionKind,
 } from "../shared/case-map.ts";
 import type { DefinitionReviewFinding, DefinitionReviewView } from "../shared/definition-checks.ts";
+import { BLOCK_FIELD, BLOCK_PLAN_PARTS, sentFingerprint, type BlockPlan, type BlockPlanPart, type PlanBlockInput } from "../lib/plan-block.ts";
+import { undecidedCount } from "../shared/plan-copy.ts";
 import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
 import {
   MAX_BASELINE_SESSIONS,
@@ -39,6 +41,7 @@ import {
   type PlanPartView,
   type PlanSummary,
   type PlanView,
+  acceptedPlan,
 } from "../shared/plan.ts";
 
 /** A part of the case map or of the plan (the plan lives in the case map: D1 of the Plan step). */
@@ -1599,5 +1602,73 @@ export function planItemsForPrompt(items: readonly Record<string, unknown>[]): u
     void _editedAt;
     void _writtenFrom;
     return { ...(valuesOnly(rest) as Record<string, unknown>), status: decision === "accepted" ? (by === "her" ? "written by her" : "accepted") : decision === "rejected" ? "rejected" : "proposed" };
+  });
+}
+
+/**
+ * What a section request's block reads (the Plan step's PR 4): her accepted plan, and the approved behaviors' names, which head
+ * the plan's function blocks. Nothing else of the map: what is not sent is not even de-identified, so the screen before each send
+ * lists only values that leave (review of PR 4, M1).
+ */
+export function planBlockInput(data: WithCaseMap): PlanBlockInput {
+  const view = mapPartView(data, "behaviors");
+  const behaviors = view.status === "approved" && view.approvedVersion !== null ? { version: view.approvedVersion, names: view.items.map((item) => ({ id: item.id, name: (item as { name?: { value: string } | null }).name?.value.trim() ?? "" })) } : null;
+  return { behaviors, plan: blockPlanOf(planView(data)) };
+}
+
+/** The accepted plan as the block gets it: values only, and the undecided items counted (proposal §4.6). */
+export function blockPlanOf(plan: PlanView): BlockPlan {
+  const hasItems = BLOCK_PLAN_PARTS.some((part) => plan.parts[part].items.length > 0);
+  if (!hasItems) return { started: false };
+  const accepted = acceptedPlan(plan);
+  const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+  const parameters = (list: ReadonlyArray<{ label: string; value: { value: string } | null; unit: string }>) => list.map((parameter) => ({ label: parameter.label, value: text(parameter.value), unit: parameter.unit }));
+  const versions: Partial<Record<BlockPlanPart, number>> = {};
+  for (const part of BLOCK_PLAN_PARTS) {
+    const current = plan.parts[part].currentVersion;
+    if (current !== null) versions[part] = current;
+  }
+  return {
+    started: true,
+    versions,
+    strategies: accepted.strategies.map((strategy) => ({ id: strategy.id, name: text(strategy.name) || strategy.id, kind: strategy.kind, functions: [...strategy.functions], parameters: parameters(strategy.parameters) })),
+    management: accepted.management.map((entry) => ({ function: entry.function, kind: entry.kind, behaviorIds: [...entry.behaviorIds], groupId: entry.groupId, strategyIds: [...entry.strategyIds] })),
+    programs: accepted.programs.map((program) => ({ id: program.id, title: text(program.title) || program.id, kind: program.kind, function: program.function, area: program.area, parameters: parameters(program.parameters) })),
+    glossary: accepted.glossary.map((entry) => entry.strategyId),
+    caregiverGoals: accepted.caregiverGoals.map((goal) => ({ id: goal.id, kind: goal.kind, title: text(goal.title) || goal.id, procedure: text(goal.procedure), baselinePercent: text(goal.baselinePercent) })),
+    undecided: undecidedCount(plan),
+  };
+}
+
+/**
+ * The plan parts whose accepted items changed since a section version was drafted (D27 and §8 row 4 of the Plan step
+ * proposal): what the block sends of each part now, against what the version recorded in `mapUsed`. A part recorded with
+ * the fingerprint of what was sent (since the review of PR 4, S1) is compared by it, since plan versions change in place
+ * while she edits; an older record is read again at its version number; a part not recorded was empty then. Only what
+ * the block sends counts: a new proposal she has not decided changes nothing. A version with no `mapUsed` was drafted
+ * before the plan was sent (review of PR 4, N3): it is not marked.
+ */
+export function planChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number; sent?: string }> | undefined): BlockPlanPart[] {
+  if (!mapUsed) return [];
+  const now = blockPlanOf(planView(data));
+  let then: WithCaseMap | null = null;
+  const before = (): BlockPlan => {
+    if (!then) {
+      then = data;
+      for (const part of BLOCK_PLAN_PARTS) {
+        const recorded = mapUsed.find((entry) => entry.part === part)?.version;
+        const stored = storedPart(then, part);
+        if (recorded !== undefined && stored.versions.some((version) => version.number === recorded)) then = setMapPartVersion(then, part, recorded) ?? then;
+        else then = withPart(then, part, { ...stored, versions: [], currentVersion: null } as StoredMapPart);
+      }
+    }
+    return blockPlanOf(planView(then));
+  };
+  const field = (plan: BlockPlan, part: BlockPlanPart) => (plan.started ? JSON.stringify(plan[BLOCK_FIELD[part]]) : "[]");
+  return BLOCK_PLAN_PARTS.filter((part) => {
+    const recorded = mapUsed.find((entry) => entry.part === part);
+    if (recorded?.sent) return recorded.sent !== sentFingerprint(now, part);
+    if (!recorded) return sentFingerprint(now, part) !== sentFingerprint({ started: false }, part);
+    return field(before(), part) !== field(now, part);
   });
 }

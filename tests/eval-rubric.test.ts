@@ -20,6 +20,18 @@ import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sect
 
 /** rules/assessment.md's kind 3 as she confirmed it (2026-11-27): change it only with her confirmation (review r1 of T9 PR 6, N3). */
 const KIND3_HASH = "890bad0ddaad1418";
+/** Each confirmed section's practice as the judge reads it (herPractice), as of T9's accepted baseline: sha256, first 16 hex digits. */
+const PRACTICE_HASHES: Record<string, string> = {
+  "background-information": "bc9c14da956825c0",
+  "medical-necessity": "4ee6deb4a9e6627b",
+  "strengths-and-weaknesses": "989b0883b0248d1e",
+  "environmental-changes": "3e01fa5d3dc45f84",
+  "family-caregiver-involvement": "e8a4d3b790e15b09",
+  "generalization-and-maintenance": "28ab67c28fb589a6",
+  "discharge-and-service-fading-plan": "c5ffcae49c520b92",
+  "risk-assessment": "5c2d43b9dbef0179",
+  "crisis-plan": "317a0d1bdd43fd59"
+};
 
 const finding = (check: Finding["check"], severity: Finding["severity"] = "major"): Finding => ({ check, section: "medical-necessity", message: "x", severity });
 
@@ -639,7 +651,7 @@ test("judge v3 and v4 (T9 PR 6; review r1 N3): her confirmed practice first, fro
   assert.match(prompt.sources[practice.length - 1].title, /^Not her practice yet: /u);
   assert.match(prompt.system, /Her confirmed practice comes first among the documents/u);
   assert.match(prompt.system, /"Not her practice yet: \.\.\." lists what is not settled with her/u);
-  assert.equal(JUDGE_PROMPT_VERSION, "4");
+  assert.equal(JUDGE_PROMPT_VERSION, "5", "v5 (the Plan step's PR 4) adds her accepted plan; tests/eval-plan-fixture.test.ts");
 });
 
 test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" are left out; no confirmed file is edited after her confirmation; kind 3 is pinned", () => {
@@ -659,15 +671,16 @@ test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // A confirmed file edited after the confirmation date would join her practice unconfirmed: each needs her confirmation again.
+  // A confirmed file's practice, as the judge reads it, pinned: an edit to it would join her practice unconfirmed. The app's own part
+  // ("From the accepted plan", the Plan step's PR 4) is left out of it and may change (the coordinator's answer of 2026-12-02).
+  const pinned = new Map(herPractice("rules").flatMap((doc) => {
+    const match = /rules\/sections\/([a-z-]+)\.md/u.exec(doc.title);
+    return match && !doc.unsettled ? [[match[1], createHash("sha256").update(doc.text).digest("hex").slice(0, 16)] as const] : [];
+  }));
+  assert.deepEqual(Object.fromEntries(pinned), PRACTICE_HASHES, "a confirmed section's practice changed: confirm the change with her, then update PRACTICE_HASHES");
   for (const { id } of REPORT_SECTIONS) {
     const file = path.join("rules", "sections", id + ".md");
-    if (!existsSync(file)) continue;
-    const head = readFileSync(file, "utf8").split("\n---")[0];
-    const confirmedOn = /^confirmed: yes, by the BCBA's questionnaire answers of (\d{4}-\d{2}-\d{2})/mu.exec(head)?.[1];
-    const updated = /^updated: (\d{4}-\d{2}-\d{2})/mu.exec(head)?.[1];
-    if (!confirmedOn) continue;
-    assert.ok(updated && updated <= confirmedOn, `${file} was updated (${updated}) after her confirmation (${confirmedOn}): confirm it with her before the judge reads it as her practice`);
+    if (existsSync(file)) assert.ok(readFileSync(file, "utf8").includes("\n## From the accepted plan\n"), file + " keeps the app's lines in their own part");
   }
   // rules/assessment.md was updated after her confirmation for other parts; its kind 3, the part the judge reads, is pinned.
   const kind3 = herPractice("rules")[0].text;

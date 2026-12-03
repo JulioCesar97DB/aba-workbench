@@ -23,7 +23,7 @@ import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
 /** A key only this fake accepts; saved for the map draft and removed right after it. */
 export const MAP_FIXTURE_CLAUDE_KEY = "sk-ant-api03-map-fixture-not-a-real-key";
 
-/** The parts the harness approves: every part the block of section requests carries (src/lib/case-map-block.ts). */
+/** The parts the harness approves: every part of the map, as she would approve it before the plan (the plan's requests read them; section requests get only the behaviors' names, src/lib/plan-block.ts). */
 const APPROVED_PARTS = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"] as const;
 
 export interface MapFixture {

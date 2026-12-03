@@ -5,6 +5,8 @@
  * repeats across the section calls of one assessment:
  *   system  - rules for the whole assessment and payer facts (same for every case)
  *   sources - the case's documents (same for every section of one case)
+ *   caseMap - section requests only: her accepted plan, rendered by code (src/lib/plan-block.ts; no part of the map since PR 4);
+ *             the same for every section of one case until she approves another part (cached)
  *   task    - the section's own rules and the request (changes every call, never cached)
  */
 
@@ -21,6 +23,13 @@ export type SourceDocument = { id: string; title: string; kind: "text"; text: st
 export interface PromptParts {
   system: string;
   sources: SourceDocument[];
+  /**
+   * Her accepted plan, a third cached block after the sources (step 1's D8; since PR 4 it
+   * carries no part of the map). Section requests always carry it, even when nothing is
+   * accepted yet (the block then says so), so their layout never changes;
+   * the case map's own requests, the definitions review and the judge carry none.
+   */
+  caseMap?: string | null;
   task: string;
   /** What the task is: a section's (the default) or the case map's (its own preamble on the ChatGPT route; review round 1, M4). */
   kind?: "section" | "case-map" | "definition-review" | "plan" | "plan-review" | "plan-judge";

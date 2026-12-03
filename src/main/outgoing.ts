@@ -6,8 +6,9 @@ import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeI
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
 import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
 import { splitParagraphs } from "../shared/section-text.ts";
-import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
+import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
 import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
@@ -45,6 +46,8 @@ export interface OutgoingInput {
   herSections: ContextSection[];
   instructions: string | null;
   notes: string | null;
+  /** Her accepted plan and the approved behaviors' names (planBlockInput in src/main/case-map.ts): exactly what the block reads, nothing else of the map; nothing accepted when left out. */
+  caseMap?: PlanBlockInput;
   rulesDir: string;
 }
 
@@ -61,6 +64,8 @@ export interface PreparedRequest {
   readonly deidentified: boolean;
   /** The request's de-identification: its restore map, and the checks of what comes back. */
   readonly privacy: OutgoingPrivacy;
+  /** A section request: which approved version of each map part it sent (none approved: empty). Other requests send no map. */
+  readonly mapUsed?: MapUsed;
   /** Turns what the provider wrote back into the case's own words (the placeholders restored). */
   restore(text: string): string;
 }
@@ -236,6 +241,7 @@ export async function prepareJudgeRequest(input: {
     caseNotes: await privacy.value(input.judge.caseNotes, "The case key"),
     payerFacts: await privacy.value(input.judge.payerFacts, "The payer's facts"),
     practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Her confirmed practice") }))),
+    ...(input.judge.acceptedPlan ? { acceptedPlan: await privacy.text(input.judge.acceptedPlan, "Her accepted plan") } : {}),
     repair: input.judge.repair ? { previousAnswer: await privacy.text(input.judge.repair.previousAnswer, "The judge's previous answer"), problems: await privacy.value(input.judge.repair.problems, "The judge's problems") } : null,
   };
   const notes = await privacy.optional(input.notes, "Her session notes");
@@ -319,8 +325,48 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const instructions = await privacy.optional(input.instructions, "Her standing instructions");
   const notes = await privacy.optional(input.notes, "Her session notes");
   const request = await sectionRequestSent(privacy, input.request);
-  const { prompt, rulesVersions } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes }, input.rulesDir);
-  return preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null });
+  // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
+  // Only what this section's block renders is de-identified, shown on the screen before sending and kept in the request's
+  // record (the recheck of PR 4, must-fix A): planBlockSent renders to the same bytes as the whole input.
+  const caseMap = input.caseMap ? await caseMapSent(privacy, planBlockSent(input.caseMap, SECTIONS[input.section].templateNumber)) : undefined;
+  // The block carries her accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
+  const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap }, input.rulesDir);
+  // What was used is recorded from her plan as she wrote it, not from the de-identified projection: planChangedSince compares
+  // it with her plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
+  // section right after drafting (the recheck of PR 4, must-fix B).
+  const mapUsed = input.caseMap ? mapUsedOf(input.caseMap) : fromSent;
+  return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
+}
+
+
+/**
+ * Keys of the block's input that hold only ids the app made, never her or the sources' text: sent as they are, so the block still
+ * finds its behaviors and strategies by id. Every other string is de-identified, whatever its key.
+ */
+const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "glossary"]);
+
+/**
+ * The block's input with every text de-identified (T9): each string value, a key at a time, except the ids the app made
+ * (BLOCK_ID_KEYS). The input holds only what the block sends (her accepted plan and the behaviors' names: planBlockInput),
+ * so the screen before each send lists only values that leave (review of PR 4, M1), and a name in a plan item never leaves unhidden.
+ */
+async function caseMapSent(privacy: OutgoingPrivacy, input: PlanBlockInput): Promise<PlanBlockInput> {
+  const walk = async (value: unknown, key: string | null): Promise<unknown> => {
+    if (key !== null && BLOCK_ID_KEYS.has(key)) return value;
+    if (typeof value === "string") return privacy.text(value, "The case map");
+    if (Array.isArray(value)) {
+      const out: unknown[] = [];
+      for (const item of value) out.push(await walk(item, null));
+      return out;
+    }
+    if (value !== null && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [name, entry] of Object.entries(value)) out[name] = await walk(entry, name);
+      return out;
+    }
+    return value;
+  };
+  return (await walk(input, null)) as PlanBlockInput;
 }
 
 /** Characters that open a placeholder the restore reads: brackets of every kind it accepts, and a backslash before one. */

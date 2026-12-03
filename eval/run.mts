@@ -83,6 +83,12 @@ import { sentAsOf } from "./sent-as.ts";
 import { herPractice } from "./practice.ts";
 import type { SentAsRecord } from "./sent-as-record.ts";
 import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
+import { acceptedPlanForJudge, enterPlanFromFixture, readPlanFixture, type PlanFixture } from "./plan-fixture.ts";
+import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture, type MapFixture } from "./map-fixture.ts";
+import { outgoingSourceTitle } from "../src/main/outgoing.ts";
+import { planBlockInput } from "../src/main/case-map.ts";
+import { renderPlanBlock } from "../src/lib/plan-block.ts";
+import { quoteForPrompt, SECTIONS } from "../src/lib/rules.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CASES_DIR = path.join(ROOT, "fixtures", "cases");
@@ -126,6 +132,8 @@ const { values: args } = parseArgs({
     rejudge: { type: "string" },
     runs: { type: "string" },
     "judge-samples": { type: "string", default: "1" },
+    map: { type: "string" },
+    plan: { type: "string" },
   },
 });
 
@@ -147,6 +155,10 @@ interface Options {
   samples: number;
   label: string;
   runDir: string;
+  /** --map: the invented approved case map each run's case gets before its sections are drafted (eval/map-fixture.ts). */
+  map: MapFixture | null;
+  /** --plan: the invented accepted plan each run's case gets after its map (eval/plan-fixture.ts); the judge reads it too (v5). */
+  plan: PlanFixture | null;
 }
 
 function readOptions(): Options {
@@ -160,6 +172,21 @@ function readOptions(): Options {
   if (!(RUN_COUNTS as readonly number[]).includes(runs)) fail("--runs takes 1, 3 or 5: an odd count, so a median and a majority never tie.");
   if (prior && runs !== prior.runs) fail(`--from-run and --rejudge take every run of that run (${prior.runs}); --runs cannot change it.`);
   if (prior && args["draft-app"]) fail("--from-run and --rejudge draft nothing, so they take no --draft-app.");
+  if (prior && args.map) fail("--from-run and --rejudge draft nothing, so they take no --map (the earlier run records its map).");
+  let map: MapFixture | null = null;
+  try {
+    map = args.map ? readMapFixture(ROOT, args.map) : null;
+  } catch (error) {
+    fail(`--map: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (prior && args.plan) fail("--from-run and --rejudge draft nothing, so they take no --plan (the earlier run records its plan).");
+  if (args.plan && !args.map) fail("--plan needs --map: the plan is built on the approved map.");
+  let plan: PlanFixture | null = null;
+  try {
+    plan = args.plan ? readPlanFixture(ROOT, args.plan) : prior?.drafting.plan ? readPlanFixture(ROOT, prior.drafting.plan.replace(/ \([0-9a-f]+\)$/u, "")) : null;
+  } catch (error) {
+    fail(`--plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const rehearse = args.rehearse === true;
   if (prior && rehearse !== prior.provider.startsWith("rehearsal")) fail("--from-run and --rejudge take a run of the same kind (real or rehearsal).");
   const draftCheckout = args["draft-app"] ? path.resolve(args["draft-app"]) : ROOT;
@@ -183,6 +210,8 @@ function readOptions(): Options {
     samples,
     label,
     runDir: path.join(RESULTS_DIR, label),
+    map,
+    plan,
   };
 }
 
@@ -586,6 +615,9 @@ async function putDrafts(page: Page, caseId: string, sections: readonly SectionR
   }
 }
 
+/** Her accepted plan as the judge reads it (judge v5; --plan): set once from the options, before any judge request. */
+let judgedPlan: string | null = null;
+
 /** The judge's input for one section. Facts that rest on a rule pending her answer are left out: never counted (review S2). */
 function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSources: ReadonlySet<string>, format: JudgeFormat): JudgeInput {
   const key = loaded.key;
@@ -605,6 +637,8 @@ function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSourc
     payerFacts: [...SECTION_PAYER_FACTS[section]],
     // Judge prompt v3: her confirmed practice, from the judging checkout's rules (eval/practice.ts).
     practice: herPractice(path.join(ROOT, "rules")),
+    // Judge prompt v5: her accepted plan for the case (--plan), the same for the run's drafts and the baseline's.
+    ...(judgedPlan ? { acceptedPlan: judgedPlan } : {}),
     format,
     repair: null,
   };
@@ -732,6 +766,25 @@ function recordedVersions(home: string, caseId: string): Map<ReportSectionId, Ma
   return found;
 }
 
+/**
+ * The accepted plan blocks as the case's section requests get them, one per section, rendered by
+ * the app's own code from the case's data file (--map, --plan): saved with the run for whoever reviews it.
+ */
+function mapBlockOf(home: string, caseId: string): string | null {
+  const folder = path.join(home, "ABA Workbench");
+  if (!existsSync(folder)) return null;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const file = path.join(folder, entry.name, "aba-case.json");
+    if (!entry.isDirectory() || !existsSync(file)) continue;
+    const data = JSON.parse(readFileSync(file, "utf8")) as Parameters<typeof planBlockInput>[0] & { id?: string };
+    if (data.id !== caseId) continue;
+    // Before de-identification, as she would read it; the request sends it de-identified (src/main/outgoing.ts).
+    const input = planBlockInput(data);
+    return REPORT_SECTIONS.map(({ id }) => renderPlanBlock(input, quoteForPrompt, SECTIONS[id].templateNumber)).join("\n\n");
+  }
+  return null;
+}
+
 /** Every check on a case's section texts, with that case's sources and her inputs as the number index. */
 function checkCase(loaded: LoadedCase, plan: LoadPlan[], loadedSources: ReadonlySet<string>, texts: Partial<Record<ReportSectionId, string>>, examples: readonly string[]): Finding[] {
   const shapes = Object.fromEntries(REPORT_SECTIONS.map(({ id }) => [id, SECTION_SHAPES[id] ?? { paragraphs: null, words: null }]));
@@ -778,6 +831,7 @@ function findBaseline(name: string | null, rehearsal: boolean): { name: string; 
 }
 
 async function main(options: Options, home: string, profile: string): Promise<number> {
+  judgedPlan = acceptedPlanForJudge(options.plan);
   const { prior } = options;
   const cases = selectedCases(prior);
   const startedAt = new Date().toISOString();
@@ -822,7 +876,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     checksVersion: CHECKS_VERSION,
     runs: options.runs,
     judgeSamples: options.samples,
-    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {} },
+    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {}, ...(options.map ? { map: options.map.label } : {}), ...(options.plan ? { plan: options.plan.label } : {}) },
     selectedCases: cases.map((c) => c.key.caseId),
     judging: { ...judging, model: judgeModel },
     provider: prior ? prior.provider : options.rehearse ? "rehearsal (fake provider)" : "openai (ChatGPT sign-in)",
@@ -900,7 +954,30 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         const caseId = await loadIntoApp(current.page, loaded, plan, `${loaded.key.child.fullName} (evaluation ${options.label.slice(0, 19)}, run ${r + 1})`);
         let drafted = new Map<ReportSectionId, Drafted>();
         if (priorCase) await putDrafts(current.page, caseId, priorCase.runs[r].sections);
-        else drafted = await draftSections(current.page, caseId, options);
+        else {
+          if (options.map) {
+            // The Plan step's PR 0: the case's map, drafted from the fixture by a fake inside the app and approved part by part, before any section.
+            const titles = Object.fromEntries(plan.map((source) => [source.id, outgoingSourceTitle({ type: source.type, title: source.title, ...(source.date ? { date: source.date } : {}) })]));
+            await installMapFixtureProvider(current.app, options.map, titles, options.rehearse ? REHEARSAL_CLAUDE_KEY : MAP_FIXTURE_CLAUDE_KEY, caseTexts(home, caseId));
+            try {
+              const { approved, cleared } = await approveMapFromFixture(current.page, caseId, !options.rehearse);
+              if (options.plan) {
+                // The Plan step's PR 4: her accepted plan, typed in after the map, before any section.
+                const entered = await enterPlanFromFixture(current.page, caseId, options.plan);
+                console.log(`  plan entered from the fixture: ${entered.items} items, ${entered.undecided} left undecided, ${entered.rejected} rejected`);
+              }
+              const block = mapBlockOf(home, caseId);
+              if (block !== null) {
+                mkdirSync(path.join(options.runDir, "map-blocks"), { recursive: true });
+                writeFileSync(path.join(options.runDir, "map-blocks", `${loaded.key.caseId}-run-${r + 1}.txt`), block);
+              }
+              console.log(`  map approved from the fixture: ${approved.map(({ part, version }) => `${part} v${version}`).join(", ")}${cleared > 0 ? ` (the app's [CHECK]s cleared on ${cleared} item(s) first)` : ""}`);
+            } catch (error) {
+              fail(`--map: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          drafted = await draftSections(current.page, caseId, options);
+        }
         const texts = await currentTexts(current.page, caseId);
         const recorded = recordedVersions(home, caseId);
         for (const [id, entry] of texts) {

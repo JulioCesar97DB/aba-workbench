@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { FUNCTION_NAMES, type ClientItem, type FunctionName } from "../../../shared/case-map.ts";
+import { planOutOfDate } from "../../../shared/plan-marks.ts";
 import { FINDING_GROUPS, findingItems, groupOf, planChecks, reviewFindings, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
 import { ageInYears, byName, caregiverBaseline, caregiverMastery, masteryPercent, programTarget, skillBaseline } from "../../../shared/plan-compute.ts";
 import { baselineSentence, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
@@ -225,6 +226,11 @@ export function PlanScreen() {
             <TwoWays layout="bar" active="hand" hand={{ body: t(`planStep.hand.${view.startsWith("fn:") ? "function" : (view as "programs")}`) }} ai={{ body: t("planStep.aiBar"), actions: <PlanAiButton caseId={caseId} hasPlan behaviorsApproved={behaviorsApproved} /> }} />
             <ViewTabs t={t} plan={plan} blocks={blocks} view={view} findings={findings.length} copied={copiedCount} fields={fieldCount} onGo={(next) => go(next)} />
             {!behaviorsApproved && view.startsWith("fn:") ? <p className="text-sm text-warning">{t("planStep.behaviorsNotApproved")}</p> : null}
+            {planOutOfDate(map.parts, plan.parts).map(({ part, changed }) => (
+              <p key={part} data-testid="plan-out-of-date" className="text-sm text-warning">
+                {t("planStep.outOfDate", { part: t(`planStep.partNames.${part}`), changed: changed.map((id) => t(`caseMap.parts.${id}`)).join(", ") })}
+              </p>
+            ))}
             {view.startsWith("fn:") ? (
               <FunctionView
                 key={view}
