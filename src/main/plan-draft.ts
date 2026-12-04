@@ -35,7 +35,7 @@ import type { ClientItem } from "../shared/case-map.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { stepWithoutNumber } from "../shared/copy-text.ts";
 import { reviewFingerprints, type PlanReviewFinding } from "../shared/plan-review.ts";
-import { functionBlocks, isRejected, planMapInputOf, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
+import { functionBlocks, isRejected, namedProgramWaiting, planMapInputOf, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
 import type { CaseData } from "./case-file.ts";
 import {
   appendMapExtraction,
@@ -228,7 +228,9 @@ function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: Read
   for (const part of partsSent(kind)) {
     const owns = OWNS[kind][part];
     const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && !(owns && isUndecidedAi(item) && owns(item) && !writtenThisRun.has(String(item.id))));
-    if (items.length > 0) out[part] = planItemsForPrompt(items);
+    // The programs request develops her programs named but not developed (2026-12-04): each is marked, under its id.
+    const develop = kind === "plan-programs" && part === "programs";
+    if (items.length > 0) out[part] = planItemsForPrompt(items).map((sent, index) => (develop && namedProgramWaiting(items[index]) ? { ...(sent as Item), develop: true } : sent));
   }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
 }
@@ -292,6 +294,8 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
       behaviors: new Map(behaviors.map((behavior) => [behavior.id, { name: behavior.name?.value ?? behavior.id, antecedents: (behavior.antecedents ?? []).map((claim) => claim.value) }])),
       strategyIds: new Set(live(plan.parts.strategies.items).map((item) => item.id)),
       stubIds: new Set((plan.parts.programs.items as unknown as Item[]).filter((item) => isUndecidedAi(item) && isStub(item)).map((item) => String(item.id))),
+      // Her programs named but not developed (2026-12-04): the programs request develops them like stubs.
+      namedIds: new Map((plan.parts.programs.items as unknown as Item[]).filter((item) => namedProgramWaiting(item)).map((item) => [String(item.id), String(item.kind)])),
       // A whole request is complete; a "Cambio" returns only what it changes.
       complete: mode === "full" ? { covered } : null,
     },
@@ -776,7 +780,12 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
     for (const [part, list] of Object.entries(items) as Array<[PlanPartId, AnswerItem[]]>) {
       const owns = OWNS[kind][part];
       // A part written earlier in this run is joined, never replaced (the programs fill the interventions' stubs).
-      parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item) };
+      parts[part] = {
+        items: list,
+        owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item),
+        // Her programs named but not developed: the answer fills only their empty fields (2026-12-04).
+        ...(kind === "plan-programs" && part === "programs" ? { fill: new Set(context.check.namedIds?.keys() ?? []) } : {}),
+      };
     }
     const shortfall = kind === "plan-programs" ? (outcome.answer as ProgramsAnswer).shortfall : "";
     const record: MapExtractionRecord = { id: randomUUID(), kind, at: "", run, ...outcome.record, ...(shortfall ? { shortfall: cutText(shortfall, T.text) } : {}) };

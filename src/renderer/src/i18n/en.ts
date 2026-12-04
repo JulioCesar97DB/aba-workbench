@@ -463,6 +463,7 @@ export const en = {
       previewsNotSaved: "The items you saw arrive in the step that failed were not saved.",
       shortfall: "Fewer programs than the count. The AI says:",
       proposePrograms: "Propose the programs with the AI",
+      programsNamed: "The AI will develop the programs you named, without changing what you wrote: it fills only their empty fields, and you review what it adds. It also proposes again the programs, caregiver goals and glossary entries you have not decided yet.",
       programsMissing: "Some replacement programs are still stubs. The AI can propose the programs again: it replaces the programs, caregiver goals and glossary entries you have not decided yet, and keeps everything you accepted, edited or wrote.",
       changeConflict: "You changed this item while the AI worked on it, so nothing was replaced. Your version stays.",
       nothingToReview: "The plan has no items to review yet.",

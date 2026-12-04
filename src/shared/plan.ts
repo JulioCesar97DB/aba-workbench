@@ -310,6 +310,21 @@ export function decisionOf(item: { decision: string }): PlanDecision {
 export const isRejected = (item: { decision: string }) => decisionOf(item) === "rejected";
 export const isAccepted = (item: { decision: string }) => decisionOf(item) === "accepted";
 
+const filledText = (claim: unknown) => typeof (claim as { value?: unknown } | null)?.value === "string" && (claim as { value: string }).value.trim() !== "";
+
+/**
+ * A program she added or edited that waits to be developed (the owner's decision of 2026-12-04): a replacement or a skill,
+ * not rejected, whose name she filled in and whose definition and procedure are empty. "Proponer los programas" develops it,
+ * filling only its empty fields; her title and every field she filled stay as she wrote them.
+ */
+export function namedProgramWaiting(item: Record<string, unknown>): boolean {
+  if (item.kind !== "replacement" && item.kind !== "skill") return false;
+  if (item.decision === "rejected") return false;
+  if (item.by !== "her" && typeof item.editedAt !== "string") return false;
+  const procedure = Array.isArray(item.procedure) ? (item.procedure as unknown[]) : [];
+  return filledText(item.title) && !filledText(item.definition) && !procedure.some(filledText);
+}
+
 /** FNV-1a, 32 bits, as hex: a short fingerprint of a text (the same in both processes). */
 export function fingerprint(text: string): string {
   let hash = 0x811c9dc5;

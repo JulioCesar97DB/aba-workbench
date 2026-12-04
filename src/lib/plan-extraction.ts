@@ -298,6 +298,8 @@ export interface PlanCheckContext {
   strategyIds: ReadonlySet<string>;
   /** The replacement stubs the programs request must fill, by id: the AI's, with no definition yet. */
   stubIds: ReadonlySet<string>;
+  /** Her programs named but not developed, by id, with their kind: the programs request must develop each under its id, like a stub. */
+  namedIds?: ReadonlyMap<string, string>;
   /**
    * A whole request (not a "Cambio"): the answer must be complete. What she already has needs
    * nothing new: "<function>:positive", "<function>:<unit key>" and "<function>:replacement"
@@ -475,6 +477,9 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
     if (context.complete) {
       for (const id of context.stubIds) {
         if (!found.programs.some((program) => program.key === id && program.kind === "replacement")) missing("The replacement stub " + id + " of <plan-so-far> is not filled: return its program with " + id + " as its key.");
+      }
+      for (const [id, kind] of context.namedIds ?? []) {
+        if (!found.programs.some((program) => program.key === id && program.kind === kind)) missing("The " + kind + " program " + id + " she named in <plan-so-far> (marked develop) is not developed: return it with " + id + " as its key, her title word for word, its definition and its procedure.");
       }
     }
     found.programs.forEach((program, index) => {

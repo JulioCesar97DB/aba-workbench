@@ -451,6 +451,7 @@ export const es: Messages = {
       previewsNotSaved: "Los elementos que viste llegar en el paso que falló no se guardaron.",
       shortfall: "Menos programas que la cuenta. La IA dice:",
       proposePrograms: "Proponer los programas",
+      programsNamed: "La IA desarrollará los programas que nombraste, sin cambiar lo que escribiste: solo llena sus campos vacíos, y tú revisas lo que añade. También propone otra vez los programas, las metas de los cuidadores y las entradas del glosario que aún no has decidido.",
       programsMissing: "Algunos programas de reemplazo todavía están sin escribir. La IA puede proponer los programas otra vez: reemplaza los programas, las metas de los cuidadores y las entradas del glosario que aún no has decidido, y conserva todo lo que aceptaste, editaste o escribiste.",
       changeConflict: "Cambiaste este elemento mientras la IA trabajaba en él, así que no se reemplazó nada. Se queda tu versión.",
       nothingToReview: "El plan todavía no tiene elementos que revisar.",

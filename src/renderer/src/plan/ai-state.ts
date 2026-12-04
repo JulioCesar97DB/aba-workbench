@@ -1,5 +1,5 @@
 import type { DraftingProvider, GenerationUpdateEvent, MapSaveResult, PlanStep } from "../../../shared/api.ts";
-import type { PlanPartId, PlanView } from "../../../shared/plan.ts";
+import { namedProgramWaiting, type PlanPartId, type PlanView } from "../../../shared/plan.ts";
 
 /*
  * Where one of the plan's AI runs is (the Plan step, PR 2): the proposal (three requests,
@@ -116,15 +116,22 @@ export function reducePlanRun(run: PlanAiRun, event: GenerationUpdateEvent, now:
 export const UPDATE_ENTRY_REQUEST = "Bring this entry in line with its strategy's current name and parameters, and keep the rest as it is.";
 
 /**
- * The AI's replacement stubs still waiting for their programs: proposed, untouched, with no
- * definition and no procedure. Read from the plan, not from a run, so "Proponer los programas"
- * stays offered after "Entendido", a restart, a failed retry or a block "Cambio" (review of
- * PR 2, finding 6).
+ * The programs still waiting for the AI: the AI's replacement stubs (proposed, untouched, with no
+ * definition and no procedure) and the programs she named but did not develop (`namedWaiting`).
+ * Read from the plan, not from a run, so "Proponer los programas" stays offered after
+ * "Entendido", a restart, a failed retry or a block "Cambio" (review of PR 2, finding 6).
  */
 export function stubsWaiting(plan: Pick<PlanView, "parts">): number {
   return plan.parts.programs.items.filter(
-    (item) => item.kind === "replacement" && item.decision === "proposed" && item.by !== "her" && typeof item.editedAt !== "string" && item.definition === null && item.procedure.length === 0,
+    (item) =>
+      (item.kind === "replacement" && item.decision === "proposed" && item.by !== "her" && typeof item.editedAt !== "string" && item.definition === null && item.procedure.length === 0) ||
+      namedProgramWaiting(item as unknown as Record<string, unknown>),
   ).length;
+}
+
+/** Her programs named but not developed yet: the AI develops them, and fills only their empty fields (2026-12-04). */
+export function namedWaiting(plan: Pick<PlanView, "parts">): number {
+  return plan.parts.programs.items.filter((item) => namedProgramWaiting(item as unknown as Record<string, unknown>)).length;
 }
 
 /** Whether "Proponer los programas" is offered: stubs wait, and no run of the plan's AI is running. */

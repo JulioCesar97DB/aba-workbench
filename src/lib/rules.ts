@@ -456,7 +456,7 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
   ].join("\n"),
   "plan-programs": [
     "Plan request: programs and caregiver goals. Return:",
-    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
+    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, and one for each program of <plan-so-far> marked develop (named by her: its id as its key, her title word for word, developed for that title and, for a replacement, its function), then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
     "- procedures: each teaching procedure the programs use (discrete trial teaching, prompting and prompt fading, chaining…), once, with its parameters; one of <plan-so-far> is named by its id and not returned again;",
     "- caregiverGoals: one set for all the caregivers, the three standard goals and a fourth when the case needs one;",
     '- shortfall: why there are fewer programs than the target, or "".',
