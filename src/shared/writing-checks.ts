@@ -22,7 +22,7 @@ export interface WritingHit {
 
 /** The text with every [MISSING: ...] and [CHECK: ...] marker taken out (what the marker says is not the section's prose). */
 export function withoutMarkers(text: string): string {
-  return text.replace(/\[(?:MISSING|CHECK)\s*:[^\]]*\]/gu, " ");
+  return text.replace(/\[(?:MISSING|CHECK|REVIEW)\s*:[^\]]*\]/gu, " ");
 }
 
 /** The text with quoted speech taken out ("I'll kill you"): the child's words are not the writer's. */

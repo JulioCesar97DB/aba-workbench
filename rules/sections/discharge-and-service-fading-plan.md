@@ -1,10 +1,10 @@
 ---
 id: section-discharge-and-service-fading-plan
-version: 14
+version: 15
 updated: 2026-12-04
 paragraphs: 2-3
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 18, read 2026-11-21), the payer facts on transition and discharge (Molina guide section 8), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: sentences commenting on the evidence instead of stating criteria); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 18, read 2026-11-21), the payer facts on transition and discharge (Molina guide section 8), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: sentences commenting on the evidence instead of stating criteria); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...]; her usual numbers (her answers p11q2 and p11q6 of 2026-11-27), offered as her defaults marked [REVIEW: ...] by the owner's later decision of 2026-12-04, in place of [MISSING: ...] for them.
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157); writing her usual numbers as her defaults, marked [REVIEW: ...], is the owner's later decision of 2026-12-04
 ---
 
 # Section 18: Discharge and Service Fading Plan
@@ -23,7 +23,7 @@ Her assessments build the narrative in this order:
 2. When fading begins, and what happens if skills decline while it is under way.
 3. When services end after fading.
 
-What starts fading, what happens if skills slip, and the periods in 2 and 3 are her standard practice (see the four kinds of content): write them as her standing instructions for this section give them. When they do not, write what starts fading and the steps taken if skills slip as this child's plan calls for them, and mark them once: [REVIEW: fading and relapse steps proposed; not in her standing instructions]. The periods, thresholds and counts are numbers: they stay [MISSING: ...].
+What starts fading, what happens if skills slip, and the periods in 2 and 3 are her standard practice (see the four kinds of content): write them as her standing instructions for this section give them. When they do not, write what starts fading and the steps taken if skills slip as this child's plan calls for them, and mark them once: [REVIEW: fading and relapse steps proposed; not in her standing instructions]. The periods and thresholds are numbers: write her usual ones as "Her usual numbers" below says, marked [REVIEW: ...], unless her standing instructions or the case give others, which win; any other number stays [MISSING: ...].
 
 Within that order:
 
@@ -42,9 +42,19 @@ Do not state hours or units for the current request; they belong to Summary and 
 - "When clinically appropriate", "when goals are met" or "when progress is sufficient" can name a ground for discharge, but never stand in for a criterion's measurable part: a criterion always says which behavior or skill, what level and for how long.
 - No sentences that comment on the evidence or on how decisions will be made in general, such as "These are school goals, not evidence that she has met them" or "Decisions will depend on whether gains are maintained, not on the dates of those changes". State the criterion or the step; leave the reasoning to the reviewer.
 
+## Her usual numbers
+
+Her answers of 2026-11-27 give the numbers she usually uses, and she changes them for each child and each agency. When her standing instructions, her sections, her notes or the sources give other numbers for this case, write those, unmarked: they win. When nothing of hers or of the case gives them, write hers in the criteria and mark them once, right after the sentence that holds them: [REVIEW: her usual numbers; change them for this child and this agency]. They are her own defaults, not invented, so they are the one case where a period or a threshold is written instead of [MISSING: ...].
+
+- Fading begins when each target behavior holds at its criterion (zero for a dangerous behavior; for any other, the low rate she sets stays [MISSING: ...]) and the replacement skills reach about 80% for 3 months.
+- Services end when the target behaviors stay at their criterion and the replacement skills hold at 90% to 95% for 6 months.
+- Direct hours are reduced first at the RBT level, then the BCaBA level, then the BCBA level.
+
+The criterion sentence for the replacement programs takes these numbers in place of its [MISSING: the mastery level and period she sets]. The phases themselves stay in ABA Matrix's table, never described in the text.
+
 ## Not yet settled with the BCBA
 
-Her usual conditions and periods for fading and for ending services, and her rule when skills slip (they reach the AI through her standing instructions for this section).
+The rates for target behaviors that are not dangerous, and her rule when skills slip (they reach the AI through her standing instructions for this section).
 
 ## From the accepted plan
 

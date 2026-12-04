@@ -66,9 +66,17 @@ test("numbers: a duration, an interval or a percentage needs its unit in a sourc
   const index = numberIndex(["Diego (6) was hit 3 times. Outbursts lasted 6 to 15 minutes; a 2-hour observation. Embarazo de 38 semanas. Age equivalent 7:2."]);
   const unsourced = (text: string) => checkNumbers("discharge-and-service-fading-plan", text, index).map((f) => f.message);
   assert.deepEqual(unsourced("A DRO interval of 3 minutes will be used, reset after 6 seconds."), ['"3" is in no source.', '"6" is in no source.']);
-  assert.deepEqual(unsourced("Services end after 3 consecutive months."), ['"3" is in no source.']);
+  assert.deepEqual(unsourced("Services end after 4 consecutive months."), ['"4" is in no source.']);
   assert.deepEqual(unsourced("She hit 3 times; outbursts of 6 minutes and 15 minutes over a 2-hour visit; Diego, 6 years old, at 38 weeks."), []);
   assert.deepEqual(unsourced("An age equivalent of 7 years 2 months."), [], "a score report's years:months supports it");
+});
+
+test("numbers: her usual discharge numbers (p11q2, p11q6) need no source in Discharge only; any other number still does", () => {
+  const index = numberIndex(["Leo screams 4 times per session."]);
+  const text = "Fading begins when the replacement skills reach about 80% for 3 months; services end when they hold at 90% to 95% for 6 months. [REVIEW: her usual numbers; change them for this child and this agency]";
+  assert.deepEqual(checkNumbers("discharge-and-service-fading-plan", text, index), []);
+  assert.equal(checkNumbers("medical-necessity", text, index).length, 5, "only Discharge takes her defaults");
+  assert.deepEqual(checkNumbers("discharge-and-service-fading-plan", "The replacement skills reach 85% for 4 months.", index).map((f) => f.message), ['"85" is in no source.', '"4" is in no source.']);
 });
 
 test("numbers: a number in no source is found; dates, times and values in the sources are not", () => {

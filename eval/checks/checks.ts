@@ -118,6 +118,12 @@ export function checkShape(section: ReportSectionId, text: string, shape: Sectio
 /** Numbers that need no source: emergency services and the ABA billing codes. */
 export const ALWAYS_ALLOWED_NUMBERS = ["911", "97151", "97152", "97153", "97154", "97155", "97156", "97157", "97158"];
 
+/**
+ * Her usual discharge numbers (her answers p11q2 and p11q6; the owner's decision of 2026-12-04): 80% for 3 months, then 90% to
+ * 95% for 6 months, written in Discharge as her defaults marked [REVIEW: ...] (rules/sections/discharge-and-service-fading-plan.md).
+ */
+const DISCHARGE_DEFAULTS = new Set(["qty:80:percent", "qty:90:percent", "qty:95:percent", "qty:3:month", "qty:6:month"]);
+
 /** The one number her rules give a section: the designated caregiver's minimum age. */
 const SIBLING_AGE = /\b(?:aged |age )?21(?: years)?(?: of age)? or older\b|\bover (?:the age of )?21\b/iu;
 
@@ -135,6 +141,7 @@ export function checkNumbers(section: ReportSectionId, text: string, index: Read
       if (number.kind === "value" && ALWAYS_ALLOWED_NUMBERS.includes(number.value)) continue;
       // Her confirmed practice in the Crisis Plan's rules (2026-11-27): a sibling aged 21 or older may be the designated caregiver.
       if (number.kind === "value" && number.value === "21" && SIBLING_AGE.test(sentence.text)) continue;
+      if (section === "discharge-and-service-fading-plan" && DISCHARGE_DEFAULTS.has(lookup)) continue;
       if (index.has(lookup) || seen.has(lookup)) continue;
       // A date written without its year is found by month and day; a dated one needs its year to match too.
       seen.add(lookup);
