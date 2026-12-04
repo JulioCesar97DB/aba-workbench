@@ -97,6 +97,7 @@ const api: AbaApi = {
   getCaseMap: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.getCaseMap, caseId),
   saveMapItem: (caseId, part, collection, itemId, item, editing) => ipcRenderer.invoke(IPC_CHANNELS.saveMapItem, caseId, part, collection, itemId, item, editing),
   addMapItem: (caseId, part, collection, item, editing) => ipcRenderer.invoke(IPC_CHANNELS.addMapItem, caseId, part, collection, item, editing),
+  answerOpenItem: (caseId, itemId, answer, editing) => ipcRenderer.invoke(IPC_CHANNELS.answerOpenItem, caseId, itemId, answer, editing),
   removeMapItem: (caseId, part, collection, itemId, editing) => ipcRenderer.invoke(IPC_CHANNELS.removeMapItem, caseId, part, collection, itemId, editing),
   setMapPartVersion: (caseId, part, version) => ipcRenderer.invoke(IPC_CHANNELS.setMapPartVersion, caseId, part, version),
   approveMapPart: (caseId, part, version) => ipcRenderer.invoke(IPC_CHANNELS.approveMapPart, caseId, part, version),

@@ -60,8 +60,21 @@ The rule outranks everything else in this request.
 - **Deficits**: each area in the payer's terms (communication, daily living skills, socialization, safety, and so on), the scores exactly as the score report prints them, the evidence (incidents, reports), and the impact on the child's daily life. Each score row is one claim: its instrument, scale, score, percentile and level, as the report prints them, under the quote of that row's line (empty fields "" when the report leaves them blank). Every number of the row, the instrument's name included ("Vineland-3"), is written in one of the row's quotes: when the row's line does not name the instrument, add a second ref that quotes the report's title.
 - **Strengths**: strengths, interests, preferences and reinforcers, each sourced, with the setting when known.
 - **Facts**: facts that matter to a section and fit no other part, a coming move, a change of school, a schedule change. Each with its **home section**: the number of the section of the 22-section template that tells it in full, by the assessment guide's section map (0 when no section is its home). A fact from her session notes is a fact like any other here, with her notes as its ref.
-- **Open items**: every [MISSING] the map needs (what is missing and which section needs it, 0 when none) and any [CHECK] that belongs to no single value.
+- **Open items**: every [MISSING] the map needs (what is missing and which section needs it, 0 when none) and any [CHECK] that belongs to no single value. See "Open items she can answer" below.
 - **Report on her sections**: only when `<her-sections>` holds sections and the request asks for it (see below).
+
+## Open items she can answer
+
+The BCBA answers each open item in the app, one by one. **This request returns at most 8 open items when it asks for the case facts, and at most 6 when it asks for the behaviors.** When you have more, keep the ones that block or change the report and merge the rest into one item ("Other details to confirm"). Never one item per value.
+
+- **Only what changes the report.** Leave out an item whose answer would not change a section (a detail the report does not use, a severity level).
+- **Merge duplicates.** Several values that share one doubt (the same missing physician order, the same two spellings of a name) are one item.
+- **`question`**: one short question she can answer, at most about 20 words, in plain English, addressed to her as "you" ("Which first name do you use for the client?"), never "she". `text` keeps the details: what the documents say, and where.
+- **`choices`**: **give choices whenever the answer is one of a few values**: the values the documents disagree on (each name, each date), "Yes" and "No" for a yes/no question, the options a payer or a document allows. Leave the list empty only when her answer is a value she types that the documents do not hold (a date, a number, a dose). Never add "Other", "Not sure" or "Does not apply": the app offers them.
+- **`group`**: **`answer-now` by default**: she knows the case, the family and the sessions. `missing-document` only when a named document is missing (a physician order, a CDE date, a score report). `check-outside` only when neither she nor any document can answer (a payer's rule, a school's record); at most a third of the items.
+- **`weight`**: `blocks` when the report cannot be finished without it, `changes` when the answer changes what a section says, `detail` otherwise.
+- **`target`**: the value the answer settles, only when her answer, as she would type or pick it, *is* the new value itself (a date, an age, a school, a medication, a caregiver's availability). The part, the item's key (its id from `<her-map>`, or the key you gave it in this answer; "client" for the client) and the field ("evaluationDate", "medications", "availability"). When the item is about the client's name, the part is `client-name`, the field `firstName`, `lastName` or `preferredName`, and **the choices are only the names the documents use (2 or more), never Yes/No**. A yes/no question, a decision, a question about a behavior and a narrative (a fact, a strength, an impact) have the part `none`, with an empty key and field.
+- An item of `<her-map>` that holds an `answer` is answered: do not ask it again, and use her answer as hers.
 
 ## Ids
 

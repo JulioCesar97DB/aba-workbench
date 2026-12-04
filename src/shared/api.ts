@@ -223,8 +223,8 @@ export type MapSaveResult =
       /** The plan (step 3), which lives in the case map, as saved, and its summary for the sidebar. */
       plan: PlanView;
       planSummary: PlanSummary;
-      /** Decisions on plan items write several parts: each part's editing pass now. */
-      versions?: Partial<Record<PlanPartId, number>>;
+      /** Decisions on plan items, and an answer to an open item, write several parts: each part's editing pass now. */
+      versions?: Partial<Record<PlanPartId | MapPartId, number>>;
     }
   | MapSaveFailure;
 
@@ -746,6 +746,11 @@ export interface AbaApi {
   saveMapItem(caseId: string, part: AnyPartId, collection: MapCollection, itemId: string, item: string, editing: number | null): Promise<MapSaveResult>;
   /** Adds an item or a group (her own), with what she typed so far (JSON); the answer names its id. */
   addMapItem(caseId: string, part: AnyPartId, collection: MapCollection, item: string, editing: number | null): Promise<MapSaveResult>;
+  /**
+   * Answers an open item (item 155): `answer` is `{ kind, value }` (null opens it again). The answer is hers, closes the item
+   * (or keeps it for later), and is written into the map value, or the client sheet's name, the item is about.
+   */
+  answerOpenItem(caseId: string, itemId: string, answer: { kind: "choice" | "typed" | "not-applicable" | "later"; value: string } | null, editing: Partial<Record<MapPartId, number | null>>): Promise<MapSaveResult>;
   /** Removes an item or a group from the version she works in; earlier versions keep it. */
   removeMapItem(caseId: string, part: MapPartId, collection: MapCollection, itemId: string, editing: number | null): Promise<MapSaveResult>;
   /** Shows another version of a part: nothing is lost, only which one is current changes. */
@@ -868,6 +873,7 @@ export const IPC_CHANNELS = {
   saveMapItem: "case-map:save-item",
   addMapItem: "case-map:add-item",
   removeMapItem: "case-map:remove-item",
+  answerOpenItem: "case-map:answer-open-item",
   setMapPartVersion: "case-map:set-current",
   approveMapPart: "case-map:approve",
   getPlan: "plan:get",
