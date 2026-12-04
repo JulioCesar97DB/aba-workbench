@@ -107,13 +107,14 @@ test("release workflow: the Mac job builds, mounts, checks, starts the app on bo
 
 test("release workflow: one release gets both installers and both SHA-256 files, once both jobs passed", () => {
   const publish = job("publish");
-  assert.match(publish, /needs: \[installer, mac-installer\]/);
+  assert.match(publish, /needs: \[installer, mac-installer, release-notes\]/);
   assert.match(publish, /name: windows-installer\n/);
   assert.match(publish, /name: mac-installer\n/);
   assert.match(publish, /sha256sum --check --strict/);
   assert.match(publish, /gh release create "\$TAG" "\$INSTALLER" "\$INSTALLER\.sha256" "\$DMG" "\$DMG\.sha256"/);
-  assert.match(publish, /Open Anyway/);
-  assert.match(publish, /Run anyway/);
+  // The notes the release gets are assembled by the release-notes job.
+  assert.match(job("release-notes"), /Open Anyway/);
+  assert.match(job("release-notes"), /Run anyway/);
 });
 
 const checkScript = readFileSync(path.join("scripts", "mac-installer-check.sh"), "utf8");
@@ -164,7 +165,7 @@ test("mac check script: checks the minimum macOS, the icon, ad-hoc without the h
 
 test("mac: the README and the release notes give the Gatekeeper steps for macOS 13 and 14 and for 15 and later", () => {
   const readme = readFileSync("README.md", "utf8");
-  for (const text of [readme, job("publish")]) {
+  for (const text of [readme, job("release-notes")]) {
     assert.match(text, /\*\*Done\*\*/);
     assert.match(text, /\*\*OK\*\*/);
     assert.match(text, /\*\*Open Anyway\*\*/);

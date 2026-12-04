@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -246,13 +246,13 @@ test("release workflow: triggered by a version tag, a pull request or by hand; r
   assert.equal([...release.matchAll(/contents: write/g)].length, 1);
   const publish = job("publish");
   assert.match(publish, /permissions:\n\s+contents: write/);
-  assert.match(publish, /needs: \[installer, mac-installer\]/);
+  assert.match(publish, /needs: \[installer, mac-installer, release-notes\]/);
   assert.match(publish, /if: github\.ref_type == 'tag' && startsWith\(github\.ref_name, 'v'\)/);
   assert.match(publish, /--verify-tag/);
   // No secret: the only token is GitHub's own, in the publish job.
   assert.doesNotMatch(release, /secrets\./);
   assert.equal([...release.matchAll(/github\.token/g)].length, 1);
-  for (const name of ["installer", "mac-installer"]) assert.doesNotMatch(job(name), /GH_TOKEN|GITHUB_TOKEN|github\.token|CSC_LINK|WIN_CSC/);
+  for (const name of ["installer", "mac-installer", "release-notes"]) assert.doesNotMatch(job(name), /GH_TOKEN|GITHUB_TOKEN|github\.token|CSC_LINK|WIN_CSC/);
 });
 
 test("release workflow: a plain vX.Y.Z tag publishes a normal release marked Latest; a tag with a suffix, a pre-release", () => {
@@ -331,6 +331,59 @@ test("release workflow: the update feed is checked, kept and published with the 
   assert.match(publish, /gh release create "\$TAG" "\$INSTALLER" "\$INSTALLER\.sha256" "\$DMG" "\$DMG\.sha256" latest\.yml "\$INSTALLER\.blockmap" \\\n/);
   assert.doesNotMatch(publish, /--draft(?!=false)/);
   assert.match(publish, /The stable release \$TAG is marked pre-release/);
+});
+
+test("release workflow: the release notes start with docs/release-notes/<version>.md, assemble on every run, and a missing file stops the release", () => {
+  const notesJob = job("release-notes");
+  // Every run, a pull request too: no condition on the job, read-only, and publish needs it.
+  assert.doesNotMatch(notesJob, /^ {4}if:/m);
+  assert.doesNotMatch(notesJob, /permissions:/);
+  assert.match(job("publish"), /name: release-notes\n\s+path: release\n/);
+  assert.match(notesJob, /cat release\/notes\.md/);
+  // The current version's notes are in the repository.
+  const version = JSON.parse(readFileSync("package.json", "utf8")).version as string;
+  const ours = readFileSync(path.join("docs", "release-notes", `${version}.md`), "utf8");
+  assert.ok(ours.trim().length > 0, `docs/release-notes/${version}.md has the notes`);
+  // No demo wording left in the release body.
+  assert.doesNotMatch(release, /demo|not ready for real client data/i);
+
+  // The step's own script, run on invented files.
+  const step = /- name: Assemble notes\.md[^\n]*\n(?: {8}.*\n)*? {8}run: \|\n((?: {10}.*\n|\n)*)/.exec(notesJob);
+  assert.ok(step, "the step that assembles notes.md");
+  const script = step[1].replace(/^ {10}/gm, "");
+  const assemble = (withNotes: boolean, tag?: string) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "release-notes-"));
+    try {
+      mkdirSync(path.join(dir, "release"));
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ version: "9.8.7" }));
+      writeFileSync(path.join(dir, "release", "Setup-9.8.7.exe.sha256"), "aaaa  Setup-9.8.7.exe\n");
+      writeFileSync(path.join(dir, "release", "Mac-9.8.7.dmg.sha256"), "bbbb  Mac-9.8.7.dmg\n");
+      if (withNotes) {
+        mkdirSync(path.join(dir, "docs", "release-notes"), { recursive: true });
+        writeFileSync(path.join(dir, "docs", "release-notes", "9.8.7.md"), "Notas inventadas 9.8.7\n\n- Una línea.\n");
+      }
+      const env = { PATH: process.env.PATH ?? "", REF_TYPE: tag ? "tag" : "branch", TAG: tag ?? "1/merge", INSTALLER: "Setup-9.8.7.exe", DMG: "Mac-9.8.7.dmg" };
+      const run = spawnSync("bash", ["-eo", "pipefail", "-c", script], { cwd: dir, env, encoding: "utf8" });
+      const notesFile = path.join(dir, "release", "notes.md");
+      return { status: run.status, output: run.stdout + run.stderr, notes: existsSync(notesFile) ? readFileSync(notesFile, "utf8") : null };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const done = assemble(true, "v9.8.7");
+  assert.equal(done.status, 0, done.output);
+  assert.ok(done.notes?.startsWith("Notas inventadas 9.8.7\n\n- Una línea.\n"), done.notes ?? "");
+  assert.match(done.notes ?? "", /ABA Workbench 9\.8\.7 for Windows \(x64\) and Mac \(Apple Silicon and Intel\)\.\n/);
+  assert.match(done.notes ?? "", /SHA-256 of the installer: `aaaa`/);
+  assert.match(done.notes ?? "", /SHA-256 of the disk image: `bbbb`/);
+  assert.ok(done.output.includes("Notas inventadas 9.8.7"), "the log prints the notes");
+  const missing = assemble(false, "v9.8.7");
+  assert.equal(missing.status, 1);
+  assert.match(missing.output, /::error::docs\/release-notes\/9\.8\.7\.md is missing or empty/);
+  assert.equal(missing.notes, null);
+  const otherTag = assemble(true, "v9.8.8");
+  assert.equal(otherTag.status, 1);
+  assert.equal(otherTag.notes, null);
 });
 
 const installerCheck = readFileSync(path.join("scripts", "windows-installer-check.ps1"), "utf8");
