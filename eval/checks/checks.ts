@@ -442,8 +442,8 @@ export interface PayerItem {
 
 /** Found in the prose: a marker does not count as the item being there (review S11). */
 const has = (pattern: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) });
-// A [REVIEW] note is not a [MISSING] or [CHECK] marker for her to fill: it never stands in for the item.
-const hasMarkerOr = (pattern: RegExp, marker: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) || findMarkers(text).some((m) => m.kind !== "review" && marker.test(m.note)) });
+// Item 157: content written and marked [REVIEW: ...] is the item, marked for her review, as a [MISSING] marker is where it is not given.
+const hasMarkerOr = (pattern: RegExp, marker: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) || findMarkers(text).some((m) => marker.test(m.note)) });
 function allOf(names: Array<{ name: string; pattern: string }>, text: string, atLeast = names.length) {
   const missing = names.filter((entry) => !rx(entry.pattern).test(text)).map((entry) => entry.name);
   return { ok: names.length - missing.length >= atLeast, detail: missing.length > 0 ? `not found: ${missing.join(", ")}` : undefined };
