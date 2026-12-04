@@ -5,7 +5,7 @@ updated: 2026-12-04
 paragraphs: 2-3
 words: 150-450
 sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 7, read 2026-11-21), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision that clinical proposals live only in the case formulation (2026-11-23), and the quality runs on an invented case (2026-11-23); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # Section 7: Environmental Changes

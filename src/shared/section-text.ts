@@ -121,39 +121,104 @@ export interface SectionMarker {
   paragraph: number;
 }
 
-const MARKER = /\[(MISSING|CHECK|REVIEW)\s*:\s*([^\]]*)\]/gu;
-const KINDS = { MISSING: "missing", CHECK: "check", REVIEW: "review" } as const;
+/** A [MISSING: ...] or [CHECK: ...] marker, in any case and with spaces after its bracket ("[ check: x]"). */
+const MARKER = /\[[ \t]*(MISSING|CHECK)\s*:\s*([^\]]*)\]/giu;
+
+/** A marker in a text: where it is, its kind and its note. */
+export interface MarkerSpan {
+  kind: SectionMarker["kind"];
+  start: number;
+  end: number;
+  note: string;
+}
+
+/** Where a [REVIEW] mark starts: "[", spaces, "review" in any case and a word's end ("[Review: x]", "[ REVIEW - x]"; never "[Reviewed]"). */
+const REVIEW_START = /\[[ \t]*review\b/giu;
+
+/**
+ * Every [REVIEW] mark in a text, in order (item 157; review S1). Read by its brackets, not by a
+ * pattern, so no form of it can reach the clipboard: from its "[" to the "]" that closes it at
+ * any depth ("[REVIEW: a [b [c]]]"); one never closed, or closed only after a blank line, runs to
+ * the end of its line. The span takes the spaces before it, a stray "]" right after it
+ * ("[REVIEW: x]]") and emphasis left empty around it ("**[REVIEW: x]**").
+ */
+export function reviewSpans(text: string): MarkerSpan[] {
+  const spans: MarkerSpan[] = [];
+  let from = 0;
+  for (const match of text.matchAll(REVIEW_START)) {
+    if (match.index < from) continue;
+    const open = match.index;
+    const lineEnd = text.indexOf("\n", open) === -1 ? text.length : text.indexOf("\n", open);
+    const paragraphEnd = text.indexOf("\n\n", open) === -1 ? text.length : text.indexOf("\n\n", open);
+    let depth = 0;
+    let close = -1;
+    for (let at = open; at < paragraphEnd; at++) {
+      if (text[at] === "[") depth++;
+      else if (text[at] === "]" && --depth === 0) {
+        close = at + 1;
+        break;
+      }
+    }
+    let end = close === -1 ? lineEnd : close;
+    const note = text
+      .slice(open, end)
+      .replace(/^\[[ \t]*review\b[ \t]*[:\-–—]?/iu, "")
+      .replace(/\]$/u, "")
+      .trim();
+    while (text[end] === "]") end++;
+    let start = open;
+    const emphasis = /(\*{1,3}|_{1,3})$/u.exec(text.slice(Math.max(0, start - 3), start));
+    if (emphasis && text.startsWith(emphasis[1], end)) {
+      start -= emphasis[1].length;
+      end += emphasis[1].length;
+    }
+    while (start > 0 && (text[start - 1] === " " || text[start - 1] === "\t")) start--;
+    spans.push({ kind: "review", start, end, note });
+    from = end;
+  }
+  return spans;
+}
+
+/** Every marker in a text, in order: [MISSING: ...], [CHECK: ...] and [REVIEW: ...]. */
+export function markerSpans(text: string): MarkerSpan[] {
+  const reviews = reviewSpans(text);
+  const inReview = (at: number) => reviews.some((span) => at >= span.start && at < span.end);
+  const others: MarkerSpan[] = [...text.matchAll(MARKER)]
+    .filter((match) => !inReview(match.index))
+    .map((match) => ({ kind: match[1].toUpperCase() === "MISSING" ? "missing" : "check", start: match.index, end: match.index + match[0].length, note: match[2].trim() }));
+  return [...others, ...reviews].sort((a, b) => a.start - b.start);
+}
 
 /** The [MISSING: ...], [CHECK: ...] and [REVIEW: ...] markers in a text, in order. */
 export function findMarkers(text: string): SectionMarker[] {
-  const markers: SectionMarker[] = [];
-  splitParagraphs(text).forEach((paragraph, index) => {
-    for (const match of paragraph.matchAll(MARKER)) {
-      markers.push({ kind: KINDS[match[1] as keyof typeof KINDS], note: match[2].trim(), paragraph: index });
-    }
-  });
-  return markers;
+  return splitParagraphs(text).flatMap((paragraph, index) => markerSpans(paragraph).map((span) => ({ kind: span.kind, note: span.note, paragraph: index })));
 }
 
 /** The [REVIEW: ...] marks in a text: what the AI wrote for her to review, by their notes. */
 export function reviewNotes(text: string): string[] {
-  return [...text.matchAll(REVIEW_MARK)].map((match) => (match[1] ?? "").trim());
+  return reviewSpans(text).map((span) => span.note);
+}
+
+/** The text with every [REVIEW] mark taken out, and nothing else changed. */
+export function cutReviewMarks(text: string): string {
+  let out = "";
+  let at = 0;
+  for (const span of reviewSpans(text)) {
+    out += text.slice(at, span.start);
+    at = span.end;
+  }
+  return out + text.slice(at);
 }
 
 /**
- * A [REVIEW] or [REVIEW: ...] mark, its note holding at most one level of brackets
- * ("[REVIEW: is [CLIENT]'s routine]"), with the spaces before it. The same shape as a [CHECK]
- * note in copy-text.ts.
+ * The text with its review mark number `index` (0-based, in reviewNotes' order) taken out: "Reviewed".
+ * Only that spot changes (review N4): the spaces left at the start of the text go, nothing else.
  */
-export const REVIEW_MARK = /[ \t]*\[REVIEW(?:\s*:([^[\]]*(?:\[[^[\]]*\][^[\]]*)*))?\]/gu;
-
-/** The text with its review mark number `index` (0-based, in reviewNotes' order) taken out: "Reviewed". */
 export function withoutReviewMark(text: string, index: number): string {
-  let seen = -1;
-  return text
-    .replace(REVIEW_MARK, (whole) => (++seen === index ? "" : whole))
-    .replace(/[ \t]+([.,;:!?)])/gu, "$1")
-    .trim();
+  const span = reviewSpans(text)[index];
+  if (!span) return text;
+  const after = text.slice(span.end);
+  return span.start === 0 ? after.replace(/^[ \t]+/u, "") : text.slice(0, span.start) + after;
 }
 
 /** Every [REVIEW: ...] note in a value of the map or the plan, anywhere in it (its strings, its claims, its lists), in field order. */
@@ -162,6 +227,24 @@ export function reviewNotesOf(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(reviewNotesOf);
   if (typeof value !== "object" || value === null) return [];
   return Object.values(value).flatMap(reviewNotesOf);
+}
+
+/** The numbers written in a text ("4", "2.5", "30"), as written. */
+function numbersOf(text: string): string[] {
+  return [...text.matchAll(/\d+(?:[.,]\d+)?/gu)].map((match) => match[0]);
+}
+
+/**
+ * The numbers a [REVIEW] note gives that the text outside its marks never does (item 157, review
+ * S3): a note names what the content rests on, never a number of its own. Per paragraph, for the
+ * section's checks; the map's and the plan's notes are checked against their quotes instead.
+ */
+export function reviewNumbers(text: string): Array<{ paragraph: number; numbers: string[] }> {
+  const prose = new Set(numbersOf(cutReviewMarks(text).replace(MARKER, " ")));
+  return splitParagraphs(text).flatMap((paragraph, index) => {
+    const numbers = [...new Set(reviewNotes(paragraph).flatMap(numbersOf))].filter((number) => !prose.has(number));
+    return numbers.length > 0 ? [{ paragraph: index, numbers }] : [];
+  });
 }
 
 /**

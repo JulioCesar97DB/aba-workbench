@@ -235,7 +235,7 @@ test("T2 (owner's decision, 2026-11-28): her default thresholds are in the behav
   assert.match(behaviors, /first to last: a threshold her sections give for this child, then one the sources give for this child, then one in `<standing-instructions>`/);
   assert.match(behaviors, /one threshold at a time/);
   assert.doesNotMatch(behaviors, /passive or precursor form/);
-  assert.match(behaviors, /^version: 5$/m);
+  assert.match(behaviors, /^version: 6$/m, "v6: item 157, a primary function proposed and marked [REVIEW] when none meets the bar");
 });
 
 test("T2: the behaviors rules carry her confirmed defaults: 8 to 14 behaviors, examples across functions, three non-examples, precursors inside, frequency first, the caregiver's count", () => {

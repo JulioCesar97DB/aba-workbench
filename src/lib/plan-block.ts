@@ -289,7 +289,7 @@ function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named
     lines.push(`Skill acquisition programs, ${skills.length}, by area (one criterion for them all, naming them by area):`, ...[...areas].map(([area, titles]) => `- ${named(area)}: ${named(titles.join("; "))}`));
   }
   if (plan.caregiverGoals.length > 0) lines.push(`Caregiver goals: ${named(plan.caregiverGoals.map((goal) => goal.title).join("; "))}`);
-  if (lines.length === 1) lines.push("Nothing accepted yet: a criterion that needs a program or goal stays [MISSING: ...].");
+  if (lines.length === 1) lines.push("Nothing accepted yet: a criterion that needs a program or goal names the skills or goals this child's facts call for, marked [REVIEW: what she needs to decide]; its mastery level and period stay [MISSING: ...].");
   lines.push(...undecidedLine(plan.undecided));
   const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
   return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);
@@ -297,7 +297,7 @@ function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named
 
 function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<string, string>, quote: Quote): string {
   if (!PLAN_NAMING_SECTIONS.has(section)) return "Plan: not for this section; it names no procedure, program or goal of the plan.";
-  if (!plan.started) return "Plan: nothing accepted yet; a procedure, program or goal the section needs stays [MISSING: ...].";
+  if (!plan.started) return "Plan: nothing accepted yet; a procedure, program or goal the section needs is written for this child and marked [REVIEW: what she needs to decide]; its numbers stay [MISSING: ...].";
   const strategies = new Map(plan.strategies.map((strategy) => [strategy.id, strategy]));
   const named = (text: string) => oneLine(text, quote);
   const withParameters = (parameters: ReadonlyArray<BlockPlanParameter>) => {
@@ -331,7 +331,7 @@ function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<st
       }
     } else lines.push("Caregiver goals:", ...plan.caregiverGoals.map((goal) => `- ${named(goal.title)} ${named(threadText(PLAN_HOMES.caregiverGoals, null))}`));
   }
-  if (lines.length === 1) lines.push("Nothing accepted yet: a procedure, program or goal the section needs stays [MISSING: ...].");
+  if (lines.length === 1) lines.push("Nothing accepted yet: a procedure, program or goal the section needs is written for this child and marked [REVIEW: what she needs to decide]; its numbers stay [MISSING: ...].");
   lines.push(...undecidedLine(plan.undecided));
   const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
   return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);

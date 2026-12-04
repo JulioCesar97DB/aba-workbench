@@ -6,7 +6,7 @@ import { Navigate, useParams } from "react-router";
 import type { DraftingProvider } from "../../../shared/api.ts";
 import { modelLabel } from "../../../shared/models.ts";
 import { findReportSection, REPORT_SECTIONS, type ReportSection } from "../../../shared/report-sections.ts";
-import { checkStructure, countWords, findMarkers, hasLinesInParagraphs, linesAsParagraphs, MAX_REQUEST_LENGTH, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
+import { checkStructure, countWords, findMarkers, hasLinesInParagraphs, linesAsParagraphs, markerSpans, MAX_REQUEST_LENGTH, reviewNumbers, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
 import { isOlderRevision, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { aiErrorCanRetry, aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
@@ -1340,16 +1340,25 @@ function Composer({ version, nextNumber, providers, onRequest, onEdit }: { versi
 
 /** The markers the model leaves stand out in the text: [MISSING] and [CHECK] in amber, [REVIEW] (the AI wrote it, item 157) as the AI's chip. Also "Leer todo" (Review.tsx). */
 export function Highlighted({ text }: { text: string }) {
-  const parts = text.split(/(\[(?:MISSING|CHECK|REVIEW)\s*:[^\]]*\])/u);
+  // The shared reader (markerSpans), so a nested note ("[REVIEW: is [CLIENT]'s routine]") is marked whole (review N3).
+  const parts: Array<{ text: string; kind: "missing" | "check" | "review" | null }> = [];
+  let at = 0;
+  for (const span of markerSpans(text)) {
+    const start = span.kind === "review" ? text.indexOf("[", span.start) : span.start;
+    if (start > at) parts.push({ text: text.slice(at, start), kind: null });
+    parts.push({ text: text.slice(start, span.end), kind: span.kind });
+    at = span.end;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), kind: null });
   return (
     <>
       {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <mark key={index} data-marker={part.startsWith("[REVIEW") ? "review" : undefined} className={part.startsWith("[REVIEW") ? `${reviewChipClass} px-0.5` : "rounded-sm bg-warning-subtle px-0.5 text-warning"}>
-            {part}
+        part.kind ? (
+          <mark key={index} data-marker={part.kind === "review" ? "review" : undefined} className={part.kind === "review" ? `${reviewChipClass} px-0.5` : "rounded-sm bg-warning-subtle px-0.5 text-warning"}>
+            {part.text}
           </mark>
         ) : (
-          part
+          part.text
         ),
       )}
     </>
@@ -1715,6 +1724,7 @@ function BeforeApprove({
   const headingId = useId();
   const issues = checkStructure(version.text, detail.shape);
   const markers = findMarkers(version.text);
+  const noteNumbers = reviewNumbers(version.text);
   const consistency = version.consistency;
   const contradictions = consistency?.status === "found" ? consistency.items.length : 0;
   const recheck =
@@ -1743,7 +1753,13 @@ function BeforeApprove({
             {issue.kind === "formatting" ? <ParagraphLink number={issue.paragraph + 1} /> : null}
           </CheckItem>
         ))}
-        {markers.length === 0 && issues.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
+        {noteNumbers.map((item) => (
+          <CheckItem key={`review-number-${item.paragraph}`} tone="warning">
+            <span data-testid="review-number">{t("reviewMark.numbers", { numbers: item.numbers.join(", ") })}</span>
+            <ParagraphLink number={item.paragraph + 1} />
+          </CheckItem>
+        ))}
+        {markers.length === 0 && issues.length === 0 && noteNumbers.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
         {version.planChanged && version.planChanged.length > 0 ? (
           <CheckItem tone="warning">
             <span data-testid="section-plan-changed">{t("section.planChanged", { parts: version.planChanged.map((part) => t(`planStep.partNames.${part as "programs"}`)).join(", ") })}</span>
@@ -1838,7 +1854,7 @@ function openChecks(detail: SectionDetail, version: SectionVersion | null, editi
   if (!version) return null;
   // While she edits, the consistency check waits for the end (LiveChecks): it is not counted.
   const contradictions = !editing && version.consistency?.status === "found" ? version.consistency.items.length : 0;
-  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + contradictions;
+  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + reviewNumbers(version.text).length + contradictions;
 }
 
 function structureIssueText(t: TFunction, issue: StructureIssue): string {

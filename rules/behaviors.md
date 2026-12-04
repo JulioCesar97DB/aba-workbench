@@ -1,9 +1,9 @@
 ---
 id: behaviors
-version: 5
-updated: 2026-11-28
+version: 6
+updated: 2026-12-04
 sources: The owner's notes on three of the BCBA's assessments (patterns only, in our own words, 2026-11-23), the instruments file's guidance on FBA tools, and the owner's decisions D16 to D19, the BCBA's questionnaire answers of 2026-11-27 (part 6, and p2q16 on what her agency's QA and the payers return most often, in our own words), and the owner's decision of 2026-11-28 that her confirmed practice is the default in these rules for every user. The example is about an invented child and shares nothing with the invented evaluation cases. No text from any real assessment.
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (the wording of definitions, examples and functions; her default thresholds, the number of behaviors, examples and non-examples, precursors, the measure, and the caregiver's count); her sections, then the sources for this child, then her standing instructions override a default, one threshold at a time
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (the wording of definitions, examples and functions; her default thresholds, the number of behaviors, examples and non-examples, precursors, the measure, and the caregiver's count); her sections, then the sources for this child, then her standing instructions override a default, one threshold at a time; a primary function proposed and marked [REVIEW: ...] when none meets the bar is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # Target behaviors: definitions, functions and groups
@@ -66,7 +66,7 @@ Use her five functions: tangibles, attention, escape, sensory, automatic.
 - **Secondary**: a function one source supports, or that the data support less strongly.
 - When the tools disagree (the mother's FAST points to escape, the grandmother's MAS to attention), state each result with its respondent in the evidence, choose nothing that the direct data do not support, and write the disagreement as the function's `check`. Never average scores across tools or respondents.
 - A function supported by one indirect tool alone is not primary; say in the reasoning that only that tool supports it.
-- When no function meets the bar for primary, leave primary empty, name the best-supported candidate in the reasoning, and add an open item asking her which function is primary.
+- When no function meets the bar for primary, a function hypothesis is still clinical content (the owner's decision of 2026-12-04, item 157): give the best-supported candidate as primary, and end the reasoning with [REVIEW: primary proposed from the strongest evidence; the bar for primary is not met]. The evidence lines stay facts, each as recorded. Do not add an open item for it.
 - **Reasoning**: one to three sentences on how the evidence combines. Write the function as what maintains the behavior ("is maintained by escape from demands"), never as "hypothesized".
 
 ## Groups

@@ -20,6 +20,7 @@ import { BARRIER_TAGS, EVIDENCE_TOOLS, FUNCTION_NAMES, MAP_PART_LIMITS, MAP_TEXT
 
 export { MAP_REQUEST_KINDS, type MapRequestKind } from "../shared/case-map.ts";
 import type { MapRequestKind } from "../shared/case-map.ts";
+import { reviewSpans } from "../shared/section-text.ts";
 import { allowedThresholds, withoutAllowedThresholds, type ThresholdField } from "../shared/case-map-thresholds.ts";
 
 /** The parts each request returns. Risks name behaviors, so they come with the behaviors. */
@@ -463,7 +464,7 @@ const plainNumber = (raw: string) => {
 /**
  * The numbers written in a text, without leading zeros ("03" is "3"), and dates kept whole
  * ("d:12/4/2026"), so a date's "12" is not a count of 12 (review round 1, M7). Markers of
- * the AI's own ([MISSING: …], [CHECK: …], [REVIEW: …]) and placeholders ("[FAMILY 1]") are left out.
+ * the AI's own ([MISSING: …], [CHECK: …]) and placeholders ("[FAMILY 1]") are left out.
  */
 /**
  * A placeholder as the de-identifier writes one: its first word is one of the core's placeholder words (PLACEHOLDER_WORDS of
@@ -475,7 +476,10 @@ const PLACEHOLDER_SHAPE = new RegExp(String.raw`\[(?:${PLACEHOLDER_SHAPE_WORDS.j
 
 export function numbersIn(text: string): string[] {
   // The checks read texts in placeholder form (T9, PR 4): a placeholder's number ("[FAMILY 1]", "[DATE 2]") is not a number of the text.
-  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK|REVIEW):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
+  // A [REVIEW: …] note's numbers are read as the value's own (item 157, review S3): a note names what the content rests on, and a
+  // number in it must be in a quote like any other, so an invented one is flagged and repaired.
+  const notesRead = reviewSpans(text).reduceRight((out, span) => `${out.slice(0, span.start)} ${span.note} ${out.slice(span.end)}`, text);
+  const withoutMarkers = notesRead.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
   const out: string[] = [];
   const rest = withoutMarkers
     .replace(DATE, (_match, month: string, day: string, year: string | undefined) => {

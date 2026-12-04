@@ -3,7 +3,7 @@ id: style
 version: 7
 updated: 2026-12-04
 sources: The BCBA's questionnaire answers of 2026-11-27 (how she writes, described here in our own words), her writing patterns as recorded in the decisions file (her corrected example and her answers of 2026-11-21) and in the owner's notes on three of her assessments (2026-11-23; patterns only, no text from them), the whole-assessment rules, and the quality runs on an invented case (2026-11-23).
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # How she writes

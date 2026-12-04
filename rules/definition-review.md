@@ -3,7 +3,7 @@ id: definition-review
 version: 2
 updated: 2026-12-04
 sources: The BCBA's questionnaire answers of 2026-11-27 (p2q16, what her agency's QA and the payers return most often, in our own words), the definition rules in behaviors.md, and the owner's decisions of 2026-11-28 on the checks before QA (T3), and the owner's decision of 2026-12-04 (item 157) that clinical content the documents lack is written and marked [REVIEW: ...]. No text from any real assessment.
-confirmed: yes, the two problems are the ones she names in her questionnaire answers of 2026-11-27; how the review reports them is the owner's decision of 2026-11-28
+confirmed: yes, the two problems are the ones she names in her questionnaire answers of 2026-11-27; how the review reports them is the owner's decision of 2026-11-28; the suggested definition marked [REVIEW: ...] is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # Reviewing the behaviors' definitions before QA

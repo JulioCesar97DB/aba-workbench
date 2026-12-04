@@ -26,7 +26,8 @@ const KIND3_HASH = "504e828ce082b8f9";
 /**
  * Each confirmed section's practice as the judge reads it (herPractice), as of T9's accepted baseline: sha256, first 16 hex digits.
  * Environmental Changes, Generalization and Maintenance, Discharge and Crisis Plan changed by the owner's decision of 2026-12-04
- * (item 157): the clinical gaps they marked [MISSING] are written and marked [REVIEW: ...]; their numbers stay [MISSING].
+ * (item 157): the clinical gaps they marked [MISSING] are written and marked [REVIEW: ...]; their numbers stay [MISSING]
+ * (Generalization and Maintenance again after the review: a goal's criterion, percent or period stays [MISSING]).
  */
 const PRACTICE_HASHES: Record<string, string> = {
   "background-information": "bc9c14da956825c0",
@@ -35,7 +36,7 @@ const PRACTICE_HASHES: Record<string, string> = {
   "environmental-changes": "84b93daafbec2e3b",
   "assessments-conducted": "91ee77a62c416039",
   "family-caregiver-involvement": "e8a4d3b790e15b09",
-  "generalization-and-maintenance": "99bf075ef041b8ae",
+  "generalization-and-maintenance": "bf0b3a91d3b961ca",
   "discharge-and-service-fading-plan": "c940525e2ecbf57d",
   "risk-assessment": "5c2d43b9dbef0179",
   "crisis-plan": "4e03633b8eb04656",

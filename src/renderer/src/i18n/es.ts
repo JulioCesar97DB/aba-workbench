@@ -2004,5 +2004,6 @@ export const es: Messages = {
     fieldsMarked_other: "{{count}} [REVIEW] en los campos: los escribió la IA; se copian sin la marca.",
     next_one: "{{count}} parte escrita por la IA sigue marcada [REVIEW] en tus secciones. No te detiene: revísala antes de copiar.",
     next_other: "{{count}} partes escritas por la IA siguen marcadas [REVIEW] en tus secciones. No te detienen: revísalas antes de copiar.",
+    numbers: "Una nota [REVIEW] da un número que el texto no da ({{numbers}}): revisa de dónde sale.",
   },
 };

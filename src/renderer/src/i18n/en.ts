@@ -2023,6 +2023,7 @@ export const en = {
     fieldsMarked_other: "{{count}} [REVIEW] in the fields: the AI wrote them; they are copied without the mark.",
     next_one: "{{count}} part written by the AI is still marked [REVIEW] in your sections. It does not stop you: review it before you copy.",
     next_other: "{{count}} parts written by the AI are still marked [REVIEW] in your sections. They do not stop you: review them before you copy.",
+    numbers: "A [REVIEW] note gives a number the text does not ({{numbers}}): check where it comes from.",
   },
 };
 

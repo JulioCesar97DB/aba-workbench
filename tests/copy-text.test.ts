@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { reviewNotes } from "../src/shared/section-text.ts";
 import { clipboardText, resolveItemIds, stepWithoutNumber, withoutCheckNotes, withoutCopyNotes, withoutReviewNotes } from "../src/shared/copy-text.ts";
 
 // Invented names only.
@@ -49,4 +50,25 @@ test("item 157 (privacy): a [REVIEW] mark is never in copied text; the AI's text
   for (const text of ["[REVIEW: x]", "a [REVIEW:x] b", "a [REVIEW : x] b", "[REVIEW]", "x [REVIEW: names [CAREGIVER 1] and [CLIENT]]"]) {
     assert.doesNotMatch(clipboardText(text, names), /REVIEW/u, text);
   }
+});
+
+test("review S1: every form of a [REVIEW] mark is taken out of copied text and counted; no stray bracket or emphasis is left", () => {
+  const cases: Array<[string, string]> = [
+    ["A. [review: x]", "A."],
+    ["A. [Review: x]", "A."],
+    ["A. [ REVIEW: x]", "A."],
+    ["A. [REVIEW - x]", "A."],
+    ["A. [REVIEW: a [b [c]]]", "A."],
+    ["A. [REVIEW: unclosed\nNext line.", "A.\nNext line."],
+    ["A. [REVIEW: x]]", "A."],
+    ["A. **[REVIEW: x]**", "A."],
+    ["A. _[REVIEW: x]_ B.", "A. B."],
+  ];
+  for (const [text, copied] of cases) {
+    assert.equal(clipboardText(text, names), copied, text);
+    assert.doesNotMatch(clipboardText(text, names), /review/iu, text);
+    assert.equal(reviewNotes(text).length, 1, text);
+  }
+  // Her own word is not a mark.
+  assert.equal(clipboardText("[Reviewed by the team] the plan.", names), "[Reviewed by the team] the plan.");
 });

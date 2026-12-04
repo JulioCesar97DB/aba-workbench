@@ -369,6 +369,8 @@ test("a repair sends an issued placeholder written in other brackets as issued, 
 test("numbersIn strips only what is shaped like a placeholder: [CPT 97153] and [SS 85] keep their numbers (review r2, N4)", () => {
   assert.deepEqual([...PLACEHOLDER_SHAPE_WORDS], [...PLACEHOLDER_WORDS], "the checks' list is the core's");
   assert.deepEqual(numbersIn("[CPT 97153] and [SS 85]"), ["97153", "85"]);
+  // Item 157, review S3: a [REVIEW] note's numbers are the value's, checked against its quotes; [MISSING] and [CHECK] notes are not.
+  assert.deepEqual(numbersIn("A warning first. [REVIEW: from the 6 tantrums a day] [CHECK: 9 per the father] [MISSING: 2 minutes]"), ["6"]);
   assert.deepEqual(numbersIn("Mother: [CAREGIVER 1 FULL NAME] and [DATE 2]"), []);
 });
 

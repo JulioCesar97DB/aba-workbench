@@ -42,7 +42,8 @@ export interface Marked {
 
 export function markedIn(text: string | null): Marked {
   const markers = text === null ? [] : findMarkers(text);
-  return { count: markers.length, allMissing: markers.every((marker) => marker.kind === "missing"), reviews: markers.filter((marker) => marker.kind === "review").length };
+  // "All to complete" reads the markers she fills, not the [REVIEW] marks, which the copy leaves out (review N1).
+  return { count: markers.length, allMissing: markers.every((marker) => marker.kind !== "check"), reviews: markers.filter((marker) => marker.kind === "review").length };
 }
 
 /** A row's words, as the row shows them; null when the section has no text. */

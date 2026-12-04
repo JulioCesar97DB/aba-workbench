@@ -1,11 +1,11 @@
 ---
 id: section-generalization-and-maintenance
-version: 11
+version: 12
 updated: 2026-12-04
 paragraphs: 2-2
 words: 150-320
 sources: The BCBA's questionnaire answers of 2026-11-27 (a general plan suffices), her own description of this section (2026-11-21), her corrected example (read 2026-11-21), and the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # Section 17: Generalization and Maintenance
@@ -28,7 +28,7 @@ This is her own description of the section. Anything more that she writes the sa
 
 ## Gaps in this section
 
-The two paragraphs need this child's goals and settings. If her accepted plan, the sources and her other sections do not name any goals yet, keep the structure and write one or two examples of the goals this child's documented deficits and behaviors call for, marked once: [REVIEW: example goals proposed from the documented deficits; not in her accepted plan].
+The two paragraphs need this child's goals and settings. If her accepted plan, the sources and her other sections do not name any goals yet, keep the structure and write one or two examples of the goals this child's documented deficits and behaviors call for, marked once: [REVIEW: example goals proposed from the documented deficits; not in her accepted plan]. A goal's criterion, percent or period stays [MISSING: ...].
 
 ## From the accepted plan
 

@@ -1,4 +1,4 @@
-import { REVIEW_MARK } from "./section-text.ts";
+import { cutReviewMarks } from "./section-text.ts";
 
 /*
  * What a copied text must never carry into ABA Matrix (task 8, step 2; owner's decision,
@@ -76,7 +76,7 @@ function tidy(text: string): string {
 
 /** The text without its [REVIEW] marks: the AI's text stays, its mark goes. */
 export function withoutReviewNotes(text: string): string {
-  return tidy(text.replace(REVIEW_MARK, ""));
+  return tidy(cutReviewMarks(text));
 }
 
 /** The text without the notes that are for her eyes only: [CHECK] notes and [REVIEW] marks. [MISSING] stays. */
