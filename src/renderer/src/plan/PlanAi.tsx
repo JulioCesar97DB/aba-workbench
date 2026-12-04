@@ -13,7 +13,7 @@ import { formatDateTime } from "../format.ts";
 import { useLanguage } from "../language.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
 import { dismissPlanRun, isRunning, startAbcDraft, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
-import { programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
+import { namedWaiting, programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
 import { failedLine } from "../ai-errors-line.ts";
 
 /*
@@ -140,7 +140,7 @@ export function PlanAiPanel({ caseId, plan }: { caseId: string; plan: PlanView }
   );
 }
 
-/** "Proponer los programas": the programs request on its own, offered while the AI's replacement stubs wait (from the plan, D8). */
+/** "Proponer los programas": the programs request on its own, offered while the AI's replacement stubs or her named programs wait (from the plan, D8). */
 export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: PlanView }) {
   const { t } = useTranslation();
   const providers = useProviders();
@@ -149,7 +149,7 @@ export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: P
   if (!programsMissing(run, plan) || providers.provider === null) return null;
   return (
     <div className="flex flex-col items-start gap-1" data-testid="plan-ai-programs-offer">
-      <p className="text-sm">{t("planStep.ai.programsMissing")}</p>
+      <p className="text-sm">{t(namedWaiting(plan) > 0 ? "planStep.ai.programsNamed" : "planStep.ai.programsMissing")}</p>
       <Button
         size="sm"
         variant="ai"

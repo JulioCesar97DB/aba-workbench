@@ -1,8 +1,8 @@
 ---
 id: programs
-version: 2
-updated: 2026-11-28
-sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the owner's decision of 2026-11-28 that her confirmed practice is the default in these rules for every user. No text from any real assessment.
+version: 3
+updated: 2026-12-04
+sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that her confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs she names. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -29,6 +29,10 @@ Programs are the replacements and the skills acquisition goals together.
 - Choose from the behavior cusps for the child's age, and from what the child needs to function as independently as children of that age do.
 - Draw on: low items of the Vineland-3, the ABLLS-R (only for a child under 5), the VB-MAPP, the family's priorities and her direct observation.
 - Usual areas: communication (mands, tacts, intraverbals), daily living and self-care, toileting, safety, social and play skills, waiting and tolerance, community skills.
+
+## Programs she names
+
+She often adds a replacement or a skill by its name only and leaves the rest to you. Develop it for exactly that name: keep her title word for word, and write the program it names (for a replacement, for its function and the outcome it gets the child), with its definition, numbered procedure, targets, measure, baseline and mastery as below. What she already filled is hers and stays as it is.
 
 ## How a program is written
 
