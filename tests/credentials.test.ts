@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CREDENTIALS_FILE_NAME, CredentialsStore, parseCredentials, serializeCredentials, unreadableFileName, type StoredCredentials } from "../src/main/credentials.ts";
-import { writeFileDurably } from "../src/main/durable-write.ts";
-import { accessEntries, describeAccess, ownerOnlyAclFile, ownerOnlySddl, parseWhoamiSid, restrictToOwner } from "../src/main/owner-only.ts";
+import { execFileSync } from "node:child_process";
+import { renameRetryingOnWindows, writeFileDurably } from "../src/main/durable-write.ts";
+import { accessEntries, describeAccess, OTHER_PRINCIPALS, OwnerOnlyError, ownerOnlyCommands, ownerOnlyProblem, parseWhoamiSid, processFailure, restrictToOwner } from "../src/main/owner-only.ts";
 
 const HOST_ID = "urn:uuid:5b6f0f8e-2d7a-4c1e-9b3a-7e2f4d6c8a10";
 const SIGNED_IN = {
@@ -28,6 +29,17 @@ async function folder(t: { after: (fn: () => Promise<void>) => void }) {
   const dir = await mkdtemp(path.join(tmpdir(), "aba-credentials-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/** Windows only: the current user's name as whoami gives it ("desktop-1\\ana"), to find their entry in icacls' answer. */
+function currentUserName(): string {
+  return execFileSync("whoami.exe", { encoding: "utf8" }).trim().toLowerCase();
+}
+
+/** Windows only: the one access entry is the current user's, full control, nothing inherited. */
+function assertOwnerOnly(access: string, what: string): void {
+  assert.equal(ownerOnlyProblem(access), null, `${what}:\n${access}`);
+  assert.ok(accessEntries(access)[0].toLowerCase().includes(`${currentUserName()}:(f)`), `${what}, the entry is the current user's:\n${access}`);
 }
 
 const quiet = { log: () => undefined, restrict: async () => undefined };
@@ -169,12 +181,64 @@ test("credentials store: leftover temporary files of a crashed save are removed 
   assert.deepEqual(await readdir(dir), []);
 });
 
-test("Windows owner-only: whoami's SID and the access list icacls sets", () => {
+test("Windows owner-only: whoami's SID and the icacls commands, none of which needs a privilege", () => {
   assert.equal(parseWhoamiSid('"desktop-1\\ana","S-1-5-21-1004336348-1177238915-682003330-1001"\r\n'), "S-1-5-21-1004336348-1177238915-682003330-1001");
   assert.equal(parseWhoamiSid("nothing useful"), null);
-  // One entry, full control for the user, protected from anything the folder passes down.
-  assert.equal(ownerOnlySddl("S-1-5-21-1-2-3-1001"), "D:P(A;;FA;;;S-1-5-21-1-2-3-1001)");
-  assert.equal(ownerOnlyAclFile("credentials.json.1.tmp", "S-1-5-21-1-2-3-1001").toString("utf16le"), "credentials.json.1.tmp\r\nD:P(A;;FA;;;S-1-5-21-1-2-3-1001)\r\n");
+  const file = "C:\\Users\\Ana María Pérez\\AppData\\Roaming\\ABA Workbench\\credentials.json.1.tmp";
+  const commands = ownerOnlyCommands(file, "S-1-5-21-1-2-3-1001");
+  assert.deepEqual(commands, [
+    // Nothing inherited; full control for the user, by SID (no name, so no language or spelling matters).
+    { step: "grant", args: [file, "/inheritance:r", "/grant:r", "*S-1-5-21-1-2-3-1001:(F)"] },
+    // The explicit entries a new file can start with.
+    { step: "remove", args: [file, "/remove:g", "*S-1-5-18", "*S-1-5-32-544", "*S-1-5-32-545", "*S-1-5-11", "*S-1-1-0", "*S-1-3-0", "*S-1-3-4", "*S-1-5-4"] },
+  ]);
+  // /restore, /setowner and /save are the ones that can need the backup, restore or security privileges.
+  for (const { args } of commands) for (const arg of args) assert.doesNotMatch(arg, /^\/(restore|setowner|save|setintegritylevel)/i);
+  // The path is one argument, spaces and accents as they are; nothing goes through a shell.
+  assert.equal(commands.every(({ args }) => args[0] === file), true);
+  // The user's own SID is never removed, even when it is one of the well-known ones.
+  assert.ok(!ownerOnlyCommands(file, "S-1-5-18")[1].args.includes("*S-1-5-18"));
+  assert.equal(OTHER_PRINCIPALS.length, 8);
+});
+
+test("Windows owner-only: the access list read back must be one full-control entry, not inherited", () => {
+  const one = "C:\\x\\credentials.json.1.tmp DESKTOP-1\\ana:(F)\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n";
+  assert.equal(ownerOnlyProblem(one), null);
+  // Another language's summary line is not an entry.
+  assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(F)\r\n\r\nSe procesaron correctamente 1 archivos; error al procesar 0 archivos\r\n"), null);
+  const three = "C:\\x\\a.tmp NT AUTHORITY\\SYSTEM:(F)\r\n         BUILTIN\\Administrators:(F)\r\n         DESKTOP-1\\ana:(F)\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n";
+  assert.equal(ownerOnlyProblem(three), "3 entries");
+  assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(I)(F)\r\n"), "the entry is inherited");
+  assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(R)\r\n"), "the entry is not full control");
+  assert.equal(ownerOnlyProblem("Successfully processed 0 files; Failed processing 1 files\r\n"), "0 entries");
+});
+
+test("Windows owner-only: a failure names its step and the system's code, never a path", () => {
+  assert.equal(processFailure(Object.assign(new Error("Command failed: icacls C:\\Users\\ana\\x"), { code: 5 })), "exit 5");
+  assert.equal(processFailure(Object.assign(new Error("spawn"), { code: "ENOENT" })), "ENOENT");
+  assert.equal(processFailure(null), "error");
+  const error = new OwnerOnlyError("grant", "exit 5");
+  assert.equal(error.code, "owner-only grant: exit 5");
+  assert.equal(error.step, "grant");
+});
+
+test("durable write: on Windows a rename another program holds for a moment is tried again", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (t) => {
+  const dir = await folder(t);
+  const from = path.join(dir, "a.tmp");
+  const to = path.join(dir, "a.json");
+  await writeFile(from, "{}");
+  // A folder that cannot be written refuses the rename (EACCES), as a held file does on Windows.
+  await chmod(dir, 0o500);
+  try {
+    await assert.rejects(renameRetryingOnWindows(from, to, "linux", [1]), { code: "EACCES" }, "never tried again elsewhere");
+    await assert.rejects(renameRetryingOnWindows(from, to, "win32", [1, 1]), { code: "EACCES" }, "given up after the last try");
+    const release = setTimeout(() => void chmod(dir, 0o700), 20);
+    await renameRetryingOnWindows(from, to, "win32", [200]);
+    clearTimeout(release);
+  } finally {
+    await chmod(dir, 0o700);
+  }
+  assert.equal(await readFile(to, "utf8"), "{}");
 });
 
 test("Windows owner-only: icacls leaves an empty file with one access entry, the current user's", { skip: process.platform !== "win32" }, async (t) => {
@@ -182,9 +246,7 @@ test("Windows owner-only: icacls leaves an empty file with one access entry, the
   const file = path.join(dir, "probe.json");
   await writeFile(file, "");
   await restrictToOwner(file);
-  const access = await describeAccess(file);
-  assert.equal(accessEntries(access).length, 1, access);
-  assert.doesNotMatch(access, /\(I\)/, "no inherited entry");
+  assertOwnerOnly(await describeAccess(file), "after icacls");
 });
 
 test("Windows owner-only: a durable save keeps the temporary file's access list", { skip: process.platform !== "win32" }, async (t) => {
@@ -199,8 +261,8 @@ test("Windows owner-only: a durable save keeps the temporary file's access list"
     },
   });
   const access = await describeAccess(file);
-  assert.equal(accessEntries(afterPrepare).length, 1, `temporary file, after icacls:\n${afterPrepare}`);
-  assert.equal(accessEntries(access).length, 1, `saved file, after the rename:\n${access}`);
+  assertOwnerOnly(afterPrepare, "temporary file, after icacls");
+  assertOwnerOnly(access, "saved file, after the rename");
 });
 
 test("Windows owner-only: the saved file has one access entry, the current user's, nothing inherited", { skip: process.platform !== "win32" }, async (t) => {
@@ -208,9 +270,10 @@ test("Windows owner-only: the saved file has one access entry, the current user'
   const file = path.join(dir, CREDENTIALS_FILE_NAME);
   const store = new CredentialsStore(file, { log: () => undefined });
   await store.hostId();
-  const access = await describeAccess(file);
-  assert.equal(accessEntries(access).length, 1, access);
-  assert.doesNotMatch(access, /\(I\)/, "no inherited entry");
+  assertOwnerOnly(await describeAccess(file), "first save");
+  // A second save renames a new file over the first one, as every later save does.
+  await store.update((c) => ({ ...c, claude: { apiKey: "sk-ant-test", savedAt: "2026-11-22T18:00:00.000Z" } }));
+  assertOwnerOnly(await describeAccess(file), "second save, over the first file");
 });
 
 test("Windows owner-only: the access list is set under a folder whose name has spaces and accents, as a user name can", { skip: process.platform !== "win32" }, async (t) => {
@@ -219,7 +282,8 @@ test("Windows owner-only: the access list is set under a folder whose name has s
   const file = path.join(dir, CREDENTIALS_FILE_NAME);
   const store = new CredentialsStore(file, { log: () => undefined });
   await store.hostId();
-  const access = await describeAccess(file);
-  assert.equal(accessEntries(access).length, 1, access);
-  assert.doesNotMatch(access, /\(I\)/, "no inherited entry");
+  assertOwnerOnly(await describeAccess(file), "first save");
+  // A second save renames a new file over the first one, as every later save does.
+  await store.update((c) => ({ ...c, claude: { apiKey: "sk-ant-test", savedAt: "2026-11-22T18:00:00.000Z" } }));
+  assertOwnerOnly(await describeAccess(file), "second save, over the first file");
 });
