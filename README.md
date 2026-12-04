@@ -10,7 +10,7 @@ License: Apache License 2.0 (see [LICENSE](LICENSE)). The IBM Plex fonts the int
 
 ## Download
 
-ABA Workbench 1.0.0 is the current release. It is **not ready for real client data**. Both installers are on its release page, [v1.0.0](https://github.com/JulioCesar97DB/aba-workbench/releases/tag/v1.0.0), which is also the [latest release](https://github.com/JulioCesar97DB/aba-workbench/releases/latest):
+ABA Workbench 1.0.0 is the current release. Both installers are on its release page, [v1.0.0](https://github.com/JulioCesar97DB/aba-workbench/releases/tag/v1.0.0), which is also the [latest release](https://github.com/JulioCesar97DB/aba-workbench/releases/latest):
 
 | System | File |
 | --- | --- |

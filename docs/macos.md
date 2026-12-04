@@ -17,7 +17,7 @@ How ABA Workbench reaches a Mac: one universal disk image on the same public Git
 | First start | A downloaded app that is not notarized is blocked the first time. On macOS 15 and later the message says "Apple could not verify…" and she clicks **Done**; on macOS 13 and 14 it says Apple cannot check it for malicious software, with **OK** or **Cancel**. Then she allows it once in System Settings, Privacy & Security, **Open Anyway**, and confirms with **Open Anyway** (on macOS 13 and 14, **Open**) (README). Each new version's download asks once again. |
 | Updates | Nothing installs itself (Squirrel.Mac needs an Apple Developer ID signature; owner's decision, 2026-12-03): no update feed and no `.blockmap` (`writeUpdateInfo: false`). Once per launch the packaged app asks GitHub for the latest stable release and, when it is newer, shows a notice whose button opens the release page in her browser (`src/main/updates.ts`, [releasing.md](releasing.md)). A newer version is dragged onto Applications over the old one. |
 | Uninstalling | Dragging the app to the Trash. Her cases folder (`~/ABA Workbench` or the folder chosen in Settings) and the app's data folder stay. |
-| Electron fuses | None for the demo (owner's decision, 2026-11-23), as on Windows. |
+| Electron fuses | None (owner's decision, 2026-11-23), as on Windows. |
 
 `pnpm package` (unpacked, used by `ci.yml`'s packaged window tests) stays the runner's own architecture, `dist/mac-arm64` on Apple Silicon; it gets the same ad-hoc signature. Only `pnpm package:mac` builds the universal app.
 
@@ -35,6 +35,6 @@ The script refuses to run anywhere but a GitHub Actions runner (`GITHUB_ACTIONS`
 
 A launch that fails shows the app's log messages and any crash report, stops the app and removes its profile before the step ends.
 
-Then it writes the image's SHA-256 (`shasum -a 256`, the same line as `sha256sum`) and keeps both files with the run (14 days). The **publish** job waits for both installer jobs, checks both SHA-256 files and creates one release with the four files (a pre-release for a tag with a suffix; [docs/windows.md](windows.md)).
+Then it writes the image's SHA-256 (`shasum -a 256`, the same line as `sha256sum`) and keeps both files with the run (14 days). The **release-notes** job assembles the release body from `docs/release-notes/<version>.md` and both files' SHA-256 on every run, and the **publish** job waits for it and both installer jobs, checks both SHA-256 files and creates one release with the four files (a pre-release for a tag with a suffix; [docs/windows.md](windows.md)).
 
 What CI cannot show: the Gatekeeper block and "Open Anyway" (the image built on the runner is never quarantined, and the dialog needs a person), an Intel Mac itself (the x86_64 code runs under Rosetta on Apple Silicon), and the window as she sees it (the Playwright window tests run on the unpacked arm64 app in `ci.yml`, not on the universal one).
