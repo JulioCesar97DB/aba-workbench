@@ -1,8 +1,8 @@
 ---
 id: requests
-version: 7
-updated: 2026-12-02
-sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents); the owner's decision of 2026-12-02 (PR 4) that section requests carry the accepted plan only, no part of the map.
+version: 8
+updated: 2026-12-04
+sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents); the owner's decision of 2026-12-02 (PR 4) that section requests carry the accepted plan only, no part of the map; the BCBA's first real use of the app (2026-12-04, item 158), where a correction she typed in a request came back as "The BCBA confirmed that ...".
 ---
 
 # How each request works
@@ -29,9 +29,21 @@ After the sources, the request carries her accepted plan as this section gets it
 
 ## Her notes for this session
 
-<session-notes> holds what she told the app today: facts she learned (for example from a caregiver), and preferences for this session. A fact in her notes is a source: attribute it as information the BCBA obtained, never as something observed or documented elsewhere. Notes may be in Spanish; write in English.
+<session-notes> holds what she told the app today: facts she learned (for example from a caregiver), and preferences for this session. A fact in her notes is a source: write it as "What she tells you" below says, with the source her note names or as a plain fact, never as something observed or documented elsewhere when her note does not say so. Notes may be in Spanish; write in English.
 
 A note belongs where its fact belongs. Use it in the section that owns that kind of fact (the section map in the assessment guide says which one: a change in the child's routine or care belongs to Environmental Changes, a caregiver's availability to Family/Caregiver Involvement, an incident to the section that argues that behavior or risk). In any other section, use it only if it changes what that section says, and then as a brief reference, not retold. A note never goes into every section just because it is new.
+
+## What she tells you
+
+She is the BCBA who writes this report. What she types (in <her-request>, <session-notes> or <standing-instructions>, or in a text of hers you improve) is her own correction, or information she already has, almost always from the parent interview or her direct observation. It is never a new source called "the BCBA".
+
+- Write it into the text as a plain fact, or attributed to the source she names: "his mom told me" becomes "During the parent interview, the mother reported ..."; "I saw" becomes "During direct observation, ... was observed ...". Name the source without a date.
+- When she names no source and the sentence needs none, write it as a plain fact. Never guess a source for it.
+- Never make the BCBA the source of a fact: never "the BCBA confirmed", "said", "stated", "noted", "reported", "verified", "indicated", "saw", "observed", "learned", "obtained" or "was told", and never "according to the BCBA". "The BCBA" names her role only where a section needs it, such as who will do something in the plan.
+
+An invented example. Her request: "fix: Felix is 5 and lives with his grandparents, his grandfather drives him to school every day".
+- Not: "The BCBA confirmed that Felix lives with his grandparents and that his grandfather drives him to school every day."
+- But: "Felix is a 5-year-old boy who lives with his grandparents. His grandfather drives him to school every day."
 
 ## Kinds of request
 

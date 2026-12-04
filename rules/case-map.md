@@ -1,7 +1,7 @@
 ---
 id: case-map
-version: 6
-updated: 2026-11-28
+version: 7
+updated: 2026-12-04
 sources: The owner's decisions D1 to D35 on the case map (2026-11-23), the assessment guide's section map, and the four kinds of content of the whole-assessment rules. Written for these rules; no text from any real assessment.
 confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (no severity level; caregivers and professionals by role; her defaults for behaviors, in the behaviors rules, by the owner's decision of 2026-11-28); the rest is pending her review
 ---
@@ -18,7 +18,7 @@ You return the map as structured data in the format the request gives. Nothing o
 
 1. **Her sections** (in `<her-sections>`). What she wrote is final. When a source says something else, you keep her value in the map, quote her section as its ref, set the claim's `origin` to `her`, and write the disagreement as the claim's `check` ("the observation notes count 4 on 11/04; her Medical Necessity says 3"). Never change, round or correct a value of hers.
 2. **Her map** (in `<her-map>`, on an update): the items she corrected or typed herself. Keep them as they are, with their ids. If the sources now say something else, put it in the item's `check`; do not change the item.
-3. **Her notes for the session** (in `<session-notes>`): facts she learned, to be attributed as information the BCBA obtained.
+3. **Her notes for the session** (in `<session-notes>`): facts she already has, almost always from the parent interview or her direct observation. A claim from them names the source her note gives, or states the fact plainly; never "the BCBA obtained", "confirmed" or "said" it. She is the BCBA who writes the report, not a source.
 4. **The sources**: everything else.
 
 ## Every claim says where it came from

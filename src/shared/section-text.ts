@@ -129,6 +129,61 @@ export function findMarkers(text: string): SectionMarker[] {
   return markers;
 }
 
+/** A sentence that gives "the BCBA" as the source of a fact ("The BCBA confirmed that ..."). */
+export interface BcbaAttribution {
+  /** The sentence, as written. */
+  sentence: string;
+  /** The paragraph it is in (0-based). */
+  paragraph: number;
+}
+
+// The verbs of knowing, finding or reporting, past tense, and their participles after "has" or "had".
+const KNOWING_PAST =
+  "confirmed|reported|noted|noticed|verified|said|stated|indicated|saw|observed|watched|learned|learnt|heard|documented|recorded|obtained|gathered|identified|found|determined|concluded|established|reviewed|conducted|assessed|interviewed|counted|measured|listened|was told|was informed|was advised";
+const KNOWING_PARTICIPLE =
+  "confirmed|reported|noted|noticed|verified|said|stated|indicated|seen|observed|watched|learned|learnt|heard|documented|recorded|obtained|gathered|identified|found|determined|concluded|established|reviewed|conducted|assessed|interviewed|counted|measured|listened|been told|been informed|been advised";
+// What someone said or showed the BCBA: "her mother confirmed to the BCBA", "told the BCBA".
+const TOLD_TO = "confirmed|reported|said|stated|explained|described|mentioned|indicated|shared|disclosed|expressed|added|admitted|noted|clarified|spoke|talked";
+const ADVERB = "(?:also|further|then|later|first|again|previously|subsequently|\\w+ly)";
+const BCBA = "(?:the\\s+)?BCBA";
+/** One sentence that gives the BCBA as the source of a fact. Read one sentence at a time (the eval's wording check uses it too). */
+export const BCBA_AS_SOURCE = new RegExp(
+  [
+    // "The BCBA (also) confirmed ...", "the BCBA has noted ...", "the BCBA was told ..."
+    `\\b${BCBA}(?:\\s+${ADVERB})?\\s+(?:(?:${KNOWING_PAST})|(?:has|had)\\s+(?:${ADVERB}\\s+)?(?:${KNOWING_PARTICIPLE}))\\b`,
+    // "the BCBA's finding", "the BCBA's observations", "the BCBA's behavior assessment identified", "identified in the BCBA's assessment"
+    `\\b${BCBA}['’]s\\s+(?:findings?|observations?|impressions?|conclusions?|review|understanding|interview|report)\\b`,
+    `\\b${BCBA}['’]s\\s+(?:[\\w-]+\\s+){0,3}?(?:identif(?:ied|ies)|indicat(?:ed|es)|show(?:ed|s)|found|finds|confirm(?:ed|s)|document(?:ed|s)|record(?:ed|s)|not(?:ed|es)|reveal(?:ed|s)|suggest(?:ed|s))\\b`,
+    `\\b(?:identified|found|documented|noted|reported|recorded|described)\\s+in\\s+${BCBA}['’]s\\b`,
+    // "... was observed by the BCBA", "as reported by the BCBA"
+    `\\b(?:${KNOWING_PARTICIPLE}|told|informed|advised)\\s+by\\s+${BCBA}\\b`,
+    // "her mother confirmed to the BCBA", "told the BCBA", "informed the BCBA"
+    `\\b(?:(?:${TOLD_TO})\\s+(?:to|with)|told|informed|advised|assured)\\s+${BCBA}\\b`,
+    // "In a later call with the BCBA, ..." (a plan's "will have a call with the BCBA" is not a source)
+    `^(?!.*\\b(?:will|would|shall)\\b).*\\b(?:call|conversation|discussion|interview|exchange|contact)\\s+with\\s+${BCBA}\\b`,
+    // "According to the BCBA, ..."
+    `\\baccording\\s+to\\s+${BCBA}\\b`,
+  ].join("|"),
+  "iu",
+);
+
+/**
+ * The sentences that make "the BCBA" the source of a fact: she writes the report, so what she
+ * knows is written as a fact or with its real source (the parent interview, direct
+ * observation), never as something "the BCBA confirmed". Counted here, no AI call. Only past
+ * tense and perfect forms are read, so the plan's "the BCBA will observe" and her practice in the
+ * present ("the BCBA reviews the data monthly") are not flagged.
+ */
+export function findBcbaAttributions(text: string): BcbaAttribution[] {
+  const found: BcbaAttribution[] = [];
+  splitParagraphs(text).forEach((paragraph, index) => {
+    for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=["“([]?[\p{Lu}\d])/u)) {
+      if (BCBA_AS_SOURCE.test(sentence)) found.push({ sentence: sentence.replace(/\s+/gu, " ").trim(), paragraph: index });
+    }
+  });
+  return found;
+}
+
 /**
  * What "Copy for ABA Matrix" puts on the clipboard: plain text only, its paragraphs
  * separated by one blank line (owner's decision, 2026-12-03, replacing the plain text and
