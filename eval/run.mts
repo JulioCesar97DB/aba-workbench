@@ -20,10 +20,12 @@
  *   pnpm eval --cases case-b-sofia      only these cases (comma-separated)
  *   pnpm eval --mode independent        draft without approving (default: chained, each draft approved before the next)
  *   pnpm eval --baseline <name>         compare with eval/baselines/<name>/ (default: the newest)
+ *   pnpm eval --baseline-run <run folder>  compare with the baseline as that run compared it (its baseline-as-compared.json): checked again, and judged again only where its judge differs
  *   pnpm eval --accept <name>           also save this run as eval/baselines/<name>/ (paths stripped; refused if dirty or invalid)
  *   pnpm eval --label <text>            names the run's folder
  *   pnpm eval --no-build                use the apps as they are built (default: pnpm build in each checkout first)
- *   pnpm eval --from-run <run folder>   take that run's drafts: check them again, and judge only where there is no answer from this judge
+ *   pnpm eval --from-run <run folder>   take that run's drafts: check them again, and judge only where there is no answer from this judge;
+ *                                       a case a partial run (stopped by a failure) had not finished is drafted now
  *   pnpm eval --rejudge <run folder>    take that run's drafts: check them again, and judge every section again
  *   pnpm eval --runs <n>                run each case n times (1, 3 or 5; default 3) and compare the medians
  *   pnpm eval --judge-samples <n>       judge each section n times in each run (default 1: the runs are the samples)
@@ -36,23 +38,32 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { JUDGE_PROMPT_VERSION, parseJudgeAnswer, type JudgeAnswer, type JudgeFormat, type JudgeInput } from "../src/lib/judge.ts";
-import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
+import { MAX_CASE_LABEL_LENGTH, type AbaApi, type GenerationUpdateEvent } from "../src/shared/api.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
 import { countWords, findMarkers, splitParagraphs } from "../src/shared/section-text.ts";
 import { CHECKS_VERSION, extractExamples, numberIndex, runChecks, type Finding } from "./checks/checks.ts";
-import { loadCase, type LoadedCase } from "./key.ts";
+import { loadCase, RULES_SOURCE, type LoadedCase } from "./key.ts";
 import {
   addUsage,
+  adoptRubricWhenRescored,
+  baselineCaseLabel,
   baselineCopy,
   compareRuns,
   caseMedians,
   exitCodeFor,
   incompleteParts,
+  asComparedJudgeVersion,
+  JUDGE_OUTGOING,
+  newestFirst,
+  casesToRun,
+  resumeDraftProblem,
   keepsEarlierJudge,
   normalizeRun,
   RESULTS_VERSION,
   RUN_COUNTS,
+  rejudgedBaselineName,
   rescoreRun,
+  reusableBaselineJudge,
   scoreSection,
   summaryMarkdown,
   type CaseResult,
@@ -61,11 +72,23 @@ import {
   type JudgeRecord,
   type LaunchCheck,
   type RunResult,
+  type SavedBaselineJudge,
   type SectionResult,
   type Usage,
 } from "./results.ts";
 import { NUMBERED_LISTS_ALLOWED, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS, SECTION_PAYER_FACTS, SECTION_SHAPES, STYLE_EXPECTATIONS } from "./rubric.ts";
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "./rehearsal.ts";
+import { fixtureSheet, saveFixtureSheet } from "./client-sheet.ts";
+import { sentAsOf } from "./sent-as.ts";
+import { herPractice } from "./practice.ts";
+import type { SentAsRecord } from "./sent-as-record.ts";
+import { describeSweepRecord, installRequestCapture, sweepBodies, takeCapturedRequests, type PayloadSweepRecord } from "./payload-sweep.ts";
+import { acceptedPlanForJudge, enterPlanFromFixture, readPlanFixture, type PlanFixture } from "./plan-fixture.ts";
+import { approveMapFromFixture, caseTexts, installMapFixtureProvider, MAP_FIXTURE_CLAUDE_KEY, readMapFixture, type MapFixture } from "./map-fixture.ts";
+import { outgoingSourceTitle } from "../src/main/outgoing.ts";
+import { planBlockInput } from "../src/main/case-map.ts";
+import { renderPlanBlock } from "../src/lib/plan-block.ts";
+import { quoteForPrompt, SECTIONS } from "../src/lib/rules.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CASES_DIR = path.join(ROOT, "fixtures", "cases");
@@ -101,6 +124,7 @@ const { values: args } = parseArgs({
     cases: { type: "string" },
     mode: { type: "string", default: "chained" },
     baseline: { type: "string" },
+    "baseline-run": { type: "string" },
     accept: { type: "string" },
     label: { type: "string" },
     "no-build": { type: "boolean", default: false },
@@ -108,6 +132,8 @@ const { values: args } = parseArgs({
     rejudge: { type: "string" },
     runs: { type: "string" },
     "judge-samples": { type: "string", default: "1" },
+    map: { type: "string" },
+    plan: { type: "string" },
   },
 });
 
@@ -121,12 +147,18 @@ interface Options {
   draftCheckout: string;
   /** --from-run or --rejudge: an earlier run whose drafts are taken instead of drafting. */
   prior: RunResult | null;
+  /** That run's folder (its baseline-judged.json is reused with --from-run). */
+  priorDir: string | null;
   rejudgeAll: boolean;
   /** How many times each case is run (with --from-run or --rejudge: that run's count). */
   runs: number;
   samples: number;
   label: string;
   runDir: string;
+  /** --map: the invented approved case map each run's case gets before its sections are drafted (eval/map-fixture.ts). */
+  map: MapFixture | null;
+  /** --plan: the invented accepted plan each run's case gets after its map (eval/plan-fixture.ts); the judge reads it too (v5). */
+  plan: PlanFixture | null;
 }
 
 function readOptions(): Options {
@@ -140,6 +172,21 @@ function readOptions(): Options {
   if (!(RUN_COUNTS as readonly number[]).includes(runs)) fail("--runs takes 1, 3 or 5: an odd count, so a median and a majority never tie.");
   if (prior && runs !== prior.runs) fail(`--from-run and --rejudge take every run of that run (${prior.runs}); --runs cannot change it.`);
   if (prior && args["draft-app"]) fail("--from-run and --rejudge draft nothing, so they take no --draft-app.");
+  if (prior && args.map) fail("--from-run and --rejudge draft nothing, so they take no --map (the earlier run records its map).");
+  let map: MapFixture | null = null;
+  try {
+    map = args.map ? readMapFixture(ROOT, args.map) : null;
+  } catch (error) {
+    fail(`--map: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (prior && args.plan) fail("--from-run and --rejudge draft nothing, so they take no --plan (the earlier run records its plan).");
+  if (args.plan && !args.map) fail("--plan needs --map: the plan is built on the approved map.");
+  let plan: PlanFixture | null = null;
+  try {
+    plan = args.plan ? readPlanFixture(ROOT, args.plan) : prior?.drafting.plan ? readPlanFixture(ROOT, prior.drafting.plan.replace(/ \([0-9a-f]+\)$/u, "")) : null;
+  } catch (error) {
+    fail(`--plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const rehearse = args.rehearse === true;
   if (prior && rehearse !== prior.provider.startsWith("rehearsal")) fail("--from-run and --rejudge take a run of the same kind (real or rehearsal).");
   const draftCheckout = args["draft-app"] ? path.resolve(args["draft-app"]) : ROOT;
@@ -157,11 +204,14 @@ function readOptions(): Options {
     provider: rehearse ? "anthropic" : "openai",
     draftCheckout,
     prior,
+    priorDir: priorDir ? path.resolve(priorDir) : null,
     rejudgeAll: args.rejudge !== undefined,
     runs,
     samples,
     label,
     runDir: path.join(RESULTS_DIR, label),
+    map,
+    plan,
   };
 }
 
@@ -173,8 +223,14 @@ function selectedCases(prior: RunResult | null): LoadedCase[] {
     .filter((entry) => entry.isDirectory() && existsSync(path.join(CASES_DIR, entry.name, "key.json")))
     .map((entry) => entry.name)
     .sort();
-  // --from-run and --rejudge take that run's cases unless --cases names some.
-  const wanted = args.cases ? args.cases.split(",").map((name) => name.trim()) : prior ? prior.cases.map((c) => c.caseId) : all;
+  // --from-run and --rejudge take that run's cases unless --cases names some; a partial run also the ones it was given and had not
+  // reached, which are drafted now (resume; review r1 S2: never others).
+  let wanted: string[];
+  try {
+    wanted = casesToRun(prior, all, args.cases ? args.cases.split(",").map((name) => name.trim()) : null);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
   for (const name of wanted) if (!all.includes(name)) fail(`no case ${name} with a key in fixtures/cases (cases: ${all.join(", ")}).`);
   return wanted.map((name) => loadCase(path.join(CASES_DIR, name)));
 }
@@ -323,7 +379,8 @@ function watchWindows(app: ElectronApplication, role: LaunchCheck["role"]): () =
 async function launch(checkout: string, role: LaunchCheck["role"], profile: string, home: string): Promise<{ app: ElectronApplication; page: Page; stopWatching: () => void }> {
   // Never point the window at a dev server.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => name !== "ELECTRON_RENDERER_URL" && value !== undefined)) as Record<string, string>;
-  const app = await electron.launch({ args: [checkout, `--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden"], cwd: checkout, env });
+  // --send-unreviewed: no one is there to answer the screen before each send in a scripted run (src/main/index.ts).
+  const app = await electron.launch({ args: [checkout, `--user-data-dir=${profile}`, `--home-folder=${home}`, "--hidden", "--send-unreviewed"], cwd: checkout, env });
   running.add(app);
   await stubDialogs(app);
   // The computer's real pointer never reaches the window, as in the window tests.
@@ -428,6 +485,8 @@ function runGeneration(page: Page, kind: "draft" | "judge", input: { caseId: str
 async function connect(page: Page, app: ElectronApplication, options: Options): Promise<string | null> {
   if (options.rehearse) {
     await installRehearsalProvider(app);
+    // The payload sweep (T9, PR 4): every body the fake provider gets is read for the case's client sheet.
+    await installRequestCapture(app);
     const saved = await aba(page, (api, key) => api.saveClaudeKey(key as string), REHEARSAL_CLAUDE_KEY);
     if ((saved as { outcome: string }).outcome !== "saved") fail(`the rehearsal could not connect its fake provider (${JSON.stringify(saved)}).`);
     return (await aba(page, (api) => api.getAiPreferences())).models.anthropic;
@@ -457,6 +516,9 @@ async function loadIntoApp(page: Page, loaded: LoadedCase, plan: LoadPlan[], nam
   const created = await aba(page, (api, input) => api.createCase(input as { label: string }), { label: name });
   if (created.outcome !== "created") fail(`could not create the case (${created.outcome}).`);
   const caseId = created.case.id;
+  // Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+  const sheet = fixtureSheet(loaded.folder);
+  if (sheet) await saveFixtureSheet(page, caseId, sheet).catch((error: unknown) => fail(`could not save the client sheet (${error instanceof Error ? error.message : String(error)}).`));
   for (const source of plan) {
     if (source.file.endsWith(".pdf")) {
       const bytes = [...readFileSync(path.join(loaded.folder, source.file))];
@@ -553,6 +615,9 @@ async function putDrafts(page: Page, caseId: string, sections: readonly SectionR
   }
 }
 
+/** Her accepted plan as the judge reads it (judge v5; --plan): set once from the options, before any judge request. */
+let judgedPlan: string | null = null;
+
 /** The judge's input for one section. Facts that rest on a rule pending her answer are left out: never counted (review S2). */
 function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSources: ReadonlySet<string>, format: JudgeFormat): JudgeInput {
   const key = loaded.key;
@@ -567,9 +632,13 @@ function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSourc
     rubricVersion: RUBRIC_VERSION,
     items,
     expectations: [...SECTION_EXPECTATIONS[section], ...STYLE_EXPECTATIONS.map((habit) => `Habit: ${habit}`)],
-    keyFacts: (key.sectionFacts[section] ?? []).filter((fact) => !fact.provisional && fact.from.every((id) => loadedSources.has(id))).map(({ id, fact }) => ({ id, fact })),
+    keyFacts: (key.sectionFacts[section] ?? []).filter((fact) => !fact.provisional && fact.from.every((id) => id === RULES_SOURCE || loadedSources.has(id))).map(({ id, fact }) => ({ id, fact })),
     caseNotes: caseNotes.slice(0, 30),
     payerFacts: [...SECTION_PAYER_FACTS[section]],
+    // Judge prompt v3: her confirmed practice, from the judging checkout's rules (eval/practice.ts).
+    practice: herPractice(path.join(ROOT, "rules")),
+    // Judge prompt v5: her accepted plan for the case (--plan), the same for the run's drafts and the baseline's.
+    ...(judgedPlan ? { acceptedPlan: judgedPlan } : {}),
     format,
     repair: null,
   };
@@ -584,7 +653,7 @@ function judgeFingerprint(input: JudgeInput, loaded: LoadedCase, section: Report
   void _format;
   void _repair;
   const her = { notes: loaded.key.inputs.notes ?? "", instructions: instructionsFor(loaded)[section] };
-  return createHash("sha256").update(JSON.stringify({ JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, her, model, samples })).digest("hex").slice(0, 32);
+  return createHash("sha256").update(JSON.stringify({ JUDGE_PROMPT_VERSION, JUDGE_CODE_HASH, judged, her, model, samples, outgoing: JUDGE_OUTGOING })).digest("hex").slice(0, 32);
 }
 
 async function judgeSection(page: Page, caseId: string, loaded: LoadedCase, section: ReportSectionId, loadedSources: ReadonlySet<string>, options: Options, model: string | null, forBaseline: boolean): Promise<JudgeRecord> {
@@ -697,16 +766,55 @@ function recordedVersions(home: string, caseId: string): Map<ReportSectionId, Ma
   return found;
 }
 
+/**
+ * The accepted plan blocks as the case's section requests get them, one per section, rendered by
+ * the app's own code from the case's data file (--map, --plan): saved with the run for whoever reviews it.
+ */
+function mapBlockOf(home: string, caseId: string): string | null {
+  const folder = path.join(home, "ABA Workbench");
+  if (!existsSync(folder)) return null;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const file = path.join(folder, entry.name, "aba-case.json");
+    if (!entry.isDirectory() || !existsSync(file)) continue;
+    const data = JSON.parse(readFileSync(file, "utf8")) as Parameters<typeof planBlockInput>[0] & { id?: string };
+    if (data.id !== caseId) continue;
+    // Before de-identification, as she would read it; the request sends it de-identified (src/main/outgoing.ts).
+    const input = planBlockInput(data);
+    return REPORT_SECTIONS.map(({ id }) => renderPlanBlock(input, quoteForPrompt, SECTIONS[id].templateNumber)).join("\n\n");
+  }
+  return null;
+}
+
 /** Every check on a case's section texts, with that case's sources and her inputs as the number index. */
-function checkCase(loaded: LoadedCase, plan: LoadPlan[], loadedSources: ReadonlySet<string>, texts: Partial<Record<ReportSectionId, string>>, examples: readonly string[]): Finding[] {
+function checkCase(loaded: LoadedCase, plan: LoadPlan[], loadedSources: ReadonlySet<string>, texts: Partial<Record<ReportSectionId, string>>, examples: readonly string[], herPlan: PlanFixture | null = null): Finding[] {
   const shapes = Object.fromEntries(REPORT_SECTIONS.map(({ id }) => [id, SECTION_SHAPES[id] ?? { paragraphs: null, words: null }]));
   // The model also sees each source's title and date (src/main/outgoing.ts, outgoingSourceTitle).
-  const index = numberIndex([...plan.map((source) => `${source.title} ${source.date ?? ""}\n${source.text}`), loaded.key.inputs.notes ?? "", ...Object.values(instructionsFor(loaded))]);
+  // T6: the weekly hours she typed in her plan are hers (Summary and Recommendations states them), as her notes are.
+  const hours = herPlan?.data.plan.weeklyHours ? `${herPlan.data.plan.weeklyHours} hours per week` : "";
+  const index = numberIndex([...plan.map((source) => `${source.title} ${source.date ?? ""}\n${source.text}`), loaded.key.inputs.notes ?? "", ...Object.values(instructionsFor(loaded)), hours]);
   return runChecks(texts, { key: loaded.key, numbers: index, shapes, examples, loadedSources, numberedListsAllowed: NUMBERED_LISTS_ALLOWED });
 }
 
 /* ---------------------------------------------------------------------------------- */
 /* The run                                                                             */
+
+/**
+ * The baseline as an earlier run compared it (its baseline-as-compared.json): the accepted
+ * baseline's stored drafts with that run's checks and judge records. Its judge records are
+ * reused only where their fingerprint is this judge's; every other section is judged again and
+ * every draft is checked again, as for any baseline. It is named after the accepted baseline
+ * and the run, so the summary says which drafts the baseline arm is.
+ */
+function baselineAsCompared(runDir: string, rehearsal: boolean): { name: string; run: RunResult } {
+  const dir = path.resolve(runDir);
+  const file = path.join(dir, "baseline-as-compared.json");
+  if (!existsSync(file)) fail(`no ${file}: --baseline-run takes a run folder that was compared with a baseline.`);
+  const comparison = JSON.parse(readFileSync(path.join(dir, "comparison.json"), "utf8")) as { baseline?: string };
+  const run = normalizeRun(JSON.parse(readFileSync(file, "utf8")));
+  if (run.provider.startsWith("rehearsal") !== rehearsal) fail("--baseline-run takes a run of the same kind (real or rehearsal).");
+  // Short: the name goes into a case label in the judge app, which takes a limited length.
+  return { name: rejudgedBaselineName(comparison.baseline), run };
+}
 
 /** The baseline named, or the newest accepted one of the same kind (real or rehearsal), read as this version reads results. */
 function findBaseline(name: string | null, rehearsal: boolean): { name: string; run: RunResult } | null {
@@ -720,15 +828,17 @@ function findBaseline(name: string | null, rehearsal: boolean): { name: string; 
     .filter((entry) => entry.isDirectory() && existsSync(path.join(BASELINES_DIR, entry.name, "results.json")))
     .map((entry) => ({ name: entry.name, run: read(entry.name), at: statSync(path.join(BASELINES_DIR, entry.name, "results.json")).mtimeMs }))
     .filter((candidate) => candidate.run.provider.startsWith("rehearsal") === rehearsal)
-    .sort((a, b) => b.run.finishedAt.localeCompare(a.run.finishedAt) || b.at - a.at);
+    .sort((a, b) => newestFirst(a.run, b.run) || b.at - a.at);
   return candidates[0] ? { name: candidates[0].name, run: candidates[0].run } : null;
 }
 
 async function main(options: Options, home: string, profile: string): Promise<number> {
+  judgedPlan = acceptedPlanForJudge(options.plan);
   const { prior } = options;
   const cases = selectedCases(prior);
   const startedAt = new Date().toISOString();
-  const baseline = findBaseline(args.baseline ?? null, options.rehearse);
+  if (args.baseline && args["baseline-run"]) fail("--baseline and --baseline-run name two baselines: give one.");
+  const baseline = args["baseline-run"] ? baselineAsCompared(args["baseline-run"], options.rehearse) : findBaseline(args.baseline ?? null, options.rehearse);
   console.log(
     `Evaluation run ${options.label}: ${cases.map((c) => c.key.caseId).join(", ")}; ${options.runs} run(s) per case; ${options.mode} drafting; ${options.samples} judge sample(s) per run; ${options.rehearse ? "REHEARSAL with a fake provider (no request leaves the computer)" : "ChatGPT sign-in of the eval profile"}${prior ? `; drafts from run ${prior.label} (${options.rejudgeAll ? "every section judged again" : "judged where this judge has no answer"})` : ""}${baseline ? `; baseline ${baseline.name}` : ""}.`,
   );
@@ -746,11 +856,89 @@ async function main(options: Options, home: string, profile: string): Promise<nu
   let judgeModel: string | null = null;
   let rulesVersions: Record<string, string> | null = prior?.drafting.rulesVersions ?? null;
 
+  /** The payload sweep of a mock run (T9, PR 4): every request body the fakes got, read for the case's client sheet. */
+  const payloadSweep: PayloadSweepRecord | null = options.rehearse ? { requests: 0, leaks: [] } : null;
+  const sweepApp = async (app: ElectronApplication, loaded: LoadedCase) => {
+    if (!payloadSweep) return;
+    const bodies = await takeCapturedRequests(app).catch(() => [] as string[]);
+    const sheet = fixtureSheet(loaded.folder);
+    payloadSweep.requests += bodies.length;
+    if (sheet) payloadSweep.leaks.push(...sweepBodies(ROOT, sheet, bodies));
+  };
+  /** The run as recorded: the final one, or a partial one saved as the run goes (results.json, resumable with --from-run). */
+  const buildRun = (caseList: CaseResult[], versions: Record<string, string> | null, partial = false): RunResult => {
+    const judging = checkoutRecord(ROOT);
+    return {
+    resultsVersion: RESULTS_VERSION,
+    label: options.label,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    rubricVersion: RUBRIC_VERSION,
+    judgePromptVersion: JUDGE_PROMPT_VERSION,
+    checksVersion: CHECKS_VERSION,
+    runs: options.runs,
+    judgeSamples: options.samples,
+    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: versions ?? {}, ...(options.map ? { map: options.map.label } : {}), ...(options.plan ? { plan: options.plan.label } : {}) },
+    selectedCases: cases.map((c) => c.key.caseId),
+    judging: { ...judging, model: judgeModel },
+    provider: prior ? prior.provider : options.rehearse ? "rehearsal (fake provider)" : "openai (ChatGPT sign-in)",
+    model,
+    mode: options.mode,
+    judgeFormat: judgeFormat ?? prior?.judgeFormat ?? null,
+    requests: prior
+      ? {
+          drafts: prior.requests.drafts + requests.drafts,
+          checks: prior.requests.checks + requests.checks,
+          judges: prior.requests.judges + requests.judges,
+          repairs: prior.requests.repairs + requests.repairs,
+          baselineJudges: prior.requests.baselineJudges + requests.baselineJudges,
+          total: prior.requests.total + requests.total,
+        }
+      : requests,
+    launches: [...(prior?.launches ?? []), ...launches],
+    windowChecksDuring,
+    valid: invalidReason === null && (prior?.valid ?? true),
+    invalidReason: invalidReason ?? prior?.invalidReason ?? null,
+    ...(prior ? { fromRun: prior.label, rejudged: options.rejudgeAll } : {}),
+    ...(partial ? { partial: true } : {}),
+    ...(payloadSweep ? { payloadSweep } : {}),
+    cases: caseList,
+    };
+  };
+  /** Writes results.json as the run goes, so a run that fails late keeps every draft and judge answer already paid for. */
+  const savePartialRun = (caseList: CaseResult[], madeNow: ReadonlyArray<{ texts: Map<ReportSectionId, { detail: unknown }> }>) => {
+    let versions = rulesVersions;
+    if (!versions) {
+      versions = {};
+      for (const { texts } of madeNow) for (const { detail } of texts.values()) Object.assign(versions, (detail as { generation?: { rulesVersions?: Record<string, string> } } | undefined)?.generation?.rulesVersions ?? {});
+    }
+    mkdirSync(options.runDir, { recursive: true });
+    writeFileSync(path.join(options.runDir, "results.json"), JSON.stringify(buildRun(caseList, versions, true), null, 2));
+  };
+  /** Every judge answer on the baseline's drafts so far, saved as each one comes (baseline-judged.json), for a resumed run to reuse. */
+  const savedBaselineJudges: SavedBaselineJudge[] = [];
+  const priorBaselineJudges: SavedBaselineJudge[] =
+    options.priorDir && !options.rejudgeAll && existsSync(path.join(options.priorDir, "baseline-judged.json"))
+      ? (JSON.parse(readFileSync(path.join(options.priorDir, "baseline-judged.json"), "utf8")) as SavedBaselineJudge[])
+      : [];
+  const saveBaselineJudge = (entry: SavedBaselineJudge) => {
+    savedBaselineJudges.push(entry);
+    mkdirSync(options.runDir, { recursive: true });
+    writeFileSync(path.join(options.runDir, "baseline-judged.json"), JSON.stringify(savedBaselineJudges, null, 2));
+  };
+  const textHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 32);
+
   for (const loaded of cases) {
     console.log(`\n${loaded.key.caseId}`);
     const plan = sourcePlan(loaded);
     const loadedSources = new Set([...plan.map((source) => source.id), ...(loaded.key.inputs.notes ? ["notes"] : [])]);
-    const priorCase = prior ? (prior.cases.find((c) => c.caseId === loaded.key.caseId) ?? fail(`the run ${prior.label} has no case ${loaded.key.caseId}.`)) : null;
+    // A case a partial run had not finished drafting is drafted now, in full (its drafts were never saved).
+    const priorCase = prior ? (prior.cases.find((c) => c.caseId === loaded.key.caseId) ?? (prior.partial ? null : fail(`the run ${prior.label} has no case ${loaded.key.caseId}.`))) : null;
+    if (prior && !priorCase) {
+      const problem = resumeDraftProblem(prior, git(ROOT, "diff", "--name-only", prior.drafting.commit, "--", "rules", "src") !== "" || git(ROOT, "status", "--porcelain", "--untracked-files=all", "--", "rules", "src") !== "");
+      if (problem) fail(problem);
+      console.log(`  not in run ${prior.label} (it stopped before): drafted now`);
+    }
     const baseCase = baseline?.run.cases.find((c) => c.caseId === loaded.key.caseId) ?? null;
     const runCount = priorCase ? priorCase.runs.length : options.runs;
     const runName = (r: number) => (runCount > 1 ? `run ${r + 1} ` : "");
@@ -758,7 +946,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
     // Every run drafts the case fully, chained, as a case of its own in the app under test.
     // With --from-run or --rejudge, each of the earlier run's runs has its drafts put in place instead.
     let current = await launch(priorCase ? ROOT : options.draftCheckout, priorCase ? "judge" : "draft", profile, home);
-    const made: Array<{ caseId: string; drafted: Map<ReportSectionId, Drafted>; texts: Map<ReportSectionId, { version: number; text: string; detail: unknown }> }> = [];
+    const made: Array<{ caseId: string; drafted: Map<ReportSectionId, Drafted>; texts: Map<ReportSectionId, { version: number; text: string; detail: unknown }>; sentAs: SentAsRecord | null }> = [];
     try {
       const connected = await connect(current.page, current.app, options);
       if (!priorCase) model = connected;
@@ -768,24 +956,95 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         const caseId = await loadIntoApp(current.page, loaded, plan, `${loaded.key.child.fullName} (evaluation ${options.label.slice(0, 19)}, run ${r + 1})`);
         let drafted = new Map<ReportSectionId, Drafted>();
         if (priorCase) await putDrafts(current.page, caseId, priorCase.runs[r].sections);
-        else drafted = await draftSections(current.page, caseId, options);
+        else {
+          if (options.map) {
+            // The Plan step's PR 0: the case's map, drafted from the fixture by a fake inside the app and approved part by part, before any section.
+            const titles = Object.fromEntries(plan.map((source) => [source.id, outgoingSourceTitle({ type: source.type, title: source.title, ...(source.date ? { date: source.date } : {}) })]));
+            await installMapFixtureProvider(current.app, options.map, titles, options.rehearse ? REHEARSAL_CLAUDE_KEY : MAP_FIXTURE_CLAUDE_KEY, caseTexts(home, caseId));
+            try {
+              const { approved, cleared } = await approveMapFromFixture(current.page, caseId, !options.rehearse);
+              if (options.plan) {
+                // The Plan step's PR 4: her accepted plan, typed in after the map, before any section.
+                const entered = await enterPlanFromFixture(current.page, caseId, options.plan);
+                console.log(`  plan entered from the fixture: ${entered.items} items, ${entered.undecided} left undecided, ${entered.rejected} rejected`);
+              }
+              const block = mapBlockOf(home, caseId);
+              if (block !== null) {
+                mkdirSync(path.join(options.runDir, "map-blocks"), { recursive: true });
+                writeFileSync(path.join(options.runDir, "map-blocks", `${loaded.key.caseId}-run-${r + 1}.txt`), block);
+              }
+              console.log(`  map approved from the fixture: ${approved.map(({ part, version }) => `${part} v${version}`).join(", ")}${cleared > 0 ? ` (the app's [CHECK]s cleared on ${cleared} item(s) first)` : ""}`);
+            } catch (error) {
+              fail(`--map: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          drafted = await draftSections(current.page, caseId, options);
+        }
         const texts = await currentTexts(current.page, caseId);
         const recorded = recordedVersions(home, caseId);
         for (const [id, entry] of texts) {
           const stored = recorded.get(id)?.get(entry.version);
           if (stored) entry.detail = stored;
         }
-        made.push({ caseId, drafted, texts });
+        // How the case went (T9, PR 6): with --from-run, as the earlier run recorded it (its drafts are that run's).
+        const sentAs = priorCase ? (priorCase.runs[r].sentAs ?? null) : await sentAsOf(home, caseId, fixtureSheet(loaded.folder));
+        made.push({ caseId, drafted, texts, sentAs });
       }
     } finally {
-      if (!priorCase && options.draftCheckout !== ROOT) await closeApp(current.app, "draft", current.stopWatching);
+      if (!priorCase && options.draftCheckout !== ROOT) {
+        await sweepApp(current.app, loaded);
+        await closeApp(current.app, "draft", current.stopWatching);
+      }
     }
+
+    /** This case's record from what is drafted and judged so far (the final one, or a partial one saved as it goes). */
+    const recordCase = (madeNow: typeof made, judgedNow: ReadonlyArray<Map<ReportSectionId, JudgeRecord>>): CaseResult => {
+      const caseRuns: CaseRun[] = madeNow.map(({ texts, drafted, sentAs }, r): CaseRun => {
+        const sectionTexts = Object.fromEntries([...texts].map(([id, entry]) => [id, entry.text])) as Partial<Record<ReportSectionId, string>>;
+        const findings = checkCase(loaded, plan, loadedSources, sectionTexts, examples, options.plan);
+        const sections: SectionResult[] = REPORT_SECTIONS.map(({ id }): SectionResult => {
+          const entry = texts.get(id) ?? null;
+          const detail = entry?.detail as { generation?: { usage?: Usage; servedModel?: string; rulesVersions?: Record<string, string>; deidentified?: boolean }; consistency?: { status: string; items: string[] } | null } | undefined;
+          const mine = findings.filter((finding) => finding.section === id);
+          const judge = judgedNow[r]?.get(id) ?? null;
+          const before = priorCase?.runs[r].sections.find((section) => section.id === id) ?? null;
+          if (before) return { ...before, findings: mine, scores: scoreSection(id, mine, judge?.answers ?? [], before.text !== null), judge };
+          return {
+            id,
+            version: entry?.version ?? null,
+            text: entry?.text ?? null,
+            words: entry ? countWords(entry.text) : 0,
+            paragraphs: entry ? splitParagraphs(entry.text).length : 0,
+            markers: entry ? findMarkers(entry.text).map(({ kind, note }) => ({ kind, note })) : [],
+            generation: detail?.generation
+              ? { seconds: drafted.get(id)?.seconds ?? 0, usage: detail.generation.usage ?? null, servedModel: detail.generation.servedModel ?? null, rulesVersions: detail.generation.rulesVersions ?? {}, deidentified: detail.generation.deidentified ?? null }
+              : null,
+            consistency: detail?.consistency ? { status: detail.consistency.status, items: detail.consistency.items } : null,
+            draftError: drafted.get(id)?.error ?? null,
+            findings: mine,
+            scores: scoreSection(id, mine, judge?.answers ?? [], entry !== null),
+            judge,
+          };
+        });
+        return { run: r + 1, sections, sentAs };
+      });
+      const keyNotes = [
+        ...loaded.key.incidents.filter((incident) => incident.provisional && incident.from.every((id) => loadedSources.has(id))).map((incident) => `"${incident.description}" belongs to ${incident.home} (step 0's section map)`),
+        ...Object.entries(loaded.key.sectionFacts).flatMap(([section, facts]) => (facts ?? []).filter((fact) => fact.provisional).map((fact) => `fact ${fact.id} (${section}) is not scored: it rests on her standard practice`)),
+      ];
+      return { caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, sourcesLoaded: [...loadedSources], inputs: { notes: loaded.key.inputs.notes ?? "", instructions: instructionsFor(loaded) }, keyNotes, runs: caseRuns, medians: caseMedians(caseRuns) };
+    };
+    /** Saves results.json with every case so far, so a failure later in the run loses no request already spent (resume with --from-run). */
+    const savePartial = (judgedNow: ReadonlyArray<Map<ReportSectionId, JudgeRecord>>) => savePartialRun([...caseResults, recordCase(made, judgedNow)], made);
+    savePartial([]);
 
     // Judge with this branch's app (the same one when no --draft-app was given).
     if (!priorCase && options.draftCheckout !== ROOT) {
       current = await launch(ROOT, "judge", profile, home);
-      if (options.rehearse) await installRehearsalProvider(current.app);
-      else judgeModel = (await aba(current.page, (api) => api.getAiPreferences())).models.openai;
+      if (options.rehearse) {
+        await installRehearsalProvider(current.app);
+        await installRequestCapture(current.app);
+      } else judgeModel = (await aba(current.page, (api) => api.getAiPreferences())).models.openai;
       for (const { caseId } of made) {
         const opened = await aba(current.page, (api, id) => api.openCase(id as string), caseId);
         if (opened.outcome !== "opened") fail(`the judge app could not open the case (${opened.outcome}).`);
@@ -810,6 +1069,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
           console.log(record.error ? `FAILED (${record.error})` : `${record.format}${record.repaired ? ", repaired" : ""}, ${record.seconds.toFixed(1)} s`);
         }
         judgedRuns.push(judged);
+        savePartial(judgedRuns);
       }
 
       // Review B3: every run of the baseline is checked again with the current checks, and its
@@ -824,14 +1084,26 @@ async function main(options: Options, home: string, profile: string): Promise<nu
             return section.judge?.fingerprint !== fingerprint || (section.judge?.answers.length ?? 0) < options.samples;
           });
           const rejudged = new Map<ReportSectionId, JudgeRecord>();
-          if (stale.length > 0) {
-            console.log(`  the baseline's run ${baseRun.run} was judged by another judge: judging ${stale.length} of its drafts again with this one`);
-            const baseCaseId = await loadIntoApp(current.page, loaded, plan, `${loaded.key.child.fullName} (baseline ${baseline!.name}, run ${baseRun.run})`);
+          // A resumed run (--from-run) reuses what the run it resumes already paid for on these same drafts (finding 11).
+          const toJudge = stale.filter((section) => {
+            const wanted = { baseline: baseline!.name, caseId: loaded.key.caseId, run: baseRun.run, section: section.id, textHash: textHash(section.text as string) };
+            const fingerprint = judgeFingerprint(judgeInputFor(loaded, section.id, loadedSources, "json-schema"), loaded, section.id, judgeModel, options.samples);
+            const reused = reusableBaselineJudge(priorBaselineJudges, { ...wanted, fingerprint, samples: options.samples });
+            if (!reused) return true;
+            rejudged.set(section.id, reused);
+            saveBaselineJudge({ ...wanted, record: reused });
+            return false;
+          });
+          if (stale.length > toJudge.length) console.log(`  the baseline's run ${baseRun.run}: ${stale.length - toJudge.length} answer(s) reused from run ${prior?.label ?? "unknown"}`);
+          if (toJudge.length > 0) {
+            console.log(`  the baseline's run ${baseRun.run} was judged by another judge: judging ${toJudge.length} of its drafts again with this one`);
+            const baseCaseId = await loadIntoApp(current.page, loaded, plan, baselineCaseLabel(loaded.key.child.fullName, baseline!.name, baseRun.run, MAX_CASE_LABEL_LENGTH));
             await putDrafts(current.page, baseCaseId, baseRun.sections);
-            for (const section of stale) {
+            for (const section of toJudge) {
               process.stdout.write(`  judge baseline run ${baseRun.run} ${section.id} ... `);
               const record = await judgeSection(current.page, baseCaseId, loaded, section.id, loadedSources, options, judgeModel, true);
               rejudged.set(section.id, record);
+              if (record.error === null) saveBaselineJudge({ baseline: baseline!.name, caseId: loaded.key.caseId, run: baseRun.run, section: section.id, textHash: textHash(section.text as string), record });
               console.log(record.error ? `FAILED (${record.error})` : `${record.format}, ${record.seconds.toFixed(1)} s`);
             }
           }
@@ -843,87 +1115,26 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         baselineFindings.set(loaded.key.caseId, findings);
       }
     } finally {
+      await sweepApp(current.app, loaded);
       await closeApp(current.app, priorCase || options.draftCheckout !== ROOT ? "judge" : "draft", current.stopWatching);
     }
 
     // The checks, the scores, the record of every run.
-    const caseRuns: CaseRun[] = made.map(({ texts, drafted }, r): CaseRun => {
-      const sectionTexts = Object.fromEntries([...texts].map(([id, entry]) => [id, entry.text])) as Partial<Record<ReportSectionId, string>>;
-      const findings = checkCase(loaded, plan, loadedSources, sectionTexts, examples);
-      const sections: SectionResult[] = REPORT_SECTIONS.map(({ id }): SectionResult => {
-        const entry = texts.get(id) ?? null;
-        const detail = entry?.detail as { generation?: { usage?: Usage; servedModel?: string; rulesVersions?: Record<string, string> }; consistency?: { status: string; items: string[] } | null } | undefined;
-        const mine = findings.filter((finding) => finding.section === id);
-        const judge = judgedRuns[r]?.get(id) ?? null;
-        const before = priorCase?.runs[r].sections.find((section) => section.id === id) ?? null;
-        if (before) return { ...before, findings: mine, scores: scoreSection(id, mine, judge?.answers ?? [], before.text !== null), judge };
-        return {
-          id,
-          version: entry?.version ?? null,
-          text: entry?.text ?? null,
-          words: entry ? countWords(entry.text) : 0,
-          paragraphs: entry ? splitParagraphs(entry.text).length : 0,
-          markers: entry ? findMarkers(entry.text).map(({ kind, note }) => ({ kind, note })) : [],
-          generation: detail?.generation ? { seconds: drafted.get(id)?.seconds ?? 0, usage: detail.generation.usage ?? null, servedModel: detail.generation.servedModel ?? null, rulesVersions: detail.generation.rulesVersions ?? {} } : null,
-          consistency: detail?.consistency ? { status: detail.consistency.status, items: detail.consistency.items } : null,
-          draftError: drafted.get(id)?.error ?? null,
-          findings: mine,
-          scores: scoreSection(id, mine, judge?.answers ?? [], entry !== null),
-          judge,
-        };
-      });
-      return { run: r + 1, sections };
-    });
-    const keyNotes = [
-      ...loaded.key.incidents.filter((incident) => incident.provisional && incident.from.every((id) => loadedSources.has(id))).map((incident) => `"${incident.description}" belongs to ${incident.home} (step 0's section map)`),
-      ...Object.entries(loaded.key.sectionFacts).flatMap(([section, facts]) => (facts ?? []).filter((fact) => fact.provisional).map((fact) => `fact ${fact.id} (${section}) is not scored: it rests on her standard practice`)),
-    ];
-    caseResults.push({ caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, sourcesLoaded: [...loadedSources], inputs: { notes: loaded.key.inputs.notes ?? "", instructions: instructionsFor(loaded) }, keyNotes, runs: caseRuns, medians: caseMedians(caseRuns) });
+    caseResults.push(recordCase(made, judgedRuns));
     if (!rulesVersions) {
       rulesVersions = {};
       for (const { texts } of made) for (const { detail } of texts.values()) Object.assign(rulesVersions, (detail as { generation?: { rulesVersions?: Record<string, string> } }).generation?.rulesVersions ?? {});
     }
   }
 
-  const judging = checkoutRecord(ROOT);
-  const run: RunResult = {
-    resultsVersion: RESULTS_VERSION,
-    label: options.label,
-    startedAt,
-    finishedAt: new Date().toISOString(),
-    rubricVersion: RUBRIC_VERSION,
-    judgePromptVersion: JUDGE_PROMPT_VERSION,
-    checksVersion: CHECKS_VERSION,
-    runs: options.runs,
-    judgeSamples: options.samples,
-    drafting: prior ? prior.drafting : { ...checkoutRecord(options.draftCheckout), rulesVersions: rulesVersions ?? {} },
-    judging: { ...judging, model: judgeModel },
-    provider: prior ? prior.provider : options.rehearse ? "rehearsal (fake provider)" : "openai (ChatGPT sign-in)",
-    model,
-    mode: options.mode,
-    judgeFormat: judgeFormat ?? prior?.judgeFormat ?? null,
-    requests: prior
-      ? {
-          drafts: prior.requests.drafts + requests.drafts,
-          checks: prior.requests.checks + requests.checks,
-          judges: prior.requests.judges + requests.judges,
-          repairs: prior.requests.repairs + requests.repairs,
-          baselineJudges: prior.requests.baselineJudges + requests.baselineJudges,
-          total: prior.requests.total + requests.total,
-        }
-      : requests,
-    launches: [...(prior?.launches ?? []), ...launches],
-    windowChecksDuring,
-    valid: invalidReason === null && (prior?.valid ?? true),
-    invalidReason: invalidReason ?? prior?.invalidReason ?? null,
-    ...(prior ? { fromRun: prior.label, rejudged: options.rejudgeAll } : {}),
-    cases: caseResults,
-  };
+  const run = buildRun(caseResults, rulesVersions);
 
   // The baseline as this run's checks and judge see it (review B3), then the comparison.
   let comparedBaseline: RunResult | null = null;
   if (baseline) {
     comparedBaseline = rescoreRun(baseline.run, baselineFindings);
+    let judgedAgain = 0;
+    const judgedSections = comparedBaseline.cases.reduce((n, c) => n + c.runs.reduce((m, r) => m + r.sections.filter((s) => s.judge).length, 0), 0);
     for (const c of comparedBaseline.cases) {
       const records = baselineJudged.get(c.caseId);
       if (!records) continue;
@@ -931,12 +1142,17 @@ async function main(options: Options, home: string, profile: string): Promise<nu
         for (const s of r.sections) {
           const record = records[index]?.get(s.id);
           if (!record) continue;
+          judgedAgain++;
           s.judge = record;
           s.scores = scoreSection(s.id, s.findings, record.answers, s.text !== null);
         }
       });
       c.medians = caseMedians(c.runs);
     }
+    // A baseline of another rubric version is compared only when this run checked and judged every one of its drafts again.
+    comparedBaseline = adoptRubricWhenRescored(comparedBaseline, run, baselineJudged);
+    // Its judge version as compared (review r1 of T9 PR 6, N5): the drafts judged again here were judged by this judge.
+    comparedBaseline.judgePromptVersion = asComparedJudgeVersion(comparedBaseline.judgePromptVersion, JUDGE_PROMPT_VERSION, judgedAgain, judgedSections);
   }
   const comparison = comparedBaseline ? compareRuns(run, comparedBaseline) : null;
   const summary = summaryMarkdown(run, comparison, baseline?.name ?? null, comparedBaseline);
@@ -958,17 +1174,23 @@ async function main(options: Options, home: string, profile: string): Promise<nu
   console.log(`\n${summary.split("\n").slice(0, 3).join("\n")}`);
   if (prior) console.log(`This run made ${requests.total} new requests (${requests.judges} judge, ${requests.repairs} repairs, ${requests.baselineJudges} on the baseline's drafts).`);
   console.log(`\nResults: ${path.relative(ROOT, options.runDir)}/ (results.json, summary.md, drafts/<case>/run-<n>/).`);
+  if (payloadSweep) {
+    console.log(describeSweepRecord(payloadSweep));
+    // A value of the client sheet in a request body fails the mock run, whatever the comparison says.
+    if (payloadSweep.leaks.length > 0 || payloadSweep.requests === 0) return 1;
+  }
   return exitCodeFor(comparison, run);
 }
 
 /** Saves a run as an accepted baseline: never an invalid or incomplete run or one from a dirty checkout, and never with a local path (review B4, S9, S10; 3-run review S1). */
 function accept(run: RunResult, name: string, summary: string): void {
   if (!run.valid) fail(`an invalid run is never accepted (${run.invalidReason}).`);
+  if (run.partial) fail("a partial run (saved while it was still going) is never accepted.");
   if (run.drafting.dirty || run.judging.dirty) fail("a run from a checkout with uncommitted changes in rules/, src/ or eval/ is never accepted: commit them and run again.");
   // Review S1 (3-run evaluation): a run with a failed draft, a judge error or an unscored item never becomes the bar.
   const incomplete = incompleteParts(run);
   if (incomplete.length > 0) fail(`a run with a failed draft, a judge error or an unscored item is never accepted; fill it with --from-run (a missing judge answer) or run again (a failed draft) before accepting: ${incomplete.slice(0, 5).join("; ")}${incomplete.length > 5 ? `; and ${incomplete.length - 5} more` : ""}.`);
-  const copy = baselineCopy(run, { home: homedir(), user: userInfo().username });
+  const copy = { ...baselineCopy(run, { home: homedir(), user: userInfo().username }), acceptedAt: new Date().toISOString() };
   const target = path.join(BASELINES_DIR, name);
   mkdirSync(target, { recursive: true });
   writeFileSync(path.join(target, "results.json"), `${JSON.stringify(copy, null, 2)}\n`);

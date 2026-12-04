@@ -3,7 +3,8 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import type { AbaApi } from "../src/shared/api.ts";
 import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
-import { defaultCasesFolder, expect, firstScreen, goTo, newCaseButton, resize, SAMPLE_CASE, seedCase, test } from "./app.ts";
+import { ANNOUNCE_DELAY_MS, SLOW_OPEN_ANNOUNCE_MS } from "../src/renderer/src/shell/announcer-timing.ts";
+import { defaultCasesFolder, expect, firstScreen, goTo, holdAnswers, newCaseButton, resize, SAMPLE_CASE, seedCase, test } from "./app.ts";
 
 /*
  * The interface as a user meets it: the screens, the navigation, the language and the
@@ -109,12 +110,18 @@ test("the interface loads under the content security policy as written, with its
   await page.keyboard.press("Escape");
   expect(violations).toEqual([]);
 
-  // The fonts' license travels with them (SIL Open Font License 1.1, condition 2).
+  // The fonts' license travels with them (SIL Open Font License 1.1, condition 2), and PDF.js's (Apache License 2.0, section 4a).
   if (testInfo.project.name === "packaged") {
     const resources = await app.evaluate(() => process.resourcesPath);
     const license = readFileSync(path.join(resources, "licenses", "IBM-Plex-OFL.txt"), "utf8");
     expect(license).toMatch(/^Copyright © 2017 IBM Corp\. with Reserved Font Name "Plex"/);
     expect(license).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    const pdfjs = readFileSync(path.join(resources, "licenses", "PDF.js-Apache-2.0.txt"), "utf8");
+    expect(pdfjs).toContain("Apache License");
+    expect(pdfjs).toContain("Version 2.0, January 2004");
+    // Every other bundled package's license (MIT, ISC, BSD, Apache: each asks to travel with the code).
+    const notices = readFileSync(path.join(resources, "licenses", "THIRD-PARTY-NOTICES.txt"), "utf8");
+    for (const name of ["react 19", "react-dom", "zod", "jose", "i18next", "openai", "@anthropic-ai/sdk", "@base-ui/react", "pdfjs-dist", "tailwindcss"]) expect(notices).toContain(name);
   }
 
   // The development check is linked in a development build only.
@@ -217,10 +224,10 @@ test("switching the language changes the screen and survives a restart", async (
   const steps = page.getByRole("navigation", { name: "Pasos del caso" });
   for (const name of ["Documentos", "Mapa del caso", "Plan", "Informe", "Revisión y copia"]) await expect(steps.getByRole("link", { name })).toBeVisible();
   // Under each name, what the step holds; outside the report, where its sections are not listed.
-  for (const subtitle of ["Lo que ya tienes del cliente", "Conductas y funciones", "Intervenciones", "Las 9 secciones", "Todo junto, a ABA Matrix"]) await expect(steps).toContainText(subtitle);
+  for (const subtitle of ["Lo que ya tienes del cliente", "Conductas y funciones", "Intervenciones", "Las 11 secciones", "Todo junto, a ABA Matrix"]) await expect(steps).toContainText(subtitle);
   await expect(steps.locator('[lang="en"]')).toHaveCount(0);
   // Clinical terms stay in English, marked as English: the sentence that names the Interventions.
-  await expect(page.getByRole("main").locator('[lang="en"]')).toHaveText(["Interventions", "Hypothesis Based Interventions"]);
+  await expect(page.getByRole("main").locator('p [lang="en"]')).toHaveText(["Hypothesis Based Interventions", "Interventions"]);
   await goTo(page, `/cases/${SAMPLE_CASE.id}/report`);
   const sections = page.getByRole("navigation", { name: "Secciones" });
   await expect(sections.locator('[lang="en"]')).toHaveText(REPORT_SECTIONS.map((section) => section.title));
@@ -309,15 +316,33 @@ test("after two failed saves, the sidebar and Settings both name the language th
   await expect(page.getByRole("status").filter({ hasText: "Guardado" })).toHaveCount(0);
 });
 
+/** Every text the screen announcer is given from now on, in order. */
+async function recordAnnouncements(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      announced: string[];
+      MutationObserver: new (callback: () => void) => { observe(target: unknown, options: object): void };
+      document: { querySelector(selector: string): { textContent: string } };
+    };
+    g.announced = [];
+    const region = g.document.querySelector('p[aria-live="polite"]');
+    new g.MutationObserver(() => g.announced.push(region.textContent)).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  return () => page.evaluate(() => [...(globalThis as unknown as { announced: string[] }).announced]);
+}
+
 test("moving into and out of a case announces the new screen and puts focus on its title", async ({ launch, home }) => {
   seedCase(defaultCasesFolder(home));
   const page = await openApp(await launch());
+  const announced = await recordAnnouncements(page);
 
   // Home -> case: the link that was followed is gone, so focus goes to the new title.
   await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
   await expect(heading(page)).toHaveText("Case summary");
   await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
   await expect(heading(page)).toBeFocused();
+  // Announced once, the case's own screen only.
+  expect(await announced()).toEqual(["Case summary · ABA Workbench"]);
 
   // Inside the case the sidebar stays, and so does the focus, on the link followed.
   const caseMap = page.getByRole("navigation", { name: "Steps of the case" }).getByRole("link", { name: "Case map" });
@@ -340,7 +365,47 @@ test("moving into and out of a case announces the new screen and puts focus on i
   await expect(heading(page)).toBeFocused();
 });
 
-test("the frame: the trial line is on every screen; the header and the rail stay put while a long section scrolls", async ({ launch, home }) => {
+test("a case slow to open is announced and focused once it is open, not while it opens", async ({ launch, home }) => {
+  seedCase(defaultCasesFolder(home));
+  const app = await launch();
+  const page = await openApp(app);
+  const announced = await recordAnnouncements(page);
+  // As a slow disk does (CI dev run 46662288539): the case's answer waits until released.
+  const release = await holdAnswers(app, "cases:open");
+  await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
+  await expect(heading(page)).toHaveText("Opening the case…");
+  // Well past the announcer's usual delay, still before its slow-open fallback: the screen
+  // shown while the case opens would have been announced by now.
+  const quiet = ANNOUNCE_DELAY_MS + 400;
+  expect(quiet).toBeLessThan(SLOW_OPEN_ANNOUNCE_MS);
+  await page.waitForTimeout(quiet);
+  expect(await announced()).toEqual([]);
+  await release();
+  await expect(heading(page)).toHaveText("Case summary");
+  await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
+  await expect(heading(page)).toBeFocused();
+  expect(await announced()).toEqual(["Case summary · ABA Workbench"]);
+});
+
+test("a case that does not open for a long time has its loading screen announced and focused, then its own screen once open", async ({ launch, home }) => {
+  seedCase(defaultCasesFolder(home));
+  const app = await launch();
+  const page = await openApp(app);
+  const announced = await recordAnnouncements(page);
+  // A read that stalls (a network or synced folder): the main process sets no time limit.
+  const release = await holdAnswers(app, "cases:open");
+  await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
+  await expect(announcement(page)).toHaveText("Opening the case… · ABA Workbench", { timeout: SLOW_OPEN_ANNOUNCE_MS + 5_000 });
+  await expect(heading(page)).toHaveText("Opening the case…");
+  await expect(heading(page)).toBeFocused();
+  await release();
+  await expect(heading(page)).toHaveText("Case summary");
+  await expect(announcement(page)).toHaveText("Case summary · ABA Workbench");
+  await expect(heading(page)).toBeFocused();
+  expect(await announced()).toEqual(["Opening the case… · ABA Workbench", "Case summary · ABA Workbench"]);
+});
+
+test("the frame: the line saying what is sent is on every screen; the header and the rail stay put while a long section scrolls", async ({ launch, home }) => {
   seedCase(defaultCasesFolder(home));
   const app = await launch();
   const page = await openApp(app);
@@ -350,9 +415,9 @@ test("the frame: the trial line is on every screen; the header and the rail stay
   await resize(app, 1280, 820);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(0.75));
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBeGreaterThanOrEqual(1300);
-  // One slim line above every screen, Home and Settings included.
-  const trial = page.getByRole("complementary", { name: "Trial version" });
-  await expect(trial).toContainText("Trial version.");
+  // One quiet line above every screen, Home and Settings included (T9, PR 5: in place of the trial notice).
+  const trial = page.getByRole("complementary", { name: "What is sent to the AI" });
+  await expect(trial).toContainText("Sent without identifying details");
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(heading(page)).toHaveText("Settings");
   await expect(trial).toBeVisible();
@@ -410,7 +475,7 @@ test("everything works from the keyboard, with the focus always visible", async 
     expect(stop.outline, `focus ring on "${stop.name}"`).toBe(true);
     stops.push(stop.name);
   }
-  expect(stops).toEqual(expect.arrayContaining(["Cases", "Settings", "English", "Español", "What this means", "New case", "Change it in Settings"]));
+  expect(stops).toEqual(expect.arrayContaining(["Cases", "Settings", "English", "Español", "New case", "Change it in Settings"]));
 
   // A link opens with Enter; the Select opens and chooses with the arrow keys.
   await page.getByRole("link", { name: "Change it in Settings" }).focus();

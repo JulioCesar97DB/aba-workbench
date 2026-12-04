@@ -26,12 +26,12 @@ export function SourceTypeLabel({ t, type }: { t: TFunction; type: SourceType })
 /** The name the list and the dialogs use. */
 export function sourceName(t: TFunction, source: SourceSummary): string {
   if (source.title) return source.title;
-  return source.kind === "pdf" ? source.fileName : sourceTypeName(t, source.type);
+  return source.kind === "text" ? sourceTypeName(t, source.type) : source.fileName;
 }
 
 /** The language of that name: a type's name is English; a title or a file name is whatever was typed. */
 export function sourceNameLang(source: SourceSummary): string | undefined {
-  return source.title || source.kind === "pdf" ? undefined : sourceTypeLang(source.type);
+  return source.title || source.kind !== "text" ? undefined : sourceTypeLang(source.type);
 }
 
 /** Megabytes, decimal, as the providers count them: "1.2 MB", "1,2 MB". Small files in kilobytes. */

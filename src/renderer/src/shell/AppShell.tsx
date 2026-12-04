@@ -9,18 +9,21 @@ import { OpenCaseContext, PatchOpenedCaseContext, SetCaseSourcesContext, useCase
 import { Button } from "../components/Button.tsx";
 import { Dialog, DialogClose } from "../components/Dialog.tsx";
 import { AppSidebar, CaseSidebar } from "./Sidebar.tsx";
-import { TrialBar } from "./TrialBar.tsx";
+import { PrivacyBar, SendReviewHost } from "./SendReview.tsx";
 import { isNotesOf, NotesPanel, OpenNotesContext, type NotesControl } from "./NotesPanel.tsx";
 import { useFailedSaveList } from "../case-saves.tsx";
 import { Eyebrow } from "./WorkArea.tsx";
+import { ANNOUNCE_DELAY_MS, SLOW_OPEN_ANNOUNCE_MS } from "./announcer-timing.ts";
+import { UpdateBar } from "../updates.tsx";
 
 /*
  * The frame of every screen, rendered once for the whole app: the dark sidebar on the
  * left and the working area (each screen's header, content and right rail) on the right.
  * Inside a case the sidebar shows the case; elsewhere, the app's screens. Below
  * --breakpoint-sidebar the sidebar leaves the screen: a dark bar with a Menu button takes
- * its place and opens it as a panel. Above the working area, one slim line says the app is
- * not ready for real client data. Nothing here scrolls: each screen's WorkArea scrolls its
+ * its place and opens it as a panel. Above the working area, one quiet line says what is sent
+ * to the AI goes without identifying details, and in a case how many were hidden in its last
+ * send ("Revisar" shows that send); the screen before each send is mounted here too. Nothing here scrolls: each screen's WorkArea scrolls its
  * own content and rail, and the sidebar its own list.
  */
 export function AppShell() {
@@ -50,6 +53,7 @@ export function AppShell() {
         sections={openCase.case.sections}
         notes={openCase.case.notes}
         caseMap={openCase.case.caseMap}
+        plan={openCase.case.plan}
         sourceCount={openCase.case.sources.sources.filter((source) => !source.removedAt).length}
         caseDetail={formatAge(t, language, openCase.case.clientAge) ?? t("case.ageNotGiven")}
       />
@@ -68,7 +72,8 @@ export function AppShell() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <NarrowBar sidebar={sidebar} caseId={openedId} />
-        <TrialBar />
+        <UpdateBar />
+        <PrivacyBar caseId={openedId} />
         <div className="@container flex min-h-0 flex-1 flex-col">
           <Outlet />
         </div>
@@ -84,7 +89,8 @@ export function AppShell() {
           opener={notesOpener}
         />
       ) : null}
-      <RouteAnnouncer />
+      <SendReviewHost />
+      <RouteAnnouncer waiting={openCase?.outcome === "loading"} />
     </div>
     </PatchOpenedCaseContext>
     </SetCaseSourcesContext>
@@ -185,23 +191,30 @@ function NarrowBar({ sidebar, caseId }: { sidebar: ReactNode; caseId: string | n
  * After each navigation: tells a screen reader which screen it is on (the window title),
  * and when the link that was followed is gone (moving into or out of a case changes the
  * sidebar), puts focus on the new screen's title rather than leaving it nowhere.
+ * `waiting`: the case in the address is still being opened. Its screen (and the sidebar)
+ * comes once it is open, so both wait for it: otherwise a case slower to open than the
+ * delay is announced as "Opening the case…" and the focus stays on the old link. A case
+ * still opening after SLOW_OPEN_ANNOUNCE_MS has its loading screen announced and focused,
+ * so the announcer is never silent; its own screen is announced when it opens.
  */
-function RouteAnnouncer() {
+function RouteAnnouncer({ waiting }: { waiting: boolean }) {
   const location = useLocation();
   const region = useRef<HTMLParagraphElement>(null);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
-      first.current = false;
+      if (!waiting) first.current = false;
       return;
     }
-    // After the new screen's header has set the title, and after any panel has closed.
-    const timer = setTimeout(() => {
-      if (region.current) region.current.textContent = document.title;
-      const focused = document.activeElement;
-      if (!focused || focused === document.body || !focused.isConnected) focusPageTitle();
-    }, 100);
+    const timer = setTimeout(
+      () => {
+        if (region.current) region.current.textContent = document.title;
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || !focused.isConnected) focusPageTitle();
+      },
+      waiting ? SLOW_OPEN_ANNOUNCE_MS : ANNOUNCE_DELAY_MS,
+    );
     return () => clearTimeout(timer);
-  }, [location.pathname]);
+  }, [location.pathname, waiting]);
   return <p ref={region} aria-live="polite" className="sr-only" />;
 }

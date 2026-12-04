@@ -40,6 +40,7 @@ import { canImproveFromEditor, changedParagraphs, copiedLead, improveFromEditorV
 import { sourceName, sourceNameLang } from "../source-labels.tsx";
 import { Mono, StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
+import { failedLine } from "../ai-errors-line.ts";
 
 /*
  * One section of the report (#/cases/<id>/report/<section id>), as in the owner's proposal
@@ -299,7 +300,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     () =>
       onRetried((item) => {
         if (item.caseId !== caseId) return;
-        if (item.about === "notes" || item.about === "map") return;
+        if (item.about === "notes" || item.about === "map" || item.about === "client-sheet") return;
         void window.aba.getSection(caseId, section.id).then((result) => {
           if (result.outcome === "read") accept(result.section);
         });
@@ -736,6 +737,7 @@ function VersionMenu({ detail, current, onShow, onUnapprove }: { detail: Section
                         versionWhen(t, language, version.createdAt),
                         detail.approvedVersion === version.number ? t("section.versionApproved") : null,
                         versionCost(t, language, version),
+                        versionPrivacy(t, version),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -790,6 +792,12 @@ function versionWhen(t: TFunction, language: ReturnType<typeof useLanguage>["lan
   return day === "today" ? t("section.whenToday", { time }) : day === "yesterday" ? t("section.whenYesterday", { time }) : t("section.whenOther", { date: formatShortDate(language, iso), time });
 }
 
+/** Whether an AI version was asked for with the client's details hidden (T9, PR 5: each version shows its flag). */
+function versionPrivacy(t: TFunction, version: SectionVersion): string | null {
+  if (version.deidentified === null) return null;
+  return version.deidentified ? t("sendReview.sentFlag") : t("sendReview.sentBare");
+}
+
 /** What a version cost, only when it was written with a Claude key (owner's decision P6): a ChatGPT plan spends no money per request. */
 function versionCost(t: TFunction, language: ReturnType<typeof useLanguage>["language"], version: SectionVersion): string | null {
   if (version.provider !== "anthropic" || version.costUsd === null) return null;
@@ -816,6 +824,8 @@ function VersionLine({ detail, version, changesShown, onToggleChanges }: { detai
   const { language } = useLanguage();
   const [before, after] = t("section.versionMeta", { version: SLOT, label: versionLabel(t, version) }).split(SLOT);
   const parts: ReactNode[] = [versionWhen(t, language, version.createdAt)];
+  const privacy = versionPrivacy(t, version);
+  if (privacy) parts.push(<span data-testid="version-privacy">{privacy}</span>);
   if (detail.approvedVersion !== null && detail.approvedVersion !== version.number) parts.push(t("section.approvedOther", { number: detail.approvedVersion }));
   return (
     <p data-testid="version-line" className="max-w-reading text-sm text-fg-muted">
@@ -1728,6 +1738,11 @@ function BeforeApprove({
           </CheckItem>
         ))}
         {markers.length === 0 && issues.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
+        {version.planChanged && version.planChanged.length > 0 ? (
+          <CheckItem tone="warning">
+            <span data-testid="section-plan-changed">{t("section.planChanged", { parts: version.planChanged.map((part) => t(`planStep.partNames.${part as "programs"}`)).join(", ") })}</span>
+          </CheckItem>
+        ) : null}
         {checking ? (
           <CheckItem tone="neutral">
             <span role="status">{t("section.checking")}</span>
@@ -1757,7 +1772,7 @@ function BeforeApprove({
         ) : (
           <CheckItem tone="neutral">
             <span className="text-fg-muted">
-              {consistency?.status === "nothing-to-compare" ? t("section.consistencyNothing") : consistency?.status === "failed" ? t("section.consistencyFailed") : t("section.consistencyNotChecked")}
+              {consistency?.status === "nothing-to-compare" ? t("section.consistencyNothing") : consistency?.status === "failed" ? failedLine(t("section.consistencyFailed"), consistency.failure, t) : t("section.consistencyNotChecked")}
             </span>
             {recheck}
           </CheckItem>

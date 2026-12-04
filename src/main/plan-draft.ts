@@ -1,0 +1,1053 @@
+import { randomUUID } from "node:crypto";
+import { cutText } from "../lib/case-map-extraction.ts";
+import { JsonItemScanner } from "../lib/json-items.ts";
+import {
+  ANSWER_LISTS,
+  checkPlanAnswer,
+  containsQuote,
+  mergePlanRepair,
+  parsePlanAnswer,
+  parsePlanItem,
+  planAnswerSchema,
+  planRepairInput,
+  PLAN_SCHEMA_NAMES,
+  PLAN_TEXT_LIMITS as T,
+  refusedFormat,
+  type AbcAnswer,
+  type GlossaryAnswer,
+  type InterventionsAnswer,
+  type PlanAnswer,
+  type PlanAnswerFormat,
+  type PlanCheckContext,
+  type PlanCheckResult,
+  type PlanRef,
+  type PlanRepairScope,
+  type PlanRequestKind,
+  type ProgramsAnswer,
+  type QuotedValue,
+} from "../lib/plan-extraction.ts";
+import { parsePlanReviewAnswer, planReviewSchema, PLAN_REVIEW_SCHEMA_NAME, type PlanReviewFormat } from "../lib/plan-review.ts";
+import type { PlanChangeInput } from "../lib/rules.ts";
+import { generationCostUsd } from "../lib/pricing.ts";
+import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/providers/types.ts";
+import type { DraftingProvider, GenerationUpdateEvent, PlanChangeTarget, PlanStep } from "../shared/api.ts";
+import type { ClientItem } from "../shared/case-map.ts";
+import { ageInYears, programTarget } from "../shared/plan-compute.ts";
+import { stepWithoutNumber } from "../shared/copy-text.ts";
+import { reviewFingerprints, type PlanReviewFinding } from "../shared/plan-review.ts";
+import { functionBlocks, isRejected, planMapInputOf, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
+import type { CaseData } from "./case-file.ts";
+import {
+  appendMapExtraction,
+  applyPlanAnswer,
+  caseMapSummary,
+  caseMapView,
+  isUndecidedAi,
+  mapForPlanPrompt,
+  planItemsForPrompt,
+  planSummaryOf,
+  planView,
+  type AnswerItem,
+  type MapExtractionRecord,
+  nameOfPlanItem,
+  type PlanAnswerPart,
+} from "./case-map.ts";
+import { herSectionsOf } from "./case-map-draft.ts";
+import { sessionNotes } from "./case-sections.ts";
+import type { CaseReader } from "./cases.ts";
+import { caseCacheKey } from "./cache-key.ts";
+import { outgoingSourcesOf, preparePlanRequest, preparePlanReviewRequest, privacyFor, type OutgoingSource } from "./outgoing.ts";
+import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
+import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
+
+/*
+ * "Proponer el plan con la IA" (the Plan step, PR 2; owner's decisions D6, D8, D10 to D19):
+ * three requests, one after the other, then one review. Each is prepared by
+ * src/main/outgoing.ts like every request about a case, asked for in a JSON schema the
+ * provider enforces (plain JSON when a route refuses it), read with Zod, checked by code
+ * (src/lib/plan-extraction.ts), repaired once for the values that failed, and saved as soon
+ * as it passes, as new versions of the plan's parts, every item proposed (her answers: "que
+ * proponga todo y yo apruebo"). Items show as they arrive ("plan-preview"); nothing is saved
+ * before a request's whole answer is checked. A request that fails leaves what the earlier
+ * ones saved; "Proponer los programas" runs the programs request and what follows it.
+ *
+ * "Cambio" (D18) is one small request for one item, or one for a function's block, with her
+ * words; the item comes back as a new proposed version of itself. "Revisar el plan otra vez"
+ * (D19) runs the review on its own.
+ */
+
+type RunEvent = Exclude<GenerationUpdateEvent, { type: "finished" }>;
+
+const EFFORT: Effort = "high";
+/** Output caps (coordinator's answer of 2026-11-28, 2a): the map's for the two large requests. */
+const MAX_OUTPUT_TOKENS: Record<PlanRequestKind | "change" | "review", number> = {
+  "plan-interventions": 64_000,
+  "plan-programs": 64_000,
+  "plan-glossary": 32_000,
+  "plan-abc": 32_000,
+  change: 16_000,
+  review: 16_000,
+};
+const PROGRESS_STEP = 1_500;
+const formats = new Map<DraftingProvider, PlanAnswerFormat>();
+
+/** For the tests: forget what the routes refused. */
+export function resetPlanFormats(): void {
+  formats.clear();
+}
+
+export interface PlanRunOptions {
+  cases: CaseReader;
+  caseId: string;
+  rulesDir: string;
+  providerId: DraftingProvider;
+  provider: Provider;
+  credential: ProviderCredential;
+  model: string;
+  /** Her plan standing instructions (D17): sent with every plan request. */
+  instructions: string;
+  signal: AbortSignal;
+  log: (message: string) => void;
+}
+
+const zeroUsage: TokenUsage = { uncachedInputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 0, reasoningTokens: null };
+function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+  return {
+    uncachedInputTokens: a.uncachedInputTokens + b.uncachedInputTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    reasoningTokens: a.reasoningTokens === null && b.reasoningTokens === null ? null : (a.reasoningTokens ?? 0) + (b.reasoningTokens ?? 0),
+  };
+}
+
+async function readCase(options: Pick<PlanRunOptions, "cases" | "caseId">): Promise<{ data: CaseData; folder: string } | null> {
+  // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3). A reading that fails
+  // leaves the PDF unread, and the request then sends nothing (T9, PR 4: fail closed).
+  await options.cases.readPdfTexts?.(options.caseId).catch(() => null);
+  const read = await options.cases.changeCase(options.caseId, () => ({ save: null, value: null }));
+  return read.kind === "saved" || read.kind === "unchanged" ? { data: read.data, folder: read.folder } : null;
+}
+
+const unavailable: RunEvent = { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
+
+/** The gate (D6): the map's behaviors part approved. */
+export function behaviorsApproved(data: CaseData): boolean {
+  return caseMapView(data).parts.behaviors.status === "approved";
+}
+
+/* What each request owns: the AI's undecided items it replaces (proposal §2.3: an update keeps her work). */
+
+type Item = Record<string, unknown>;
+const OWNS: Record<PlanRequestKind, Partial<Record<PlanPartId, (item: Item) => boolean>>> = {
+  "plan-interventions": {
+    strategies: (item) => item.kind !== "teaching",
+    interventions: () => true,
+    programs: (item) => item.kind === "replacement",
+  },
+  "plan-programs": {
+    strategies: (item) => item.kind === "teaching",
+    programs: (item) => item.kind !== "replacement",
+    caregiverGoals: () => true,
+  },
+  "plan-glossary": { glossary: () => true },
+  // Every undecided example of the AI is replaced by the new proposal; what she accepted, edited, added or rejected stays.
+  "plan-abc": { abcExamples: () => true },
+};
+
+/* The context of a request: what it sends and what its checks read */
+
+interface RequestContext {
+  blocks: FunctionBlock[];
+  check: PlanCheckContext;
+  prompt: {
+    herSections: Array<{ id: string; title: string; text: string }>;
+    caseMap: string;
+    blocks: string;
+    planSoFar: string | null;
+    doNotPropose: string | null;
+    notes: string;
+    target: string | null;
+  };
+  sources: OutgoingSource[];
+  /** The case, for the request's de-identification (its client sheet). */
+  data: CaseData;
+  /** Why the sources cannot be sent (a PDF not read): the request then sends nothing. */
+  sourcesFailure: unknown;
+  /** For the stored claims: her sections' versions and the notes' session. */
+  sectionVersions: ReadonlyMap<string, number>;
+  notesSession: string | null;
+  /** The map's antecedent claims by behavior id, for a strategy's traces (their refs come with them). */
+  antecedents: ReadonlyMap<string, ReadonlyArray<Record<string, unknown> & { value: string }>>;
+  plan: PlanView;
+}
+
+/** What a "Cambio" sends as the plan so far: every item not rejected, but the item it changes (review of PR 2, finding 5). */
+function planSoFarForChange(plan: PlanView, except: string | null): string | null {
+  const out: Record<string, unknown[]> = {};
+  for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {
+    const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && item.id !== except);
+    if (items.length > 0) out[part] = planItemsForPrompt(items);
+  }
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
+/** The key of the block's unit a management entry is for: its group, or its behaviors. */
+export function unitKeyOf(blocks: readonly FunctionBlock[], entry: { function?: unknown; groupId?: unknown; behaviorIds?: unknown }): string | null {
+  const block = blocks.find((candidate) => candidate.function === entry.function);
+  if (!block) return null;
+  const behaviors = Array.isArray(entry.behaviorIds) ? [...(entry.behaviorIds as string[])].sort().join(",") : "";
+  const unit = block.units.find((candidate) => (typeof entry.groupId === "string" ? candidate.groupId === entry.groupId : [...candidate.behaviorIds].sort().join(",") === behaviors));
+  return unit?.key ?? null;
+}
+
+/** What she already has in each block: "<function>:positive", "<function>:<unit key>", "<function>:replacement" (review of PR 2, finding 3). */
+function coveredOf(plan: PlanView, blocks: readonly FunctionBlock[]): Set<string> {
+  const covered = new Set<string>();
+  const hers = (item: Item) => !isUndecidedAi(item) && !isRejected(item as { decision: string });
+  for (const entry of plan.parts.interventions.items as unknown as Item[]) {
+    if (!hers(entry)) continue;
+    if (entry.kind === "positive") covered.add(entry.function + ":positive");
+    else {
+      const unit = unitKeyOf(blocks, entry);
+      if (unit) covered.add(entry.function + ":" + unit);
+    }
+  }
+  for (const program of plan.parts.programs.items as unknown as Item[]) {
+    if (hers(program) && program.kind === "replacement" && typeof program.function === "string") covered.add(program.function + ":replacement");
+  }
+  return covered;
+}
+
+/** A replacement stub: no definition and no procedure yet. */
+const isStub = (program: Item) => program.kind === "replacement" && program.definition === null && Array.isArray(program.procedure) && program.procedure.length === 0;
+
+/** The plan's items a request sends as the plan so far: every item not rejected, except the AI's undecided ones it is about to replace (unless this run wrote them). */
+function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>): string | null {
+  const out: Record<string, unknown[]> = {};
+  for (const part of partsSent(kind)) {
+    const owns = OWNS[kind][part];
+    const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && !(owns && isUndecidedAi(item) && owns(item) && !writtenThisRun.has(String(item.id))));
+    if (items.length > 0) out[part] = planItemsForPrompt(items);
+  }
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
+/** The plan's parts of the proposal's three requests and of a "Cambio". */
+const PLAN_PROPOSAL_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const;
+
+/** The plan's parts a request sends as the plan so far and as "do not propose again": the ABC request only the examples (T6). */
+function partsSent(kind: PlanRequestKind): readonly PlanPartId[] {
+  return kind === "plan-abc" ? ["abcExamples"] : PLAN_PROPOSAL_PARTS;
+}
+
+/** What she rejected, as "do not propose again" (D4): each item's part, id and what names it. */
+export function doNotProposeOf(plan: PlanView, kind: PlanRequestKind | "change" = "change"): string | null {
+  const out: Array<{ part: string; id: string; name: string }> = [];
+  for (const part of kind === "change" ? PLAN_PROPOSAL_PARTS : partsSent(kind)) {
+    for (const item of plan.parts[part].items as unknown as Item[]) {
+      if (!isRejected(item as { decision: string })) continue;
+      const named = (item.name ?? item.title ?? item.text ?? item.definition) as { value?: string } | null | undefined;
+      const abc = part === "abcExamples" ? [item.antecedent, item.response, item.consequence].map((claim) => (claim as { value?: string } | null)?.value ?? "").join(" / ") : null;
+      out.push({ part, id: String(item.id), name: cutText(abc ?? named?.value ?? "", 200) });
+    }
+  }
+  return out.length > 0 ? JSON.stringify(out) : null;
+}
+
+function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>, mode: "full" | "change" = "full"): RequestContext {
+  const map = caseMapView(data);
+  const plan = planView(data);
+  const mapInput = planMapInputOf(map);
+  const blocks = functionBlocks(mapInput);
+  const herSections = herSectionsOf(data);
+  let sources: OutgoingSource[] = [];
+  let sourcesFailure: unknown = null;
+  try {
+    sources = outgoingSourcesOf(data);
+  } catch (error) {
+    sourcesFailure = error;
+  }
+  const notes = sessionNotes(data);
+  const behaviors = map.parts.behaviors.items as unknown as Array<{ id: string; name: { value: string } | null; antecedents?: Array<Record<string, unknown> & { value: string }> }>;
+  const live = <T extends { decision: string }>(items: readonly T[]) => items.filter((item) => !isRejected(item));
+  const client = map.parts.client.items[0] as unknown as ClientItem | undefined;
+  const inputs = plan.parts.planInputs.items[0];
+  const target = programTarget({ ageYears: ageInYears(client?.age?.value, data.clientAge ?? null), hoursText: inputs?.weeklyHours?.value, overrideText: inputs?.targetOverride?.value });
+  const covered = mode === "full" ? coveredOf(plan, blocks) : new Set<string>();
+  return {
+    blocks,
+    plan,
+    sources,
+    data,
+    sourcesFailure,
+    sectionVersions: new Map(herSections.map((section) => [section.id, section.version])),
+    notesSession: data.sessionNotes?.startedAt ?? null,
+    antecedents: new Map(behaviors.map((behavior) => [behavior.id, behavior.antecedents ?? []])),
+    check: {
+      sources: sources.map((source) => ({ id: source.id, text: source.text })),
+      sections: herSections,
+      notes,
+      blocks,
+      behaviors: new Map(behaviors.map((behavior) => [behavior.id, { name: behavior.name?.value ?? behavior.id, antecedents: (behavior.antecedents ?? []).map((claim) => claim.value) }])),
+      strategyIds: new Set(live(plan.parts.strategies.items).map((item) => item.id)),
+      stubIds: new Set((plan.parts.programs.items as unknown as Item[]).filter((item) => isUndecidedAi(item) && isStub(item)).map((item) => String(item.id))),
+      // A whole request is complete; a "Cambio" returns only what it changes.
+      complete: mode === "full" ? { covered } : null,
+    },
+    prompt: {
+      herSections: herSections.map(({ id, title, text }) => ({ id, title, text })),
+      caseMap: mapForPlanPrompt(data),
+      blocks: JSON.stringify(
+        blocks.map((block) => ({
+          function: block.function,
+          behaviors: block.behaviors.map((behavior) => ({ id: behavior.id, name: behavior.name, dangerous: behavior.dangerous })),
+          units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous, ...(covered.has(block.function + ":" + unit.key) ? { hers: true } : {}) })),
+          ...(covered.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          ...(covered.has(block.function + ":replacement") ? { replacementHers: true } : {}),
+        })),
+      ),
+      planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun) : null,
+      doNotPropose: doNotProposeOf(plan, mode === "full" ? kind : "change"),
+      notes,
+      target:
+        kind === "plan-programs"
+          ? JSON.stringify({
+              programs: target.target,
+              rule: target.rule === "under-5" ? "about 25 programs for a child under 5" : target.rule === "hours" ? "about one program per weekly hour of 97153 she gave" : target.rule === "override" ? "her own count for this case" : "about 30, her usual plan, since she gave no weekly hours",
+              ageYears: target.ageYears,
+              weeklyHours: target.hours,
+              programsHers: live(plan.parts.programs.items).filter((item) => !isUndecidedAi(item as unknown as Item)).length,
+            })
+          : null,
+    },
+  };
+}
+
+/* One request: prepared, sent, read, checked, repaired once */
+
+interface RequestOutcome {
+  answer: PlanAnswer;
+  checks: PlanCheckResult;
+  record: Omit<MapExtractionRecord, "id" | "at" | "run" | "kind">;
+}
+
+/**
+ * One plan request with its plain-JSON resend and its repair, under one de-identification (T9, PR 4): the same placeholders for
+ * every try, its engine ended when the request is done. A request that could not be de-identified sends nothing and says why.
+ */
+async function* request(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, change: PlanChangeInput | null, caseId: string): AsyncGenerator<RunEvent, RequestOutcome | null> {
+  let privacy: OutgoingPrivacy;
+  try {
+    if (context.sourcesFailure) throw context.sourcesFailure;
+    privacy = privacyFor(context.data);
+  } catch (error) {
+    const event = privacyFailureEvent(error);
+    if (!event) throw error;
+    yield event;
+    return null;
+  }
+  try {
+    return yield* requestWith(options, kind, context, step, change, caseId, privacy);
+  } finally {
+    await privacy.close();
+  }
+}
+
+/** The map's behaviors as a plan request sent them (placeholder form): their names and antecedents, by id, for the checks. */
+function sentBehaviors(caseMap: unknown): Map<string, { name: string; antecedents: string[] }> {
+  const valueOf = (v: unknown) => (typeof v === "string" ? v : v !== null && typeof v === "object" && typeof (v as { value?: unknown }).value === "string" ? (v as { value: string }).value : "");
+  const items = ((caseMap as { behaviors?: { items?: unknown } } | null)?.behaviors?.items ?? []) as Array<Record<string, unknown>>;
+  return new Map(
+    (Array.isArray(items) ? items : []).map((item) => [String(item.id), { name: valueOf(item.name) || String(item.id), antecedents: (Array.isArray(item.antecedents) ? item.antecedents : []).map(valueOf) }]),
+  );
+}
+
+async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, change: PlanChangeInput | null, caseId: string, privacy: OutgoingPrivacy): AsyncGenerator<RunEvent, RequestOutcome | null> {
+  let deidentified = false;
+  let format: PlanAnswerFormat = formats.get(options.providerId) ?? "json-schema";
+  let first: { answer: PlanAnswer; checks: PlanCheckResult } | null = null;
+  let repair: { previousAnswer: string; problems: string[]; whole: boolean } | null = null;
+  let problemsBeforeRepair: string[] = [];
+  let repairScope: PlanRepairScope | null = null;
+  let repairCauses: Record<string, number> = {};
+  let repairValues = 0;
+  const seconds: { answer: number; repair?: number } = { answer: 0 };
+  let switched = false;
+  let usage = zeroUsage;
+  let cost: number | null = 0;
+  let servedModel = options.model;
+  let rulesVersions: Record<string, string> = {};
+  // Checked in placeholder form; restored only now, string by string, in place (what the checks found still holds; T9, PR 4).
+  const outcome = (answer: PlanAnswer, checks: PlanCheckResult, repairUsed: boolean): RequestOutcome => ({
+    answer: privacy.restoreInPlace(answer),
+    checks: { ...checks, problems: checks.problems.map((problem) => privacy.restore(problem)) },
+    record: {
+      generation: {
+        provider: options.providerId,
+        requestedModel: options.model,
+        servedModel,
+        effort: EFFORT,
+        rulesVersions,
+        sourcesUsed: context.sources.map(({ id, title }) => ({ id, title })),
+        sectionsUsed: context.prompt.herSections.map(({ id }) => ({ id, version: context.sectionVersions.get(id) })),
+        ...(options.instructions.trim() !== "" ? { instructions: options.instructions } : {}),
+        ...(context.prompt.notes.trim() !== "" ? { notes: context.prompt.notes } : {}),
+        ...(change ? { change: { request: change.request, function: change.function } } : {}),
+        deidentified,
+        usage,
+        costUsd: cost,
+      },
+      format,
+      repaired: repair !== null,
+      ...(repair !== null ? { repairUsed, problemsBeforeRepair: problemsBeforeRepair.map((problem) => privacy.restore(problem)), repairScope: repairScope ?? "whole", repairCauses, repairValues } : {}),
+      problems: checks.problems.map((problem) => privacy.restore(problem)),
+      seconds,
+    },
+  });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const phase = repair ? "repairing" : switched ? "plain-json" : "writing";
+    const started = Date.now();
+    yield { type: "plan-progress", step, phase, characters: 0, ...(repair ? { values: repairValues } : { arrived: 0 }) };
+    let prepared;
+    try {
+      prepared = await preparePlanRequest({ kind, ...context.prompt, instructions: options.instructions, change, format, repair, sources: context.sources, rulesDir: options.rulesDir, privacy });
+    } catch (error) {
+      options.log("A plan request could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
+      if (first) return outcome(first.answer, first.checks, false);
+      // Not de-identified, so not sent (fail closed): the screen says why.
+      yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
+      return null;
+    }
+    rulesVersions = prepared.rulesVersions;
+    deidentified = prepared.deidentified;
+    // The checks read exactly what was sent, in placeholder form.
+    const sent = prepared.sent;
+    context.check = {
+      ...context.check,
+      sources: sent.sources.map((source) => ({ id: source.id, text: source.text })),
+      sections: sent.herSections,
+      notes: sent.notes,
+      behaviors: sentBehaviors(sent.caseMap),
+      placeholders: (text) => privacy.unrestored(text).map((found) => found.text),
+    };
+    let finished: FinishedText | null = null;
+    let failure: { code: string; message: string; status: number | null } | null = null;
+    let characters = 0;
+    let reported = 0;
+    const scanner = repair === null ? new JsonItemScanner() : null;
+    let arrived = 0;
+    for await (const event of runSectionGeneration<FinishedText>({
+      prepared,
+      provider: options.provider,
+      credential: options.credential,
+      model: options.model,
+      effort: EFFORT,
+      maxOutputTokens: change ? MAX_OUTPUT_TOKENS.change : MAX_OUTPUT_TOKENS[kind],
+      section: "plan:" + kind,
+      signal: options.signal,
+      cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(caseId) : null,
+      outputFormat: format === "json-schema" ? { name: PLAN_SCHEMA_NAMES[kind], schema: planAnswerSchema(kind) } : null,
+      save: async (text) => text,
+      // JSON: parsed, checked and repaired in placeholder form, restored only after.
+      restore: "none",
+    })) {
+      if (event.type === "text") {
+        characters += event.delta.length;
+        const before = arrived;
+        for (const closed of scanner?.feed(event.delta) ?? []) {
+          const shown = previewOf(kind, closed.list, closed.index, closed.text, context, privacy);
+          if (!shown) continue;
+          arrived++;
+          yield { type: "plan-preview", step, ...shown };
+        }
+        if (characters - reported >= PROGRESS_STEP || arrived > before) {
+          reported = characters;
+          yield { type: "plan-progress", step, phase, characters, ...(repair ? { values: repairValues } : { arrived }) };
+        }
+      } else if (event.type === "error") failure = event;
+      else if (event.type === "refusal") yield event;
+      else if (event.type === "done") {
+        usage = addUsage(usage, event.usage);
+        servedModel = event.servedModel;
+        const spent = generationCostUsd(event.servedModel, event.usage, event.attempts);
+        cost = cost === null || spent === null ? null : cost + spent;
+      } else if (event.type === "saved") finished = event.result;
+    }
+    const took = Math.round((Date.now() - started) / 1000);
+    if (repair) seconds.repair = (seconds.repair ?? 0) + took;
+    else seconds.answer += took;
+    if (options.signal.aborted) return null;
+    if (failure && format === "json-schema" && !switched && repair === null && refusedFormat(failure)) {
+      format = "plain-json";
+      switched = true;
+      formats.set(options.providerId, "plain-json");
+      continue;
+    }
+    if (failure || !finished) {
+      if (first) return outcome(first.answer, first.checks, false);
+      if (failure) yield { type: "error", code: failure.code, message: failure.message, status: failure.status };
+      else yield { type: "error", code: "incomplete", message: "The answer was cut short or refused, so nothing was saved.", status: null };
+      return null;
+    }
+    const parsed = parsePlanAnswer(kind, finished.text);
+    if (repair !== null) {
+      if (!parsed.ok) {
+        if (first) return outcome(first.answer, first.checks, false);
+        yield { type: "error", code: "unreadable_answer", message: "The AI's answer could not be read, even after asking it again, so nothing was saved.", status: null };
+        return null;
+      }
+      const answer = first ? mergePlanRepair(kind, first.answer, parsed.answer, first.checks) : parsed.answer;
+      return outcome(answer, checkPlanAnswer(kind, answer, context.check), true);
+    }
+    if (parsed.ok) {
+      const checks = checkPlanAnswer(kind, parsed.answer, context.check);
+      if (checks.problems.length === 0) return outcome(parsed.answer, checks, false);
+      first = { answer: parsed.answer, checks };
+      problemsBeforeRepair = checks.problems;
+      const input = planRepairInput(kind, parsed.raw, checks);
+      repairScope = input.scope;
+      repairCauses = checks.causes;
+      repairValues = input.values;
+      repair = { previousAnswer: JSON.stringify(input.previousAnswer), problems: checks.problems.slice(0, 40), whole: input.scope === "whole" };
+    } else {
+      problemsBeforeRepair = parsed.problems;
+      repairScope = "whole";
+      repairCauses = { unreadable: parsed.problems.length };
+      repairValues = 0;
+      repair = { previousAnswer: finished.text, problems: parsed.problems, whole: true };
+    }
+  }
+  if (first) return outcome(first.answer, first.checks, false);
+  yield { type: "error", code: "unreadable_answer", message: "The AI's answer could not be read, so nothing was saved.", status: null };
+  return null;
+}
+
+/** The part each list of an answer fills. */
+const PART_OF_LIST: Record<string, PlanPartId> = { strategies: "strategies", management: "interventions", replacements: "programs", programs: "programs", procedures: "strategies", caregiverGoals: "caregiverGoals", entries: "glossary", examples: "abcExamples" };
+
+/** An item that arrived, read alone: its part and its title, or null when it does not read. */
+function previewOf(kind: PlanRequestKind, list: string, index: number | null, text: string, context: RequestContext, privacy: OutgoingPrivacy): { part: PlanPartId; id: string; title: string } | null {
+  const part = PART_OF_LIST[list];
+  if (!part || index === null || !ANSWER_LISTS[kind].includes(list)) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const item = parsePlanItem(kind, list, value);
+  if (!item) return null;
+  let title = String(item.name ?? item.title ?? "");
+  if (list === "management") {
+    const block = context.blocks.find((candidate) => candidate.function === item.function);
+    const unit = block?.units.find((candidate) => candidate.key === item.unit);
+    title = item.kind === "positive" ? "Positive" : (unit?.name ?? String(item.unit));
+  }
+  if (list === "entries") {
+    const strategy = context.plan.parts.strategies.items.find((candidate) => candidate.id === item.strategy);
+    title = strategy?.name?.value ?? String(item.strategy);
+  }
+  if (list === "examples") {
+    const behavior = context.check.behaviors.get(String(item.behavior));
+    title = behavior?.name ?? "";
+  }
+  if (title.trim() === "") return null;
+  // An item arrives in placeholder form, and is shown restored.
+  return { part, id: "preview:" + kind + ":" + list + ":" + index, title: cutText(privacy.restore(title), 120) };
+}
+
+/* From an answer to the plan's stored shape */
+
+const CUT_CHECK = "This text was longer than the plan allows, so it was cut: check it.";
+const UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
+const NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
+const TRACE_CHECK = "This antecedent was not found among the behavior's antecedents in the map: check it.";
+
+/** A text the AI chose (her answers: everything it proposes is a proposal until she accepts it). */
+function proposedClaim(text: string, max: number): Record<string, unknown> | null {
+  if (text.trim() === "") return null;
+  const long = text.length > max;
+  return { value: long ? cutText(text, max) : text, refs: [], origin: "proposed", check: long ? CUT_CHECK : null };
+}
+
+function storedClaims(convert: Converter) {
+  return {
+    quoted: (value: QuotedValue | null, max: number, check: string | null = null): Record<string, unknown> | null => {
+      if (!value) return null;
+      const refs = value.refs.map((ref) => convert.ref(ref));
+      let flag = check;
+      if (!flag && value.refs.some((ref) => convert.checks.quotes.get(ref) === "not-found")) flag = UNFOUND_CHECK;
+      if (!flag && convert.checks.numbers.has(value)) flag = NUMBER_CHECK;
+      const long = value.value.length > max;
+      return { value: long ? cutText(value.value, max) : value.value, refs, origin: value.origin, check: long ? CUT_CHECK : flag };
+    },
+  };
+}
+
+interface Converter {
+  checks: PlanCheckResult;
+  ref: (ref: PlanRef) => Record<string, unknown>;
+}
+
+function converterOf(checks: PlanCheckResult, context: RequestContext): Converter {
+  return {
+    checks,
+    ref: (ref) => {
+      const checked = checks.quotes.get(ref) ?? "not-found";
+      const quote = cutText(ref.quote, T.quote);
+      if (ref.kind === "source") return { kind: "source", sourceId: ref.id, quote, checked };
+      if (ref.kind === "section") {
+        const version = context.sectionVersions.get(ref.id);
+        return { kind: "section", sectionId: ref.id, ...(version ? { version } : {}), quote, checked };
+      }
+      return { kind: "note", ...(context.notesSession ? { session: context.notesSession } : {}), quote, checked };
+    },
+  };
+}
+
+const parameters = (list: ReadonlyArray<{ label: string; role: string; value: string; unit: string }>) =>
+  list.map((parameter) => ({ label: cutText(parameter.label, T.name), role: parameter.role, value: proposedClaim(parameter.value, T.short), unit: parameter.unit }));
+
+/** The interventions answer as the plan's parts, with each item's key. */
+export function interventionsParts(answer: InterventionsAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+  void checks;
+  const strategies = answer.strategies.map((strategy) => ({
+    key: strategy.key,
+    name: proposedClaim(strategy.name, T.name),
+    kind: strategy.kind,
+    functions: strategy.kind === "antecedent" ? [...new Set(strategy.functions.filter((fn) => context.blocks.some((block) => block.function === fn)))] : [],
+    parameters: parameters(strategy.parameters),
+    tracesTo: strategy.tracesTo
+      .filter((trace) => context.antecedents.has(trace.behavior))
+      .map((trace) => {
+        // The map's own antecedent, with its refs: a strategy traces to what the map holds (the rubric's "strategies traced").
+        const own = context.antecedents.get(trace.behavior)!.find((claim) => containsQuote(claim.value, trace.antecedent));
+        return { behaviorId: trace.behavior, antecedent: own ? { value: own.value, refs: own.refs ?? [], origin: own.origin ?? "extracted", check: null } : { ...proposedClaim(trace.antecedent, T.text)!, check: TRACE_CHECK } };
+      }),
+  }));
+  const management = answer.management.flatMap((entry) => {
+    const block = context.blocks.find((candidate) => candidate.function === entry.function);
+    if (!block) return [];
+    const unit = entry.kind === "maladaptive" ? block.units.find((candidate) => candidate.key === entry.unit) : null;
+    if (entry.kind === "maladaptive" && !unit) return [];
+    return [
+      {
+        key: entry.key,
+        function: entry.function,
+        kind: entry.kind,
+        // The behaviors come from the unit, computed from the map (D7), never from the AI.
+        behaviorIds: unit ? [...unit.behaviorIds] : [],
+        groupId: unit?.groupId ?? null,
+        text: proposedClaim(entry.text, T.definition),
+        strategyKeys: entry.strategyKeys,
+        safetyFirst: entry.safetyFirst,
+      },
+    ];
+  });
+  const replacements = answer.replacements
+    .filter((replacement) => context.blocks.some((block) => block.function === replacement.function))
+    .map((replacement) => ({ key: replacement.key, kind: "replacement", title: proposedClaim(replacement.title, T.name), function: replacement.function, outcome: replacement.outcome, ...blankProgram() }));
+  return { strategies, interventions: management, programs: replacements };
+}
+
+function blankProgram() {
+  return {
+    area: null,
+    answers: [],
+    definition: null,
+    procedure: [],
+    targets: [],
+    measure: "percent-opportunities",
+    parameters: [],
+    baseline: { sessions: [], caregiverReport: null, caregiverPercent: null, override: null },
+    mastery: { category: "general", override: null },
+  };
+}
+
+/** The programs answer as the plan's parts. */
+export function programsParts(answer: ProgramsAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+  const claims = storedClaims(converterOf(checks, context));
+  const programs = answer.programs.map((program) => ({
+    key: program.key,
+    kind: program.kind,
+    title: proposedClaim(program.title, T.name),
+    function: program.kind === "replacement" ? program.function : null,
+    outcome: program.kind === "replacement" ? program.outcome : null,
+    area: program.area,
+    answers: program.answers.slice(0, 30).map((value) => claims.quoted(value, T.text)!),
+    definition: proposedClaim(program.definition, T.definition),
+    // A step is stored without its own number: the copy numbers the steps (task 8, step 2).
+    procedure: program.procedure.map((step) => proposedClaim(stepWithoutNumber(step), T.text)!),
+    targets: program.targets.map((target) => proposedClaim(target, T.name)!),
+    measure: program.measure,
+    parameters: parameters(program.parameters),
+    baseline: {
+      sessions: program.baseline.sessions.map((session) => ({ date: claims.quoted(session.date, T.short), correct: claims.quoted(session.correct, T.short), opportunities: claims.quoted(session.opportunities, T.short) })),
+      caregiverReport: claims.quoted(program.baseline.caregiverReport, T.text),
+      // The percent the caregiver's report gives, read by the AI: the app rounds it and marks it [CHECK] (D11).
+      caregiverPercent: program.baseline.caregiverReport && /^\d{1,3}$/u.test(program.baseline.caregiverPercent) ? { value: program.baseline.caregiverPercent, refs: [], origin: "ai-drafted", check: null } : null,
+      override: null,
+    },
+    // The category only: the app sets the percent (D12).
+    mastery: { category: program.mastery, override: null },
+  }));
+  const procedures = answer.procedures.map((procedure) => ({ key: procedure.key, name: proposedClaim(procedure.name, T.name), kind: "teaching", functions: [], parameters: parameters(procedure.parameters), tracesTo: [] }));
+  const goals = answer.caregiverGoals.map((goal) => ({
+    key: goal.key,
+    kind: goal.kind,
+    title: proposedClaim(goal.title, T.name),
+    procedure: proposedClaim(goal.procedure, T.definition),
+    // 0%, or 10% or 20% with what shows the earlier training, marked for her (programs.md).
+    baselinePercent: { value: goal.baselinePercent, refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [], origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted", check: goal.baselinePercent === "0" ? null : "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." },
+    masteryOverride: null,
+  }));
+  return { programs, strategies: procedures, caregiverGoals: goals };
+}
+
+/** The glossary answer as the plan's part: an entry for a strategy that has an undecided entry of the AI takes its id. `forChange`: a "Cambio" on an entry she decided keeps it (review of PR 2, finding 4). */
+export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, forChange = false): Partial<Record<PlanPartId, AnswerItem[]>> {
+  const existing = context.plan.parts.glossary.items;
+  const entries = answer.entries
+    .filter((entry) => context.check.strategyIds.has(entry.strategy))
+    .map((entry, index) => {
+      const previous = existing.find((item) => item.strategyId === entry.strategy && isUndecidedAi(item as unknown as Item));
+      return { key: previous?.id ?? "new-g" + (index + 1), strategyId: entry.strategy, definition: proposedClaim(entry.definition, T.text), implementation: proposedClaim(entry.implementation, T.definition) };
+    })
+    // An entry for a strategy that already has one she decided or wrote is left out: hers stays.
+    .filter((entry) => forChange || !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
+  return { glossary: entries };
+}
+
+/** The ABC answer as the plan's part (T6): every part of an example keeps the quotes it was taken from; an example of a behavior not in the map is left out. */
+export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+  const claims = storedClaims(converterOf(checks, context));
+  const examples = answer.examples
+    .filter((example) => context.check.behaviors.has(example.behavior) && example.antecedent && example.response && example.consequence)
+    .map((example) => ({
+      key: example.key,
+      behaviorId: example.behavior,
+      antecedent: claims.quoted(example.antecedent, T.text),
+      response: claims.quoted(example.response, T.text),
+      consequence: claims.quoted(example.consequence, T.text),
+    }));
+  return { abcExamples: examples };
+}
+
+function partsOf(kind: PlanRequestKind, answer: PlanAnswer, checks: PlanCheckResult, context: RequestContext) {
+  return kind === "plan-interventions"
+    ? interventionsParts(answer as InterventionsAnswer, checks, context)
+    : kind === "plan-programs"
+      ? programsParts(answer as ProgramsAnswer, checks, context)
+      : kind === "plan-abc"
+        ? abcParts(answer as AbcAnswer, checks, context)
+        : glossaryParts(answer as GlossaryAnswer, context);
+}
+
+/* The runs */
+
+const KINDS: readonly PlanRequestKind[] = ["plan-interventions", "plan-programs", "plan-glossary"];
+
+/**
+ * The whole proposal (D8): the three requests, each saved as soon as it passes, then the review. \`from\` "programs" starts at
+ * the programs request; "abc" is "Proponer ejemplos ABC" (T6), its own request outside the proposal, with no review.
+ */
+export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" | "abc" }): AsyncGenerator<RunEvent> {
+  const run = randomUUID();
+  const written = new Set<string>();
+  const kinds: readonly PlanRequestKind[] = options.from === "abc" ? ["plan-abc"] : options.from === "programs" ? KINDS.slice(1) : KINDS;
+  for (const kind of kinds) {
+    const current = await readCase(options);
+    if (!current) return void (yield unavailable);
+    const context = contextOf(current.data, current.folder, kind, written);
+    const outcome: RequestOutcome | null = yield* request(options, kind, context, kind, null, options.caseId);
+    if (!outcome || options.signal.aborted) return;
+    const items = partsOf(kind, outcome.answer, outcome.checks, context);
+    const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
+    // An answer that still leaves a unit, a block's Positive or its replacement out after its repair keeps the earlier proposal (review of PR 2, finding 7; round 2, finding 1).
+    const incoming = new Set((items.interventions ?? []).map((entry) => nameOfPlanItem("interventions", entry)));
+    const replaced = new Set((items.programs ?? []).filter((program) => program.kind === "replacement").map((program) => String(program.function)));
+    const kept = (part: PlanPartId, item: Item) =>
+      kind === "plan-interventions" &&
+      ((part === "interventions" &&
+        (item.kind === "positive" ? context.blocks.some((block) => block.function === item.function) : unitKeyOf(context.blocks, item) !== null) &&
+        !incoming.has(nameOfPlanItem("interventions", item))) ||
+        (part === "programs" && context.blocks.some((block) => block.function === item.function) && !replaced.has(String(item.function))));
+    for (const [part, list] of Object.entries(items) as Array<[PlanPartId, AnswerItem[]]>) {
+      const owns = OWNS[kind][part];
+      // A part written earlier in this run is joined, never replaced (the programs fill the interventions' stubs).
+      parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item) };
+    }
+    const shortfall = kind === "plan-programs" ? (outcome.answer as ProgramsAnswer).shortfall : "";
+    const record: MapExtractionRecord = { id: randomUUID(), kind, at: "", run, ...outcome.record, ...(shortfall ? { shortfall: cutText(shortfall, T.text) } : {}) };
+    let writtenParts: PlanPartId[] = [];
+    let problems = 0;
+    const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
+      const applied = applyPlanAnswer(data, parts, { ...record, at: now }, now);
+      writtenParts = applied.written;
+      problems = applied.problems.length;
+      for (const id of applied.ids.values()) written.add(id);
+      return { save: applied.data, value: null };
+    });
+    if (saved.kind === "unavailable") return void (yield unavailable);
+    yield { type: "plan-saved", step: kind, result: savedResult(saved), written: writtenParts, problems, ...(kind === "plan-programs" ? { shortfall: shortfall || null } : {}) };
+    if (saved.kind === "failed") return;
+  }
+  if (options.signal.aborted || options.from === "abc") return;
+  yield* runPlanReview({ ...options, run });
+}
+
+function savedResult(saved: { kind: "saved" | "unchanged"; data: CaseData } | { kind: "failed"; outcome: "not-saved" | "case-full" }) {
+  return saved.kind === "failed"
+    ? { outcome: saved.outcome }
+    : { outcome: "saved" as const, map: caseMapView(saved.data), summary: caseMapSummary(saved.data), version: null, itemId: null, plan: planView(saved.data), planSummary: planSummaryOf(saved.data) };
+}
+
+/** Which request an item's part is answered by. */
+const KIND_OF_PART: Record<string, PlanRequestKind> = { strategies: "plan-interventions", interventions: "plan-interventions", programs: "plan-programs", caregiverGoals: "plan-programs", glossary: "plan-glossary" };
+/** The list of the answer an item of a part comes back in. */
+const LIST_OF_PART: Record<string, string> = { strategies: "strategies", interventions: "management", programs: "programs", caregiverGoals: "caregiverGoals", glossary: "entries" };
+
+/** The fields of a stored item a new proposal of it does not carry. */
+const DECISION_FIELDS = new Set(["id", "decision", "decidedAt", "by", "editedAt"]);
+function withoutDecision(item: Item): Item {
+  return Object.fromEntries(Object.entries(item).filter(([field]) => !DECISION_FIELDS.has(field)));
+}
+
+/**
+ * A replacement a block "Cambio" returns, as it is saved: a program of the plan it names (by
+ * its id, or by its title among the AI's undecided ones) that the programs request already
+ * filled keeps its definition, procedure and baseline, and takes only the new title, function
+ * and outcome (review of PR 2, finding 2). A stub stays a stub.
+ */
+function replacementForChange(answer: AnswerItem, plan: PlanView): AnswerItem {
+  const programs = plan.parts.programs.items as unknown as Item[];
+  const name = nameOfPlanItem("programs", answer);
+  const existing =
+    programs.find((program) => program.id === answer.key) ??
+    programs.find((program) => isUndecidedAi(program) && program.kind === "replacement" && program.function === answer.function && name !== "" && nameOfPlanItem("programs", program) === name);
+  if (!existing) return answer;
+  if (!isUndecidedAi(existing) || isStub(existing)) return { ...answer, key: String(existing.id) };
+  return { ...withoutDecision(existing), key: String(existing.id), title: answer.title, function: answer.function, outcome: answer.outcome } as AnswerItem;
+}
+
+/**
+ * "Cambio" (D18): one small request, with her words and the whole plan as it stands (every
+ * item not rejected).
+ * - For an item: only that item is taken from the answer, under its own id, as a new proposed
+ *   version (a strategy's teaching kind comes back in "procedures"), and only if the item is
+ *   as it was when the Cambio started: an edit or a decision she makes while it runs wins, and
+ *   nothing is replaced ("item_changed").
+ * - For a block: it changes only what it returns, by id. An item of the AI still undecided
+ *   that it returns (by its id, or by its name or its unit) is replaced in place; anything it
+ *   leaves out stays as it was; what she accepted, edited or wrote is never written over; a
+ *   replacement program already filled keeps its content. New stubs are then offered
+ *   "Proponer los programas".
+ */
+export async function* runPlanChange(options: PlanRunOptions & { target: PlanChangeTarget; request: string }): AsyncGenerator<RunEvent> {
+  const current = await readCase(options);
+  if (!current) return void (yield unavailable);
+  const target = options.target;
+  const plan = planView(current.data);
+  const kind: PlanRequestKind = "function" in target ? "plan-interventions" : KIND_OF_PART[target.part];
+  const context = contextOf(current.data, current.folder, kind, new Set(), "change");
+  let change: PlanChangeInput;
+  let item: Item | undefined;
+  let snapshot: string | null = null;
+  if ("function" in target) {
+    change = { request: options.request, item: null, function: target.function };
+    context.prompt.planSoFar = planSoFarForChange(plan, null);
+  } else {
+    item = (plan.parts[target.part].items as unknown as Item[]).find((candidate) => candidate.id === target.itemId);
+    if (!item) return void (yield { type: "error", code: "item_not_found", message: "The item is no longer in the plan.", status: null });
+    snapshot = JSON.stringify(item);
+    change = { request: options.request, item: JSON.stringify({ part: target.part, ...(planItemsForPrompt([item])[0] as Item) }), function: null };
+    // The item itself is not "plan so far": it is the one to rewrite.
+    context.prompt.planSoFar = planSoFarForChange(plan, target.itemId);
+  }
+  const outcome: RequestOutcome | null = yield* request(options, kind, context, "plan-change", change, options.caseId);
+  if (!outcome || options.signal.aborted) return;
+  const all = kind === "plan-glossary" ? glossaryParts(outcome.answer as GlossaryAnswer, context, true) : partsOf(kind, outcome.answer, outcome.checks, context);
+  const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
+  if ("function" in target) {
+    const fn = target.function;
+    // Nothing is owned: what the answer leaves out stays. Shared strategies match by name and keep their ids.
+    parts.strategies = { items: (all.strategies ?? []).filter((strategy) => strategy.kind !== "antecedent" || (strategy.functions as string[]).includes(fn)), matchUndecided: true };
+    parts.interventions = { items: (all.interventions ?? []).filter((entry) => entry.function === fn), matchUndecided: true };
+    parts.programs = { items: (all.programs ?? []).filter((program) => program.function === fn).map((program) => replacementForChange(program, plan)), matchUndecided: true };
+  } else {
+    const part = target.part;
+    const list = LIST_OF_PART[part];
+    const fromAnswer = (outcome.answer as unknown as Record<string, Array<Record<string, unknown>>>)[list] ?? [];
+    const candidates = all[part] ?? [];
+    const chosen = part === "glossary" ? candidates.find((entry) => entry.strategyId === item!.strategyId) : (candidates.find((entry) => entry.key === target.itemId) ?? (fromAnswer.length === 1 ? candidates[0] : undefined));
+    if (!chosen) {
+      yield { type: "error", code: "unreadable_answer", message: "The AI's answer did not hold the item to change, so nothing was saved.", status: null };
+      return;
+    }
+    parts[part] = { items: [{ ...chosen, key: target.itemId }], overwrite: new Set([target.itemId]) };
+  }
+  const record: MapExtractionRecord = { id: randomUUID(), kind: "plan-change", at: "", run: randomUUID(), ...outcome.record };
+  let writtenParts: PlanPartId[] = [];
+  let problems = 0;
+  let changedMeanwhile = false;
+  const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
+    if (snapshot !== null && !("function" in target)) {
+      // Her edit wins (review of PR 2, finding 1): the item must be as it was when the Cambio started.
+      const stored = (planView(data).parts[target.part].items as unknown as Item[]).find((candidate) => candidate.id === target.itemId);
+      if (!stored || JSON.stringify(stored) !== snapshot) {
+        changedMeanwhile = true;
+        return { save: null, value: null };
+      }
+    }
+    const applied = applyPlanAnswer(data, parts, { ...record, at: now }, now);
+    writtenParts = applied.written;
+    problems = applied.problems.length;
+    return { save: applied.data, value: null };
+  });
+  if (saved.kind === "unavailable") return void (yield unavailable);
+  if (changedMeanwhile) return void (yield { type: "error", code: "item_changed", message: "The item changed while the AI worked on it, so nothing was replaced.", status: null });
+  yield { type: "plan-saved", step: "plan-change", result: savedResult(saved), written: writtenParts, problems };
+}
+
+/* The review (D19) */
+
+const reviewFormats = new Map<DraftingProvider, PlanReviewFormat>();
+export function resetPlanReviewFormats(): void {
+  reviewFormats.clear();
+}
+
+/** What the review is sent: the behaviors' definitions, and the plan's items not rejected, values only, with the blocks' units named. */
+export function reviewInputOf(data: CaseData) {
+  const map = caseMapView(data);
+  const plan = planView(data);
+  const blocks = functionBlocks(planMapInputOf(map));
+  const dangerous = new Set(blocks.flatMap((block) => block.behaviors.filter((behavior) => behavior.dangerous).map((behavior) => behavior.id)));
+  const behaviors = (map.parts.behaviors.items as unknown as Array<Record<string, unknown> & { id: string }>).map((behavior) => {
+    const text = (claim: unknown) => (claim as { value?: string } | null)?.value ?? "";
+    const fn = behavior.function as { primary: string[]; secondary: string[] };
+    return { id: behavior.id, name: text(behavior.name), definition: text(behavior.definition), onset: text(behavior.onset), offset: text(behavior.offset), functions: { primary: fn.primary, secondary: fn.secondary }, dangerous: dangerous.has(behavior.id) };
+  });
+  const live = (part: "strategies" | "interventions" | "programs" | "glossary") => planItemsForPrompt((plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string })));
+  return {
+    behaviors,
+    plan: {
+      blocks: blocks.map((block) => ({ function: block.function, units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous })) })),
+      strategies: live("strategies"),
+      management: live("interventions"),
+      programs: live("programs"),
+      glossary: live("glossary"),
+    },
+    ids: {
+      behaviors: new Set(behaviors.map((behavior) => behavior.id)),
+      functions: new Set<string>(blocks.map((block) => block.function)),
+      items: new Set((["strategies", "interventions", "programs", "glossary"] as const).flatMap((part) => plan.parts[part].items.filter((item) => !isRejected(item)).map((item) => item.id))),
+    },
+    fingerprints: reviewFingerprints(plan),
+  };
+}
+
+/** One review of the plan: its progress ("plan-review") and, once its record is saved, the plan ("plan-review-saved"). A failed review is recorded too; it never fails the proposal. */
+export async function* runPlanReview(options: Omit<PlanRunOptions, "instructions"> & { instructions?: string; run?: string }): AsyncGenerator<RunEvent> {
+  const current = await readCase(options);
+  if (!current) return void (yield unavailable);
+  const input = reviewInputOf(current.data);
+  if (input.ids.items.size === 0) return void (yield { type: "error", code: "nothing_to_review", message: "The plan has no items to review yet.", status: null });
+  let format: PlanReviewFormat = reviewFormats.get(options.providerId) ?? "json-schema";
+  let usage = zeroUsage;
+  let cost: number | null = 0;
+  let servedModel = options.model;
+  let rulesVersions: Record<string, string> = {};
+  let failure: string | null = null;
+  let findings: PlanReviewFinding[] = [];
+  const problems: string[] = [];
+  const started = Date.now();
+  let deidentified = false;
+  /** One de-identification for the review and its plain-JSON resend. */
+  let privacy: OutgoingPrivacy | null = null;
+  // Ended however the loop ends: a Stop, a throw or the record (review round 1 of PR 4, S3).
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      yield { type: "plan-review", phase: format === "json-schema" ? "reviewing" : "plain-json" };
+      let prepared;
+      try {
+        privacy ??= privacyFor(current.data);
+        prepared = await preparePlanReviewRequest({ behaviors: input.behaviors, plan: input.plan, format, rulesDir: options.rulesDir, privacy });
+      } catch (error) {
+        options.log("The plan review could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
+        // Not de-identified, so not sent (fail closed): recorded with why.
+        failure = privacyFailureEvent(error)?.code ?? "prepare_failed";
+        break;
+      }
+      rulesVersions = prepared.rulesVersions;
+      deidentified = prepared.deidentified;
+      let finished: FinishedText | null = null;
+      let error: { code: string; message: string } | null = null;
+      let refused = false;
+      for await (const event of runSectionGeneration<FinishedText>({
+        prepared,
+        provider: options.provider,
+        credential: options.credential,
+        model: options.model,
+        effort: EFFORT,
+        maxOutputTokens: MAX_OUTPUT_TOKENS.review,
+        section: "plan:plan-review",
+        signal: options.signal,
+        cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
+        outputFormat: format === "json-schema" ? { name: PLAN_REVIEW_SCHEMA_NAME, schema: planReviewSchema() } : null,
+        save: async (text) => text,
+        restore: "none",
+      })) {
+        if (event.type === "error") error = event;
+        else if (event.type === "refusal") refused = true;
+        else if (event.type === "done") {
+          usage = addUsage(usage, event.usage);
+          servedModel = event.servedModel;
+          const spent = generationCostUsd(event.servedModel, event.usage, event.attempts);
+          cost = cost === null || spent === null ? null : cost + spent;
+        } else if (event.type === "saved") finished = event.result;
+      }
+      if (options.signal.aborted) return;
+      if (error && format === "json-schema" && attempt === 0 && refusedFormat(error)) {
+        format = "plain-json";
+        reviewFormats.set(options.providerId, "plain-json");
+        continue;
+      }
+      if (error) {
+        failure = error.code || "error";
+        break;
+      }
+      if (refused || !finished) {
+        failure = refused ? "refused" : "incomplete";
+        break;
+      }
+      const parsed = parsePlanReviewAnswer(finished.text, input.ids);
+      if (!parsed.ok) {
+        failure = "unreadable_answer";
+        problems.push(...parsed.problems);
+        break;
+      }
+      // Read in placeholder form (the ids are the app's), then restored string by string.
+      findings = prepared.privacy.restoreInPlace(parsed.findings);
+      if (parsed.dropped > 0) problems.push(parsed.dropped + " findings named a behavior or an item the review was not sent, or gave no reason, and were left out.");
+      break;
+    }
+  } finally {
+    await (privacy as OutgoingPrivacy | null)?.close();
+  }
+  const record: MapExtractionRecord = {
+    id: randomUUID(),
+    kind: "plan-review",
+    at: "",
+    run: options.run ?? randomUUID(),
+    generation: { provider: options.providerId, requestedModel: options.model, servedModel, effort: EFFORT, rulesVersions, deidentified, usage, costUsd: cost },
+    format,
+    repaired: false,
+    problems,
+    seconds: { answer: Math.round((Date.now() - started) / 1000) },
+    review: { status: failure ? "failed" : "done", failure, fingerprints: input.fingerprints, findings },
+  };
+  const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => ({ save: appendMapExtraction(data, { ...record, at: now }), value: null }));
+  if (saved.kind === "unavailable") return void (yield unavailable);
+  yield { type: "plan-review-saved", result: savedResult(saved), status: failure ? "failed" : "done", findings: findings.length };
+}

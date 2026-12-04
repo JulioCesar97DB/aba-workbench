@@ -2,6 +2,36 @@
   "id": "case-b-sofia",
   "label": "Sofía Inventada, 9 years 5 months (invented case)",
   "summary": "Fourth grader with autism and ADHD, verbal, aggression toward her brother and peers, explosive outbursts, leaving the classroom, school refusal, property destruction, hand biting, very low coping and socialization. Has an IEP.",
+  "clientSheet": {
+    "client": {
+      "firstName": "Sofía",
+      "lastName": "Inventada",
+      "dateOfBirth": "2017-06-21"
+    },
+    "caregivers": [
+      {
+        "firstName": "Carmen",
+        "lastName": "Inventada",
+        "relation": "mother"
+      }
+    ],
+    "family": [
+      {
+        "firstName": "Diego",
+        "lastName": "Inventada",
+        "relation": "brother"
+      }
+    ],
+    "schools": [
+      "Ejemplo Elementary School"
+    ],
+    "addresses": [
+      "915 SW 107th Avenue, Unit 12, Sweetwater, FL 33174"
+    ],
+    "ids": [
+      "8852130496"
+    ]
+  },
   "sources": [
     {
       "id": "cde",

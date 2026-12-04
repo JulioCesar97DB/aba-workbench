@@ -84,7 +84,7 @@ export const diskLookup: FolderLookup = {
  * The real path of `folder`, even when it does not exist yet: the deepest part that
  * exists, resolved, then the rest as written.
  */
-async function realPathOf(folder: string, lookup: FolderLookup): Promise<string> {
+export async function realPathOf(folder: string, lookup: FolderLookup): Promise<string> {
   const rest: string[] = [];
   for (let current = path.resolve(folder); ; current = path.dirname(current)) {
     try {

@@ -18,24 +18,50 @@ import {
   type SaveClaudeKeyResult,
   type Settings,
   type StartOverResult,
+  type SyncService,
   type StartSectionResult,
   type SectionSaveResult,
   type InstructionsSaveResult,
   type NotesSaveResult,
   type MapSaveResult,
+  type InstallUpdateResult,
+  type UpdateState,
   isGenerationId,
 } from "../shared/api.ts";
-import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult } from "../shared/sources.ts";
+import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
 import type { CaseLibrary } from "./cases.ts";
 import type { FailedSaves, SaveResult } from "./failed-saves.ts";
 import type { ConnectionService } from "./connections.ts";
 import { inspectCasesFolder } from "./cases-folder.ts";
 import { runDevCheckGeneration } from "./dev-check.ts";
+import { takeHomeSyncNotice } from "./synced-folder.ts";
 import { GenerationRegistry, MAX_RUNNING_PER_WINDOW } from "./generations.ts";
 import type { SettingsStore } from "./settings.ts";
 import type { SectionService } from "./sections.ts";
 import type { CaseMapService } from "./case-map-service.ts";
+import type { ClientSheetService } from "./client-sheet.ts";
+import type { ClientSheetSaveResult } from "../shared/client-sheet.ts";
 import { defaultModel } from "../shared/models.ts";
+import { z } from "zod";
+import type { SendReviewAnswer, SendReviewAnswerResult, SentSourceResult } from "../shared/send-review.ts";
+import type { SendReviews } from "./send-review.ts";
+import type { UpdateService } from "./updates.ts";
+
+/** Her answer on the screen before sending, as the interface sends it: nothing else is accepted. */
+const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("send"), asIs: z.array(z.string().max(2000)).max(10_000) }),
+  z.strictObject({ kind: z.literal("cancel") }),
+  z.strictObject({ kind: z.literal("hide-listed"), text: z.string().max(2000) }),
+  z.strictObject({
+    kind: z.literal("hide"),
+    text: z.string().max(2000),
+    target: z.discriminatedUnion("to", [
+      z.strictObject({ to: z.literal("other") }),
+      z.strictObject({ to: z.literal("new-person") }),
+      z.strictObject({ to: z.literal("person"), group: z.enum(["client", "caregivers", "family", "professionals"]), index: z.int().min(0).max(1000) }),
+    ]),
+  }),
+]);
 
 /**
  * The main-process side of window.aba (src/shared/api.ts). Every handler first checks
@@ -51,6 +77,8 @@ export function registerIpc(options: {
   sections: SectionService;
   /** The case map (src/main/case-map-service.ts). */
   caseMap: CaseMapService;
+  /** The client sheet (src/main/client-sheet.ts). */
+  clientSheet: ClientSheetService;
   isTrustedSender: (event: IpcMainInvokeEvent) => boolean;
   /** Whether a folder is inside the app's own install folder (src/main/cases-folder.ts, isInsideOnDisk). */
   insideApp: (folder: string) => Promise<boolean>;
@@ -59,7 +87,14 @@ export function registerIpc(options: {
    * (src/main/index.ts). Otherwise its channel is never registered, so the call is refused.
    */
   judgeEnabled?: boolean;
-}): void {
+  /**
+   * The screen before each send (src/main/send-review.ts). Absent only where a script drives the app with no one to answer it
+   * (pnpm eval, a development build started with --hidden and --send-unreviewed): then nothing is held.
+   */
+  sendReviews?: SendReviews;
+  /** In-app updates (src/main/updates.ts). */
+  updates?: UpdateService;
+}): { runningGenerations: () => number; refuseNewGenerations: (refusing: boolean) => void } {
   const generations = new GenerationRegistry();
   const aiPreferences = async (): Promise<AiPreferences> => {
     const saved = await options.settings.get();
@@ -151,6 +186,18 @@ export function registerIpc(options: {
       return { outcome: "not-saved" };
     }
     return { outcome: "chosen", folder: withoutPath(await options.cases.folderInfo()) };
+  });
+
+  // Home's synced-folder notice, shown once per folder (owner's decision 8 of the T9 plan).
+  ipcMain.handle(IPC_CHANNELS.takeSyncedFolderNotice, async (event): Promise<SyncService | null> => {
+    assertTrusted(event);
+    return takeHomeSyncNotice({
+      folderInfo: () => options.cases.folderInfo(),
+      shownFor: async () => (await options.settings.get()).syncNoticeShownFor,
+      markShown: (folder) => options.settings.markSyncNoticeShown(folder),
+    }).catch((error: unknown) => {
+      throw safeError(error, "The cases folder could not be checked.");
+    });
   });
 
   ipcMain.handle(IPC_CHANNELS.showCasesFolder, async (event): Promise<boolean> => {
@@ -341,7 +388,8 @@ export function registerIpc(options: {
       message: words.title,
       buttonLabel: words.button,
       defaultPath: app.getPath("home"),
-      filters: [{ name: "PDF", extensions: ["pdf"] }],
+      // PDFs and Word documents (.docx); an old .doc is not offered (dropped onto the window, it is refused with the reason).
+      filters: [{ name: words.filter, extensions: ["pdf", "docx"] }],
       properties: ["openFile", "multiSelections", "dontAddToRecent"],
     };
     const result = window ? await dialog.showOpenDialog(window, dialogOptions) : await dialog.showOpenDialog(dialogOptions);
@@ -357,6 +405,12 @@ export function registerIpc(options: {
   ipcMain.handle(IPC_CHANNELS.addFolderPdf, (event, caseId: unknown, fileName: unknown): Promise<AddPdfsResult> => {
     assertTrusted(event);
     return sourceCall(() => options.cases.addFolderPdf(caseId, fileName), "The PDF could not be added.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.readPdfTexts, (event, caseId: unknown, sourceId: unknown): Promise<CaseSources | null> => {
+    assertTrusted(event);
+    if (sourceId !== undefined && (typeof sourceId !== "string" || sourceId.length > 64)) throw new Error("Refused: not a source id.");
+    return sourceCall(() => options.cases.readPdfTexts(caseId, sourceId === undefined ? {} : { sourceIds: [sourceId], force: true }), "The PDF could not be read.");
   });
 
   ipcMain.handle(IPC_CHANNELS.openSourcePdf, async (event, caseId: unknown, sourceId: unknown): Promise<boolean> => {
@@ -425,6 +479,22 @@ export function registerIpc(options: {
     return sectionCall(() => options.failedSaves.save<NotesSaveResult>(caseId, { kind: "notes", text }), "The notes could not be saved.");
   });
 
+  // The client sheet: real client data. The fixed messages below are all that is ever logged or answered about a failure.
+  ipcMain.handle(IPC_CHANNELS.readClientSheet, (event, caseId: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.clientSheet.read(caseId), "The client sheet could not be read.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.countClientSheet, (event, caseId: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.clientSheet.count(caseId), "The client sheet could not be read.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.saveClientSheet, (event, caseId: unknown, sheet: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.failedSaves.save<ClientSheetSaveResult>(caseId, { kind: "client-sheet", text: sheet }), "The client sheet could not be saved.");
+  });
+
   ipcMain.handle(IPC_CHANNELS.startNewSession, (event, caseId: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.sections.startNewSession(caseId), "A new session could not be started.");
@@ -475,6 +545,27 @@ export function registerIpc(options: {
     return sectionCall(() => options.caseMap.approve(caseId, part, version), "The approval could not be saved.");
   });
 
+  /* The plan (step 3), inside the case map: read, decided, copied. Her edits go through saveMapItem above. */
+  ipcMain.handle(IPC_CHANNELS.getPlan, (event, caseId: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.getPlan(caseId), "The plan could not be read.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.decidePlanItems, (event, caseId: unknown, changes: unknown, editing: unknown, onlyUndecided: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.decide(caseId, changes, editing, onlyUndecided), "The decision could not be saved.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.copyPlanFields, (event, caseId: unknown, fieldIds: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.copyPlanFields(caseId, fieldIds), "The field could not be copied.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.confirmHbiIntro, (event, text: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.confirmHbiIntro(text), "The intro could not be saved.");
+  });
+
   ipcMain.handle(IPC_CHANNELS.getAiPreferences, (event) => {
     assertTrusted(event);
     return sectionCall(aiPreferences, "The AI settings could not be read.");
@@ -500,7 +591,25 @@ export function registerIpc(options: {
     const ready = await sectionCall(prepare, "The request could not be started.");
     if (ready.outcome !== "ready") return { outcome: ready.outcome };
     watch(sender);
-    const result = generations.start(sender.id, generationId, ready.run, (update) => {
+    // Every request of the run waits on the screen before sending when something is new (src/main/send-review.ts); when she
+    // changes the sheet on it, the run is prepared again from the case as it now is.
+    const reviews = options.sendReviews;
+    const run: typeof ready.run = reviews
+      ? (signal) =>
+          reviews.run({
+            owner: sender.id,
+            signal,
+            notify: (update) => {
+              if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.sendReviewUpdate, update);
+            },
+            start: ready.run,
+            again: async () => {
+              const next = await prepare().catch(() => null);
+              return next?.outcome === "ready" ? next.run : null;
+            },
+          })
+      : ready.run;
+    const result = generations.start(sender.id, generationId, run, (update) => {
       if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.generationUpdate, update);
     });
     if (result === "invalid-id") throw new Error("Refused: the generation id is not a new UUID.");
@@ -522,26 +631,87 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.caseMap.prepareDraft(caseId, provider));
   });
 
+  ipcMain.handle(IPC_CHANNELS.startMapReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.prepareReview(caseId, provider));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.startPlanDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, from: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanDraft(caseId, provider, from));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.startPlanChange, (event, caseId: unknown, generationId: unknown, provider: unknown, target: unknown, request: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanChange(caseId, provider, target, request));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.startPlanReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanReview(caseId, provider));
+  });
+
   if (options.judgeEnabled) {
     ipcMain.handle(IPC_CHANNELS.judgeSection, (event, caseId: unknown, sectionId: unknown, generationId: unknown, provider: unknown, input: unknown): Promise<StartSectionResult> => {
       assertTrusted(event);
       return startSectionRun(event, generationId, () => options.sections.prepareJudge(caseId, sectionId, provider, input));
     });
+    ipcMain.handle(IPC_CHANNELS.judgePlan, (event, caseId: unknown, generationId: unknown, provider: unknown, input: unknown): Promise<StartSectionResult> => {
+      assertTrusted(event);
+      return startSectionRun(event, generationId, () => options.caseMap.preparePlanJudge(caseId, provider, input));
+    });
   }
+
+  ipcMain.handle(IPC_CHANNELS.answerSendReview, (event, reviewId: unknown, answer: unknown): Promise<SendReviewAnswerResult> => {
+    assertTrusted(event);
+    if (!isGenerationId(reviewId)) throw new Error("Refused: not a review id.");
+    const parsed = SendReviewAnswerSchema.safeParse(answer);
+    if (!parsed.success) throw new Error("Refused: not an answer of the screen before sending.");
+    const reviews = options.sendReviews;
+    if (!reviews) return Promise.resolve({ outcome: "not-waiting" });
+    return sectionCall(() => reviews.answer(event.sender.id, reviewId, parsed.data as SendReviewAnswer), "The answer could not be saved.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.readSentSource, (event, reviewId: unknown, sourceId: unknown): SentSourceResult => {
+    assertTrusted(event);
+    if (!isGenerationId(reviewId) || typeof sourceId !== "string" || sourceId.length > 64) throw new Error("Refused: not a source of a send.");
+    return options.sendReviews?.sentSource(event.sender.id, reviewId, sourceId) ?? { outcome: "not-found" };
+  });
 
   ipcMain.handle(IPC_CHANNELS.cancelGeneration, (event, generationId: unknown): void => {
     assertTrusted(event);
     if (typeof generationId === "string") generations.cancel(event.sender.id, generationId);
   });
+
+  // In-app updates (src/main/updates.ts): the state, and the notice's three actions.
+  const updates = options.updates;
+  ipcMain.handle(IPC_CHANNELS.getUpdateState, (event): UpdateState => {
+    assertTrusted(event);
+    return updates?.state ?? { notice: { kind: "none" }, dismissed: false, restarting: false };
+  });
+  ipcMain.handle(IPC_CHANNELS.installUpdateNow, async (event): Promise<InstallUpdateResult> => {
+    assertTrusted(event);
+    return updates ? updates.installNow() : { outcome: "not-ready" };
+  });
+  ipcMain.handle(IPC_CHANNELS.dismissUpdate, (event): void => {
+    assertTrusted(event);
+    updates?.dismiss();
+  });
+  ipcMain.handle(IPC_CHANNELS.openUpdatePage, async (event): Promise<boolean> => {
+    assertTrusted(event);
+    return updates ? updates.openReleasePage().catch(() => false) : false;
+  });
+
+  return { runningGenerations: () => generations.size, refuseNewGenerations: (refusing: boolean) => generations.refuseNew(refusing) };
 }
 
 /** Where ChatGPT shows its usage and each app's access to the user's plan (OpenAI's UI guidelines). */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
-/** The PDF dialog's words, in the screen language. */
-const PDF_DIALOG: Record<Language, { title: string; button: string }> = {
-  en: { title: "Choose PDFs to add to this case", button: "Add" },
-  es: { title: "Elige los PDF que quieres agregar a este caso", button: "Agregar" },
+/** The documents dialog's words, in the screen language. */
+const PDF_DIALOG: Record<Language, { title: string; button: string; filter: string }> = {
+  en: { title: "Choose PDFs or Word documents to add to this case", button: "Add", filter: "PDF or Word (.docx)" },
+  es: { title: "Elige los PDF o documentos de Word que quieres agregar a este caso", button: "Agregar", filter: "PDF o Word (.docx)" },
 };
 
 /** The folder dialog's words, in the screen language (the main process draws that dialog). */
@@ -562,5 +732,5 @@ export function safeError(error: unknown, message: string): Error {
 
 /** What the interface gets of the cases folder: the path as display text, never the working one. */
 function withoutPath(info: CasesFolderInfo): CasesFolderInfo {
-  return { displayPath: info.displayPath, isDefault: info.isDefault, state: info.state };
+  return { displayPath: info.displayPath, isDefault: info.isDefault, state: info.state, syncedWith: info.syncedWith };
 }

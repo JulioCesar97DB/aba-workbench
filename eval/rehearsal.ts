@@ -36,11 +36,13 @@ export async function installRehearsalProvider(app: ElectronApplication): Promis
           "Medical Necessity Criteria": "medical-necessity",
           "Strengths and Weaknesses": "strengths-and-weaknesses",
           "Environmental Changes": "environmental-changes",
+          "Assessments Conducted": "assessments-conducted",
           "Family/Caregiver Involvement": "family-caregiver-involvement",
           "Generalization and Maintenance": "generalization-and-maintenance",
           "Discharge and Service Fading Plan": "discharge-and-service-fading-plan",
           "Risk Assessment": "risk-assessment",
           "Crisis Plan": "crisis-plan",
+          "Summary and Recommendations": "summary-and-recommendations",
         };
         const id = ids[title] ?? title;
         const first = state.judged++ === 0 && !task.includes("<previous-answer>");
@@ -56,6 +58,8 @@ export async function installRehearsalProvider(app: ElectronApplication): Promis
       // with one item each that cites nothing and holds no number, so it passes the checks and
       // shows as it arrives (case map speed).
       const rehearsalClaim = (value: string) => ({ value, refs: [], origin: "ai-drafted", check: "" });
+      // The review of the definitions (T3): nothing found.
+      if (task.includes("Review request:")) return JSON.stringify({ deadMan: [], overlaps: [] });
       if (task.includes("Map request: case facts")) {
         return JSON.stringify({
           client: null,

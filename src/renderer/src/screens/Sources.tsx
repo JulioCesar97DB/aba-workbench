@@ -2,17 +2,17 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
-  looksLikePdf,
+  documentKind,
   MAX_PDF_BYTES,
   type AddPdfsResult,
   type CaseSources,
   type PdfProblem,
-  type PdfSizeWarning,
   type SourceSummary,
   type SourceType,
 } from "../../../shared/sources.ts";
 import { sourceAnswer, useCaseSaves, type SaveState } from "../case-saves.tsx";
-import { bulkPastePath, CASE_STEPS, casePath, newTextPath, sourceTextPath, stepTitle } from "../case-steps.tsx";
+import { bulkPastePath, CASE_STEPS, casePath, clientSheetPath, newTextPath, sourceTextPath, stepTitle } from "../case-steps.tsx";
+import { useFailedSaveList } from "../case-saves.tsx";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
 import { Dialog, DialogClose, DialogDescription } from "../components/Dialog.tsx";
@@ -100,7 +100,26 @@ export function SourcesScreen() {
 
   const active = sources.sources.filter((source) => !source.removedAt);
   const removed = sources.sources.filter((source) => source.removedAt);
-  const used = new Set(sources.sources.flatMap((source) => (source.kind === "pdf" ? [source.fileName] : [])));
+  // A PDF this version of the app has not read yet (a case from before T9's PR 3, a newer reader, one just added, one back in the
+  // folder or replaced), or one whose file could not be opened: read now, once per set (review round 1 of PR 3, N6 and N7).
+  const unread = active
+    .filter((source) => source.kind !== "text" && (source.text.state === "reading" || (source.present && source.text.state === "unreadable" && source.text.reason === "cannot-read")))
+    .map((source) => source.id)
+    .join(",");
+  useEffect(() => {
+    if (!unread) return;
+    let current = true;
+    void window.aba.readPdfTexts(caseId).then(
+      (read) => {
+        if (current && read) setSources(caseId, read);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [caseId, unread, setSources]);
+  const used = new Set(sources.sources.flatMap((source) => (source.kind === "text" ? [] : [source.fileName])));
   const loose = sources.files.filter((file) => !used.has(file.name));
   const looseShown = loose.filter((file) => !ignored.isIgnored(file));
   const looseIgnored = loose.length - looseShown.length;
@@ -165,9 +184,11 @@ export function SourcesScreen() {
           }
           let data: Uint8Array;
           try {
-            // Only a PDF is read whole: a large video dropped by mistake is refused from its first bytes.
-            if (!looksLikePdf(new Uint8Array(await dropped.slice(0, 1024).arrayBuffer()))) {
-              earlier.problems.push({ name: dropped.name, problem: "not-a-pdf" });
+            // Only a PDF or a Word document is read whole: a large video dropped by mistake is refused from its first bytes, and
+            // an old .doc with its own reason (task 6 of the stable 1.0).
+            const kind = documentKind(new Uint8Array(await dropped.slice(0, 1024).arrayBuffer()), dropped.name);
+            if (kind === null || kind === "word-doc") {
+              earlier.problems.push({ name: dropped.name, problem: kind === null ? "not-a-pdf" : "word-doc" });
               continue;
             }
             data = new Uint8Array(await dropped.arrayBuffer());
@@ -271,7 +292,7 @@ export function SourcesScreen() {
   );
 
   return (
-    <WorkArea header={header} rail={<DocumentsRail active={active} sources={sources} />} railLabel={t("sources.stepHeading")} contentClassName="max-w-list">
+    <WorkArea header={header} rail={<DocumentsRail active={active} />} railLabel={t("sources.stepHeading")} contentClassName="max-w-list">
       <div className="flex flex-col gap-5">
         <SaveFailure />
         <NoticeBar notice={notice} onUndo={(source) => void restore(source)} onDismiss={() => setNotice(null)} />
@@ -297,6 +318,7 @@ export function SourcesScreen() {
               }}
               ai={{ title: t("sources.aiTitle"), body: t("sources.aiBody") }}
             />
+            <ClientSheetCard caseId={caseId} />
             <Checklist caseId={caseId} adding={adding} onAddPdf={(type) => void choosePdfs(type)} />
           </>
         ) : (
@@ -308,6 +330,7 @@ export function SourcesScreen() {
               hand={{ body: t("sources.handBar") }}
               ai={{ body: t("sources.aiBar", { count: active.length }) }}
             />
+            <ClientSheetCard caseId={caseId} />
             <DocumentList caseId={caseId} active={active} adding={adding} onAddPdf={(type) => void choosePdfs(type)} onRemove={(source) => void remove(source)} />
           </>
         )}
@@ -325,6 +348,48 @@ export function SourcesScreen() {
       </div>
       {dragging ? <DropOverlay /> : null}
     </WorkArea>
+  );
+}
+
+/**
+ * The client sheet's card (T9, PR 2): what the sheet is for, how many values it holds, that
+ * it stays on her computer, and the way to it. Only the count is shown here, never a value.
+ */
+function ClientSheetCard({ caseId }: { caseId: string }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const [count, setCount] = useState<number | null>(null);
+  const unsaved = useFailedSaveList().some((item) => item.about === "client-sheet" && item.caseId === caseId);
+  useEffect(() => {
+    let current = true;
+    // Only the count crosses to the window here: the values stay in the main process until the sheet's own screen opens.
+    window.aba.countClientSheet(caseId).then(
+      (result) => {
+        if (current && result.outcome === "read") setCount(result.count);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [caseId]);
+  const filled = count !== null && count > 0;
+  return (
+    <section aria-labelledby={headingId} data-testid="client-sheet-card" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border-control bg-surface px-4 py-3">
+      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-0.5">
+        <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold">
+          <Icon name="lock" className="text-fg-muted" />
+          {t("clientSheet.cardHeading")}
+        </h2>
+        <p className="text-sm text-fg-muted" data-testid="client-sheet-card-line">
+          {filled ? t("clientSheet.cardCount", { count }) : t("clientSheet.cardEmpty")}
+        </p>
+        {unsaved ? <p className="text-sm font-medium text-danger">{t("clientSheet.cardUnsaved")}</p> : null}
+      </div>
+      <ButtonLink to={clientSheetPath(caseId)} size="sm" className="shrink-0" data-testid="client-sheet-open">
+        {filled ? t("clientSheet.cardOpen") : t("clientSheet.cardFill")}
+      </ButtonLink>
+    </section>
   );
 }
 
@@ -534,13 +599,23 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
   const [confirming, setConfirming] = useState(false);
   const [details, setDetails] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
+  const [rereadFailed, setRereadFailed] = useState(false);
+  const setSources = useSetCaseSources();
   const name = sourceName(t, source);
+  /** "Volver a leer el PDF": its text read again, now (T9, PR 3). */
+  const reread = () => {
+    setRereadFailed(false);
+    void window.aba.readPdfTexts(caseId, source.id).then(
+      (read) => (read ? setSources(caseId, read) : setRereadFailed(true)),
+      () => setRereadFailed(true),
+    );
+  };
   const detail =
     source.kind === "text"
       ? [t("sources.kindText"), t("sources.characters", { count: source.characters, formatted: formatCount(language, source.characters) })]
-      : [t("sources.kindPdf"), formatFileSize(language, source.bytes)];
+      : [t(source.kind === "pdf" ? "sources.kindPdf" : "sources.kindDocx"), formatFileSize(language, source.bytes)];
   if (source.date) detail.splice(1, 0, formatSourceDate(language, source.date));
-  if (source.kind === "pdf" && source.title) detail.push(source.fileName);
+  if (source.kind !== "text" && source.title) detail.push(source.fileName);
   if (source.kind === "text" && source.preview) detail.push(source.preview);
 
   return (
@@ -559,8 +634,14 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
         <p data-testid="document-meta" className="truncate text-sm text-fg-muted">
           {detail.join(" · ")}
         </p>
-        {source.kind === "pdf" && !source.present ? <p className="text-sm font-medium text-danger">{t("sources.missingFile", { name: source.fileName })}</p> : null}
-        {source.kind === "pdf" && source.sizeWarning ? <SizeWarningText warning={source.sizeWarning} bytes={source.bytes} /> : null}
+        {source.kind !== "text" && !source.present ? <p className="text-sm font-medium text-danger">{t("sources.missingFile", { name: source.fileName })}</p> : null}
+        {source.kind === "pdf" ? <PdfTextStatus caseId={caseId} source={source} nameId={nameId} /> : null}
+        {source.kind === "docx" ? <DocxTextStatus caseId={caseId} source={source} nameId={nameId} /> : null}
+        {rereadFailed ? (
+          <p role="alert" className="text-sm font-medium text-danger">
+            {t("sources.rereadFailed")}
+          </p>
+        ) : null}
         {openFailed ? (
           <p role="alert" className="text-sm font-medium text-danger">
             {t("sources.openFailed")}
@@ -598,6 +679,7 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
           }
           items={[
             { key: "details", label: t("sources.nameAndDate"), onSelect: () => setDetails(true) },
+            ...(source.kind !== "text" && source.present ? [{ key: "reread", label: t(source.kind === "pdf" ? "sources.reread" : "sources.rereadDocx"), onSelect: reread }] : []),
             { key: "remove", label: t("sources.remove"), onSelect: () => setConfirming(true) },
           ]}
         />
@@ -612,7 +694,7 @@ function SourceRow({ caseId, source, onRemove }: { caseId: string; source: Sourc
         onConfirm={onRemove}
       >
         <p>{t("sources.confirmRemoveBody")}</p>
-        <p className="text-fg-muted">{source.kind === "pdf" ? t("sources.confirmRemovePdf") : t("sources.confirmRemoveText")}</p>
+        <p className="text-fg-muted">{source.kind === "pdf" ? t("sources.confirmRemovePdf") : source.kind === "docx" ? t("sources.confirmRemoveDocx") : t("sources.confirmRemoveText")}</p>
       </ConfirmDialog>
     </li>
   );
@@ -730,14 +812,13 @@ function RemovedSources({ sources, onRestore }: { sources: SourceSummary[]; onRe
  * list). With a document: "Siguiente paso" to the case map first, as the screen's primary
  * (P5: from the first document); then what the step has (the CDE, interview and
  * observations; the scores; the IEP, optional) with the soft hint while any of the first
- * three is missing; then whether the PDFs fit what the AI reads at once. Empty: what the
+ * three is missing. Empty: what the
  * step is, the hint, and "Siguiente paso" waiting for the first document.
  */
-function DocumentsRail({ active, sources }: { active: SourceSummary[]; sources: CaseSources }) {
+function DocumentsRail({ active }: { active: SourceSummary[] }) {
   const { t } = useTranslation();
   const { id: caseId } = useOpenedCase();
   const stepId = useId();
-  const sizeId = useId();
   const empty = active.length === 0;
   const checks = stepChecks(active);
   const next = (
@@ -768,14 +849,6 @@ function DocumentsRail({ active, sources }: { active: SourceSummary[]; sources: 
         )}
         {checks.coreMissing.length > 0 ? <p className="text-sm text-fg-muted">{t("sources.whenHint")}</p> : null}
       </section>
-      {!active.some((source) => source.kind === "pdf") ? null : (
-        <section aria-labelledby={sizeId} className="flex flex-col gap-1.5">
-          <Eyebrow id={sizeId} className="text-fg-muted">
-            {t("sources.sizeHeading")}
-          </Eyebrow>
-          <TotalSize sources={sources} active={active} />
-        </section>
-      )}
       {empty ? next : null}
     </>
   );
@@ -794,29 +867,112 @@ function StepCheck({ done, optional = false, label }: { done: boolean; optional?
   );
 }
 
-function SizeWarningText({ warning, bytes, total = false }: { warning: PdfSizeWarning; bytes: number; total?: boolean }) {
+const UNREADABLE_KEYS = {
+  password: "sources.pdfUnreadable.password",
+  damaged: "sources.pdfUnreadable.damaged",
+  "not-a-pdf": "sources.pdfUnreadable.not-a-pdf",
+  "too-large": "sources.pdfUnreadable.too-large",
+  "too-many-pages": "sources.pdfUnreadable.too-many-pages",
+  "timed-out": "sources.pdfUnreadable.timed-out",
+  crashed: "sources.pdfUnreadable.crashed",
+  missing: "sources.pdfUnreadable.missing",
+  "cannot-read": "sources.pdfUnreadable.cannot-read",
+} as const;
+
+/**
+ * What the app sends of a PDF (T9, PR 3; decision 5 of item 62): its text, read on her computer; a partly scanned one's pages
+ * with text, the others named; nothing of a scan or of a PDF it could not read, with the reason and "Pegar el texto", which opens
+ * the paste flow for the same type.
+ */
+function PdfTextStatus({ caseId, source, nameId }: { caseId: string; source: Extract<SourceSummary, { kind: "pdf" }>; nameId: string }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
-  const { sources } = useOpenedCase();
-  const values = {
-    size: formatFileSize(language, bytes),
-    chatgpt: formatFileSize(language, sources.pdfLimits.chatgpt),
-    claude: formatFileSize(language, sources.pdfLimits.claude),
-  };
-  const key = total ? (warning === "over-all" ? "sources.totalOverAll" : "sources.totalOverChatgpt") : warning === "over-all" ? "sources.sizeOverAll" : "sources.sizeOverChatgpt";
-  return <p className="max-w-measure text-sm font-medium text-danger">{t(key, values)}</p>;
+  const pages = (list: number[]) => t(list.length === 1 ? "sources.pageOne" : "sources.pageMany", { list: new Intl.ListFormat(language, { type: "conjunction" }).format(list.map(String)) });
+  const paste = (
+    <ButtonLink size="sm" to={newTextPath(caseId, source.type)} aria-describedby={nameId} className="self-start">
+      {t("sources.pasteInstead")}
+    </ButtonLink>
+  );
+  const state = source.text;
+  if (state.state === "reading") {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        {t("sources.pdfReading")}
+      </p>
+    );
+  }
+  if (state.state === "text") {
+    return (
+      <>
+        {state.pagesWithoutText.length > 0 ? (
+          <>
+            <p data-testid="pdf-text-state" data-state="partial" className="max-w-measure text-sm font-medium">
+              {t("sources.pdfPartial", { count: state.pagesWithoutText.length, pages: pages(state.pagesWithoutText) })}
+            </p>
+            {paste}
+          </>
+        ) : (
+          <p data-testid="pdf-text-state" data-state="text" className="text-sm text-fg-muted">
+            {t("sources.pdfTextRead")}
+          </p>
+        )}
+        {state.pagesNeedingReview.length > 0 ? <p className="max-w-measure text-sm text-fg-muted">{t("sources.pdfReview", { pages: pages(state.pagesNeedingReview) })}</p> : null}
+      </>
+    );
+  }
+  if (state.state === "scan") {
+    return (
+      <>
+        <p data-testid="pdf-text-state" data-state="scan" className="max-w-measure text-sm font-medium text-danger">
+          {t("sources.pdfScan")}
+        </p>
+        {paste}
+      </>
+    );
+  }
+  return (
+    <>
+      <p data-testid="pdf-text-state" data-state="unreadable" data-reason={state.reason} className={state.reason === "missing" ? "text-sm text-fg-muted" : "max-w-measure text-sm font-medium text-danger"}>
+        {t(UNREADABLE_KEYS[state.reason])}
+      </p>
+      {state.reason === "missing" ? null : paste}
+    </>
+  );
 }
 
-/** Whether the case's PDFs fit what each AI reads at once (the rail's "Tamaño para la IA"). */
-function TotalSize({ sources, active }: { sources: CaseSources; active: SourceSummary[] }) {
+/**
+ * What the app sends of a Word document (task 6 of the stable 1.0): its text, read on her computer; nothing of one it could not
+ * read or whose text looks raw or encoded, with the reason and "Pegar el texto", which opens the paste flow for the same type.
+ */
+function DocxTextStatus({ caseId, source, nameId }: { caseId: string; source: Extract<SourceSummary, { kind: "docx" }>; nameId: string }) {
   const { t } = useTranslation();
-  // Only the PDFs' sizes are checked against each provider's limit for one request: the
-  // sentence says that and no more (review S1; pasted texts and context windows are not checked).
-  if (!sources.totalPdfWarning) return <p className="text-sm text-fg-muted">{t("sources.sizeFits")}</p>;
-  // A single PDF over the limit already says so on its own row.
-  if (active.some((source) => source.kind === "pdf" && source.sizeWarning === sources.totalPdfWarning)) return <p className="text-sm font-medium text-danger">{t("sources.sizeSeeRow")}</p>;
-  const bytes = active.reduce((sum, source) => (source.kind === "pdf" ? sum + source.bytes : sum), 0);
-  return <SizeWarningText warning={sources.totalPdfWarning} bytes={bytes} total />;
+  const state = source.text;
+  if (state.state === "reading") {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        {t("sources.docxReading")}
+      </p>
+    );
+  }
+  if (state.state === "text") {
+    return (
+      <p data-testid="docx-text-state" data-state="text" className="text-sm text-fg-muted">
+        {t("sources.docxTextRead")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <p data-testid="docx-text-state" data-state="unreadable" data-reason={state.reason} className={state.reason === "missing" ? "text-sm text-fg-muted" : "max-w-measure text-sm font-medium text-danger"}>
+        {t(`sources.docxUnreadable.${state.reason}`)}
+      </p>
+      {state.reason === "missing" ? null : (
+        <ButtonLink size="sm" to={newTextPath(caseId, source.type)} aria-describedby={nameId} className="self-start">
+          {t("sources.pasteInstead")}
+        </ButtonLink>
+      )}
+    </>
+  );
 }
 
 /** What just happened: a removal (with Undo), a restore, PDFs added and the ones that were not. */

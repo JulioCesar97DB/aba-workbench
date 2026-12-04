@@ -8,11 +8,13 @@ export const REPORT_SECTIONS = [
   { id: "medical-necessity", title: "Medical Necessity Criteria" },
   { id: "strengths-and-weaknesses", title: "Strengths and Weaknesses" },
   { id: "environmental-changes", title: "Environmental Changes" },
+  { id: "assessments-conducted", title: "Assessments Conducted" },
   { id: "family-caregiver-involvement", title: "Family/Caregiver Involvement" },
   { id: "generalization-and-maintenance", title: "Generalization and Maintenance" },
   { id: "discharge-and-service-fading-plan", title: "Discharge and Service Fading Plan" },
   { id: "risk-assessment", title: "Risk Assessment" },
   { id: "crisis-plan", title: "Crisis Plan" },
+  { id: "summary-and-recommendations", title: "Summary and Recommendations" },
 ] as const;
 
 export type ReportSection = (typeof REPORT_SECTIONS)[number];

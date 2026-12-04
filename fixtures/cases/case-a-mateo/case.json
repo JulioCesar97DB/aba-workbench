@@ -2,6 +2,50 @@
   "id": "case-a-mateo",
   "label": "Mateo Ficticio, 4 years 2 months (invented case)",
   "summary": "Preschooler with autism (CDE: Level 2), about 20 single words, elopement into traffic, biting, long tantrums, head hitting, not toilet trained, 6 accepted foods. Spanish-speaking home; parent interview notes are in Spanish.",
+  "clientSheet": {
+    "client": {
+      "firstName": "Mateo",
+      "lastName": "Ficticio",
+      "dateOfBirth": "2022-09-12"
+    },
+    "caregivers": [
+      {
+        "firstName": "Lucía",
+        "lastName": "Ficticio",
+        "relation": "mother"
+      },
+      {
+        "firstName": "Andrés",
+        "lastName": "Ficticio",
+        "relation": "father"
+      }
+    ],
+    "family": [
+      {
+        "firstName": "Valeria",
+        "lastName": "Ficticio",
+        "relation": "sister"
+      }
+    ],
+    "professionals": [
+      {
+        "firstName": "Elena",
+        "lastName": "Placeholder",
+        "relation": "psychologist"
+      },
+      {
+        "firstName": "Ramón",
+        "lastName": "Ejemplar",
+        "relation": "pediatrician"
+      }
+    ],
+    "addresses": [
+      "2875 NW 14th Street, Apt 6, Hialeah, FL 33125"
+    ],
+    "ids": [
+      "7741029385"
+    ]
+  },
   "sources": [
     {
       "id": "cde",

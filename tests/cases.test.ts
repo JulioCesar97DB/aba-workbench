@@ -67,11 +67,11 @@ function library(folder: string, extra: Partial<ConstructorParameters<typeof Cas
 
 /* The data file */
 
-test("case file: a new case's data file has the version 5 shape (no case map, nothing copied yet), and reads back the same", () => {
+test("case file: a new case's data file has the version 12 shape (no case map, no plan, nothing copied yet, an empty client sheet), and reads back the same", () => {
   const data = sample();
   const text = serializeCaseFile(data);
   assert.deepEqual(JSON.parse(text), {
-    schemaVersion: 5,
+    schemaVersion: 12,
     id: ID,
     label: "M.F. initial assessment",
     clientAge: { years: 4, months: 2 },
@@ -80,6 +80,7 @@ test("case file: a new case's data file has the version 5 shape (no case map, no
     files: [],
     sources: [],
     sections: {},
+    clientSheet: { sheet: { client: {} }, history: [] },
   });
   assert.deepEqual(readCaseFile(text), { ok: true, data, migratedFrom: null });
   // No age given: the key is left out.
@@ -158,13 +159,27 @@ test("case file: an older version is migrated one step at a time; a missing step
     assert.equal(migrateCaseData(bad, 3, migrations).ok, false, JSON.stringify(bad));
   }
   // The real chain: version 4 is current; a version 1 file gains an empty list of sources, a version 2 file an empty set of sections, and a version 3 file nothing (no case map until she makes one, D7).
-  assert.equal(CASE_SCHEMA_VERSION, 5);
-  assert.deepEqual(migrateCaseData({ schemaVersion: 1 }), { ok: true, data: { schemaVersion: 5, sources: [], sections: {} }, migratedFrom: 1 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 2 }), { ok: true, data: { schemaVersion: 5, sections: {} }, migratedFrom: 2 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 3 }), { ok: true, data: { schemaVersion: 5 }, migratedFrom: 3 });
+  assert.equal(CASE_SCHEMA_VERSION, 12);
+  const sheet = { sheet: { client: {} }, history: [] };
+  assert.deepEqual(migrateCaseData({ schemaVersion: 1 }), { ok: true, data: { schemaVersion: 12, sources: [], sections: {}, clientSheet: sheet }, migratedFrom: 1 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 2 }), { ok: true, data: { schemaVersion: 12, sections: {}, clientSheet: sheet }, migratedFrom: 2 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 3 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 3 });
   // Version 4 to 5 adds nothing (T8): an old file reads as nothing copied.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 4 }), { ok: true, data: { schemaVersion: 5 }, migratedFrom: 4 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 5 }), { ok: true, data: { schemaVersion: 5 }, migratedFrom: null });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 4 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 4 });
+  // Version 5 to 6 adds nothing either (the Plan step's D5): an old file reads as no plan.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 5 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 5 });
+  // Version 6 to 7 adds an empty client sheet (T9, PR 2).
+  assert.deepEqual(migrateCaseData({ schemaVersion: 6 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 6 });
+  // Version 7 to 8 adds nothing (T9, PR 3): a PDF of an older file has no text yet, and is read again when the case is used.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 7 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 7 });
+  // Version 8 to 9 adds nothing (T9, PR 5): a case never confirmed shows the screen before sending in full at its next send.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 8 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 8 });
+  // Version 9 to 10 adds nothing (T6): the ABC examples are an optional plan part.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 9 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 9 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 10 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 10 });
+  // Version 11 to 12 adds nothing (task 6 of the stable 1.0): a case has no Word document until she adds one.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 11 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 11 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 12 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: null });
 });
 
 test("case file: the updated time always moves forward", () => {
@@ -355,12 +370,18 @@ test("cases: create a case, list it, open it; the folder holds only its data fil
   // A fresh library, as after a restart.
   const restarted = library(folder).lib;
   const list = await restarted.list();
-  assert.deepEqual(list.folder, { displayPath: folder, isDefault: false, state: "ready" });
+  assert.deepEqual(list.folder, { displayPath: folder, isDefault: false, state: "ready", syncedWith: null });
   // Listed with how far it is (Home, UX-5): nothing yet.
   assert.deepEqual(list.cases, [
     {
       ...created.case,
-      progress: { sources: 0, caseMap: { approved: 0, withContent: 0 }, mapPartToApprove: null, sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", copied: false })) },
+      progress: {
+        sources: 0,
+        caseMap: { approved: 0, withContent: 0 },
+        mapPartToApprove: null,
+        sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", copied: false })),
+        plan: { decided: 0, total: 0 },
+      },
     },
   ]);
   assert.deepEqual(list.unreadable, []);
@@ -370,11 +391,18 @@ test("cases: create a case, list it, open it; the folder holds only its data fil
     case: {
       ...created.case,
       files: [],
-      sources: { sources: [], files: [], totalPdfWarning: null, pdfLimits: { chatgpt: 37_500_000, claude: 96_000_000 }, updatedAt: created.case.updatedAt },
+      sources: { sources: [], files: [], updatedAt: created.case.updatedAt },
       sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", currentVersion: null, approvedVersion: null, versionCount: 0, costUsd: 0, copiedVersion: null, copied: false })),
       notes: "",
       caseMap: { approved: 0, withContent: 0 },
-      progress: { sources: 0, caseMap: { approved: 0, withContent: 0 }, mapPartToApprove: null, sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", copied: false })) },
+      plan: { decided: 0, total: 0 },
+      progress: {
+        sources: 0,
+        caseMap: { approved: 0, withContent: 0 },
+        mapPartToApprove: null,
+        sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", copied: false })),
+        plan: { decided: 0, total: 0 },
+      },
     },
   });
 });
@@ -428,6 +456,32 @@ test("cases: a folder that appears with the chosen name is skipped, never writte
   assert.equal(created.outcome, "created");
   assert.deepEqual(readdirSync(path.join(folder, "Ana")), ["someone-else.txt"]);
   assert.deepEqual(readdirSync(path.join(folder, "Ana 2")), [CASE_FILE_NAME]);
+});
+
+test("cases: the folder's sync service comes with its state; a failure to check it is logged and reads as not synced", async () => {
+  const folder = tempFolder();
+  const asked: string[] = [];
+  const { lib } = library(folder, {
+    syncedWith: async (checked) => {
+      asked.push(checked);
+      return "OneDrive";
+    },
+  });
+  assert.deepEqual((await lib.list()).folder, { displayPath: folder, isDefault: false, state: "ready", syncedWith: "OneDrive" });
+  assert.equal((await lib.folderInfo()).syncedWith, "OneDrive");
+  assert.deepEqual([...new Set(asked)], [folder]);
+  // A folder that is gone can still be inside a synced one: Settings says so.
+  const gone = path.join(folder, "unplugged");
+  assert.equal((await library(gone, { syncedWith: async () => "Dropbox" }).lib.folderInfo()).syncedWith, "Dropbox");
+
+  const failing = library(folder, {
+    syncedWith: async () => {
+      throw new Error("lookup failed");
+    },
+  });
+  assert.equal((await failing.lib.folderInfo()).syncedWith, null);
+  assert.match(failing.logged.join("\n"), /synced could not be checked \(error\)/);
+  assert.doesNotMatch(failing.logged.join("\n"), /lookup failed/, "never the message, which can hold a path");
 });
 
 test("cases: the default folder is made on the first case, one level only", async () => {

@@ -78,7 +78,7 @@ test("New case: how she starts decides where she lands, and nothing about it is 
   for (const label of ["Scratch case", "Parts case"]) {
     const data = caseData(home, label).read();
     // No age given in the form, so no clientAge key either.
-    expect(Object.keys(data).sort()).toEqual(["createdAt", "files", "id", "label", "schemaVersion", "sections", "sources", "updatedAt"]);
+    expect(Object.keys(data).sort()).toEqual(["clientSheet", "createdAt", "files", "id", "label", "schemaVersion", "sections", "sources", "updatedAt"]);
     expect(data.sections).toEqual({});
   }
   await app.close();
@@ -105,20 +105,22 @@ test("Paste what you already wrote: each filled box becomes her version of its s
   await goTo(page, `/cases/${id}/report`);
   await page.getByTestId("paste-card").getByRole("link", { name: "Paste the sections" }).click();
   await expect(heading(page)).toHaveText("Paste what you already wrote");
-  // The nine sections, collapsed, in ABA Matrix's order, their titles in English.
+  // The eleven sections, collapsed, in ABA Matrix's order, their titles in English.
   const rows = page.getByTestId("paste-row");
-  await expect(rows).toHaveCount(9);
+  await expect(rows).toHaveCount(11);
   await expect(page.getByTestId("paste-box")).toHaveCount(0);
   await expect(rows.locator("[lang='en']")).toHaveText([
     "Background Information",
     "Medical Necessity Criteria",
     "Strengths and Weaknesses",
     "Environmental Changes",
+    "Assessments Conducted",
     "Family/Caregiver Involvement",
     "Generalization and Maintenance",
     "Discharge and Service Fading Plan",
     "Risk Assessment",
     "Crisis Plan",
+    "Summary and Recommendations",
   ]);
   await expect(row(page, "crisis-plan").getByTestId("state-chip")).toHaveAttribute("data-state", "hers");
   const save = page.getByTestId("bulk-paste-save");

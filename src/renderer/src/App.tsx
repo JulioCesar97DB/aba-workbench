@@ -7,7 +7,7 @@ import { TooltipProvider } from "./components/Tooltip.tsx";
 import { BulkPasteScreen } from "./screens/BulkPaste.tsx";
 import { CaseRoute, ReportScreen } from "./screens/Case.tsx";
 import { CaseSummaryScreen } from "./screens/CaseSummary.tsx";
-import { PlanScreen } from "./screens/ComingLater.tsx";
+import { PlanScreen } from "./screens/Plan.tsx";
 import { ReadAllScreen, ReviewScreen } from "./screens/Review.tsx";
 import { SectionScreen } from "./screens/Section.tsx";
 import { CaseMapScreen } from "./screens/CaseMap.tsx";
@@ -16,6 +16,7 @@ import { Home } from "./screens/Home.tsx";
 import { NotFound } from "./screens/NotFound.tsx";
 import { SourcesScreen } from "./screens/Sources.tsx";
 import { SourceTextScreen } from "./screens/SourceText.tsx";
+import { ClientSheetScreen } from "./screens/ClientSheet.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { AppShell } from "./shell/AppShell.tsx";
 
@@ -42,6 +43,7 @@ const router = createHashRouter([
           { path: "sources", element: <SourcesScreen /> },
           { path: "sources/text/:sourceId", element: <SourceTextScreen /> },
           { path: "sources/new/:type", element: <SourceTextScreen /> },
+          { path: "sources/client", element: <ClientSheetScreen /> },
           { path: "case-map", element: <CaseMapScreen /> },
           { path: "interventions", element: <PlanScreen /> },
           { path: "report", element: <ReportScreen /> },

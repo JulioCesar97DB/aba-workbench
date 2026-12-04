@@ -23,8 +23,10 @@ function version(number: number, kind: SectionVersion["kind"], basedOn: number |
     model: kind === "hers" || kind === "edited" ? null : "gpt-5",
     provider: kind === "hers" || kind === "edited" ? null : "openai",
     costUsd: null,
+    deidentified: null,
     sourcesUsed: [],
     consistency: null,
+    planChanged: null,
     checkCostUsd: null,
     text,
   };
@@ -55,25 +57,28 @@ test("the next section is the first after this one, in ABA Matrix's order, that 
   const states = (ready: number[]) => REPORT_SECTIONS.map((section, index) => ({ id: section.id, state: (ready.includes(index) ? "approved" : "drafted") as SectionState }));
   assert.equal(nextSection(states([]), REPORT_SECTIONS[1].id)?.id, REPORT_SECTIONS[2].id);
   assert.equal(nextSection(states([2, 3]), REPORT_SECTIONS[1].id)?.id, REPORT_SECTIONS[4].id);
-  assert.equal(nextSection(states([0, 2, 3, 4, 5, 6, 7, 8]), REPORT_SECTIONS[8].id)?.id, REPORT_SECTIONS[1].id);
-  assert.equal(nextSection(states([0, 1, 2, 3, 4, 5, 6, 7]), REPORT_SECTIONS[8].id), null);
+  const last = REPORT_SECTIONS.length - 1;
+  const all = REPORT_SECTIONS.map((_section, index) => index);
+  assert.equal(nextSection(states(all.filter((index) => index !== 1)), REPORT_SECTIONS[last].id)?.id, REPORT_SECTIONS[1].id);
+  assert.equal(nextSection(states(all.filter((index) => index !== last)), REPORT_SECTIONS[last].id), null);
   // A section with nothing yet is not ready either.
-  assert.equal(nextSection([], REPORT_SECTIONS[8].id)?.id, REPORT_SECTIONS[0].id);
+  assert.equal(nextSection([], REPORT_SECTIONS[last].id)?.id, REPORT_SECTIONS[0].id);
 });
 
 test("Next step on the last unfinished section is Review and copy, but not \"all ready\" until this one is (review round 2, S-1)", () => {
+  const last = REPORT_SECTIONS.length - 1;
   const states = (ready: number[], current?: SectionState) =>
-    REPORT_SECTIONS.map((section, index) => ({ id: section.id, state: (ready.includes(index) ? "approved" : index === 8 && current ? current : "drafted") as SectionState }));
-  const others = [0, 1, 2, 3, 4, 5, 6, 7];
-  // The other eight ready, this one an AI draft not approved: not every section is ready.
-  assert.deepEqual(nextStep(states(others, "drafted"), REPORT_SECTIONS[8].id), { kind: "review", allReady: false });
+    REPORT_SECTIONS.map((section, index) => ({ id: section.id, state: (ready.includes(index) ? "approved" : index === last && current ? current : "drafted") as SectionState }));
+  const others = REPORT_SECTIONS.map((_section, index) => index).filter((index) => index !== last);
+  // The others ready, this one an AI draft not approved: not every section is ready.
+  assert.deepEqual(nextStep(states(others, "drafted"), REPORT_SECTIONS[last].id), { kind: "review", allReady: false });
   // Not started at all: not ready either.
-  assert.deepEqual(nextStep(states(others).filter((summary) => summary.id !== REPORT_SECTIONS[8].id), REPORT_SECTIONS[8].id), { kind: "review", allReady: false });
-  // Approved, or written by her: now all nine are.
-  assert.deepEqual(nextStep(states(others, "approved"), REPORT_SECTIONS[8].id), { kind: "review", allReady: true });
-  assert.deepEqual(nextStep(states(others, "hers"), REPORT_SECTIONS[8].id), { kind: "review", allReady: true });
+  assert.deepEqual(nextStep(states(others).filter((summary) => summary.id !== REPORT_SECTIONS[last].id), REPORT_SECTIONS[last].id), { kind: "review", allReady: false });
+  // Approved, or written by her: now all of them are.
+  assert.deepEqual(nextStep(states(others, "approved"), REPORT_SECTIONS[last].id), { kind: "review", allReady: true });
+  assert.deepEqual(nextStep(states(others, "hers"), REPORT_SECTIONS[last].id), { kind: "review", allReady: true });
   // Another section still to do: that one.
-  assert.deepEqual(nextStep(states([0, 1, 2, 3, 4, 5, 6]), REPORT_SECTIONS[8].id), { kind: "section", section: REPORT_SECTIONS[7] });
+  assert.deepEqual(nextStep(states(others.slice(0, -1)), REPORT_SECTIONS[last].id), { kind: "section", section: REPORT_SECTIONS[last - 1] });
 });
 
 test("see what changed: a paragraph new or different from the version it came from; one moved is not", () => {

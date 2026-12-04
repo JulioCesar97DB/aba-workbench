@@ -5,6 +5,8 @@
  * repeats across the section calls of one assessment:
  *   system  - rules for the whole assessment and payer facts (same for every case)
  *   sources - the case's documents (same for every section of one case)
+ *   caseMap - section requests only: her accepted plan, rendered by code (src/lib/plan-block.ts; no part of the map since PR 4);
+ *             the same for every section of one case until she approves another part (cached)
  *   task    - the section's own rules and the request (changes every call, never cached)
  */
 
@@ -12,16 +14,25 @@ export type ProviderId = "anthropic" | "openai" | "mock";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
-export type SourceDocument =
-  | { id: string; title: string; kind: "text"; text: string }
-  | { id: string; title: string; kind: "pdf"; filename: string; base64: string };
+/**
+ * A source as a provider receives it: always text (T9, PR 3: a PDF is never sent as a file; its text, read on the clinician's
+ * computer, is sent instead, marked "fromPdf").
+ */
+export type SourceDocument = { id: string; title: string; kind: "text"; text: string; fromPdf?: true; fromDocx?: true };
 
 export interface PromptParts {
   system: string;
   sources: SourceDocument[];
+  /**
+   * Her accepted plan, a third cached block after the sources (step 1's D8; since PR 4 it
+   * carries no part of the map). Section requests always carry it, even when nothing is
+   * accepted yet (the block then says so), so their layout never changes;
+   * the case map's own requests, the definitions review and the judge carry none.
+   */
+  caseMap?: string | null;
   task: string;
   /** What the task is: a section's (the default) or the case map's (its own preamble on the ChatGPT route; review round 1, M4). */
-  kind?: "section" | "case-map";
+  kind?: "section" | "case-map" | "definition-review" | "plan" | "plan-review" | "plan-judge";
 }
 
 /**
@@ -146,12 +157,16 @@ export class ProviderError extends Error {
   }
 }
 
-/** How a text source is shown to the model. PDFs get the same header, then the file. */
+/** How a source is shown to the model. The text of a PDF or of a Word document says so, and how its tables read. */
 export function sourceHeader(source: SourceDocument): string {
-  const format = source.kind === "pdf" ? ' format="pdf" note="the PDF file follows this line"' : "";
+  const format = source.fromPdf
+    ? ' format="pdf-text" note="text read from a PDF: each table row on one line with its cells joined by |; charts and pictures are not included"'
+    : source.fromDocx
+      ? ' format="docx-text" note="text read from a Word document: headings start with #, list items keep their bullet or number, each table row is on one line with its cells joined by |; pictures, headers and footers are not included"'
+      : "";
   return `<source id="${source.id}" title="${source.title}"${format}>`;
 }
 
-export function textSourceBlock(source: Extract<SourceDocument, { kind: "text" }>): string {
+export function textSourceBlock(source: SourceDocument): string {
   return `${sourceHeader(source)}\n${source.text.trim()}\n</source>`;
 }

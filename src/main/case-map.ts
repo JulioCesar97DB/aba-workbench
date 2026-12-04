@@ -10,6 +10,7 @@ import {
   MAX_MAP_LIST,
   MAX_MAP_REFS,
   MAX_MAP_VERSIONS,
+  FUNCTION_NAMES,
   mapPartStatus,
   type CaseMapSummary,
   type CaseMapView,
@@ -20,6 +21,39 @@ import {
   type MapPartView,
   type MapVersionKind,
 } from "../shared/case-map.ts";
+import type { DefinitionReviewFinding, DefinitionReviewView } from "../shared/definition-checks.ts";
+import { BLOCK_FIELD, BLOCK_PLAN_PARTS, sectionInputFingerprint, sentFingerprint, type BlockPlan, type BlockPlanPart, type PlanBlockInput, type SectionInputPart } from "../lib/plan-block.ts";
+import { undecidedCount } from "../shared/plan-copy.ts";
+import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
+import {
+  MAX_BASELINE_SESSIONS,
+  MAX_PARAMETERS,
+  MAX_PROGRAM_STEPS,
+  MAX_PROGRAM_TARGETS,
+  PLAN_ID_PREFIX,
+  PLAN_PART_LIMITS,
+  PLAN_PARTS,
+  isPlanPartId,
+  planSummary,
+  strategyFingerprint,
+  type PlanCopiedMark,
+  type PlanPartId,
+  type PlanPartView,
+  type PlanSummary,
+  type PlanView,
+  acceptedPlan,
+  isAccepted,
+} from "../shared/plan.ts";
+import { weeklyHours } from "../shared/plan-compute.ts";
+import { REPORT_SECTIONS } from "../shared/report-sections.ts";
+
+/** A part of the case map or of the plan (the plan lives in the case map: D1 of the Plan step). */
+export type PartId = MapPartId | PlanPartId;
+const ALL_PARTS: readonly PartId[] = [...MAP_PARTS, ...PLAN_PARTS];
+const PART_LIMITS: Readonly<Record<PartId, number>> = { ...MAP_PART_LIMITS, ...PLAN_PART_LIMITS };
+const ID_PREFIX: Readonly<Record<PartId, string>> = { ...MAP_ID_PREFIX, ...PLAN_ID_PREFIX };
+/** The parts with one item of a fixed id: the client, and the plan's inputs. */
+const SINGLE_ITEM: Partial<Record<PartId, string>> = { client: "client", planInputs: "plan" };
 
 /*
  * The case map inside a case's data file (schema version 4; src/shared/case-map.ts says
@@ -48,7 +82,7 @@ const RefSchema = z.looseObject({
   version: VersionNumberSchema.optional(),
   session: z.string().max(40).optional(),
   quote: z.string().max(MAP_TEXT_LIMITS.quote).optional(),
-  /** How the app checked the quote (D4): "found", "not-found", or "not-checked" for a PDF (D32). */
+  /** How the app checked the quote (D4): "found", "not-found", or "not-checked" for a source with no text (a PDF's text is checked since T9's PR 3). */
   checked: WordSchema.optional(),
 });
 
@@ -193,7 +227,99 @@ const ReportItemSchema = z.looseObject({
   ...edited,
 });
 
-const ITEM_SCHEMAS: Record<MapPartId, z.ZodType> = {
+/* The plan's items (schema version 6; the Plan step's D1, D2, D13). */
+
+/** An item's decision (D2): proposed, accepted or rejected; a word a newer app writes is kept. */
+const decided = { decision: WordSchema.optional(), decidedAt: TimestampSchema.nullable().optional(), by: WordSchema.optional(), ...edited };
+const ParameterSchema = z.looseObject({ label: z.string().max(T.name), role: WordSchema, value: text(T.short), unit: WordSchema });
+const ParametersSchema = z.array(ParameterSchema).max(MAX_PARAMETERS).optional();
+
+const StrategySchema = z.looseObject({
+  id: ItemIdSchema,
+  name: text(T.name),
+  kind: WordSchema.optional(),
+  functions: z.array(WordSchema).max(5).optional(),
+  parameters: ParametersSchema,
+  tracesTo: z.array(z.looseObject({ behaviorId: ItemIdSchema, antecedent: text(T.text) })).max(MAX_MAP_LIST).optional(),
+  ...decided,
+});
+const ManagementSchema = z.looseObject({
+  id: ItemIdSchema,
+  function: WordSchema.optional(),
+  kind: WordSchema.optional(),
+  behaviorIds: IdListSchema.optional(),
+  groupId: ItemIdSchema.nullable().optional(),
+  text: text(T.definition),
+  strategyIds: IdListSchema.optional(),
+  safetyFirst: z.boolean().optional(),
+  ...decided,
+});
+const ProgramSchema = z.looseObject({
+  id: ItemIdSchema,
+  kind: WordSchema.optional(),
+  title: text(T.name),
+  function: WordSchema.nullable().optional(),
+  outcome: WordSchema.nullable().optional(),
+  area: WordSchema.nullable().optional(),
+  answers: list(),
+  definition: text(T.definition),
+  procedure: z.array(claimOf(z.string().max(T.text))).max(MAX_PROGRAM_STEPS).optional(),
+  targets: z.array(claimOf(z.string().max(T.name))).max(MAX_PROGRAM_TARGETS).optional(),
+  measure: WordSchema.optional(),
+  parameters: ParametersSchema,
+  baseline: z
+    .looseObject({
+      sessions: z.array(z.looseObject({ date: text(T.short), correct: text(T.short), opportunities: text(T.short) })).max(MAX_BASELINE_SESSIONS).optional(),
+      caregiverReport: text(T.text),
+      caregiverPercent: text(T.short),
+      override: text(T.short),
+    })
+    .optional(),
+  mastery: z.looseObject({ category: WordSchema.optional(), override: text(T.short) }).optional(),
+  ...decided,
+});
+const GlossarySchema = z.looseObject({
+  id: ItemIdSchema,
+  strategyId: ItemIdSchema.optional(),
+  definition: text(T.text),
+  implementation: text(T.definition),
+  writtenFrom: z.string().max(16).nullable().optional(),
+  ...decided,
+});
+const CaregiverGoalSchema = z.looseObject({
+  id: ItemIdSchema,
+  kind: WordSchema.optional(),
+  title: text(T.name),
+  procedure: text(T.definition),
+  baselinePercent: text(T.short),
+  masteryOverride: text(T.short),
+  ...decided,
+});
+/** An ABC example of a behavior for Assessments Conducted (T6, schema version 10): each part with where it was taken from. */
+const AbcExampleSchema = z.looseObject({ id: ItemIdSchema, behaviorId: ItemIdSchema.optional(), antecedent: text(T.text), response: text(T.text), consequence: text(T.text), ...decided });
+/** A behavior's weekly baseline and STO#1 as she accepted or typed them (T7, schema version 11). */
+const BehaviorGoalSchema = z.looseObject({
+  id: ItemIdSchema,
+  behaviorId: ItemIdSchema.optional(),
+  weekly: text(T.short),
+  point1: text(T.short),
+  point2: text(T.short),
+  point3: text(T.short),
+  sto1: text(T.short),
+  period: text(T.short),
+  ...decided,
+});
+const PlanInputsSchema = z.looseObject({ id: z.literal("plan"), weeklyHours: text(T.short), targetOverride: text(T.short), stoStep: text(T.short), ...decided });
+
+const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
+  strategies: StrategySchema,
+  interventions: ManagementSchema,
+  programs: ProgramSchema,
+  glossary: GlossarySchema,
+  caregiverGoals: CaregiverGoalSchema,
+  abcExamples: AbcExampleSchema,
+  behaviorGoals: BehaviorGoalSchema,
+  planInputs: PlanInputsSchema,
   client: ClientSchema,
   caregivers: CaregiverSchema,
   settings: SettingSchema,
@@ -215,15 +341,15 @@ const ContentSchema = z.looseObject({
 });
 
 /** The schema of one known part's content: its items and limits (D6). */
-export function contentSchemaFor(part: MapPartId) {
+export function contentSchemaFor(part: PartId) {
   return z.looseObject({
-    items: z.array(ITEM_SCHEMAS[part]).max(MAP_PART_LIMITS[part]),
+    items: z.array(ITEM_SCHEMAS[part]).max(PART_LIMITS[part]),
     ...(part === "behaviors" ? { groups: z.array(GroupSchema).max(MAX_MAP_GROUPS).optional() } : {}),
   });
 }
 
 /** Each known part's content schema, built once (a read checks every version of every part). */
-const CONTENT_SCHEMAS = Object.fromEntries(MAP_PARTS.map((part) => [part, contentSchemaFor(part)])) as Record<MapPartId, ReturnType<typeof contentSchemaFor>>;
+const CONTENT_SCHEMAS = Object.fromEntries(ALL_PARTS.map((part) => [part, contentSchemaFor(part)])) as Record<PartId, ReturnType<typeof contentSchemaFor>>;
 
 const PartVersionSchema = z.looseObject({
   number: VersionNumberSchema,
@@ -257,9 +383,17 @@ export const CaseMapSchema = z
     parts: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]{0,31}$/), PartSchema),
     /** The AI requests that made versions (from the extraction pull request on), each as a generation record. */
     extractions: z.array(z.looseObject({ id: z.string().max(64), kind: WordSchema })).max(MAX_MAP_VERSIONS).optional(),
+    /** The plan's fields copied for ABA Matrix (the Plan step's D23), by field id. */
+    planCopied: z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/),
+        z.looseObject({ copiedAt: TimestampSchema, fingerprint: z.string().max(16), versions: z.record(z.string().max(32), VersionNumberSchema.nullable()) }),
+      )
+      .refine((marks) => Object.keys(marks).length <= 2_000)
+      .optional(),
   })
   .superRefine((map, ctx) => {
-    for (const part of MAP_PARTS) {
+    for (const part of ALL_PARTS) {
       for (const version of map.parts[part]?.versions ?? []) {
         if (!CONTENT_SCHEMAS[part].safeParse(version.content).success) ctx.addIssue({ code: "custom", message: `part ${part}, version ${version.number}` });
       }
@@ -284,7 +418,7 @@ function emptyPart(): StoredMapPart {
   return { currentVersion: null, approvedVersion: null, versions: [] };
 }
 
-export function storedPart(data: WithCaseMap, part: MapPartId): StoredMapPart {
+export function storedPart(data: WithCaseMap, part: PartId): StoredMapPart {
   return data.caseMap?.parts[part] ?? emptyPart();
 }
 
@@ -303,8 +437,43 @@ function versionKind(kind: string): MapVersionKind {
 
 /* Defaults: what an item's missing fields read as. A stored item is never filled in on disk; the view does it. */
 
-function blankItem(part: MapPartId, id: string): Record<string, unknown> {
+/** A plan item's decision fields when it has none written: a proposal, the AI's (D2). */
+const UNDECIDED = { decision: "proposed", decidedAt: null, by: "ai" };
+
+function blankItem(part: PartId, id: string): Record<string, unknown> {
   switch (part) {
+    case "strategies":
+      return { id, name: null, kind: "antecedent", functions: [], parameters: [], tracesTo: [], ...UNDECIDED };
+    case "interventions":
+      return { id, function: "", kind: "maladaptive", behaviorIds: [], groupId: null, text: null, strategyIds: [], safetyFirst: false, ...UNDECIDED };
+    case "programs":
+      return {
+        id,
+        kind: "skill",
+        title: null,
+        function: null,
+        outcome: null,
+        area: null,
+        answers: [],
+        definition: null,
+        procedure: [],
+        targets: [],
+        measure: "percent-opportunities",
+        parameters: [],
+        baseline: { sessions: [], caregiverReport: null, caregiverPercent: null, override: null },
+        mastery: { category: "general", override: null },
+        ...UNDECIDED,
+      };
+    case "glossary":
+      return { id, strategyId: "", definition: null, implementation: null, writtenFrom: null, ...UNDECIDED };
+    case "caregiverGoals":
+      return { id, kind: "extra", title: null, procedure: null, baselinePercent: null, masteryOverride: null, ...UNDECIDED };
+    case "abcExamples":
+      return { id, behaviorId: "", antecedent: null, response: null, consequence: null, ...UNDECIDED };
+    case "planInputs":
+      return { id, weeklyHours: null, targetOverride: null, stoStep: null, ...UNDECIDED };
+    case "behaviorGoals":
+      return { id, behaviorId: "", weekly: null, point1: null, point2: null, point3: null, sto1: null, period: null, ...UNDECIDED };
     case "client":
       return { id, age: null, diagnosis: null, severityLevel: null, evaluator: null, evaluationDate: null, medications: [], school: null, grade: null, schedule: null, iep: null, otherServices: [], languages: [] };
     case "caregivers":
@@ -364,7 +533,7 @@ function withDefaults(blank: unknown, stored: unknown): unknown {
   return stored === undefined ? blank : stored;
 }
 
-function itemView(part: MapPartId, item: StoredItem): MapItemView {
+function itemView(part: PartId, item: StoredItem): MapItemView {
   const filled = withDefaults(blankItem(part, item.id), item) as Record<string, unknown>;
   return { ...filled, editedAt: typeof item.editedAt === "string" ? item.editedAt : null } as unknown as MapItemView;
 }
@@ -374,15 +543,29 @@ function groupView(group: StoredItem) {
   return { ...filled, editedAt: typeof group.editedAt === "string" ? group.editedAt : null } as MapPartView["groups"][number];
 }
 
+/**
+ * Whether the client's details were hidden before the request that made a version (T9, PR 5: each version shows its flag), from
+ * its request's record; null for a version she made, or one whose record is gone.
+ */
+function versionPrivacy(data: WithCaseMap): (version: { extraction?: string }) => boolean | null {
+  const flags = new Map((data.caseMap?.extractions ?? []).map((record) => [record.id, (record as { generation?: { deidentified?: unknown } }).generation?.deidentified]));
+  return (version) => {
+    const flag = version.extraction ? flags.get(version.extraction) : undefined;
+    return typeof flag === "boolean" ? flag : null;
+  };
+}
+
 export function mapPartView(data: WithCaseMap, part: MapPartId): MapPartView {
   const stored = storedPart(data, part);
   const current = currentPartVersion(stored);
+  const deidentified = versionPrivacy(data);
   const versions: MapPartVersionInfo[] = stored.versions.map((version) => ({
     number: version.number,
     kind: versionKind(version.kind),
     createdAt: version.createdAt,
     updatedAt: version.updatedAt ?? null,
     basedOn: version.basedOn ?? null,
+    deidentified: deidentified(version),
     itemCount: version.content.items.length,
     groupCount: version.content.groups?.length ?? 0,
   }));
@@ -400,7 +583,7 @@ export function mapPartView(data: WithCaseMap, part: MapPartId): MapPartView {
 }
 
 export function caseMapView(data: WithCaseMap): CaseMapView {
-  return { parts: Object.fromEntries(MAP_PARTS.map((part) => [part, mapPartView(data, part)])) as Record<MapPartId, MapPartView>, revision: data.updatedAt };
+  return { parts: Object.fromEntries(MAP_PARTS.map((part) => [part, mapPartView(data, part)])) as Record<MapPartId, MapPartView>, definitionReview: definitionReviewView(data), revision: data.updatedAt };
 }
 
 export function caseMapSummary(data: WithCaseMap): CaseMapSummary {
@@ -426,7 +609,7 @@ function refuse(message: string): never {
   throw new MapInputError(`Refused: ${message}`);
 }
 
-function withPart<D extends WithCaseMap>(data: D, part: MapPartId, stored: StoredMapPart): D {
+function withPart<D extends WithCaseMap>(data: D, part: PartId, stored: StoredMapPart): D {
   const map: StoredCaseMap = data.caseMap ?? { parts: {} };
   return { ...data, caseMap: { ...map, parts: { ...map.parts, [part]: stored } } };
 }
@@ -448,7 +631,7 @@ function withoutApproval(part: StoredMapPart): StoredMapPart {
  * place, even after she took the approval back. A new version takes the approval away (she
  * approves again), as for a section.
  */
-function writeContent<D extends WithCaseMap>(data: D, part: MapPartId, content: Content, editing: number | null, now: string): { data: D; version: number } {
+function writeContent<D extends WithCaseMap>(data: D, part: PartId, content: Content, editing: number | null, now: string): { data: D; version: number } {
   const stored = storedPart(data, part);
   const newest = stored.versions.at(-1);
   const checked = CONTENT_SCHEMAS[part].safeParse(content);
@@ -478,9 +661,10 @@ function currentContent(stored: StoredMapPart): Content {
 }
 
 /** A new id for an item of a part (or a group): one more than any id with that prefix in any version, so an id is never reused. */
-function newId(stored: StoredMapPart, part: MapPartId, collection: MapCollection): string {
-  if (part === "client") return "client";
-  const prefix = collection === "groups" ? GROUP_ID_PREFIX : MAP_ID_PREFIX[part];
+function newId(stored: StoredMapPart, part: PartId, collection: MapCollection): string {
+  const single = SINGLE_ITEM[part];
+  if (single) return single;
+  const prefix = collection === "groups" ? GROUP_ID_PREFIX : ID_PREFIX[part];
   let max = 0;
   for (const version of stored.versions) {
     for (const item of [...version.content.items, ...(version.content.groups ?? [])]) {
@@ -588,7 +772,51 @@ const textIn = (max: number) => ClaimInputSchema(max).nullable();
 const listIn = (max: number = T.text) => z.array(ClaimInputSchema(max)).max(MAX_MAP_LIST);
 const TagListInput = z.strictObject({ value: z.array(WordSchema).max(20), check: z.string().max(T.text).nullable() }).nullable();
 
-const ITEM_INPUTS: Record<MapPartId, z.ZodType> = {
+const ParameterInputSchema = z.strictObject({ label: z.string().max(T.name), role: WordSchema, value: textIn(T.short), unit: WordSchema });
+const ParametersInput = z.array(ParameterInputSchema).max(MAX_PARAMETERS);
+
+const ITEM_INPUTS: Record<PartId, z.ZodType> = {
+  strategies: z.strictObject({
+    name: textIn(T.name),
+    kind: WordSchema,
+    functions: z.array(WordSchema).max(5),
+    parameters: ParametersInput,
+    tracesTo: z.array(z.strictObject({ behaviorId: ItemIdSchema, antecedent: textIn(T.text) })).max(MAX_MAP_LIST),
+  }),
+  interventions: z.strictObject({
+    function: WordSchema,
+    kind: WordSchema,
+    behaviorIds: IdListSchema,
+    groupId: ItemIdSchema.nullable(),
+    text: textIn(T.definition),
+    strategyIds: IdListSchema,
+    safetyFirst: z.boolean(),
+  }),
+  programs: z.strictObject({
+    kind: WordSchema,
+    title: textIn(T.name),
+    function: WordSchema.nullable(),
+    outcome: WordSchema.nullable(),
+    area: WordSchema.nullable(),
+    answers: listIn(),
+    definition: textIn(T.definition),
+    procedure: z.array(ClaimInputSchema(T.text)).max(MAX_PROGRAM_STEPS),
+    targets: z.array(ClaimInputSchema(T.name)).max(MAX_PROGRAM_TARGETS),
+    measure: WordSchema,
+    parameters: ParametersInput,
+    baseline: z.strictObject({
+      sessions: z.array(z.strictObject({ date: textIn(T.short), correct: textIn(T.short), opportunities: textIn(T.short) })).max(MAX_BASELINE_SESSIONS),
+      caregiverReport: textIn(T.text),
+      caregiverPercent: textIn(T.short),
+      override: textIn(T.short),
+    }),
+    mastery: z.strictObject({ category: WordSchema, override: textIn(T.short) }),
+  }),
+  glossary: z.strictObject({ strategyId: ItemIdSchema, definition: textIn(T.text), implementation: textIn(T.definition) }),
+  caregiverGoals: z.strictObject({ kind: WordSchema, title: textIn(T.name), procedure: textIn(T.definition), baselinePercent: textIn(T.short), masteryOverride: textIn(T.short) }),
+  abcExamples: z.strictObject({ behaviorId: ItemIdSchema, antecedent: textIn(T.text), response: textIn(T.text), consequence: textIn(T.text) }),
+  behaviorGoals: z.strictObject({ behaviorId: ItemIdSchema, weekly: textIn(T.short), point1: textIn(T.short), point2: textIn(T.short), point3: textIn(T.short), sto1: textIn(T.short), period: textIn(T.short) }),
+  planInputs: z.strictObject({ weeklyHours: textIn(T.short), targetOverride: textIn(T.short), stoStep: textIn(T.short).optional() }),
   client: z.strictObject({
     age: textIn(T.name),
     diagnosis: textIn(T.text),
@@ -663,7 +891,7 @@ const GroupInputSchema = z.strictObject({
 });
 
 /** Checks what the interface sent for an item (any field may be left out: it keeps its value). */
-export function parseItemInput(part: MapPartId, collection: MapCollection, input: unknown): Record<string, unknown> {
+export function parseItemInput(part: PartId, collection: MapCollection, input: unknown): Record<string, unknown> {
   if (collection === "groups" && part !== "behaviors") refuse("only the behaviors part has groups.");
   const schema = collection === "groups" ? GroupInputSchema : ITEM_INPUTS[part];
   const parsed = (schema as z.ZodObject).partial().safeParse(input);
@@ -714,7 +942,7 @@ function latestStoredItem(stored: StoredMapPart, collection: MapCollection, item
 /** Her change to an item (or a group) of a part, as she types: the item as saved, in her editing pass. Null when nothing changed. */
 export function saveMapItem<D extends WithCaseMap>(
   data: D,
-  part: MapPartId,
+  part: PartId,
   collection: MapCollection,
   itemId: string,
   rawInput: unknown,
@@ -732,7 +960,7 @@ export function saveMapItem<D extends WithCaseMap>(
     // version that had it, so what she typed is never lost (review round 1, minor 2).
     const earlier = latestStoredItem(stored, collection, itemId);
     if (!earlier) return "item-not-found";
-    const limit = collection === "groups" ? MAX_MAP_GROUPS : MAP_PART_LIMITS[part];
+    const limit = collection === "groups" ? MAX_MAP_GROUPS : PART_LIMITS[part];
     if (items.length >= limit) refuse("this part is full.");
     items.push(earlier);
     index = items.length - 1;
@@ -740,25 +968,27 @@ export function saveMapItem<D extends WithCaseMap>(
   const before = items[index];
   const merged = mergeInput(input, before) as StoredItem;
   if (same(merged, before) && items.length === itemsOf(content, collection).length) return null;
-  items[index] = { ...merged, id: before.id, editedAt: now };
+  items[index] = planEdited(data, part, { ...merged, id: before.id, editedAt: now } as StoredItem, now);
   let next = withItems(content, collection, items);
   if (part === "behaviors") next = settleGroups(next, collection === "groups" ? before.id : null, now);
   return writeContent(data, part, next, editing, now);
 }
 
 /** Adds an item (or a group) she typed or started: hers, with a new id. */
-export function addMapItem<D extends WithCaseMap>(data: D, part: MapPartId, collection: MapCollection, rawInput: unknown, editing: number | null, now: string): { data: D; version: number; itemId: string } {
+export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, rawInput: unknown, editing: number | null, now: string): { data: D; version: number; itemId: string } {
   const input = parseItemInput(part, collection, rawInput);
   const stored = storedPart(data, part);
   const content = currentContent(stored);
   const items = itemsOf(content, collection);
-  const limit = collection === "groups" ? MAX_MAP_GROUPS : MAP_PART_LIMITS[part];
-  if (part === "client" && items.length > 0) refuse("the client part has one item.");
+  const limit = collection === "groups" ? MAX_MAP_GROUPS : PART_LIMITS[part];
+  if (SINGLE_ITEM[part] && items.length > 0) refuse("this part has one item.");
   if (items.length >= limit) refuse("this part is full.");
   const id = newId(stored, part, collection);
   const blank = collection === "groups" ? blankGroup(id) : blankItem(part, id);
   const merged = mergeInput(input, {}) as Record<string, unknown>;
-  const item = { ...(withDefaults(blank, merged) as Record<string, unknown>), id, editedAt: now } as StoredItem;
+  let item = { ...(withDefaults(blank, merged) as Record<string, unknown>), id, editedAt: now } as StoredItem;
+  // A plan item she adds is hers, and accepted (D3).
+  if (isPlanPartId(part)) item = planEdited(data, part, { ...item, by: "her" }, now);
   if (collection === "groups") item.origin = "her";
   if (part === "behaviors" && collection === "items") (item.function as Record<string, unknown>).origin = "her";
   let next = withItems(content, collection, [...items, item]);
@@ -768,7 +998,7 @@ export function addMapItem<D extends WithCaseMap>(data: D, part: MapPartId, coll
 }
 
 /** Removes an item from the version she works in (D: allowed; every earlier version keeps it). A behavior leaves its group too. */
-export function removeMapItem<D extends WithCaseMap>(data: D, part: MapPartId, collection: MapCollection, itemId: string, editing: number | null, now: string): { data: D; version: number } | "item-not-found" {
+export function removeMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, itemId: string, editing: number | null, now: string): { data: D; version: number } | "item-not-found" {
   const stored = storedPart(data, part);
   const content = currentContent(stored);
   const items = itemsOf(content, collection);
@@ -787,7 +1017,7 @@ export function removeMapItem<D extends WithCaseMap>(data: D, part: MapPartId, c
 }
 
 /** Shows another version of a part (going back moves the pointer only). Null when there is no such version. */
-export function setMapPartVersion<D extends WithCaseMap>(data: D, part: MapPartId, number: number): D | null {
+export function setMapPartVersion<D extends WithCaseMap>(data: D, part: PartId, number: number): D | null {
   const stored = storedPart(data, part);
   if (!findVersion(stored, number)) return null;
   return withPart(data, part, { ...stored, currentVersion: number });
@@ -800,6 +1030,108 @@ export function approveMapPart<D extends WithCaseMap>(data: D, part: MapPartId, 
   if (!findVersion(stored, number)) return null;
   const versions = stored.versions.map((version) => (version.number === number && version.approvedOnce !== true ? { ...version, approvedOnce: true as const } : version));
   return withPart(data, part, { ...stored, versions, approvedVersion: number, approvedAt: now, currentVersion: number });
+}
+
+/* The plan (the Plan step, PR 1): decisions, copied marks and its view */
+
+/**
+ * A plan item she changed by hand: accepted (D3, "Corregida por ti"), with when she decided.
+ * A glossary entry records the strategy it was written from, so a later change to the
+ * strategy marks it out of date. The plan's inputs carry no decision.
+ */
+function planEdited(data: WithCaseMap, part: PartId, item: StoredItem, now: string): StoredItem {
+  // Her weekly baselines are not decided item by item (T7): a value she types is hers, the rest stays the app's proposal.
+  if (!isPlanPartId(part) || part === "planInputs" || part === "behaviorGoals") return item;
+  const out: StoredItem = { ...item, decision: "accepted", decidedAt: item.decision === "accepted" && typeof item.decidedAt === "string" ? item.decidedAt : now };
+  if (part === "glossary") {
+    const strategy = currentContent(storedPart(data, "strategies")).items.find((candidate) => candidate.id === item.strategyId);
+    out.writtenFrom = strategy ? strategyFingerprint(strategy as Parameters<typeof strategyFingerprint>[0]) : null;
+  }
+  return out;
+}
+
+export function planPartView<P extends PlanPartId>(data: WithCaseMap, part: P): PlanPartView<P> {
+  const stored = storedPart(data, part);
+  const current = currentPartVersion(stored);
+  const deidentified = versionPrivacy(data);
+  return {
+    id: part,
+    currentVersion: current?.number ?? null,
+    outOfDate: stored.outOfDate ? { since: stored.outOfDate.since, reasons: [...stored.outOfDate.reasons] } : null,
+    versions: stored.versions.map((version) => ({
+      number: version.number,
+      kind: versionKind(version.kind),
+      createdAt: version.createdAt,
+      updatedAt: version.updatedAt ?? null,
+      basedOn: version.basedOn ?? null,
+      deidentified: deidentified(version),
+      itemCount: version.content.items.length,
+      groupCount: 0,
+    })),
+    items: (current?.content.items ?? []).map((item) => itemView(part, item)) as unknown as PlanPartView<P>["items"],
+  };
+}
+
+export function planView(data: WithCaseMap): PlanView {
+  const parts = Object.fromEntries(PLAN_PARTS.map((part) => [part, planPartView(data, part)])) as unknown as PlanView["parts"];
+  const copied: Record<string, PlanCopiedMark> = {};
+  for (const [id, mark] of Object.entries(data.caseMap?.planCopied ?? {})) copied[id] = { copiedAt: mark.copiedAt, fingerprint: mark.fingerprint, versions: { ...mark.versions } };
+  return { parts, copied, revision: data.updatedAt, review: planReviewView(data), shortfall: planShortfallOf(data) };
+}
+
+export function planSummaryOf(data: WithCaseMap): PlanSummary {
+  return planSummary(planView(data).parts);
+}
+
+/** One decision on one item: accept it, reject it, or bring a rejected one back to undecided ("Recuperar", D4). */
+export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed" };
+
+/**
+ * Her decisions on plan items (D2, D4): each part written once, into her editing pass (a
+ * decision is an edit, so history records who decided what and when without a new version
+ * per click). "Aceptar lo que queda" is many of them at once; it never accepts an item she
+ * rejected (the interface sends only undecided ones, and a rejected item asked to be accepted
+ * that way is left as it is when `onlyUndecided`). Null when nothing changed.
+ */
+export function decidePlanItems<D extends WithCaseMap>(
+  data: D,
+  changes: readonly PlanDecisionChange[],
+  editing: Partial<Record<PlanPartId, number | null>>,
+  now: string,
+  onlyUndecided = false,
+): { data: D; versions: Partial<Record<PlanPartId, number>> } | "item-not-found" | null {
+  let next = data;
+  const versions: Partial<Record<PlanPartId, number>> = {};
+  const byPart = new Map<PlanPartId, PlanDecisionChange[]>();
+  for (const change of changes) byPart.set(change.part, [...(byPart.get(change.part) ?? []), change]);
+  for (const [part, list] of byPart) {
+    const content = currentContent(storedPart(next, part));
+    let changed = false;
+    for (const change of list) {
+      const index = content.items.findIndex((item) => item.id === change.itemId);
+      if (index === -1) return "item-not-found";
+      const item = content.items[index];
+      const was = item.decision === "accepted" || item.decision === "rejected" ? item.decision : "proposed";
+      if (was === change.decision) continue;
+      if (onlyUndecided && was !== "proposed") continue;
+      content.items[index] = { ...item, decision: change.decision, decidedAt: change.decision === "proposed" ? null : now };
+      changed = true;
+    }
+    if (!changed) continue;
+    const written = writeContent(next, part, content, editing[part] ?? null, now);
+    next = written.data;
+    versions[part] = written.version;
+  }
+  return Object.keys(versions).length === 0 ? null : { data: next, versions };
+}
+
+/** Records fields copied for ABA Matrix (D23): when, a fingerprint of what was copied, and the plan parts' versions then. */
+export function markPlanCopied<D extends WithCaseMap>(data: D, marks: ReadonlyArray<{ id: string; fingerprint: string }>, now: string): D {
+  const map: StoredCaseMap = data.caseMap ?? { parts: {} };
+  const versions = Object.fromEntries(PLAN_PARTS.map((part) => [part, currentPartVersion(storedPart(data, part))?.number ?? null]));
+  const planCopied = { ...(map.planCopied ?? {}) };
+  for (const mark of marks) planCopied[mark.id] = { copiedAt: now, fingerprint: mark.fingerprint, versions };
+  return { ...data, caseMap: { ...map, planCopied } };
 }
 
 /* The AI's drafts (step 1, pull request 2) */
@@ -830,6 +1162,10 @@ export interface MapExtractionRecord {
   repairValues?: number;
   /** How long the answer, and the repair when there was one, took, in seconds. */
   seconds?: { answer: number; repair?: number };
+  /** A review of the definitions (kind "map-review", T3): what it read and found (DefinitionReviewView). */
+  review?: Omit<DefinitionReviewView, "at"> | Omit<PlanReviewView, "at">;
+  /** A programs proposal (the Plan step, PR 2): why it proposed fewer programs than the target, as the AI said. */
+  shortfall?: string;
 }
 
 /** An item as the AI's answer gives it, already in the stored shape, with its key instead of an id. */
@@ -942,14 +1278,55 @@ export function applyMapAnswer<D extends WithCaseMap>(
     next = withPart(next, part, withoutApproval({ ...stored, versions: [...stored.versions, version], currentVersion: number }));
     written.push(part);
   }
-  const map: StoredCaseMap = next.caseMap ?? { parts: {} };
-  const capped = (list: readonly string[]) => list.slice(0, MAX_EXTRACTION_PROBLEMS).map((problem) => problem.slice(0, 500));
+  next = appendMapExtraction(next, { ...record, problems });
+  return { data: next, written, kept, problems };
+}
+
+const capped = (list: readonly string[]) => list.slice(0, MAX_EXTRACTION_PROBLEMS).map((problem) => problem.slice(0, 500));
+
+/** Adds one AI request's record to caseMap.extractions, its problems capped; the oldest go past the limit. */
+export function appendMapExtraction<D extends WithCaseMap>(data: D, record: MapExtractionRecord): D {
+  const map: StoredCaseMap = data.caseMap ?? { parts: {} };
   const extractions = [
     ...(map.extractions ?? []),
-    { ...record, problems: capped(problems), ...(record.problemsBeforeRepair ? { problemsBeforeRepair: capped(record.problemsBeforeRepair) } : {}) },
+    { ...record, problems: capped(record.problems), ...(record.problemsBeforeRepair ? { problemsBeforeRepair: capped(record.problemsBeforeRepair) } : {}) },
   ].slice(-MAX_EXTRACTIONS);
-  next = { ...next, caseMap: { ...map, extractions } };
-  return { data: next, written, kept, problems };
+  return { ...data, caseMap: { ...map, extractions } };
+}
+
+const FindingSchema = z.union([
+  z.strictObject({ kind: z.literal("dead-man"), behaviorId: ItemIdSchema, why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("overlap"), behaviorIds: z.tuple([ItemIdSchema, ItemIdSchema]), response: z.string().max(T.text), exclusion: z.string().max(T.text) }),
+]);
+const ReviewRecordSchema = z.looseObject({
+  at: z.string().max(64),
+  review: z.looseObject({
+    status: z.enum(["done", "failed"]),
+    failure: z.string().max(64).nullable(),
+    behaviorsVersion: z.number().int().nullable(),
+    fingerprints: z.record(ItemIdSchema, z.string().max(16)),
+    findings: z.array(z.unknown()).max(200),
+  }),
+});
+
+/**
+ * The newest review of the definitions (T3; owner's decision 1A), or null when none ran. A
+ * finding a newer app writes in a shape this one does not know is left out of the view.
+ */
+export function definitionReviewView(data: WithCaseMap): DefinitionReviewView | null {
+  const extractions = data.caseMap?.extractions ?? [];
+  for (let index = extractions.length - 1; index >= 0; index--) {
+    if (extractions[index].kind !== "map-review") continue;
+    const read = ReviewRecordSchema.safeParse(extractions[index]);
+    if (!read.success) continue;
+    const { review, at } = read.data;
+    const findings = review.findings.flatMap((finding) => {
+      const parsed = FindingSchema.safeParse(finding);
+      return parsed.success ? [parsed.data as DefinitionReviewFinding] : [];
+    });
+    return { at, status: review.status, failure: review.failure, behaviorsVersion: review.behaviorsVersion, fingerprints: { ...review.fingerprints }, findings };
+  }
+  return null;
 }
 
 /** The ids of the settings the map holds now. */
@@ -1021,4 +1398,359 @@ export function mapFactsForPrompt(data: WithCaseMap): { text: string; settingIds
 /** Every id an item of these parts has had, for the answers' keys to reuse (D5). */
 export function partsWithVersions(data: WithCaseMap): Set<MapPartId> {
   return new Set(MAP_PARTS.filter((part) => storedPart(data, part).versions.length > 0));
+}
+
+
+/* The AI's plan (the Plan step, PR 2): saving a proposal, the review record, and what the prompts send */
+
+/** A plan item the AI proposed and she has not decided or touched: what a new proposal may replace. */
+export function isUndecidedAi(item: Record<string, unknown>): boolean {
+  return (item.decision === undefined || item.decision === "proposed") && item.by !== "her" && typeof item.editedAt !== "string";
+}
+
+/**
+ * One part of a plan answer: its items with their keys, which of the part's undecided AI items
+ * this write replaces (`owns`), ids it may write over though she decided them (an item
+ * "Cambio" on an item unchanged since it started), and whether an incoming item named as an
+ * undecided item of the AI that stays takes its place and id (`matchUndecided`: a block
+ * "Cambio", which changes only what it returns).
+ */
+export interface PlanAnswerPart {
+  items: AnswerItem[];
+  owns?: (item: StoredItem) => boolean;
+  overwrite?: ReadonlySet<string>;
+  matchUndecided?: boolean;
+}
+
+/**
+ * What names a plan item for matching: a strategy's name, a program's or goal's title, and a
+ * management entry's place: its block and unit (its behaviors, or its group), or its block's
+ * Positive paragraph. A block has one entry per unit (review of PR 2, finding 3).
+ */
+export const nameOfPlanItem = (part: PlanPartId, item: Record<string, unknown>): string => {
+  if (part === "interventions") {
+    if (typeof item.function !== "string") return "";
+    if (item.kind === "positive") return item.function + "|positive";
+    const unit = typeof item.groupId === "string" ? "group:" + item.groupId : Array.isArray(item.behaviorIds) ? [...(item.behaviorIds as string[])].sort().join(",") : "";
+    return unit === "" ? "" : item.function + "|" + unit;
+  }
+  const field = part === "strategies" ? item.name : part === "programs" || part === "caregiverGoals" ? item.title : null;
+  return typeof field === "object" && field !== null && typeof (field as { value?: unknown }).value === "string" ? normalizeName((field as { value: string }).value) : "";
+};
+const normalizeName = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** The plan's parts in the order a proposal saves them: the strategies first, so the entries can name them by id. */
+const PLAN_SAVE_ORDER: readonly PlanPartId[] = ["strategies", "programs", "interventions", "glossary", "caregiverGoals", "abcExamples"];
+
+/**
+ * Saves a plan answer as new versions of its parts (D1, D2, D4, D8, D18). For each part:
+ * - every item she accepted, rejected, added or edited is kept as it is (her decision is never
+ *   written over), except an id named in \`overwrite\` (her "Cambio" on that item);
+ * - the AI's undecided items the write \`owns\` are replaced by the new proposals (earlier
+ *   versions keep them); those it does not own stay;
+ * - an incoming item under the id of an undecided item of the part takes its place and id
+ *   (a replacement stub filled, a change); one with the name of an item she kept is that item
+ *   (its key maps to its id, nothing added); one with the name of an item she rejected is left
+ *   out and recorded (D4: "do not propose again");
+ * - every other item gets a new id from code; every item is proposed, by the AI.
+ * Links go from keys to ids: an entry's \`strategyKeys\` become \`strategyIds\`. A glossary
+ * entry records the fingerprint of the strategy it was written from. The new version is "ai"
+ * when the part had none, "update" otherwise; a part whose content would not change gets none.
+ */
+export function applyPlanAnswer<D extends WithCaseMap>(
+  data: D,
+  parts: Partial<Record<PlanPartId, PlanAnswerPart>>,
+  record: MapExtractionRecord,
+  now: string,
+): { data: D; written: PlanPartId[]; ids: Map<string, string>; problems: string[] } {
+  let next = data;
+  const written: PlanPartId[] = [];
+  const ids = new Map<string, string>();
+  const problems = [...record.problems];
+  for (const part of PLAN_SAVE_ORDER) {
+    const answer = parts[part];
+    if (!answer) continue;
+    const stored = storedPart(next, part);
+    const content = currentContent(stored);
+    const everIds = new Set(stored.versions.flatMap((version) => version.content.items.map((item) => item.id)));
+    let max = 0;
+    for (const id of everIds) {
+      const match = new RegExp("^" + PLAN_ID_PREFIX[part] + "-(\\d+)$").exec(id);
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    const newId = () => PLAN_ID_PREFIX[part] + "-" + ++max;
+    const owns = answer.owns ?? (() => false);
+    const overwrite = answer.overwrite ?? new Set<string>();
+    const items: StoredItem[] = content.items.filter((item) => !(isUndecidedAi(item) && owns(item)));
+    const keptNames = new Map(items.filter((item) => !isUndecidedAi(item) && item.decision !== "rejected").map((item) => [nameOfPlanItem(part, item), item.id]));
+    const undecidedNames = new Map(answer.matchUndecided ? items.filter((item) => isUndecidedAi(item)).map((item) => [nameOfPlanItem(part, item), item.id]) : []);
+    // A management entry she rejected is no name to leave out: its unit still needs an entry (its words go as "do not propose again").
+    const rejectedNames = new Set(part === "interventions" ? [] : content.items.filter((item) => item.decision === "rejected").map((item) => nameOfPlanItem(part, item)));
+    keptNames.delete("");
+    undecidedNames.delete("");
+    rejectedNames.delete("");
+    const strategies = part === "glossary" ? currentContent(storedPart(next, "strategies")).items : [];
+    for (const raw of answer.items) {
+      const { key, strategyKeys, ...rest } = raw as AnswerItem & { strategyKeys?: unknown };
+      const item: Record<string, unknown> = { ...(rest as Record<string, unknown>), decision: "proposed", decidedAt: null, by: "ai" };
+      delete item.editedAt;
+      delete item.id;
+      if (Array.isArray(strategyKeys)) item.strategyIds = [...new Set(strategyKeys.map((strategyKey) => ids.get("strategies:" + String(strategyKey)) ?? String(strategyKey)))].filter((id) => MAP_ITEM_ID.test(id));
+      if (part === "glossary") {
+        const strategy = strategies.find((candidate) => candidate.id === item.strategyId);
+        item.writtenFrom = strategy ? strategyFingerprint(strategy as Parameters<typeof strategyFingerprint>[0]) : null;
+      }
+      const incomingName = nameOfPlanItem(part, item);
+      // A block "Cambio": an item it returns under a new key, named as an undecided item of the AI, is that item.
+      const target = content.items.some((candidate) => candidate.id === key) ? String(key) : (undecidedNames.get(incomingName) ?? String(key));
+      if (target !== key) undecidedNames.delete(incomingName);
+      const at = items.findIndex((candidate) => candidate.id === target);
+      const original = content.items.find((candidate) => candidate.id === target);
+      if (original && (isUndecidedAi(original) || overwrite.has(target))) {
+        // The item it replaces, in place (a stub filled, a change she asked for).
+        const replaced = { id: target, ...item } as StoredItem;
+        if (at >= 0) items[at] = replaced;
+        else items.push(replaced);
+        ids.set(part + ":" + key, target);
+        continue;
+      }
+      const name = incomingName;
+      if (original || (name !== "" && keptNames.has(name))) {
+        // Hers already (accepted, edited, added): the proposal is that item; nothing is written over.
+        ids.set(part + ":" + key, original?.id ?? keptNames.get(name)!);
+        continue;
+      }
+      if (name !== "" && rejectedNames.has(name)) {
+        problems.push(part + ': "' + name + '" was proposed again though she rejected it, and was left out.');
+        continue;
+      }
+      const id = newId();
+      ids.set(part + ":" + key, id);
+      items.push({ id, ...item } as StoredItem);
+    }
+    let nextContent: Content = { ...content, items };
+    if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {
+      const fits = nextContent.items.filter((item) => {
+        const ok = ITEM_SCHEMAS[part].safeParse(item).success;
+        if (!ok && isUndecidedAi(item)) problems.push(part + ": " + item.id + " does not fit the plan's limits and was left out.");
+        return ok || !isUndecidedAi(item);
+      });
+      nextContent = { ...nextContent, items: fits.slice(0, PLAN_PART_LIMITS[part]) };
+    }
+    if (JSON.stringify(nextContent) === JSON.stringify(content)) continue;
+    if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {
+      problems.push(part + ": the AI's content does not fit the plan's limits, so this part was left as it was.");
+      continue;
+    }
+    const number = nextNumber(stored);
+    const version: StoredMapVersion = {
+      number,
+      kind: stored.versions.length > 0 ? "update" : "ai",
+      createdAt: now,
+      ...(currentPartVersion(stored) ? { basedOn: currentPartVersion(stored)!.number } : {}),
+      extraction: record.id,
+      content: nextContent,
+    };
+    next = withPart(next, part, { ...stored, versions: [...stored.versions, version], currentVersion: number });
+    written.push(part);
+  }
+  next = appendMapExtraction(next, { ...record, problems });
+  return { data: next, written, ids, problems };
+}
+
+const PlanFindingSchema = z.union([
+  z.strictObject({ kind: z.literal("clash"), behaviorId: ItemIdSchema, itemIds: z.array(ItemIdSchema).max(20), why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("not-equivalent"), function: z.enum(FUNCTION_NAMES), itemIds: z.array(ItemIdSchema).max(20), why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("aversive"), itemId: ItemIdSchema, procedure: z.string().max(T.text), why: z.string().max(T.text) }),
+  z.strictObject({ kind: z.literal("safety-missing"), behaviorId: ItemIdSchema, itemId: ItemIdSchema.nullable(), why: z.string().max(T.text) }),
+]);
+const PlanReviewRecordSchema = z.looseObject({
+  at: z.string().max(64),
+  review: z.looseObject({
+    status: z.enum(["done", "failed"]),
+    failure: z.string().max(64).nullable(),
+    fingerprints: z.record(ItemIdSchema, z.string().max(16)),
+    findings: z.array(z.unknown()).max(240),
+  }),
+});
+
+/** The newest review of the plan (D19), or null when none ran; a finding in a shape this version does not know is left out. */
+export function planReviewView(data: WithCaseMap): PlanReviewView | null {
+  const extractions = data.caseMap?.extractions ?? [];
+  for (let index = extractions.length - 1; index >= 0; index--) {
+    if (extractions[index].kind !== "plan-review") continue;
+    const read = PlanReviewRecordSchema.safeParse(extractions[index]);
+    if (!read.success) continue;
+    const { review, at } = read.data;
+    const findings = review.findings.flatMap((finding) => {
+      const parsed = PlanFindingSchema.safeParse(finding);
+      return parsed.success ? [parsed.data as PlanReviewFinding] : [];
+    });
+    return { at, status: review.status, failure: review.failure, fingerprints: { ...review.fingerprints }, findings };
+  }
+  return null;
+}
+
+/** Why the newest programs proposal proposed fewer programs than the target, as the AI said; null when it did not say. */
+export function planShortfallOf(data: WithCaseMap): string | null {
+  const extractions = data.caseMap?.extractions ?? [];
+  for (let index = extractions.length - 1; index >= 0; index--) {
+    const record = extractions[index] as { kind: string; shortfall?: unknown };
+    if (record.kind !== "plan-programs") continue;
+    return typeof record.shortfall === "string" && record.shortfall.trim() !== "" ? record.shortfall.slice(0, T.text) : null;
+  }
+  return null;
+}
+
+/** The map parts the plan's requests send (D6): each with whether she approved it, and its items (values only) with their ids. */
+const PLAN_MAP_PARTS: readonly MapPartId[] = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"];
+
+export function mapForPlanPrompt(data: WithCaseMap): string {
+  const out: Record<string, unknown> = {};
+  for (const part of PLAN_MAP_PARTS) {
+    const view = mapPartView(data, part);
+    const stored = currentPartVersion(storedPart(data, part));
+    if (!stored || stored.content.items.length === 0) continue;
+    out[part] = {
+      approved: view.status === "approved",
+      items: valuesOnly(stored.content.items),
+      ...(part === "behaviors" && (stored.content.groups ?? []).length > 0 ? { groups: valuesOnly(stored.content.groups) } : {}),
+    };
+  }
+  return JSON.stringify(out);
+}
+
+/** Plan items as a prompt sends them: values only, with their ids, and whether she accepted each. */
+export function planItemsForPrompt(items: readonly Record<string, unknown>[]): unknown[] {
+  return items.map((item) => {
+    const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, ...rest } = item;
+    void _decidedAt;
+    void _editedAt;
+    void _writtenFrom;
+    return { ...(valuesOnly(rest) as Record<string, unknown>), status: decision === "accepted" ? (by === "her" ? "written by her" : "accepted") : decision === "rejected" ? "rejected" : "proposed" };
+  });
+}
+
+/**
+ * What a section request's block reads (the Plan step's PR 4): her accepted plan, and the approved behaviors' names, which head
+ * the plan's function blocks. Nothing else of the map: what is not sent is not even de-identified, so the screen before each send
+ * lists only values that leave (review of PR 4, M1).
+ */
+export function planBlockInput(data: WithCaseMap): PlanBlockInput {
+  const view = mapPartView(data, "behaviors");
+  const approved = view.status === "approved" && view.approvedVersion !== null;
+  const behaviors = approved ? { version: view.approvedVersion!, names: view.items.map((item) => ({ id: item.id, name: (item as { name?: { value: string } | null }).name?.value.trim() ?? "" })) } : null;
+  const plan = planView(data);
+  // Sections 13 and 21 only (T6; planBlockSent keeps them for their own section): the approved behaviors' functions, her
+  // accepted ABC examples of those behaviors, and her weekly hours as the number the app reads.
+  const functions = approved
+    ? view.items.map((item) => {
+        const fn = (item as { function?: { primary?: string[]; secondary?: string[] } }).function;
+        return { id: item.id, primary: [...(fn?.primary ?? [])], secondary: [...(fn?.secondary ?? [])] };
+      })
+    : [];
+  const known = new Set(view.items.map((item) => item.id));
+  const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+  // Where an example's parts were taken from, by the app's own ids only (review of T6, M1): a ref id the AI wrote that is not one
+  // of the case's sources or a report section (a title, say, which may hold a name once restored) is left out, never sent.
+  const sourceIds = new Set(((data as { sources?: ReadonlyArray<{ id: string }> }).sources ?? []).map((source) => source.id));
+  const sectionIds = new Set<string>(REPORT_SECTIONS.map((section) => section.id));
+  const fromOf = (claims: ReadonlyArray<{ refs?: ReadonlyArray<{ kind: string; sourceId?: string; sectionId?: string }> } | null>) => [
+    ...new Set(
+      claims.flatMap((claim) =>
+        (claim?.refs ?? []).flatMap((ref) =>
+          ref.kind === "source" && ref.sourceId && sourceIds.has(ref.sourceId)
+            ? [`source ${ref.sourceId}`]
+            : ref.kind === "section" && ref.sectionId && sectionIds.has(ref.sectionId)
+              ? [`her section ${ref.sectionId}`]
+              : ref.kind === "note" || ref.kind === "notes"
+                ? ["her session notes"]
+                : [],
+        ),
+      ),
+    ),
+  ];
+  const abcPart = plan.parts.abcExamples;
+  const examples = approved
+    ? abcPart.items
+        .filter((item) => isAccepted(item) && known.has(item.behaviorId) && text(item.antecedent) !== "" && text(item.response) !== "" && text(item.consequence) !== "")
+        .map((item) => ({ id: item.id, behaviorId: item.behaviorId, antecedent: text(item.antecedent), response: text(item.response), consequence: text(item.consequence), from: fromOf([item.antecedent, item.response, item.consequence]) }))
+    : [];
+  const inputs = plan.parts.planInputs;
+  return {
+    behaviors,
+    plan: blockPlanOf(plan),
+    functions,
+    abc: { version: abcPart.currentVersion, examples },
+    weeklyHours: { version: inputs.currentVersion, hours: weeklyHours(inputs.items[0]?.weeklyHours?.value) },
+  };
+}
+
+/** The accepted plan as the block gets it: values only, and the undecided items counted (proposal §4.6). */
+export function blockPlanOf(plan: PlanView): BlockPlan {
+  const hasItems = BLOCK_PLAN_PARTS.some((part) => plan.parts[part].items.length > 0);
+  if (!hasItems) return { started: false };
+  const accepted = acceptedPlan(plan);
+  const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+  const parameters = (list: ReadonlyArray<{ label: string; value: { value: string } | null; unit: string }>) => list.map((parameter) => ({ label: parameter.label, value: text(parameter.value), unit: parameter.unit }));
+  const versions: Partial<Record<BlockPlanPart, number>> = {};
+  for (const part of BLOCK_PLAN_PARTS) {
+    const current = plan.parts[part].currentVersion;
+    if (current !== null) versions[part] = current;
+  }
+  return {
+    started: true,
+    versions,
+    strategies: accepted.strategies.map((strategy) => ({ id: strategy.id, name: text(strategy.name) || strategy.id, kind: strategy.kind, functions: [...strategy.functions], parameters: parameters(strategy.parameters) })),
+    management: accepted.management.map((entry) => ({ function: entry.function, kind: entry.kind, behaviorIds: [...entry.behaviorIds], groupId: entry.groupId, strategyIds: [...entry.strategyIds] })),
+    programs: accepted.programs.map((program) => ({ id: program.id, title: text(program.title) || program.id, kind: program.kind, function: program.function, area: program.area, parameters: parameters(program.parameters) })),
+    glossary: accepted.glossary.map((entry) => entry.strategyId),
+    caregiverGoals: accepted.caregiverGoals.map((goal) => ({ id: goal.id, kind: goal.kind, title: text(goal.title) || goal.id, procedure: text(goal.procedure), baselinePercent: text(goal.baselinePercent) })),
+    undecided: undecidedCount(plan),
+  };
+}
+
+/**
+ * The plan parts whose accepted items changed since a section version was drafted (D27 and §8 row 4 of the Plan step
+ * proposal): what the block sends of each part now, against what the version recorded in `mapUsed`. A part recorded with
+ * the fingerprint of what was sent (since the review of PR 4, S1) is compared by it, since plan versions change in place
+ * while she edits; an older record is read again at its version number; a part not recorded was empty then. Only what
+ * the block sends counts: a new proposal she has not decided changes nothing. A version with no `mapUsed` was drafted
+ * before the plan was sent (review of PR 4, N3): it is not marked.
+ */
+export function planChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number; sent?: string }> | undefined): BlockPlanPart[] {
+  if (!mapUsed) return [];
+  const now = blockPlanOf(planView(data));
+  let then: WithCaseMap | null = null;
+  const before = (): BlockPlan => {
+    if (!then) {
+      then = data;
+      for (const part of BLOCK_PLAN_PARTS) {
+        const recorded = mapUsed.find((entry) => entry.part === part)?.version;
+        const stored = storedPart(then, part);
+        if (recorded !== undefined && stored.versions.some((version) => version.number === recorded)) then = setMapPartVersion(then, part, recorded) ?? then;
+        else then = withPart(then, part, { ...stored, versions: [], currentVersion: null } as StoredMapPart);
+      }
+    }
+    return blockPlanOf(planView(then));
+  };
+  const field = (plan: BlockPlan, part: BlockPlanPart) => (plan.started ? JSON.stringify(plan[BLOCK_FIELD[part]]) : "[]");
+  return BLOCK_PLAN_PARTS.filter((part) => {
+    const recorded = mapUsed.find((entry) => entry.part === part);
+    if (recorded?.sent) return recorded.sent !== sentFingerprint(now, part);
+    if (!recorded) return sentFingerprint(now, part) !== sentFingerprint({ started: false }, part);
+    return field(before(), part) !== field(now, part);
+  });
+}
+
+/**
+ * For Assessments Conducted and Summary and Recommendations (T6): whether what the section's own inputs send now (the accepted ABC
+ * examples and the functions; the hours and the program counts) differs from what a version recorded. A version with no record of
+ * them is not marked.
+ */
+export function sectionInputsChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number; sent?: string }> | undefined, section: number): SectionInputPart[] {
+  const recorded = mapUsed?.find((entry) => entry.part === "abcExamples" || entry.part === "planInputs");
+  if (!recorded?.sent) return [];
+  const now = sectionInputFingerprint(planBlockInput(data), section);
+  return now && now.part === recorded.part && now.sent !== recorded.sent ? [now.part] : [];
 }

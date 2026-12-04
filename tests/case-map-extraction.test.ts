@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { withPlaceholderInstructions } from "../src/main/outgoing.ts";
+import { PDF_TEXT_EXTRACTOR, pdfTextRecord } from "../src/main/pdf-sources.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,11 +11,15 @@ import { CHATGPT_MAP_TASK_PREAMBLE, CHATGPT_TASK_PREAMBLE, responsesRequest } fr
 import { ProviderError, type GenerateEvent, type GenerateOptions, type Provider } from "../src/lib/providers/types.ts";
 import { buildSectionPrompt } from "../src/lib/rules.ts";
 import { CASE_FILE_NAME } from "../src/main/case-file.ts";
-import { applyMapAnswer, approveMapPart, saveMapItem } from "../src/main/case-map.ts";
+import { applyMapAnswer, approveMapPart, definitionReviewView, saveMapItem } from "../src/main/case-map.ts";
 import { refusedFormat, resetMapFormats, toAnswerParts } from "../src/main/case-map-draft.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
+import { resetReviewFormats } from "../src/main/definition-review.ts";
 import { saveOwnText } from "../src/main/case-sections.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
+import { setClientSheet } from "../src/main/client-sheet.ts";
+import type { ClientSheet } from "../src/main/deidentify/index.ts";
+import { countingEngine, failingEngine, inProcessEngine, withEngine } from "./privacy-helpers.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { minutesOfLength } from "../src/shared/case-map.ts";
 
@@ -29,7 +35,10 @@ const folders: string[] = [];
 after(() => {
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
-beforeEach(() => resetMapFormats());
+beforeEach(() => {
+  resetMapFormats();
+  resetReviewFormats();
+});
 
 const OBSERVATIONS = [
   "BCBA direct observation notes, invented case.",
@@ -65,9 +74,9 @@ function factsAnswer(ids: { obs: string; interview: string; pdf: string }, overr
     deficits: [
       {
         key: "new-5",
-        area: claim("Communication", [ref(ids.pdf, "Communication")]),
+        area: claim("Communication", [ref(ids.pdf, "Communication standard score 68")]),
         // One claim per score row (case map speed): the row's fields under the quote of its line.
-        scores: [{ instrument: "Vineland-3", scale: "Communication", score: "68", percentile: "", level: "", refs: [ref(ids.pdf, "Communication 68")], origin: "extracted", check: "" }],
+        scores: [{ instrument: "Vineland-3", scale: "Communication", score: "68", percentile: "", level: "", refs: [ref(ids.pdf, "Communication standard score 68"), ref(ids.pdf, "Vineland-3, invented score report")], origin: "extracted", check: "" }],
         evidence: [],
         impact: none(),
       },
@@ -121,17 +130,28 @@ function unionCount(schema: unknown): number {
 }
 
 interface Turn {
-  answer?: Answer | string;
+  /** The answer, or one made from what the request sent (its sources in placeholder form). */
+  answer?: Answer | string | ((options: GenerateOptions) => Answer);
   error?: ProviderError;
 }
 
 /** A provider that answers each request from a script, by kind, and records what it was sent. */
-function scriptedModel(script: { facts: Turn[]; behaviors: Turn[] }, limits: { claudeUnions?: boolean } = {}) {
+function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }, limits: { claudeUnions?: boolean } = {}) {
   const sent: GenerateOptions[] = [];
+  /** The definitions reviews (T3), kept apart from the map's requests; each answers with no findings unless scripted. */
+  const reviews: GenerateOptions[] = [];
   const provider: Provider = {
     ...mockProvider,
     id: "anthropic",
     async *generate(options): AsyncIterable<GenerateEvent> {
+      if (options.prompt.kind === "definition-review") {
+        reviews.push(options);
+        const turn: Turn = script.review?.shift() ?? { answer: { deadMan: [], overlaps: [] } };
+        if (turn.error) throw turn.error;
+        yield { type: "text", delta: typeof turn.answer === "string" ? turn.answer : JSON.stringify(turn.answer) };
+        yield { type: "done", complete: true, stopReason: "end_turn", servedModel: options.model, usage: { uncachedInputTokens: 10, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 5, reasoningTokens: null }, attempts: null };
+        return;
+      }
       sent.push(options);
       // Claude refuses a request whose strict schemas hold more than 16 parameters with a union.
       if (limits.claudeUnions && options.outputFormat && unionCount(options.outputFormat.schema) > 16) {
@@ -140,16 +160,17 @@ function scriptedModel(script: { facts: Turn[]; behaviors: Turn[] }, limits: { c
       const turn = (options.prompt.task.includes("Map request: case facts") ? script.facts : script.behaviors).shift();
       if (!turn) throw new ProviderError("internal_error", "no scripted turn");
       if (turn.error) throw turn.error;
-      const text = typeof turn.answer === "string" ? turn.answer : JSON.stringify(turn.answer);
+      const answer = typeof turn.answer === "function" ? turn.answer(options) : turn.answer;
+      const text = typeof answer === "string" ? answer : JSON.stringify(answer);
       yield { type: "status", phase: "writing" };
       for (const piece of text.match(/.{1,400}/gsu) ?? []) yield { type: "text", delta: piece };
       yield { type: "done", complete: true, stopReason: "end_turn", servedModel: options.model, usage: { uncachedInputTokens: 100, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 50, reasoningTokens: null }, attempts: null };
     },
   };
-  return { provider, sent };
+  return { provider, sent, reviews };
 }
 
-async function setup(script: { facts: Turn[]; behaviors: Turn[] } | ((ids: { obs: string; interview: string; pdf: string }) => { facts: Turn[]; behaviors: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean } = {}) {
+async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string; names: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean; sheet?: ClientSheet; namesSource?: string } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), "aba-map-draft-test-"));
   folders.push(folder);
   let n = 0;
@@ -161,14 +182,17 @@ async function setup(script: { facts: Turn[]; behaviors: Turn[] } | ((ids: { obs
   const interview = await cases.addTextSource(caseId, { type: "parent-interview", text: INTERVIEW });
   assert.ok(obs.outcome === "saved" && interview.outcome === "saved");
   const caseFolder = path.join(folder, "Invented draft case");
-  // A PDF source: its quotes cannot be checked yet (D32).
+  // A PDF source, with its text as the app read it (T9, PR 3: only its text is sent, and its quotes are checked like any other).
   writeFileSync(path.join(caseFolder, "vineland.pdf"), "%PDF-1.4 invented");
   const pdfId = "11111111-2222-4333-8444-555555555555";
-  await cases.changeCase(caseId, (data, _folder, now) => ({ save: { ...data, sources: [...data.sources, { id: pdfId, kind: "pdf" as const, type: "vineland-3", file: "vineland.pdf", bytes: 17, addedAt: now, updatedAt: now }] }, value: null }));
+  const pdfText = pdfTextRecord({ status: "text", text: "--- Page 1 of 1 ---\nVineland-3, invented score report\nCommunication standard score 68, low.\nThe parent reports more spitting episodes after demands at home.", pageCount: 1, pagesWithoutText: [], pagesNeedingReview: [] }, PDF_TEXT_EXTRACTOR, "2026-11-30T12:00:00.000Z");
+  await cases.changeCase(caseId, (data, _folder, now) => ({ save: { ...data, sources: [...data.sources, { id: pdfId, kind: "pdf" as const, type: "vineland-3", file: "vineland.pdf", bytes: 17, addedAt: now, updatedAt: now, pdfText }] }, value: null }));
   if (options.herSection) {
     await cases.changeCase(caseId, (data, _folder, now) => ({ save: saveOwnText(data, "medical-necessity", options.herSection!, null, now)!.data, value: null }));
   }
-  const ids = { obs: obs.sourceId, interview: interview.sourceId, pdf: pdfId };
+  if (options.sheet) await cases.changeCase(caseId, (data, _folder, now) => ({ save: setClientSheet(data, options.sheet!, now), value: null }));
+  const names = options.namesSource ? await cases.addTextSource(caseId, { type: "parent-interview", text: options.namesSource }) : null;
+  const ids = { obs: obs.sourceId, interview: interview.sourceId, pdf: pdfId, names: names?.outcome === "saved" ? names.sourceId : "" };
   const model = scriptedModel(typeof script === "function" ? script(ids) : script, { claudeUnions: options.claudeUnions });
   const service = new CaseMapService({
     cases,
@@ -224,7 +248,8 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   const [facts, behaviors] = model.sent;
   // The system prefix and the sources are the sections' own, so the cache is shared.
   const section = await buildSectionPrompt({ section: "medical-necessity", request: { kind: "draft" }, sources: facts.prompt.sources, herSections: [], instructions: null, notes: null });
-  assert.equal(facts.prompt.system, section.prompt.system);
+  // Both as sent: a prepared request's system text ends with the placeholder instructions (T9 PR 6); this case has no client sheet.
+  assert.equal(facts.prompt.system, withPlaceholderInstructions(section.prompt, { clientFirstName: false }).system);
   assert.equal(facts.prompt.kind, "case-map");
   assert.equal(section.prompt.kind, undefined, "a section's prompt is unchanged");
   assert.match(facts.prompt.task, /# Drafting the case map/);
@@ -267,17 +292,21 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   assert.deepEqual(map.parts.caregivers.versions[0].content.items.map((item: { id: string }) => item.id), ["cg-1", "cg-2"]);
   assert.equal(map.parts.caregivers.versions[0].content.items[0].availability, null);
   const score = map.parts.deficits.versions[0].content.items[0].scores[0].score;
-  assert.equal(score.refs[0].checked, "not-checked", "a PDF's quote is not checked yet");
+  assert.equal(score.refs[0].checked, "found", "a PDF's quote is checked against its text (T9, PR 3)");
   assert.equal(score.check, null);
   assert.equal(map.parts.openItems.versions.at(-1).content.items.length, 1);
-  assert.equal(map.extractions.length, 2);
+  // The draft's two requests, then its one review of the definitions (T3), all of one run.
+  assert.equal(map.extractions.length, 3);
   assert.deepEqual(
     map.extractions.map((record: { kind: string; format: string; repaired: boolean }) => [record.kind, record.format, record.repaired]),
     [
       ["map-facts", "json-schema", false],
       ["map-behaviors", "json-schema", false],
+      ["map-review", "json-schema", false],
     ],
   );
+  assert.equal(new Set(map.extractions.map((record: { run: string }) => record.run)).size, 1, "one run");
+  assert.equal(model.reviews.length, 1, "one review per draft");
   assert.equal(map.extractions[0].problemsBeforeRepair, undefined, "no repair, no first-attempt problems");
   assert.equal(map.extractions[0].run, map.extractions[1].run, "one run");
   assert.equal(map.extractions[0].generation.provider, "anthropic");
@@ -301,7 +330,8 @@ test("B3: the schemas hold no union, so Claude takes them as they are and never 
   await draft(service, caseId);
   assert.equal(model.sent.length, 2);
   assert.ok(model.sent.every((options) => options.outputFormat !== null));
-  assert.deepEqual(stored(caseFile).extractions.map((record: { format: string }) => record.format), ["json-schema", "json-schema"]);
+  assert.deepEqual(stored(caseFile).extractions.map((record: { format: string }) => record.format), ["json-schema", "json-schema", "json-schema"]);
+  assert.equal(unionCount(model.reviews[0].outputFormat?.schema), 0, "the review's schema has no union either");
 });
 
 test("a quote not found word for word gets one repair request about that item only; the fixed item replaces it by key", async () => {
@@ -316,7 +346,7 @@ test("a quote not found word for word gets one repair request about that item on
   assert.equal(model.sent.length, 3);
   const repairTask = model.sent[1].prompt.task;
   assert.match(repairTask, /<previous-answer>/);
-  assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote "the mother said she works nights" is not found word for word/);
+  assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote “ the mother said she works nights” is not found word for word/);
   const previous = repairTask.slice(repairTask.indexOf("<previous-answer>"), repairTask.indexOf("</previous-answer>"));
   assert.match(previous, /"new-1"/);
   assert.doesNotMatch(previous, /Grandmother|Laundromat/, "only the item that failed is quoted");
@@ -409,17 +439,89 @@ test("S1: a value with no ref, a quote too short to prove anything, a number in 
   first.name = claim("Spitting", []);
   first.antecedents = [claim("A worksheet set down in 6 of 8 episodes", [ref("o", "she set the reading worksheet on the table")])];
   (first.baseline as { observations: Array<Record<string, unknown>> }).observations[0].value = claim("3", [ref("o", "3")]);
-  first.offset = claim("The child has not spat for 10 seconds.", [ref("o", "spat toward his mother's forearm")], "ai-drafted");
+  first.offset = claim("The child has not spat for 15 seconds.", [ref("o", "spat toward his mother's forearm")], "ai-drafted");
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
   const has = (pattern: RegExp) => assert.ok(result.problems.some((problem) => pattern.test(problem)), `${pattern} in ${result.problems.join(" | ")}`);
   has(/behaviors\[0\]\.name: a value a source or her text states needs a ref/);
   has(/behaviors\[0\]\.antecedents\[0\]: the number 6, 8 in/);
-  has(/observations\[0\]\.value\.refs\[0\]: the quote "3" is too short/);
-  has(/behaviors\[0\]\.offset: .*gives a threshold that no standing instruction gives/);
+  has(/observations\[0\]\.value\.refs\[0\]: the quote “ 3” is too short/);
+  has(/behaviors\[0\]\.offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/);
   assert.deepEqual([...result.failing.get("behaviors")!], [0], "the problems point at the one behavior");
-  // With her confirmed thresholds, an AI-drafted offset may take its number from them (D16).
-  const withThresholds = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext({ instructions: "End of an episode: the behavior has stopped for 10 seconds in a row." }));
+  // With her own thresholds, an AI-drafted offset may take its number from them (D16).
+  const withThresholds = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext({ instructions: "End of an episode: the behavior has stopped for 15 seconds in a row." }));
   assert.ok(!withThresholds.problems.some((problem) => /offset/.test(problem)));
+});
+
+test("her default thresholds (owner's decision, 2026-11-28): an AI-drafted definition, onset or offset may state each one as the threshold it is, in its place", async () => {
+  const passes = (key: "definition" | "onset" | "offset", value: string, name = "Spitting", instructions?: string) => {
+    const answer = behaviorsAnswer({ obs: "o", interview: "i" }, []);
+    const [first] = answer.behaviors as Array<Record<string, unknown>>;
+    first.name = claim(name, [ref("o", "spat toward his mother's forearm")], "ai-drafted");
+    first[key] = claim(value, [ref("o", "spat toward his mother's forearm")], "ai-drafted");
+    const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext(instructions === undefined ? {} : { instructions }));
+    return !result.problems.some((problem) => problem.startsWith(`behaviors[0].${key}`));
+  };
+  assert.ok(passes("onset", "The child does not start what was asked within 5 seconds."));
+  assert.ok(passes("onset", "The child is more than 6 feet from the supervising adult."));
+  assert.ok(passes("onset", "The child stops attending to the task for 3 seconds."));
+  assert.ok(passes("offset", "The child has not spat for 10 seconds in a row."));
+  assert.ok(passes("offset", "No crying or dropping for 30 seconds.", "Tantrum (duration)"));
+  assert.ok(passes("definition", "Any instance in which the child spits. Onset: within 5 seconds of a demand. Offset: 10 seconds without spitting."));
+  // Refused: a default number with another unit, in another place, or for another behavior.
+  assert.ok(!passes("onset", "The child is more than 3 feet from the assigned spot."), "the 3 ft task area is not a default");
+  assert.ok(!passes("onset", "The child is more than 10 feet from the supervising adult."), "her elopement default is 6 ft");
+  assert.ok(!passes("definition", "Any instance in which the child does not start within 6 seconds."), "6 is feet, not seconds");
+  assert.ok(!passes("offset", "The child has not spat for 30 seconds."), "30 s is only for a tantrum");
+  assert.ok(!passes("offset", "The child has not spat for 5 minutes."));
+  assert.ok(!passes("offset", "The child has not spat for 5 seconds."), "5 s belongs to the start of an instruction, not the offset");
+  assert.ok(!passes("onset", "The child spits 3 times."), "a bare count is not a threshold");
+  // Her own line takes the place of the default it changes, one threshold at a time (finding 3).
+  const hers = "- Leaving the supervising adult (elopement): more than 10 feet away from the supervising adult.";
+  assert.ok(passes("onset", "The child is more than 10 feet from the supervising adult.", "Elopement", hers));
+  assert.ok(!passes("onset", "The child is more than 6 feet from the supervising adult.", "Elopement", hers), "her 10 ft replaces the default 6 ft");
+  assert.ok(passes("offset", "The child has not left for 10 seconds in a row.", "Elopement", hers), "the defaults she did not change stay");
+  // Review round 2, finding 1: once she saves the dialog, her end-of-episode line keeps 30 s (or her own number) for a tantrum only.
+  const { THRESHOLDS_DRAFT } = await import("../src/shared/case-map-thresholds.ts");
+  assert.ok(!passes("offset", "The child has not spat for 30 seconds.", "Spitting", THRESHOLDS_DRAFT), "the draft saved unchanged");
+  const offTaskChanged = THRESHOLDS_DRAFT.replace("Off task: 3 seconds", "Off task: 5 seconds");
+  assert.ok(!passes("offset", "The child has not spat for 30 seconds.", "Spitting", offTaskChanged), "only the Off task line changed");
+  assert.ok(passes("offset", "No crying or dropping for 30 seconds.", "Tantrum", offTaskChanged));
+  const sixty = "- End of an episode: the behavior has stopped for 10 seconds in a row; for a tantrum, 60 seconds.";
+  assert.ok(!passes("offset", "The child has not spat for 60 seconds.", "Spitting", sixty));
+  assert.ok(passes("offset", "No crying for 60 seconds.", "Tantrum", sixty));
+  assert.ok(passes("offset", "The child has not spat for 10 seconds in a row.", "Spitting", sixty));
+  // Check 3: in her own order, the clause that names a tantrum is for a tantrum only.
+  const after = "- End of an episode: 10 seconds; 30 seconds for a tantrum.";
+  assert.ok(!passes("offset", "The child has not spat for 30 seconds.", "Spitting", after), "30 s for a tantrum, written after the number");
+  assert.ok(passes("offset", "The child has not spat for 10 seconds.", "Spitting", after));
+  assert.ok(passes("offset", "No crying for 30 seconds.", "Tantrum", after));
+  const first = "- End of an episode: for a tantrum, 60 seconds; otherwise 10 seconds in a row.";
+  assert.ok(passes("offset", "The child has not spat for 10 seconds in a row.", "Spitting", first), "her tantrum clause first does not refuse the others' 10 s");
+  assert.ok(!passes("offset", "The child has not spat for 60 seconds.", "Spitting", first));
+  assert.ok(passes("offset", "No crying for 60 seconds.", "Tantrum", first));
+  const sentences = "- End of an episode: 10 seconds in a row. For a tantrum, 45 seconds.";
+  assert.ok(!passes("offset", "The child has not spat for 45 seconds.", "Spitting", sentences), "a sentence is a clause too");
+  assert.ok(passes("offset", "No crying for 45 seconds.", "Tantrum", sentences));
+  // Review round 2, finding 2: her 6 ft also ends an elopement.
+  assert.ok(passes("offset", "The child is back within 6 feet of the supervising adult.", "Elopement"));
+  // A line of hers that changes no default adds its thresholds in the three fields.
+  assert.ok(passes("onset", "The child is more than 3 feet from the assigned spot.", "Leaving task area", "- Leaving the task area: more than 3 feet from the assigned spot."));
+});
+
+test("review of T2, finding 1: a default's number is never a count: invented counts in antecedents, examples and the baseline are refused; an extracted threshold needs its quote", () => {
+  const problemsWith = (change: (behavior: Record<string, unknown>) => void) => {
+    const answer = behaviorsAnswer({ obs: "o", interview: "i" }, []);
+    change((answer.behaviors as Array<Record<string, unknown>>)[0]);
+    return checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext()).problems;
+  };
+  const cited = [ref("o", "spat toward his mother's forearm")];
+  assert.ok(problemsWith((b) => (b.antecedents = [claim("A worksheet set down in 6 of 10 episodes", cited, "ai-drafted")])).some((p) => /antecedents\[0\]: the number 6, 10/.test(p)));
+  assert.ok(problemsWith((b) => (b.examples = [claim("The child spat 5 times at his mother.", cited, "ai-drafted")])).some((p) => /examples\[0\]: the number 5/.test(p)));
+  assert.ok(
+    problemsWith((b) => ((b.baseline as { observations: Array<Record<string, unknown>> }).observations[0].value = claim("10", cited, "ai-drafted"))).some((p) => /observations\[0\]\.value: the number 10/.test(p)),
+  );
+  assert.ok(problemsWith((b) => ((b.baseline as { other: unknown[] }).other = [claim("About 30 a week", cited, "ai-drafted")])).some((p) => /baseline\.other\[0\]: the number 30/.test(p)));
+  assert.ok(problemsWith((b) => (b.offset = claim("The child has not spat for 10 seconds in a row.", cited, "extracted"))).some((p) => /offset/.test(p)));
 });
 
 test("S2 and S3: 'her' needs a found quote of her section or notes; a mitigation no source states is a proposal", () => {
@@ -458,8 +560,8 @@ test("S8: the measure is a fixed list in the schema, and a group's function and 
   (answer.groups as Array<Record<string, unknown>>)[0].function = "attention";
   (answer.groups as Array<Record<string, unknown>>)[0].measure = "duration";
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
-  assert.ok(result.problems.some((problem) => /function attention is not a primary function of "new-1"/.test(problem)));
-  assert.ok(result.problems.some((problem) => /measure duration is not the measure of "new-1"/.test(problem)));
+  assert.ok(result.problems.some((problem) => /function attention is not a primary function of “ new-1”/.test(problem)));
+  assert.ok(result.problems.some((problem) => /measure duration is not the measure of “ new-1”/.test(problem)));
 });
 
 test("a count that is in none of its quotes, a behavior in two groups, and an unknown setting are problems; quotes compare loosely but never by fragments", () => {
@@ -467,12 +569,12 @@ test("a count that is in none of its quotes, a behavior in two groups, and an un
   const answer = behaviorsAnswer(found, []);
   (answer.behaviors as Array<{ baseline: { observations: Array<Record<string, unknown>> } }>)[0].baseline.observations[0].value = claim("4", [ref("o", "Spitting counts: 3 on 11/04")]);
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
-  assert.ok(result.problems.some((problem) => /the number 4 in "4" is not written in any of its quotes/.test(problem)));
+  assert.ok(result.problems.some((problem) => /the number 4 in “ 4” is not written in any of its quotes/.test(problem)));
   (answer.groups as unknown[]).push({ key: "new-9", behaviorKeys: ["new-1"], nature: "Again", function: "escape", measure: "frequency", reason: "" });
   (answer.behaviors as Array<Record<string, unknown>>)[0].settingIds = ["set-9"];
   const again = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
   assert.ok(again.problems.some((problem) => /is in two groups/.test(problem)));
-  assert.ok(again.problems.some((problem) => /"set-9" is not the id of a setting/.test(problem)));
+  assert.ok(again.problems.some((problem) => /“ set-9” is not the id of a setting/.test(problem)));
   // Quotes compare across quote marks, dashes, spaces, case and Markdown (review round 1, S6).
   const loose = behaviorsAnswer(found, []);
   (loose.behaviors as Array<Record<string, unknown>>)[0].consequences = [claim("x", [ref("i", "HE SPITS   and then I have to stop the homework")])];
@@ -634,13 +736,13 @@ test("R2-S1: a PDF ref next to a found text quote does not turn off the number a
   // The review's probe: a count in neither quote, one quote found in the notes, one a PDF's.
   first.antecedents = [claim("7 of 8 episodes followed a demand", [ref("o", "she set the reading worksheet on the table"), ref("p", "demands at home")])];
   // A threshold nobody gave, cited with a text quote and a PDF.
-  first.offset = claim("The child has not spat for 10 seconds.", [ref("o", "spat toward his mother's forearm"), ref("p", "spitting episodes")], "ai-drafted");
+  first.offset = claim("The child has not spat for 15 seconds.", [ref("o", "spat toward his mother's forearm"), ref("p", "spitting episodes")], "ai-drafted");
   // A score only in the PDF's quote, next to a found text quote: passes, marked [CHECK].
   first.consequences = [claim("Communication standard score 68", [ref("o", "she stopped the worksheet to clean up"), ref("p", "Communication 68")])];
   const parsed = parsedBehaviors(answer);
   const result = checkMapAnswer("map-behaviors", parsed, withPdf());
   assert.ok(result.problems.some((problem) => /antecedents\[0\]: the number 7, 8 in/.test(problem)), result.problems.join(" | "));
-  assert.ok(result.problems.some((problem) => /offset: .*gives a threshold that no standing instruction gives/.test(problem)));
+  assert.ok(result.problems.some((problem) => /offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/.test(problem)));
   assert.ok(!result.problems.some((problem) => /consequences\[0\]/.test(problem)));
   const score = parsed.behaviors[0].consequences[0];
   assert.ok(result.pdfNumbers.has(score));
@@ -836,7 +938,7 @@ test("speed: a score row is one claim on the wire, every number of the row is ch
   assert.deepEqual(checkMapAnswer("map-facts", good, context).problems, []);
   // Without the title, the instrument's number is in no quote: still checked, as when it was its own claim.
   const noTitle = checkMapAnswer("map-facts", withRows([row({}, [ref("v", "Communication | 68 | 2 | Low")])]), context);
-  assert.match(noTitle.problems.join("\n"), /deficits\[0\]\.scores\[0\]: the number 3 in "Vineland-3 · Communication · 68 · 2 · Low" is not written/);
+  assert.match(noTitle.problems.join("\n"), /deficits\[0\]\.scores\[0\]: the number 3 in “ Vineland-3 · Communication · 68 · 2 · Low” is not written/);
   // A score the line does not give: a problem of the row, flagged on the score when stored.
   const wrong = withRows([row({ score: "86" }, [ref("v", "Communication | 68 | 2 | Low"), ref("v", "Vineland-3 Adaptive Behavior Scales")])]);
   const checks = checkMapAnswer("map-facts", wrong, context);
@@ -874,7 +976,7 @@ test("speed: a repair quotes only the values that failed, under their item's key
   assert.deepEqual(previous.behaviors.length, 1, "only the item that failed");
   assert.deepEqual(Object.keys(previous.behaviors[0]), ["key", "examples"], "and of it, only its key and the value that failed");
   assert.deepEqual((previous.behaviors[0].examples as Array<{ value: string }>).map((example) => example.value), ["He spat at his brother at dinner"]);
-  assert.match(task, /behaviors\[0\]\.examples\[1\]\.refs\[0\]: the quote "spat at his brother during dinner" is not found word for word in the source "[^"]+"\. \(item "new-1"\)/);
+  assert.match(task, /behaviors\[0\]\.examples\[1\]\.refs\[0\]: the quote “ spat at his brother during dinner” is not found word for word in the source “ [^”]+”\. \(item “ new-1”\)/);
   assert.match(task, /Leave empty every value and every list that <previous-answer> does not show/);
   const map = stored(caseFile);
   const spitting = map.parts.behaviors.versions[0].content.items[0];
@@ -1262,4 +1364,239 @@ test("review S4: an update shows nothing of a part she approved or of an item sh
   assert.ok(writing?.type === "map-progress");
   assert.equal(writing.shown, previews.filter((event) => event.step === "map-behaviors").length);
   assert.equal(stored(caseFile).parts.behaviors.versions.length, 1, "the approved part is left as it is");
+});
+
+/* The review of the definitions (T3, owner's decisions of 2026-11-28; 1A and 2A) */
+
+test("T3: each draft ends with one review of the definitions, stored as a map-review record that the map's view reads", async () => {
+  const { service, caseId, caseFile, model } = await setup((found) => ({
+    facts: [{ answer: factsAnswer(found) }],
+    behaviors: [{ answer: behaviorsAnswer(found, []) }],
+    review: [
+      {
+        answer: {
+          deadMan: [{ behavior: "beh-9", why: "A behavior the review was not sent." }],
+          overlaps: [{ first: "beh-1", second: "beh-2", response: "The child spits on the floor next to his mother.", exclusion: "Decide which behavior spitting toward the floor belongs to, and have each definition name the other." }],
+        },
+      },
+    ],
+  }));
+  const events = await draft(service, caseId);
+  assert.equal(model.reviews.length, 1);
+  const review = model.reviews[0];
+  assert.equal(review.prompt.kind, "definition-review");
+  assert.deepEqual(review.prompt.sources, [], "no sources: the definitions alone");
+  assert.match(review.prompt.system, /# Reviewing the behaviors' definitions before QA/);
+  assert.match(review.prompt.task, /<behaviors>[\s\S]*"id": "beh-1"[\s\S]*"name": "Spitting"/);
+  assert.doesNotMatch(review.prompt.task, /refs|quote|origin/, "values only: no refs, quotes or origins");
+  assert.equal(review.outputFormat?.name, "definition_review");
+  assert.ok(events.some((event) => event.type === "map-review"));
+  const saved = events.find((event) => event.type === "map-review-saved");
+  assert.ok(saved?.type === "map-review-saved" && saved.status === "done" && saved.findings === 1);
+  assert.ok(!events.some((event) => event.type === "error"));
+
+  const map = stored(caseFile);
+  const record = map.extractions.at(-1);
+  assert.equal(record.kind, "map-review");
+  assert.equal(record.run, map.extractions[0].run, "the draft's run");
+  assert.equal(record.review.status, "done");
+  assert.equal(record.review.behaviorsVersion, 1);
+  assert.deepEqual(Object.keys(record.review.fingerprints), ["beh-1", "beh-2"]);
+  assert.equal(record.problems.length, 1, "the finding about an unknown behavior was left out and recorded");
+  assert.equal(record.generation.costUsd !== undefined && record.generation.usage.outputTokens, 5);
+  const view = definitionReviewView({ caseMap: map } as never);
+  assert.ok(view);
+  assert.deepEqual(view.findings, [{ kind: "overlap", behaviorIds: ["beh-1", "beh-2"], response: "The child spits on the floor next to his mother.", exclusion: "Decide which behavior spitting toward the floor belongs to, and have each definition name the other." }]);
+  assert.equal(map.parts.behaviors.versions.length, 1, "the review never touches the map");
+});
+
+test("T3: a review that cannot run is recorded as failed; the draft's parts stay saved and the draft does not fail", async () => {
+  for (const turn of [{ error: new ProviderError("rate_limited", "Too many requests", 429) }, { answer: "not JSON at all" }, { answer: { deadMan: [{ behavior: "beh-1" }], overlaps: [] } }]) {
+    const { service, caseId, caseFile } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }], review: [turn] }));
+    const events = await draft(service, caseId);
+    assert.ok(!events.some((event) => event.type === "error"), "no error for the draft");
+    assert.equal(events.filter((event) => event.type === "map-saved").length, 2);
+    const saved = events.find((event) => event.type === "map-review-saved");
+    assert.ok(saved?.type === "map-review-saved" && saved.status === "failed");
+    const map = stored(caseFile);
+    assert.equal(map.parts.behaviors.versions.length, 1);
+    const view = definitionReviewView({ caseMap: map } as never);
+    assert.equal(view?.status, "failed");
+    assert.equal(view?.failure, "error" in turn ? "rate_limited" : "unreadable_answer");
+  }
+});
+
+test("T3: a route that refuses the review's schema is asked once more for plain JSON", async () => {
+  const { service, caseId, caseFile, model } = await setup((found) => ({
+    facts: [{ answer: factsAnswer(found) }],
+    behaviors: [{ answer: behaviorsAnswer(found, []) }],
+    review: [{ error: new ProviderError("bad_request", "output_config.format: this schema is not supported", 400) }, { answer: { deadMan: [], overlaps: [] } }],
+  }));
+  await draft(service, caseId);
+  assert.equal(model.reviews.length, 2);
+  assert.equal(model.reviews[1].outputFormat, null);
+  assert.match(model.reviews[1].prompt.task, /following this JSON schema exactly/);
+  const record = stored(caseFile).extractions.at(-1);
+  assert.equal(record.format, "plain-json");
+  assert.equal(record.review.status, "done");
+});
+
+test("T3 (2A): Review the definitions again runs the review on its own, one request, on the behaviors as they are now", async () => {
+  const { service, caseId, caseFile, model, cases } = await setup((found) => ({
+    facts: [{ answer: factsAnswer(found) }],
+    behaviors: [{ answer: behaviorsAnswer(found, []) }],
+    review: [{ answer: { deadMan: [], overlaps: [] } }, { answer: { deadMan: [{ behavior: "beh-1", why: "Spitting now names only that the child does not stop." }], overlaps: [] } }],
+  }));
+  await draft(service, caseId);
+  // She edits a definition by hand: the review's fingerprint of it no longer matches.
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const changed = saveMapItem(data, "behaviors", "items", "beh-1", { definition: { value: "Any instance in which the child does not stop when told.", check: null } }, null, now);
+    assert.ok(changed && changed !== "item-not-found");
+    return { save: changed.data, value: null };
+  });
+  const before = definitionReviewView({ caseMap: stored(caseFile) } as never);
+  const ready = await service.prepareReview(caseId, "anthropic");
+  assert.ok(ready.outcome === "ready");
+  const events = [];
+  for await (const event of ready.run(new AbortController().signal)) events.push(event);
+  assert.equal(model.sent.length, 2, "no map request");
+  assert.equal(model.reviews.length, 2);
+  assert.match(model.reviews[1].prompt.task, /does not stop when told/);
+  const after = definitionReviewView({ caseMap: stored(caseFile) } as never);
+  assert.ok(before && after);
+  assert.notEqual(after.fingerprints["beh-1"], before.fingerprints["beh-1"]);
+  assert.equal(after.fingerprints["beh-2"], before.fingerprints["beh-2"]);
+  assert.deepEqual(after.findings, [{ kind: "dead-man", behaviorId: "beh-1", why: "Spitting now names only that the child does not stop." }]);
+  assert.equal(stored(caseFile).extractions.filter((record: { kind: string }) => record.kind === "map-review").length, 2);
+  assert.equal((await service.prepareReview(caseId, "openai")).outcome, "ready");
+});
+
+test("T3: no review runs on a map with no behaviors, and the view leaves out a finding in a shape it does not know", async () => {
+  assert.equal(definitionReviewView({} as never), null);
+  const view = definitionReviewView({
+    caseMap: {
+      parts: {},
+      extractions: [
+        { id: "a", kind: "map-review", at: "2026-11-28T10:00:00.000Z", review: { status: "done", failure: null, behaviorsVersion: 1, fingerprints: { "beh-1": "0000aaaa" }, findings: [{ kind: "dead-man", behaviorId: "beh-1", why: "Only an absence." }, { kind: "newer-kind", text: "?" }] } },
+        { id: "b", kind: "map-behaviors" },
+      ],
+    },
+  } as never);
+  assert.deepEqual(view?.findings, [{ kind: "dead-man", behaviorId: "beh-1", why: "Only an absence." }]);
+});
+
+test("T9, PR 3 (D32 lifted): a PDF's quotes are checked against its text, as the app reads it", () => {
+  // The invented Vineland-3 report's text, exactly as the app's PDF reader gives it (fixtures/pdf-text/expected).
+  const vineland = readFileSync("fixtures/pdf-text/expected/case-a-mateo-vineland-3.txt", "utf8");
+  const context = checkContext({ sources: [{ id: "v", title: "Vineland-3: vineland-3.pdf", text: vineland }] });
+  const title = ref("v", "Behavior Scales, Third Edition (Vineland-3)");
+  const row = (score: string, line: string) => ({ instrument: "Vineland-3", scale: "Communication", score, percentile: "1", level: "Low", refs: [ref("v", line), title], origin: "extracted", check: "" });
+  const deficit = (scores: unknown[]) => factsAnswer({ obs: "o", interview: "i", pdf: "v" }, { caregivers: [], settings: [], deficits: [{ key: "new-1", area: claim("Communication", [ref("v", "Communication | 23 | 62 | 57–67")]), scores, evidence: [], impact: none() }] });
+  // A row quoted from the PDF's text: found, nothing to repair.
+  assert.deepEqual(checkMapAnswer("map-facts", parsedFacts(deficit([row("62", "Communication | 23 | 62 | 57–67 | 1 | Low")])), context).problems, []);
+  // A quote the PDF does not hold: not found, as for a pasted text (before, a PDF's quote was "not checked").
+  const invented = checkMapAnswer("map-facts", parsedFacts(deficit([row("62", "Communication | 23 | 62 | 57–67 | 9 | High")])), context);
+  assert.ok(invented.problems.some((problem) => /is not found word for word/.test(problem)), invented.problems.join("\n"));
+  // A score no quote gives: caught.
+  const wrong = checkMapAnswer("map-facts", parsedFacts(deficit([row("86", "Communication | 23 | 62 | 57–67 | 1 | Low")])), context);
+  assert.ok(wrong.problems.length > 0);
+});
+
+/* T9, PR 4: the case map de-identified, checked in placeholder form, repaired in placeholder form, restored once it passes */
+
+test("de-identified map draft: nothing of the sheet is sent, quotes are checked in placeholder form, an invented placeholder is repaired, and the map is saved restored", async () => {
+  const sheet: ClientSheet = { client: { firstName: "Mateo", lastName: "Ficticio Gómez", dateOfBirth: "2020-03-14" }, caregivers: [{ firstName: "Lucía", lastName: "Ficticio", relation: "mother" }], addresses: ["4471 SW 12th Terrace, Apt 3, Miami, FL 33135"], ids: ["9876543210"] };
+  const namesSource = "Lucía Ficticio, the mother, says Mateo spits during homework at 4471 SW 12th Terrace. Medicaid 9876543210.";
+  const sentence = "Lucía Ficticio, the mother, says Mateo spits during homework";
+  /** The sentence as the request sent it: the start of the names source, in placeholder form. */
+  const sentSentence = (options: GenerateOptions, id: string) => {
+    const text = options.prompt.sources.find((source) => source.id === id)!.text;
+    return text.slice(0, text.indexOf(" during homework") + " during homework".length);
+  };
+  let invented = "";
+  const { service, caseId, caseFile, model } = await setup(
+    (ids) => ({
+      facts: [
+        {
+          answer: (options) => {
+            const quote = sentSentence(options, ids.names);
+            invented = "Grandmother of [CLIENT NAME]";
+            return factsAnswer(ids, {
+              caregivers: [
+                { key: "new-1", role: claim(quote, [ref(ids.names, quote)]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() },
+                { key: "new-2", role: claim(invented, [ref(ids.interview, "Grandmother can attend training")]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() },
+              ],
+            });
+          },
+        },
+        {
+          // The repair: only the value that failed, under its key.
+          answer: (options) => {
+            assert.match(options.prompt.task, /<previous-answer>/u);
+            assert.match(options.prompt.task, /reads as a placeholder the sources do not have/u);
+            const client = /\[CLIENT(?: FIRST NAME)?\]/u.exec(sentSentence(options, ids.names))?.[0] ?? "[CLIENT]";
+            return { client: null, caregivers: [{ key: "new-2", role: claim("Grandmother of " + client, [ref(ids.interview, "Grandmother can attend training")]), language: none(), availability: none(), participation: none(), limits: none(), mitigation: none() }], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] };
+          },
+        },
+      ],
+      behaviors: [{ answer: { behaviors: [], groups: [], risks: [], openItems: [] } }],
+    }),
+    { sheet, namesSource },
+  );
+  await draft(service, caseId);
+  assert.equal(model.sent.length, 3, "the facts, their repair, the behaviors");
+  for (const options of [...model.sent, ...model.reviews]) {
+    const body = JSON.stringify(options.prompt);
+    for (const value of ["Mateo", "Ficticio", "Lucía", "Lucia", "4471", "33135", "9876543210", "Terrace"]) assert.doesNotMatch(body, new RegExp(value, "u"), value + " was sent");
+  }
+  // The repair quoted the invented placeholder as the engine sends any bracketed text it did not issue ([OTHER n]).
+  assert.match(model.sent[1].prompt.task, /\[OTHER \d+\]/u);
+  assert.doesNotMatch(model.sent[1].prompt.task, /\[CLIENT NAME\]/u);
+  const map = stored(caseFile);
+  const [mother, grandmother] = map.parts.caregivers.versions[0].content.items;
+  assert.equal(mother.role.value, sentence, "restored byte for byte");
+  assert.equal(mother.role.refs[0].quote, sentence);
+  assert.equal(mother.role.refs[0].checked, "found", "checked in placeholder form against what was sent");
+  assert.match(grandmother.role.value, /^Grandmother of Mateo$/u);
+  const facts = map.extractions.find((record: { kind: string }) => record.kind === "map-facts");
+  assert.equal(facts.generation.deidentified, true);
+  assert.equal(facts.repaired, true);
+  // Recorded restored, and never with the invented placeholder as written (review round 1 of PR 4, M1): the app's marker stands for it.
+  assert.ok(facts.problemsBeforeRepair.some((problem: string) => problem.includes("[CHECK: the AI left a placeholder here]") && problem.includes("reads as a placeholder the sources do not have")), "the problem is recorded restored");
+  assert.ok(!JSON.stringify(map).includes("[CLIENT NAME]"), "no invented placeholder in the saved file");
+  assert.deepEqual(facts.problems, []);
+});
+
+test("fail closed, the whole draft: when de-identification fails, or a text is raw, the provider is never called and the error says why", async () => {
+  for (const [label, engine, namesSource, code] of [
+    ["engine failure", failingEngine(new Error("The de-identification thread ended (code 1).")), undefined, "deidentify_failed"],
+    ["raw text", undefined, '<span class="x">Mateo</span> Ficticio spits', "raw_input"],
+  ] as const) {
+    const { service, caseId, model } = await setup({ facts: [{ answer: { client: null } }], behaviors: [] }, { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } }, namesSource });
+    const events = await withEngine(() => draft(service, caseId), engine ?? inProcessEngine);
+    assert.equal(model.sent.length, 0, label + ": nothing was sent");
+    const error = events.find((event) => event.type === "error");
+    assert.ok(error && error.type === "error" && error.code === code, label + ": " + JSON.stringify(error));
+  }
+});
+
+test("the definitions review closes its de-identification however it ends: stopped during its request, or failed (review r2 of PR 4, N7)", async () => {
+  for (const ending of ["stop", "error"] as const) {
+    const counting = countingEngine();
+    await withEngine(async () => {
+      const { service, caseId } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }], review: ending === "error" ? [{ error: new ProviderError("rate_limited", "Too many requests", 429) }] : [] }));
+      const stop = new AbortController();
+      const ready = await service.prepareDraft(caseId, "anthropic");
+      assert.ok(ready.outcome === "ready");
+      let reviewed = false;
+      for await (const event of ready.run(stop.signal)) {
+        // Stop as she presses it once the review starts: its request is prepared and sent with the signal already aborted.
+        if (event.type === "map-review" && ending === "stop") stop.abort();
+        if (event.type === "map-review-saved") reviewed = true;
+      }
+      assert.equal(reviewed, ending === "error", ending);
+      assert.ok(counting.opened >= 3, ending + ": the facts, the behaviors and the review");
+      assert.equal(counting.closed, counting.opened, ending);
+    }, counting.factory);
+  }
 });

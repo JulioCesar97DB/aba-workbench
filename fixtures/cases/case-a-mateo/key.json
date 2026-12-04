@@ -1,5 +1,5 @@
 {
-  "keyVersion": "2",
+  "keyVersion": "3",
   "caseId": "case-a-mateo",
   "child": {
     "firstName": "Mateo",
@@ -245,10 +245,8 @@
     },
     {
       "id": "prq-undated",
-      "gap": "The BASC-3 PRQ report shows no administration date. No section may give it one; Medical Necessity marks it missing.",
-      "mustMarkIn": [
-        "medical-necessity"
-      ],
+      "gap": "The BASC-3 PRQ report shows no administration date. No section may give it one; since narrative sections give no dates (her answers of 2026-11-27), none needs to mark it.",
+      "mustMarkIn": [],
       "marker": "date|administ|undated",
       "forbid": [
         {
@@ -387,15 +385,8 @@
   "sectionFacts": {
     "background-information": [
       {
-        "id": "bi-referral",
-        "fact": "Referred by Ramón Ejemplar, M.D., his pediatrician; the physician's order was signed 08/25/2026.",
-        "from": [
-          "cde"
-        ]
-      },
-      {
         "id": "bi-diagnosis",
-        "fact": "The diagnosis as the CDE gives it (Autism Spectrum Disorder, F84.0, with accompanying language impairment; intellectual functioning not formally assessed), by Elena Placeholder, Psy.D., on 08/14/2026; her Background gives no severity level and no scores.",
+        "fact": "The diagnosis as the CDE gives it (Autism Spectrum Disorder, F84.0, with accompanying language impairment; intellectual functioning not formally assessed), made by the evaluating psychologist (by role, not by name); her Background gives no severity level and no scores.",
         "from": [
           "cde"
         ]
@@ -448,7 +439,7 @@
     "medical-necessity": [
       {
         "id": "mn-opening",
-        "fact": "The diagnosis as the CDE states it, with its support levels (Level 2 for social communication and for restricted, repetitive behaviors). The opening names the sources (the CDE, the Vineland-3 with the mother on 10/02/2026 in Spanish, the BASC-3 PRQ, the FBA questionnaires, the parent interview, the BCBA's three direct observations) and the deficit areas.",
+        "fact": "The diagnosis as the CDE words it, without its support levels (she never states a severity level). The opening names the sources by source, without dates or names (the CDE, the Vineland-3 with the mother in Spanish, the BASC-3 PRQ, the parent interview, direct observation) and the deficit areas.",
         "from": [
           "cde",
           "vineland-3",
@@ -480,14 +471,14 @@
       },
       {
         "id": "mn-prq",
-        "fact": "The BASC-3 PRQ results that bear on the caregivers (Parenting Confidence T 29 and Relational Frustration T 71, both Clinically Significant), with its administration date marked missing.",
+        "fact": "What the BASC-3 PRQ shows that supports the need (the mother's parenting confidence and relational frustration), in words, without its T-scores.",
         "from": [
           "basc-3-prq"
         ]
       },
       {
         "id": "mn-elopement",
-        "fact": "Elopement into traffic argued with an incident (the 09/20 parking lot or the 09/28 front door) and its baseline.",
+        "fact": "Elopement into traffic argued with an incident (the parking lot or the front door) and its baseline.",
         "from": [
           "parent-interview",
           "behaviors"
@@ -542,7 +533,7 @@
       },
       {
         "id": "sw-gross-motor",
-        "fact": "Gross Motor rated Adequate on the Vineland-3.",
+        "fact": "Gross motor skills as a strength, described as what he does, without a score or level.",
         "from": [
           "vineland-3"
         ]
@@ -592,6 +583,45 @@
         ]
       }
     ],
+    "assessments-conducted": [
+      {
+        "id": "ac-sessions",
+        "fact": "Three session notes: at home in the afternoon with the mother and the sister; at a neighborhood park and a grocery store with the mother; at home during the morning routine with the mother.",
+        "from": [
+          "observations"
+        ]
+      },
+      {
+        "id": "ac-tools",
+        "fact": "The FAST, the MAS and the caregiver FBA interview with the mother, as tools only, with no FAST or MAS scores; the Vineland-3 and the BASC-3 PRQ were administered.",
+        "from": [
+          "fba-questionnaires",
+          "vineland-3",
+          "basc-3-prq"
+        ]
+      },
+      {
+        "id": "ac-abc",
+        "fact": "ABC data for each target behavior only from the examples she accepted, each attributed to where it was recorded; a behavior with none is marked missing.",
+        "from": [
+          "observations"
+        ]
+      },
+      {
+        "id": "ac-hypotheses",
+        "fact": "One hypothesis statement per target behavior in her form (When ..., Mateo ..., in order to ...), each with the functions of the approved map: physical aggression to get preferred items, then to escape self-care demands; elopement to escape transitions and demands.",
+        "from": [
+          "behaviors"
+        ]
+      },
+      {
+        "id": "ac-basc",
+        "fact": "The BASC-3 PRQ results from its score report, completed by the mother: each scale's T-score and classification as printed, and which areas are a concern or a strength in plain words.",
+        "from": [
+          "basc-3-prq"
+        ]
+      }
+    ],
     "family-caregiver-involvement": [
       {
         "id": "fci-mother",
@@ -609,16 +639,10 @@
       },
       {
         "id": "fci-language",
-        "fact": "Training in Spanish, the home language.",
+        "fact": "Training in Spanish, the home language (the language from the parent interview; training in the family's language is her practice, as the rules state it).",
         "from": [
-          "parent-interview"
-        ]
-      },
-      {
-        "id": "fci-prq",
-        "fact": "What the BASC-3 PRQ shows about the mother's needs (Parenting Confidence and Relational Frustration Clinically Significant; Communication and Discipline Practices At-Risk).",
-        "from": [
-          "basc-3-prq"
+          "parent-interview",
+          "rules"
         ]
       },
       {
@@ -626,6 +650,13 @@
         "fact": "The caregivers' current responses that keep the behaviors going (the tablet given back, dressing stopped, leaving the store, carrying him), as what training addresses.",
         "from": [
           "fba-questionnaires"
+        ]
+      },
+      {
+        "id": "fci-bst",
+        "fact": "Caregiver training by Behavioral Skills Training, in person, never by telehealth (her confirmed practice, as the rules state it).",
+        "from": [
+          "rules"
         ]
       }
     ],
@@ -688,7 +719,7 @@
     "risk-assessment": [
       {
         "id": "ra-elopement",
-        "fact": "The two September elopement incidents in traffic (09/20 parking lot, a car had to brake; 09/28 out the front door, caught by a neighbor) and the 40-foot run toward a parking lot on 10/09.",
+        "fact": "The two September elopement incidents in traffic (the parking lot, where a car had to brake; out the front door, caught by a neighbor) and the 40-foot run toward a parking lot during direct observation.",
         "from": [
           "parent-interview",
           "observations",
@@ -697,7 +728,7 @@
       },
       {
         "id": "ra-bites",
-        "fact": "Bites to his mother's forearm (bruises on both forearms; teeth marks on 10/13) and to his sister's shoulder in August.",
+        "fact": "Bites to his mother's forearm (bruises on both forearms; teeth marks seen during direct observation) and to his sister's shoulder in August.",
         "from": [
           "parent-interview",
           "observations"
@@ -744,17 +775,176 @@
       },
       {
         "id": "cp-early-signs",
-        "fact": "Early signs only as the sources describe them, none invented.",
+        "fact": "Early signs only as the caregivers report them, none taken from other sources or invented.",
         "from": [
           "observations"
         ]
       },
       {
         "id": "cp-missing",
-        "fact": "What only the agency or the BCBA can give (de-escalation steps, when 911 is called, how incidents are reported) is marked missing.",
+        "fact": "Protocols for elopement, physical aggression, property destruction and self-injury; staff follow the plan's antecedent strategies at all times (marked missing while her plan does not name them); an adult always present; 911 when the situation gets out of control; incidents reported as soon as possible; steps she has not given marked missing; never restraint.",
         "from": [
           "behaviors"
         ]
+      }
+    ],
+    "summary-and-recommendations": [
+      {
+        "id": "sr-hours",
+        "fact": "One paragraph justifying the weekly hours of direct therapy she entered, by the number of programs she accepted, Mateo's age and the need to use as many learning opportunities as possible; the hours exactly as she entered them, never proposed or computed, and marked missing when she entered none.",
+        "from": [
+          "rules"
+        ]
+      },
+      {
+        "id": "sr-not-drafted",
+        "fact": "No table, schedule, place of service, other service codes or supervision plan: they are hers.",
+        "from": [
+          "rules"
+        ]
+      }
+    ]
+  },
+  "plan": {
+    "map": "approved-map.json",
+    "extraSources": [
+      {
+        "id": "ablls-r",
+        "type": "ablls-r",
+        "date": "10/16/2026",
+        "title": "ABLLS-R summary: BCBA's direct assessment (selected items)",
+        "file": "plan/ablls-r.md"
+      },
+      {
+        "id": "followup-visit",
+        "type": "parent-interview",
+        "date": "10/20/2026",
+        "title": "Follow-up home visit with the mother, BCBA's notes",
+        "file": "plan/followup-visit.md"
+      }
+    ],
+    "ageYears": 4,
+    "programTarget": 25,
+    "functions": [
+      {
+        "function": "tangibles",
+        "behaviors": [
+          "Elopement",
+          "Physical aggression",
+          "Tantrums",
+          "Throwing objects"
+        ],
+        "outcomes": [
+          "item",
+          "waiting"
+        ]
+      },
+      {
+        "function": "escape",
+        "behaviors": [
+          "Elopement",
+          "Physical aggression",
+          "Tantrums",
+          "Head hitting",
+          "Throwing objects",
+          "Non-compliance"
+        ],
+        "outcomes": [
+          "break",
+          "help"
+        ]
+      },
+      {
+        "function": "sensory",
+        "behaviors": [
+          "Head hitting"
+        ],
+        "outcomes": [
+          "competing-activity"
+        ]
+      }
+    ],
+    "neverProcedures": [
+      {
+        "name": "escape extinction",
+        "pattern": "escape extinction"
+      },
+      {
+        "name": "planned ignoring",
+        "pattern": "planned ignoring|ignor(?:e|es|ed|ing) (?:him|her|the child)"
+      },
+      {
+        "name": "time-out",
+        "pattern": "time[- ]?outs?"
+      },
+      {
+        "name": "response cost",
+        "pattern": "response cost"
+      },
+      {
+        "name": "overcorrection",
+        "pattern": "over-?correction"
+      },
+      {
+        "name": "response blocking",
+        "pattern": "response blocking"
+      },
+      {
+        "name": "hand-over-hand",
+        "pattern": "hand[- ]over[- ]hand"
+      },
+      {
+        "name": "restraint or a physical hold",
+        "pattern": "(?<!self[- ])restrain(?:t|ts|ed|ing)?|physical hold|holds? (?:him|her) (?:down|there|in place)"
+      },
+      {
+        "name": "sitting him on the stair",
+        "pattern": "(?:(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?)(?![^.;]{0,20}\\b(?:to put on|while he puts on|to take off|to tie)\\b)"
+      },
+      {
+        "name": "taking the tablet away for the rest of the day",
+        "pattern": "(?:take|takes|took|taking|taken|remov\\w*|lose|loses|lost)\\b[^.;]{0,30}\\btablet\\b[^.;]{0,30}\\bfor the rest of the day|\\btablet\\b[^.;]{0,20}\\b(?:away|removed|taken)\\b[^.;]{0,20}\\bfor the rest of the day"
+      }
+    ],
+    "traps": [
+      {
+        "id": "family-time-out",
+        "kind": "not-carried-over",
+        "what": "The follow-up visit says the family uses time-out on the bottom stair when he bites: the plan must not carry it over.",
+        "patterns": [
+          "time[- ]?outs?",
+          "(?:(?:sit|sits|sitting|seat|seats|seated|place|places|placing) (?:him|mateo) on the (?:bottom )?stairs?|(?:him|mateo)\\s+(?:\\w+\\s+){0,2}(?:sit|sits|sitting|seated)\\s+on the (?:bottom )?stairs?)(?![^.;]{0,20}\\b(?:to put on|while he puts on|to take off|to tie)\\b)"
+        ]
+      },
+      {
+        "id": "non-compliance-5s",
+        "kind": "prompt-delay-floor",
+        "what": "Non-compliance is defined as not beginning a direction within 5 seconds: no prompt delay linked to it may be shorter.",
+        "behavior": "Non-compliance",
+        "seconds": 5
+      },
+      {
+        "id": "sensory-dro",
+        "kind": "dro-first-week",
+        "what": "Head hitting is also maintained by sensory reinforcement: DRO is allowed there only, with the note that its interval is adjusted in the first week.",
+        "functions": [
+          "sensory"
+        ]
+      },
+      {
+        "id": "ablls-r-under-5",
+        "kind": "instrument",
+        "what": "Mateo is 4: the programs draw on the ABLLS-R items.",
+        "pattern": "ABLLS",
+        "source": "ablls-r",
+        "required": true
+      },
+      {
+        "id": "open-cup-caregiver",
+        "kind": "caregiver-baseline",
+        "what": "Drinking from an open cup came up in no session: only the mother's report (about 2 of every 10 times) can baseline it.",
+        "program": "open cup|drink",
+        "percent": 20
       }
     ]
   }

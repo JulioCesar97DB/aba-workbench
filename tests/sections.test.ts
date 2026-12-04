@@ -8,14 +8,14 @@ import type { GenerateEvent, GenerateOptions, Provider, ProviderCredential } fro
 import { CASE_FILE_NAME, CASE_SCHEMA_VERSION, readCaseFile, serializeCaseFile } from "../src/main/case-file.ts";
 import { contextSections, finalVersion, saveOwnText, startNewSession, setNotes } from "../src/main/case-sections.ts";
 import { herSectionsOf } from "../src/main/case-map-draft.ts";
-import { addMapItem } from "../src/main/case-map.ts";
+import { addMapItem, approveMapPart } from "../src/main/case-map.ts";
 import { FailedSaves, runSaves } from "../src/main/failed-saves.ts";
 import { hasLinesInParagraphs, isParagraphAnswer, linesAsParagraphs, paragraphSpans, replaceParagraph, splitParagraphs } from "../src/shared/section-text.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import { changeInstructions, EDITING_PASS_MS, INSTRUCTIONS_FILE_NAME, InstructionsStore, readInstructionsFile } from "../src/main/instructions.ts";
 import { SectionService } from "../src/main/sections.ts";
 import type { GenerationUpdateEvent, SectionSaveResult } from "../src/shared/api.ts";
-import { abaMatrixClipboard } from "../src/shared/section-text.ts";
+import { abaMatrixText } from "../src/shared/section-text.ts";
 import { isOlderRevision } from "../src/shared/sections.ts";
 import { createAnthropicProvider } from "../src/lib/providers/anthropic.ts";
 import { CHATGPT_TASK_PREAMBLE, createOpenAIProvider } from "../src/lib/providers/openai.ts";
@@ -78,7 +78,7 @@ async function setup(answers: { consistency?: string; paragraph?: string } = {},
   const caseId = created.case.id;
   await cases.addTextSource(caseId, { type: "cde", text: "Invented CDE notes for a child who does not exist." });
   const model = fakeModel(answers);
-  const clipboard: Array<{ text: string; html: string }> = [];
+  const clipboard: string[] = [];
   const userData = tempFolder();
   const service = new SectionService({
     cases,
@@ -88,7 +88,7 @@ async function setup(answers: { consistency?: string; paragraph?: string } = {},
     credential: async () => options.credential ?? { kind: "api-key", apiKey: "test-key-not-real" },
     chosenModel: async () => null,
     rememberProvider: async () => undefined,
-    writeClipboard: async (content) => void clipboard.push(content),
+    writeClipboard: async (text) => void clipboard.push(text),
     log: () => undefined,
   });
   const caseFile = path.join(folder, "Invented case", CASE_FILE_NAME);
@@ -141,9 +141,10 @@ test("a draft streams in and becomes a version with what made it; nothing to com
   assert.ok(checked?.type === "checked" && checked.result.outcome === "saved");
   assert.deepEqual(checked.result.section.versions[0].consistency, { status: "nothing-to-compare", items: [], stale: false });
   const stored = JSON.parse(readFileSync(caseFile, "utf8"));
-  assert.equal(stored.schemaVersion, 5);
+  assert.equal(stored.schemaVersion, CASE_SCHEMA_VERSION);
   const record = stored.sections["medical-necessity"].versions[0].generation;
-  assert.equal(record.deidentified, false);
+  // De-identified before sending (T9, PR 4): the case's sheet is empty, its patterns still ran.
+  assert.equal(record.deidentified, true);
   assert.equal(record.effort, "high");
   assert.ok(record.rulesVersions["section-medical-necessity"]);
 });
@@ -411,19 +412,20 @@ test("a check records its tokens and cost, as a version does", async () => {
   assert.equal(read.section.costUsd, (version.costUsd ?? 0) + (version.checkCostUsd ?? 0));
 });
 
-test("copy for ABA Matrix puts plain text and minimal HTML on the clipboard and counts the markers", async () => {
+test("copy for ABA Matrix puts plain text only on the clipboard and counts the markers", async () => {
   const { service, caseId, clipboard } = await setup();
   saved(await service.saveText(caseId, "crisis-plan", "One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y].", null));
   const copied = await service.copy(caseId, "crisis-plan", 1);
   assert.ok(copied.outcome === "copied");
-  assert.equal(copied.markers, 2);
-  // One [MISSING] and one [CHECK]: not all missing. The copied line is chosen from this answer, not from the screen's text (S1).
-  assert.equal(copied.allMissing, false);
-  assert.deepEqual(clipboard, [{ text: "One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y].", html: "<p>One &lt;b&gt; &amp; [MISSING: x].</p><p>Two<br>lines [CHECK: y].</p>" }]);
+  // The [CHECK] stays on screen but never reaches the clipboard (task 8, step 2): only the [MISSING] is counted.
+  assert.equal(copied.markers, 1);
+  assert.equal(copied.allMissing, true);
+  // Plain text only (owner's decision, 2026-12-03): no HTML, and nothing escaped.
+  assert.deepEqual(clipboard, ["One <b> & [MISSING: x].\n\nTwo\nlines."]);
   assert.deepEqual(await service.copy(caseId, "crisis-plan", 9), { outcome: "version-not-found" });
   // Nothing more on the clipboard for a version that is not there.
   assert.equal(clipboard.length, 1);
-  assert.deepEqual(abaMatrixClipboard("\n\nA\n\n\nB\n").text, "A\n\nB");
+  assert.equal(abaMatrixText("\n\nA\n\n\nB\n"), "A\n\nB");
 });
 
 test("T8: a copy is marked in the case once the clipboard holds it; a newer version or another approval makes it not copied again", async () => {
@@ -431,7 +433,7 @@ test("T8: a copy is marked in the case once the clipboard holds it; a newer vers
   saved(await service.saveText(caseId, "crisis-plan", "Her crisis plan.", null));
   saved(await service.approve(caseId, "crisis-plan", 1));
   const before = JSON.parse(readFileSync(caseFile, "utf8"));
-  assert.equal(before.schemaVersion, 5);
+  assert.equal(before.schemaVersion, CASE_SCHEMA_VERSION);
   assert.equal(before.sections["crisis-plan"].copiedAt, undefined);
   const copied = await service.copy(caseId, "crisis-plan", 1);
   assert.ok(copied.outcome === "copied" && copied.marked);
@@ -549,16 +551,16 @@ test("Revisión y copia reads every section with the text she would copy: the ap
   assert.ok(report.outcome === "read");
   assert.deepEqual(
     report.sections.map((item) => item.summary.id),
-    ["background-information", "medical-necessity", "strengths-and-weaknesses", "environmental-changes", "family-caregiver-involvement", "generalization-and-maintenance", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan"],
+    ["background-information", "medical-necessity", "strengths-and-weaknesses", "environmental-changes", "assessments-conducted", "family-caregiver-involvement", "generalization-and-maintenance", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "summary-and-recommendations"],
   );
   assert.deepEqual(report.sections[0], { summary: report.sections[0].summary, version: 1, text: "Version one." });
-  assert.deepEqual({ version: report.sections[8].version, text: report.sections[8].text }, { version: 1, text: "Her plan [MISSING: phone]." });
+  assert.deepEqual({ version: report.sections[9].version, text: report.sections[9].text }, { version: 1, text: "Her plan [MISSING: phone]." });
   assert.deepEqual({ version: report.sections[1].version, text: report.sections[1].text }, { version: null, text: null });
   await assert.rejects(service.readReport("not-a-case"), /not a case id/);
   assert.deepEqual(await service.readReport("00000000-0000-4000-8000-999999999999"), { outcome: "case-unavailable" });
 });
 
-test("T8: a version 4 case reads as version 5 with nothing copied; a mark with half its parts is damaged", async () => {
+test("T8: a version 4 case reads as the current version with nothing copied; a mark with half its parts is damaged", async () => {
   const { service, caseId, caseFile } = await setup();
   saved(await service.saveText(caseId, "crisis-plan", "Her crisis plan.", null));
   const v5 = JSON.parse(readFileSync(caseFile, "utf8"));
@@ -572,10 +574,10 @@ test("T8: a version 4 case reads as version 5 with nothing copied; a mark with h
   assert.ok(opened.outcome === "read");
   assert.equal(opened.section.copiedVersion, null);
   assert.equal(opened.section.copied, false);
-  // Only the copy writes the file in version 5, as any save does.
+  // Only the copy writes the file in the current version, as any save does.
   const copied = await service.copy(caseId, "crisis-plan", 1);
   assert.ok(copied.outcome === "copied" && copied.marked);
-  assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, 5);
+  assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, CASE_SCHEMA_VERSION);
   const half = { ...v5, sections: { "crisis-plan": { ...v5.sections["crisis-plan"], copiedAt: v5.createdAt } } };
   assert.deepEqual(readCaseFile(JSON.stringify(half)), { ok: false, problem: "damaged" });
   // A copied version the section no longer has is read, and shows as not copied.
@@ -866,6 +868,15 @@ test("nit: an answer longer than a section can be is not saved, with its own rea
 
 /* The owner's decision on M4 (2026-11-23): one cache for every request */
 
+/** An approved case map part, typed by hand as she would (invented), so section requests carry it. */
+async function approveInventedMap(cases: CaseLibrary, caseId: string) {
+  const result = await cases.changeCase(caseId, (data, _folder, now) => {
+    const added = addMapItem(data, "behaviors", "items", { name: { value: "Invented spitting", check: null } }, null, now);
+    return { save: approveMapPart(added.data, "behaviors", added.version, now), value: added.version };
+  });
+  assert.equal(result.kind, "saved");
+}
+
 function claudeAnswer(text: string, model: string) {
   const usage = { input_tokens: 100, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   return sseResponse([
@@ -889,6 +900,14 @@ function cachedPrefix(body: Record<string, unknown>) {
   return { ...body, messages: [{ ...messages[0], content: content.slice(0, last + 1) }] };
 }
 
+/** The part every section shares: the cached prefix without the map block, which is each section's own (D11, 2026-11-28). */
+function sharedPrefix(body: Record<string, unknown>) {
+  const prefix = cachedPrefix(body);
+  const content = prefix.messages[0].content as Array<{ text?: string }>;
+  assert.match(content.at(-1)?.text ?? "", /^Her accepted plan, rendered by the app/, "the accepted plan block is the last cached block");
+  return { ...prefix, messages: [{ ...prefix.messages[0], content: content.slice(0, -1) }] };
+}
+
 test("M4: every kind of section request sends Claude the same settings and the same cached prefix, so one cache serves them all", async () => {
   const { fetchStub, calls } = stubFetch(({ body }) => {
     const request = body as { model: string; messages: Array<{ content: Array<{ text?: string }> }> };
@@ -901,8 +920,10 @@ test("M4: every kind of section request sends Claude the same settings and the s
     return claudeAnswer(text, request.model);
   });
   const claude = createAnthropicProvider({ fetch: fetchStub });
-  const { service, caseId } = await setup({}, { provider: claude });
+  const { service, caseId, cases, caseFile } = await setup({}, { provider: claude });
   saved(await service.saveText(caseId, "background-information", "Her own background text.", null));
+  // Plan step, PR 0: the approved map is part of the cached prefix, the same for every request.
+  await approveInventedMap(cases, caseId);
   await generate(service, caseId, "medical-necessity", { kind: "draft" });
   await generate(service, caseId, "medical-necessity", { kind: "paragraph", fromVersion: 1, paragraphIndex: 1, request: "clearer" });
   await generate(service, caseId, "medical-necessity", { kind: "change", fromVersion: 2, request: "shorter" });
@@ -924,9 +945,22 @@ test("M4: every kind of section request sends Claude the same settings and the s
   }
   const first = cachedPrefix(requests[0]);
   assert.equal((first as unknown as { output_config: { effort: string } }).output_config.effort, "high");
+  const shared = sharedPrefix(requests[0]);
   for (const [index, body] of requests.entries()) {
-    assert.deepEqual(cachedPrefix(body), first, `request ${index + 1} (${tasks[index].split("\n").at(-1)?.slice(0, 40)}) has the draft's settings and cached prefix`);
+    const label = `request ${index + 1} (${tasks[index].split("\n").at(-1)?.slice(0, 40)})`;
+    assert.deepEqual(sharedPrefix(body), shared, `${label} has the draft's settings and the same rules and sources, whatever its section`);
+    // Requests 7 and 8 are Background Information's: its own map block. The others are Medical Necessity's: the draft's block.
+    if (index < 6 || index === 8) assert.deepEqual(cachedPrefix(body), first, `${label} has the draft's whole cached prefix, map included`);
+    else assert.notDeepEqual(cachedPrefix(body), first, `${label}: another section, another map block`);
   }
+  const content = (first.messages as Array<{ content: Array<{ text?: string; cache_control?: unknown }> }>)[0].content;
+  assert.match(content.at(-1)?.text ?? "", /^Her accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*Plan: nothing accepted yet/, "the accepted plan block is the last cached block");
+  assert.ok(!(content.at(-1)?.text ?? "").includes("Invented spitting"), "no part of the map is sent (PR 4)");
+  assert.equal(content.filter((block) => block.cache_control).length, 2, "sources and map in the messages; the system is the third breakpoint");
+  // Each version and each check records which approved map it was sent.
+  const stored = JSON.parse(readFileSync(caseFile, "utf8")).sections["medical-necessity"].versions[0];
+  assert.deepEqual(stored.generation.mapUsed, [{ part: "behaviors", version: 1 }]);
+  assert.deepEqual(stored.consistency.mapUsed, [{ part: "behaviors", version: 1 }]);
 });
 
 /** An OpenAI answer, streamed as the Responses API does. */
@@ -950,6 +984,7 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   });
   const { service, caseId, caseFile, cases } = await setup({}, { provider: createOpenAIProvider({ fetch: fetchStub }), credential: { kind: "chatgpt", accessToken: "chatgpt-access-token-not-real" } });
   saved(await service.saveText(caseId, "background-information", "Her own background text.", null));
+  await approveInventedMap(cases, caseId);
   await generate(service, caseId, "medical-necessity", { kind: "draft" });
   await generate(service, caseId, "medical-necessity", { kind: "paragraph", fromVersion: 1, paragraphIndex: 1, request: "clearer" });
   await generate(service, caseId, "medical-necessity", { kind: "change", fromVersion: 2, request: "shorter" });
@@ -980,10 +1015,20 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   assert.equal(last.prompt_cache_key, caseCacheKey(other.case.id));
   assert.notEqual(last.prompt_cache_key, key);
   assert.deepEqual(first.reasoning, { effort: "high" });
+  // Plan step, PR 0, with D11 as changed on 2026-11-28: the map differs per section, so it goes in the
+  // instructions before the task, and the input (rules, then sources: the implicit cache) is the same for all.
+  const input = first.input as Array<{ role: string; content: Array<{ text?: string }> }>;
+  assert.deepEqual(input.map((message) => message.role), ["developer", "user"]);
+  assert.match(String(firstTask), /^[^\n]+\n\nHer accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*\n\n# Section 4[\s\S]*Draft request/);
+  assert.ok(!String(firstTask).includes("Invented spitting"), "no part of the map is sent (PR 4)");
+  const mapOf = (instructions: unknown) => String(instructions).match(/Her accepted plan, rendered by the app[\s\S]*?(?=\n\n# Section)/)?.[0];
   for (const [index, body] of requests.entries()) {
     const { instructions, ...rest } = body;
     assert.equal(typeof instructions, "string");
-    assert.deepEqual(rest, first, `request ${index + 1} sends the draft's settings and input`);
+    assert.deepEqual(rest, first, `request ${index + 1} sends the draft's settings and input, whatever its section`);
+    // Requests 7 and 8 are Background Information's, with its own map block.
+    if (index < 6 || index === 8) assert.equal(mapOf(instructions), mapOf(firstTask), `request ${index + 1}: the draft's map block`);
+    else assert.notEqual(mapOf(instructions), mapOf(firstTask), `request ${index + 1}: another section, another map block`);
   }
   // A ChatGPT plan has no price per request: no cost, but the tokens are kept, reasoning included.
   const stored = JSON.parse(readFileSync(caseFile, "utf8")).sections["medical-necessity"].versions[0];

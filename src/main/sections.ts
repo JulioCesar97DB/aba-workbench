@@ -15,7 +15,7 @@ import type {
 } from "../shared/api.ts";
 import { defaultModel } from "../shared/models.ts";
 import type { ReportSectionId } from "../shared/report-sections.ts";
-import { abaMatrixClipboard, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, tidySectionText } from "../shared/section-text.ts";
+import { abaMatrixText, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, tidySectionText } from "../shared/section-text.ts";
 import { versionToCopy, type SectionRequestInput, type VersionKind } from "../shared/sections.ts";
 import type { CaseData, GenerationRecord } from "./case-file.ts";
 import {
@@ -43,13 +43,19 @@ import {
   VersionSchema,
   versionText,
 } from "./case-sections.ts";
-import type { CaseLibrary } from "./cases.ts";
+import type { CaseReader } from "./cases.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { outgoingSourcesOf, prepareJudgeRequest, prepareOutgoingRequest, type PreparedRequest } from "./outgoing.ts";
+import { outgoingSourcesOf, prepareJudgeRequest, prepareOutgoingRequest, privacyFor, type PreparedRequest } from "./outgoing.ts";
+import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/judge.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { runSectionGeneration } from "./section-generation.ts";
+import { isPrepareAgain } from "./send-review.ts";
+import { caseMapView, planBlockInput, planView } from "./case-map.ts";
+import { clipboardText } from "../shared/copy-text.ts";
+import { planMapInputOf } from "../shared/plan.ts";
+import { planItemNames } from "../shared/plan-copy.ts";
 
 /*
  * The report's sections, as the interface reaches them (src/main/ipc.ts): reading a
@@ -71,7 +77,7 @@ const EFFORT: Effort = "high";
 const MAX_OUTPUT_TOKENS = 32_000;
 
 export interface SectionServiceOptions {
-  cases: Pick<CaseLibrary, "changeCase">;
+  cases: CaseReader;
   instructions: Pick<InstructionsStore, "get" | "save">;
   rulesDir: string;
   /** The provider by id; tests pass the mock. */
@@ -84,8 +90,8 @@ export interface SectionServiceOptions {
   rememberProvider: (id: DraftingProvider) => Promise<unknown>;
   /** A Claude key was refused on a request: the connection needs attention. */
   claudeKeyRefused?: () => Promise<void>;
-  /** Writes the clipboard (Electron's clipboard.write in the app). */
-  writeClipboard: (content: { text: string; html: string }) => Promise<void>;
+  /** Writes the clipboard, plain text only (Electron's clipboard.writeText in the app). */
+  writeClipboard: (text: string) => Promise<void>;
   log?: (message: string) => void;
 }
 
@@ -168,9 +174,9 @@ export class SectionService {
     return this.change(caseId, id, (data, now) => approveVersion(data, id, number, now) ?? "version-not-found");
   }
 
-  /** Her standing instructions for a section, or for the case map ("case-map": her definition thresholds, D16). */
+  /** Her standing instructions for a section, the case map ("case-map": her definition thresholds, D16) or the plan ("plan": her usual parameters, the Plan step's D17). */
   async saveInstructions(sectionId: unknown, text: unknown): Promise<InstructionsSaveResult> {
-    const id = sectionId === "case-map" ? ("case-map" as const) : parse(SectionIdSchema, sectionId, "not a section.");
+    const id = sectionId === "case-map" || sectionId === "plan" ? sectionId : parse(SectionIdSchema, sectionId, "not a section.");
     const raw = parse(NotesSchema, text, "the instructions must be text.");
     return (await this.options.instructions.save(id, raw)) ? { outcome: "saved" } : { outcome: "not-saved" };
   }
@@ -194,10 +200,14 @@ export class SectionService {
   async copy(caseId: unknown, sectionId: unknown, version: unknown): Promise<CopySectionResult> {
     const id = parse(SectionIdSchema, sectionId, "not a section.");
     const number = parse(VersionSchema, version, "not a version.");
-    const result = await this.options.cases.changeCase(caseId, (data) => ({ save: null, value: versionText(data, id, number) }));
+    // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2).
+    const result = await this.options.cases.changeCase(caseId, (data) => {
+      const text = versionText(data, id, number);
+      return { save: null, value: text === null ? null : abaMatrixText(clipboardText(text, planItemNames(planView(data), planMapInputOf(caseMapView(data)).behaviors))) };
+    });
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     if (result.value === null) return { outcome: "version-not-found" };
-    await this.options.writeClipboard(abaMatrixClipboard(result.value));
+    await this.options.writeClipboard(result.value);
     // Marked only once the clipboard holds it (T8): a mark never says more than happened.
     const marked = await this.change(caseId, id, (data, now) => markCopied(data, id, number, now) ?? "version-not-found");
     const markers = findMarkers(result.value);
@@ -239,6 +249,8 @@ export class SectionService {
     const request = parse(SectionRequestSchema, input, "not a section request.") as SectionRequestInput;
     const credential = await this.options.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
+    // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+    if (typeof caseId === "string") await this.options.cases.readPdfTexts?.(caseId).catch(() => null);
     const read = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "unchanged" && read.kind !== "saved") return { outcome: "case-unavailable" };
     const data = read.data;
@@ -266,6 +278,8 @@ export class SectionService {
     const number = parse(VersionSchema, version, "not a version.");
     const credential = await this.options.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
+    // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+    if (typeof caseId === "string") await this.options.cases.readPdfTexts?.(caseId).catch(() => null);
     const read = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "unchanged" && read.kind !== "saved") return { outcome: "case-unavailable" };
     if (versionText(read.data, id, number) === null) return { outcome: "version-not-found" };
@@ -293,6 +307,8 @@ export class SectionService {
     const judge = parse(JudgeInputSchema, input, "not a judge request.");
     const credential = await this.options.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
+    // Each PDF's text read first if this reader has not read it yet: only its text is sent (T9, PR 3).
+    if (typeof caseId === "string") await this.options.cases.readPdfTexts?.(caseId).catch(() => null);
     const read = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "unchanged" && read.kind !== "saved") return { outcome: "case-unavailable" };
     const data = read.data;
@@ -303,15 +319,19 @@ export class SectionService {
     });
     if (!sections.some((section) => section.id === id)) return { outcome: "version-not-found" };
     const model = (await this.options.chosenModel(providerId)) ?? defaultModel(providerId);
-    const folder = read.folder;
     const run = async function* (this: SectionService, signal: AbortSignal): AsyncGenerator<Exclude<GenerationUpdateEvent, { type: "finished" }>> {
       let prepared: PreparedRequest;
       try {
         const instructions = await this.options.instructions.get(id);
-        prepared = await prepareJudgeRequest({ section: id, judge, sections, sources: outgoingSourcesOf(data, folder), notes: sessionNotes(data), instructions });
+        const privacy = privacyFor(data);
+        try {
+          prepared = await prepareJudgeRequest({ section: id, judge, sections, sources: outgoingSourcesOf(data), notes: sessionNotes(data), instructions, privacy });
+        } finally {
+          await privacy.close();
+        }
       } catch (error) {
         this.log(`A judge request could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
-        yield { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
+        yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources could not be read.", status: null };
         return;
       }
       const outputFormat =
@@ -349,15 +369,24 @@ export class SectionService {
 
   private async prepare(data: CaseData, folder: string, id: ReportSectionId, request: SectionRequest, instructions: string): Promise<{ prepared: PreparedRequest; context: Array<{ id: string; version: number }> }> {
     const context = contextSections(data, id);
-    const prepared = await prepareOutgoingRequest({
-      section: id,
-      request,
-      sources: outgoingSourcesOf(data, folder),
-      herSections: context.map(({ title, text }) => ({ title, text })),
-      instructions,
-      notes: sessionNotes(data),
-      rulesDir: this.options.rulesDir,
-    });
+    // One de-identification for the request; its engine ends once the request is ready, its restore map stays with it.
+    const privacy = privacyFor(data);
+    let prepared: PreparedRequest;
+    try {
+      prepared = await prepareOutgoingRequest({
+        section: id,
+        request,
+        sources: outgoingSourcesOf(data),
+        herSections: context.map(({ title, text }) => ({ title, text })),
+        instructions,
+        notes: sessionNotes(data),
+        caseMap: planBlockInput(data),
+        rulesDir: this.options.rulesDir,
+        privacy,
+      });
+    } finally {
+      await privacy.close();
+    }
     return { prepared, context: context.map(({ id: sectionId, version }) => ({ id: sectionId, version })) };
   }
 
@@ -388,7 +417,8 @@ export class SectionService {
       built = await this.prepare(args.data, args.folder, id, promptRequest, instructions);
     } catch (error) {
       this.log(`A section request could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
-      yield { type: "error", code: "prepare_failed", message: "The case's sources or the writing rules could not be read.", status: null };
+      // Not de-identified, so not sent (fail closed): the screen says why.
+      yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The case's sources or the writing rules could not be read.", status: null };
       return;
     }
     const provider = this.options.provider(args.providerId);
@@ -401,6 +431,8 @@ export class SectionService {
       rulesVersions: built.prepared.rulesVersions,
       sourcesUsed: built.prepared.sourcesUsed.map(({ id: sourceId, title }) => ({ id: sourceId, title })),
       sectionsUsed: built.context,
+      // Which approved version of each case map part it sent (step 1's D9): empty when none was approved.
+      mapUsed: [...(built.prepared.mapUsed ?? [])],
       ...(instructions.trim() ? { instructions } : {}),
       ...(sessionNotes(args.data).trim() ? { notes: sessionNotes(args.data) } : {}),
       deidentified: built.prepared.deidentified,
@@ -496,6 +528,7 @@ export class SectionService {
       try {
         const herRequest = own && own.requests.length > 0 ? own.requests.join("\n\n") : null;
         const { prepared } = await this.prepare(data, args.folder, id, { kind: "consistency", currentText: text, ownText: own?.text ?? null, herRequest }, instructions);
+        consistency.mapUsed = [...(prepared.mapUsed ?? [])];
         let answer: string | null = null;
         const events = runSectionGeneration<null>({
           prepared,
@@ -519,7 +552,12 @@ export class SectionService {
         const items = answer === null ? null : parseConsistencyAnswer(answer);
         if (items !== null) consistency = { ...consistency, status: items.length === 0 ? "none" : "found", items, checkedAt: now() };
       } catch (error) {
+        // She changed the sheet on the screen of "Check again": the run is prepared again (src/main/send-review.ts).
+        if (isPrepareAgain(error)) throw error;
         this.log(`The consistency check could not run (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
+        // Not de-identified, so not sent (fail closed): the screen says why (review round 1 of PR 4, S4).
+        const closed = privacyFailureEvent(error);
+        if (closed) consistency = { ...consistency, failure: closed.code };
       }
     }
     if (args.signal.aborted) return { outcome: "not-saved" };

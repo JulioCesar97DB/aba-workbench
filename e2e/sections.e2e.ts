@@ -102,17 +102,14 @@ const sidebarItem = (page: Page, title: string, language: "en" | "es" = "en") =>
 test("draft a section, change one paragraph, ask for changes, go back, approve and copy for ABA Matrix", async ({ launch, home }) => {
   const { app, page, caseFile } = await openSection(launch, home, "medical-necessity");
   await expect(heading(page)).toHaveText("Medical Necessity Criteria");
-  // The slim line above every screen; its explanation opens from it.
-  await expect(page.getByTestId("not-ready-notice")).toContainText("Trial version.");
-  await page.getByTestId("not-ready-notice").getByRole("button", { name: "What this means" }).click();
-  await expect(page.getByRole("dialog", { name: "Not ready for real client data yet" })).toBeVisible();
-  await page.getByRole("button", { name: "Got it" }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  // The quiet line above every screen (T9, PR 5): the trial notice is gone.
+  await expect(page.getByTestId("privacy-bar")).toHaveText("Sent without identifying details");
+  await expect(page.getByTestId("not-ready-notice")).toHaveCount(0);
   // The two ways: "By hand" on the left, "With the AI" on the right (owner's proposal §3.1).
   await expect(page.getByRole("heading", { name: "I already wrote it: paste or type it" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Have the AI draft it" })).toBeVisible();
   await expect(page.getByTestId("state-chip")).toHaveText("Not started");
-  await expect(page.getByTestId("header-eyebrow")).toHaveText("Report · section 2 of 9");
+  await expect(page.getByTestId("header-eyebrow")).toHaveText("Report · section 2 of 11");
   await screenshot(page, "section-1-start-en");
 
   await setDraftingSpeed(app, 15);
@@ -188,8 +185,9 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   // The copy is marked in the case (owner's decision T8): the version copied, and when.
   expect(stored.copiedVersion).toBe(3);
   expect(Date.parse(stored.copiedAt)).toBeGreaterThan(0);
-  expect(stored.versions[0].generation.deidentified).toBe(false);
-  expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(5);
+  // Every request about a case is de-identified (T9, PR 4), an empty client sheet included.
+  expect(stored.versions[0].generation.deidentified).toBe(true);
+  expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(12);
   // Every request went to the faked Claude: the draft and two changes (no check: no other section of hers yet).
   const log = await draftingStubLog(app);
   expect(log.requests.filter((r) => r.url.includes("/v1/messages"))).toHaveLength(3);
@@ -197,12 +195,9 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
 
 test("pick up a section she already wrote, improve it, and draft another that builds on it (Spanish)", async ({ launch, home }) => {
   const { app, page, caseFile } = await openSection(launch, home, "background-information", "es");
-  // The slim line above every screen, in Spanish; its explanation opens from it.
-  await expect(page.getByTestId("not-ready-notice")).toContainText("Versión de prueba.");
-  await page.getByTestId("not-ready-notice").getByRole("button", { name: "Qué significa" }).click();
-  await expect(page.getByRole("dialog", { name: "Todavía no está lista para datos reales de clientes" })).toBeVisible();
-  await page.getByRole("button", { name: "Entendido" }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  // The quiet line above every screen, in Spanish (T9, PR 5).
+  await expect(page.getByTestId("privacy-bar")).toHaveText("Se envía sin identificar");
+  await expect(page.getByTestId("not-ready-notice")).toHaveCount(0);
   await pasteOrType(page).click();
   const herText = "The child is a 4-year-old boy who lives at home with his parents.\n\nSpanish and English are spoken at home.";
   await page.getByTestId("section-text").fill(herText);
@@ -496,8 +491,8 @@ for (const [late, channels] of Object.entries(SLOW_ANSWERS)) {
     await app.evaluate(({ clipboard }) => {
       const g = globalThis as unknown as { copied: string[] };
       g.copied = [];
-      clipboard.write = async (items) => {
-        g.copied.push(await (await items[0].getType("text/plain")).text());
+      clipboard.writeText = async (text) => {
+        g.copied.push(text);
       };
     });
     await pasteOrType(page).click();

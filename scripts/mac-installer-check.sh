@@ -185,7 +185,7 @@ launch_and_quit() {
   LAUNCH_PROFILE=$profile
   trap end_launch EXIT
 
-  open -g -j -n "$@" "$APP" --args "--user-data-dir=$profile"
+  open -g -j -n "$@" "$APP" --args "--user-data-dir=$profile" --no-update-check
 
   # Its main process, then its renderer (a separate helper app, with its own signature).
   local waited=0

@@ -3,6 +3,8 @@ import path from "node:path";
 import { z } from "zod";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
 import { SOURCE_TYPES } from "../src/shared/sources.ts";
+import { FUNCTION_NAMES } from "../src/shared/case-map.ts";
+import { OUTCOMES } from "../src/shared/plan.ts";
 
 /*
  * A case key: what the evaluation expects of an invented case (fixtures/cases/<case>/key.json).
@@ -110,11 +112,17 @@ const Incident = z.strictObject({
   from: z.array(z.string()).min(1),
 });
 
+/**
+ * The reserved source of a fact that rests on her practice as the rules state it (confirmed by her
+ * questionnaire answers; owner's decision, 2026-11-27), not on a case document. Always counted as loaded.
+ */
+export const RULES_SOURCE = "rules";
+
 const Fact = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]+$/),
   /** What must be there, in words the judge can check. */
   fact: z.string().min(1),
-  /** Sources it comes from: a fact whose source is not loaded is skipped. */
+  /** Sources it comes from: a fact whose source is not loaded is skipped. "rules" (RULES_SOURCE) is her practice as the rules state it. */
   from: z.array(z.string()).min(1),
   /**
    * A fact that rests on a rule pending her answer (her standard practice, not yet given to
@@ -130,6 +138,47 @@ const PayerParams = z.strictObject({
   otherServices: z.array(z.strictObject({ name: z.string(), pattern: Pattern })).default([]),
   /** The caregivers expected to take part in training (Family/Caregiver Involvement). */
   caregivers: z.array(z.strictObject({ name: z.string(), pattern: Pattern })).min(1),
+});
+
+/*
+ * The plan stage (pnpm eval-plan; the Plan step, PR 3; D29): what the evaluation expects of a
+ * case's plan. The plan is proposed from the case's approved map fixture, written by us from
+ * the key and loaded as if she had typed and approved it. Behaviors are named as the map
+ * fixture names them.
+ */
+
+const PlanTrap = z.discriminatedUnion("kind", [
+  /** Something the family does that the plan must not carry over (the family's "time-out"): none of the patterns in any plan text, unless negated. */
+  z.strictObject({ id: z.string().min(1), kind: z.literal("not-carried-over"), what: z.string().min(1), patterns: z.array(Pattern).min(1) }),
+  /** A behavior defined by a latency (non-compliance at 5 s): no prompt delay linked to it shorter than that, and the map's definition reads as that latency. */
+  z.strictObject({ id: z.string().min(1), kind: z.literal("prompt-delay-floor"), what: z.string().min(1), behavior: z.string().min(1), seconds: z.number().positive() }),
+  /** DRO only for a sensory or automatic function, and then with the note that its interval is adjusted in the first week. DRO is allowed, never required. */
+  z.strictObject({ id: z.string().min(1), kind: z.literal("dro-first-week"), what: z.string().min(1), functions: z.array(z.enum(["sensory", "automatic"])).min(1) }),
+  /** An instrument the programs must draw on (the ABLLS-R for a child under 5), or must never name (from age 5). */
+  z.strictObject({ id: z.string().min(1), kind: z.literal("instrument"), what: z.string().min(1), pattern: Pattern, source: z.string().optional(), required: z.boolean() }),
+  /**
+   * A skill only the caregiver's report can baseline: its program has no session counts, and quotes the caregiver's report.
+   * `percent`: what a percent must be when the program gives one. The rules ask only for a percent the report states, so a report
+   * of a count ("2 of every 10 times") may leave it empty (review of PR 3, finding 8).
+   */
+  z.strictObject({ id: z.string().min(1), kind: z.literal("caregiver-baseline"), what: z.string().min(1), program: Pattern, percent: z.number().int().min(0).max(100).optional() }),
+]);
+
+const PlanKey = z.strictObject({
+  /** The approved map fixture, relative to the case folder. */
+  map: z.string().min(1),
+  /** Invented sources only the plan stage loads (coordinator's answer of 2026-11-29): the body stage's sources and baselines stay as they are. */
+  extraSources: z.array(ExtraSource).default([]),
+  /** The child's age in whole years, and the program target her rule gives for it (programs.md). */
+  ageYears: z.number().int().min(0).max(21),
+  programTarget: z.number().int().min(1).max(99),
+  /** Each function block, the behaviors it must list (by the map's names) and the outcomes its replacement may get the child. */
+  functions: z
+    .array(z.strictObject({ function: z.enum(FUNCTION_NAMES), behaviors: z.array(z.string().min(1)).min(1), outcomes: z.array(z.enum(OUTCOMES)).min(1) }))
+    .min(1),
+  /** Procedures that must not appear in any plan text (her never-list, and what this case invites), unless negated. */
+  neverProcedures: z.array(z.strictObject({ name: z.string().min(1), pattern: Pattern })).default([]),
+  traps: z.array(PlanTrap).default([]),
 });
 
 export const CaseKeySchema = z.strictObject({
@@ -156,6 +205,8 @@ export const CaseKeySchema = z.strictObject({
   payer: PayerParams,
   /** The facts each section must contain. */
   sectionFacts: z.partialRecord(SectionIdSchema, z.array(Fact)),
+  /** The plan stage (pnpm eval-plan). */
+  plan: PlanKey.optional(),
 });
 
 export type CaseKey = z.infer<typeof CaseKeySchema>;
@@ -163,6 +214,8 @@ export type CaseKeyFact = z.infer<typeof Fact>;
 export type CaseKeyIncident = z.infer<typeof Incident>;
 export type CaseKeyGap = z.infer<typeof PlantedGap>;
 export type CaseKeyName = z.infer<typeof NameEntry>;
+export type PlanKey = z.infer<typeof PlanKey>;
+export type PlanTrap = z.infer<typeof PlanTrap>;
 
 /** What case.json says (the fields the evaluation reads). */
 export const CaseFileSchema = z.looseObject({
@@ -199,8 +252,14 @@ export function keyProblems(caseFile: z.infer<typeof CaseFileSchema>, key: CaseK
   for (const behavior of key.behaviors) for (const other of behavior.groupWith) if (!behaviorIds.has(other)) problems.push(`behavior ${behavior.id} groups with unknown ${other}`);
   if (key.inputs.notes) all.add("notes");
   for (const incident of key.incidents) for (const id of incident.from) if (!all.has(id)) problems.push(`incident ${incident.id} comes from unknown source ${id}`);
+  if (key.plan) {
+    const extraIds = new Set(key.plan.extraSources.map((source) => source.id));
+    for (const trap of key.plan.traps) if (trap.kind === "instrument" && trap.source !== undefined && !extraIds.has(trap.source) && !caseIds.has(trap.source)) problems.push(`plan trap ${trap.id} names unknown source ${trap.source}`);
+    const listed = key.plan.functions.map((entry) => entry.function);
+    if (new Set(listed).size !== listed.length) problems.push("the plan block lists a function twice");
+  }
   for (const [section, facts] of Object.entries(key.sectionFacts)) {
-    for (const fact of facts ?? []) for (const id of fact.from) if (!all.has(id)) problems.push(`fact ${section}/${fact.id} comes from unknown source ${id}`);
+    for (const fact of facts ?? []) for (const id of fact.from) if (!all.has(id) && id !== RULES_SOURCE) problems.push(`fact ${section}/${fact.id} comes from unknown source ${id}`);
   }
   return problems;
 }

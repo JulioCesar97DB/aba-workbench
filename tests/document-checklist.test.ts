@@ -14,7 +14,7 @@ function doc(type: SourceType, kind: "text" | "pdf" = "text"): SourceSummary {
   const base = { id: `id-${next}`, type, title: null, date: null, addedAt: "2026-11-23T10:00:00.000Z", updatedAt: "2026-11-23T10:00:00.000Z", removedAt: null };
   return kind === "text"
     ? { ...base, kind, characters: 10, preview: "Invented." }
-    : { ...base, kind, fileName: `${type}-${next}.pdf`, bytes: 1000, present: true, sizeWarning: null };
+    : { ...base, kind, fileName: `${type}-${next}.pdf`, bytes: 1000, present: true, text: { state: "reading" } as const };
 }
 
 test("checklist: every source type has its row, in the order of an initial assessment, ABLLS-R after BASC-3", () => {

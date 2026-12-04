@@ -44,10 +44,17 @@ export interface SectionVersion {
   provider: "anthropic" | "openai" | "mock" | null;
   /** What it cost in USD, when the price is known (null with ChatGPT sign-in, which spends the plan). */
   costUsd: number | null;
+  /** For an AI version: whether the client's details were hidden before it was asked for (T9: every request since PR 4); null for hers. */
+  deidentified: boolean | null;
   /** The sources it was written from: their ids, and their titles as the model saw them. */
   sourcesUsed: Array<{ id: string; title: string }>;
   /** For an AI version: whether it contradicts her sections, checked by the AI right after it was written. */
   consistency: ConsistencyResult | null;
+  /**
+   * For an AI version of a section that names accepted plan items: the plan parts whose accepted items changed since it was
+   * drafted ("strategies", "programs", ...; D27). Empty when none did; null for her versions and the other sections.
+   */
+  planChanged: string[] | null;
   /** What that check cost, when known. */
   checkCostUsd: number | null;
   text: string;
@@ -65,6 +72,8 @@ export interface ConsistencyResult {
   items: string[];
   /** Her sections changed since the check (another version approved or written): it may no longer hold. */
   stale: boolean;
+  /** Why a check that failed sent nothing, when it failed closed ("raw_input", "deidentify_failed", "pdf_not_read"; T9, PR 4). */
+  failure?: string;
 }
 
 export interface SectionSummary {

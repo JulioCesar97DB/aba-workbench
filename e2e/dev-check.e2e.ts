@@ -42,6 +42,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "addFolderPdf",
       "addMapItem",
       "addTextSource",
+      "answerSendReview",
       "approveMapPart",
       "approveSection",
       "cancelChatGptSignIn",
@@ -52,9 +53,14 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "checkSection",
       "chooseCasesFolder",
       "choosePdfs",
+      "confirmHbiIntro",
+      "copyPlanFields",
       "copySection",
+      "countClientSheet",
       "createCase",
+      "decidePlanItems",
       "dismissChatGptWelcome",
+      "dismissUpdate",
       "failedSaveShown",
       "forgetChatGptAccount",
       "getAiPreferences",
@@ -62,18 +68,28 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "getCaseMap",
       "getCasesFolder",
       "getConnections",
+      "getPlan",
       "getSection",
       "getSettings",
+      "getUpdateState",
+      "installUpdateNow",
+      "judgePlan",
       "judgeSection",
       "listCases",
       "listFailedSaves",
       "onConnectionsChange",
       "onFlushSaves",
       "onGenerationUpdate",
+      "onSendReview",
+      "onUpdateState",
       "openCase",
       "openChatGptUsage",
       "openSourcePdf",
+      "openUpdatePage",
+      "readClientSheet",
+      "readPdfTexts",
       "readReport",
+      "readSentSource",
       "readSourceText",
       "removeClaudeKey",
       "removeMapItem",
@@ -81,6 +97,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "restoreSource",
       "retryFailedSave",
       "saveClaudeKey",
+      "saveClientSheet",
       "saveMapItem",
       "saveSectionInstructions",
       "saveSectionText",
@@ -94,10 +111,15 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "signInToChatGpt",
       "signOutOfChatGpt",
       "startMapDraft",
+      "startMapReview",
       "startMockGeneration",
       "startNewSession",
       "startOverConnections",
+      "startPlanChange",
+      "startPlanDraft",
+      "startPlanReview",
       "startSectionGeneration",
+      "takeSyncedFolderNotice",
     ],
     require: "undefined",
     process: "undefined",
@@ -119,6 +141,18 @@ test("the evaluation's judge answers only in a development build started hidden"
   });
   if (testInfo.project.name === "packaged") expect(answer).toMatch(/No handler registered/);
   else expect(answer).toMatch(/Refused: not a section/);
+  // The plan judge likewise (pnpm eval-plan): not a plan judge request.
+  const plan = await page.evaluate(async () => {
+    const inPage = globalThis as unknown as InPage;
+    try {
+      await inPage.aba.judgePlan("5b6f0f8e-2d7a-4c1e-9b3a-7e2f4d6c8a10", inPage.crypto.randomUUID(), "openai", {});
+      return "answered";
+    } catch (error) {
+      return String(error);
+    }
+  });
+  if (testInfo.project.name === "packaged") expect(plan).toMatch(/No handler registered/);
+  else expect(plan).toMatch(/Refused: (?:not a plan judge request|the AI is not set up)/);
 });
 
 test("a mock generation streams to completion, with the rules found", async ({ app }) => {

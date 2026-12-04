@@ -4,8 +4,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { mockProvider } from "../src/lib/providers/mock.ts";
 import type { GenerateEvent, Provider } from "../src/lib/providers/types.ts";
-import { buildSectionPrompt, loadSectionShape, quoteForPrompt, SECTIONS, type SectionId } from "../src/lib/rules.ts";
+import { buildSectionPrompt, loadSectionShape, NO_PLAN, quoteForPrompt, SECTIONS, type SectionId } from "../src/lib/rules.ts";
 import { prepareOutgoingRequest, outgoingSourceTitle, StreamRestorer, type OutgoingInput } from "../src/main/outgoing.ts";
+import type { OutgoingPrivacy } from "../src/main/outgoing-privacy.ts";
+import { testPrivacy } from "./privacy-helpers.ts";
 import { runSectionGeneration, type SectionGenerationEvent } from "../src/main/section-generation.ts";
 import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
 import { GenerationRegistry } from "../src/main/generations.ts";
@@ -26,11 +28,14 @@ test("every section of the report has writing rules, and only those sections", a
   }
 });
 
-test("sections whose rules the decisions file does not settle say so instead of inventing guidance", () => {
-  for (const id of ["background-information", "strengths-and-weaknesses", "environmental-changes", "family-caregiver-involvement", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan"]) {
-    const text = readFileSync(path.join("rules", SECTIONS[id as SectionId].file), "utf8");
+test("every section's rules say whether her questionnaire answers confirmed them, and those with open points name them instead of inventing guidance", () => {
+  for (const id of Object.keys(SECTIONS) as SectionId[]) {
+    const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
+    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27$/m, id);
+  }
+  for (const id of ["background-information", "environmental-changes", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "medical-necessity"] as SectionId[]) {
+    const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
     assert.match(text, /## Not yet settled with the BCBA/, id);
-    assert.match(text, /confirmed: no/, id);
   }
 });
 
@@ -76,25 +81,26 @@ test("a source is named to the model by its type, title and date, never able to 
   assert.equal(outgoingSourceTitle({ type: "a-newer-type" }), "Other document");
 });
 
-function input(overrides: Partial<OutgoingInput> = {}): OutgoingInput {
-  return { section: "medical-necessity", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, rulesDir: path.join(process.cwd(), "rules"), ...overrides };
+function input(overrides: Partial<OutgoingInput> = {}): OutgoingInput & { privacy: OutgoingPrivacy } {
+  return { section: "medical-necessity", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, caseMap: NO_PLAN, rulesDir: path.join(process.cwd(), "rules"), privacy: testPrivacy(), ...overrides };
 }
 
-test("prepareOutgoingRequest: every source, PDFs read only when sent; not de-identified yet, and nothing to restore", async () => {
-  let reads = 0;
+test("prepareOutgoingRequest: every source as text, a PDF's as its text (never a file); de-identified, an empty sheet with nothing to restore", async () => {
   const prepared = await prepareOutgoingRequest(
     input({
       sources: [
         { id: "t", title: "CDE", kind: "text", text: "Invented." },
-        { id: "p", title: "Vineland-3: v.pdf", kind: "pdf", fileName: "v.pdf", load: async () => (reads++, new TextEncoder().encode("%PDF-1.4 invented")) },
+        { id: "p", title: "Vineland-3: v.pdf", kind: "text", text: "Communication | 23 | 62", fromPdf: true },
       ],
     }),
   );
-  assert.equal(reads, 1);
-  assert.equal(prepared.deidentified, false);
+  assert.equal(prepared.deidentified, true);
   assert.deepEqual(prepared.sourcesUsed, [{ id: "t", title: "CDE" }, { id: "p", title: "Vineland-3: v.pdf" }]);
-  assert.equal(prepared.prompt.sources[1].kind, "pdf");
-  assert.equal(prepared.restore("[CLIENT] stays"), "[CLIENT] stays");
+  assert.deepEqual(prepared.prompt.sources[1], { id: "p", title: "Vineland-3: v.pdf", kind: "text", text: "Communication | 23 | 62", fromPdf: true });
+  assert.doesNotMatch(JSON.stringify(prepared.prompt), /base64|application\/pdf|%PDF/);
+  // Nothing was hidden: a placeholder the model writes was never issued, so it is shown as the app's marker, never as written (review r1, M1).
+  assert.equal(prepared.restore("plain text stays"), "plain text stays");
+  assert.equal(prepared.restore("[CLIENT] stays"), "[CHECK: the AI left a placeholder here] stays");
 });
 
 test("StreamRestorer holds back an unclosed bracket until it closes, then restores it whole", () => {

@@ -1,0 +1,1052 @@
+{
+  "about": "An invented accepted plan for invented case B (Sofía, who does not exist), for pnpm eval --map --plan (the Plan step's PR 4). Built from the AI's proposal in run 1 of the plan baseline plan-t9-deid-pdf-text-2026-12-01 on this case's invented approved map, then decided as a BCBA might: every item accepted, except three skill programs left undecided and one rejected, so the block's count and its leaving-out are exercised. Behaviors are named as in approved-map.json; strategies by their key here. T6: five ABC examples she accepted, from the direct observation notes, for four of the five behaviors (Property destruction has none, so Assessments Conducted must mark it missing), and 25 weekly hours of 97153 typed by her, which Summary and Recommendations justifies.",
+  "plan": {
+    "strategies": [
+      {
+        "key": "s1",
+        "name": "Clarify turns before shared activities",
+        "kind": "antecedent",
+        "functions": [
+          "tangibles"
+        ],
+        "parameters": []
+      },
+      {
+        "key": "s2",
+        "name": "Functional communication training",
+        "kind": "teaching",
+        "functions": [],
+        "parameters": [
+          {
+            "label": "Wait for an independent request during safe teaching opportunities",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          },
+          {
+            "label": "Initial requested break during home or community practice",
+            "role": "duration",
+            "value": "1 to 2",
+            "unit": "min"
+          }
+        ]
+      },
+      {
+        "key": "s3",
+        "name": "Redirection",
+        "kind": "consequence",
+        "functions": [],
+        "parameters": []
+      },
+      {
+        "key": "s4",
+        "name": "Preview changes with a visual schedule",
+        "kind": "antecedent",
+        "functions": [
+          "escape"
+        ],
+        "parameters": []
+      },
+      {
+        "key": "s5",
+        "name": "Present homework in short parts",
+        "kind": "antecedent",
+        "functions": [
+          "escape"
+        ],
+        "parameters": []
+      },
+      {
+        "key": "s6",
+        "name": "Keep a break card accessible before demands",
+        "kind": "antecedent",
+        "functions": [
+          "escape"
+        ],
+        "parameters": []
+      },
+      {
+        "key": "s7",
+        "name": "Identify a safe stopping place together before approaching the curb",
+        "kind": "antecedent",
+        "functions": [
+          "escape"
+        ],
+        "parameters": []
+      },
+      {
+        "key": "s8",
+        "name": "Make map-drawing materials available before homework and tablet transitions",
+        "kind": "antecedent",
+        "functions": [
+          "automatic"
+        ],
+        "parameters": []
+      },
+      {
+        "key": "s9",
+        "name": "Natural environment teaching",
+        "kind": "teaching",
+        "functions": [],
+        "parameters": []
+      },
+      {
+        "key": "s10",
+        "name": "Prompting and prompt fading",
+        "kind": "teaching",
+        "functions": [],
+        "parameters": [
+          {
+            "label": "Usual wait during safe teaching opportunities",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          },
+          {
+            "label": "Maximum wait for a safety response in traffic-free rehearsal",
+            "role": "prompt-delay",
+            "value": "3",
+            "unit": "s"
+          }
+        ]
+      },
+      {
+        "key": "s11",
+        "name": "Total-task chaining",
+        "kind": "teaching",
+        "functions": [],
+        "parameters": []
+      },
+      {
+        "key": "s12",
+        "name": "Behavioral rehearsal",
+        "kind": "teaching",
+        "functions": [],
+        "parameters": []
+      }
+    ],
+    "interventions": [
+      {
+        "function": "tangibles",
+        "kind": "positive",
+        "behaviors": [],
+        "groupId": null,
+        "strategies": [
+          "s2"
+        ],
+        "text": "During functional communication training, the adult will practice Requesting an item or a turn when the train book, tablet or swing is available. The adult will allow 5 seconds for an independent request, then point to the item if needed. A request by words, sign, gesture or picture will produce access at once. When her brother is still using the swing, the adult will acknowledge the request and offer Sofía the next turn without cutting his turn short.",
+        "safetyFirst": false
+      },
+      {
+        "function": "tangibles",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Physical aggression"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3"
+        ],
+        "text": "The adult will help her brother move out of reach and check him for injury, particularly after a push from the swing. Once both children are safe, the adult will use redirection with the least intrusive prompt needed for Sofía to request the item or a turn. The adult will honor the request as soon as the item is available.",
+        "safetyFirst": true
+      },
+      {
+        "function": "escape",
+        "kind": "positive",
+        "behaviors": [],
+        "groupId": null,
+        "strategies": [
+          "s2"
+        ],
+        "text": "Through functional communication training, the adult will practice Requesting a break before homework, during school-morning preparation and before leaving the library. In a safe location, the adult will allow 5 seconds for Sofía to request a break independently before pointing to the break card. The adult will accept words, a sign, a gesture or the card and immediately pause the activity for 1 to 2 minutes. After the break, the adult will offer help with the next part of the routine.",
+        "safetyFirst": false
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Physical aggression"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3"
+        ],
+        "text": "The adult will create space between Sofía and the person she hit, kicked or pushed and check for injury. When it is safe, the adult will use redirection to the break request with the least intrusive prompt needed and honor the request. If dinner is delayed, the break can take place away from the table.",
+        "safetyFirst": true
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Verbal outbursts"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3"
+        ],
+        "text": "If Sofía threatens her brother, the adult will move him to safety and assess immediate danger. If she threatens to run away, the adult will stay with her and check for nearby traffic or another immediate hazard. The adult will follow the Crisis Plan and call 911 if safety cannot be maintained. When it is safe, the adult will use redirection with a brief gesture toward the break card if needed and honor the break request without requiring Sofía to repeat it in a quieter voice.",
+        "safetyFirst": true
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Property destruction"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3",
+          "s5"
+        ],
+        "text": "The adult will move others out of range of thrown materials or overturned furniture and clear loose objects only if it is safe to do so. During homework, the adult will use redirection with the least intrusive prompt needed for a break request and pause the assignment when Sofía requests the break. When she is ready to return, the adult will offer a short part of the assignment rather than the full worksheet.",
+        "safetyFirst": true
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Leaving the area and school refusal"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3"
+        ],
+        "text": "Near traffic, the adult will immediately cue Sofía to stop and move with her to a safe place away from the roadway. The adult will not wait for a request before acting for safety and will follow the Crisis Plan if she cannot be kept safe. Once clear of traffic, the adult will use redirection to a break request with the least intrusive prompt needed. On a school morning, the caregiver will first verify that Sofía is safe, including when she locks the bathroom door. The caregiver will then offer the same opportunity to request a pause before helping her with the next departure step.",
+        "safetyFirst": true
+      },
+      {
+        "function": "escape",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Hand biting"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3"
+        ],
+        "text": "The adult will pause the activity, stay nearby and check Sofía’s hand or wrist for injury as soon as her teeth release. The adult will obtain care if needed and follow the Crisis Plan if she remains unsafe. When safe, the adult will use redirection to the break request, pointing to the card if needed. The adult will honor her request before offering help with homework or the bedtime transition.",
+        "safetyFirst": true
+      },
+      {
+        "function": "automatic",
+        "kind": "positive",
+        "behaviors": [],
+        "groupId": null,
+        "strategies": [
+          "s9",
+          "s8"
+        ],
+        "text": "During natural environment teaching, the adult will place paper and a drawing tool within reach before homework resumes or tablet time ends. If Sofía does not start drawing independently, the adult will point to the paper. When she picks up the materials and begins drawing a map, the adult will let her continue. The team will track whether her hands remain engaged in drawing and whether Hand biting occurs while the materials are available.",
+        "safetyFirst": false
+      },
+      {
+        "function": "automatic",
+        "kind": "maladaptive",
+        "behaviors": [
+          "Hand biting"
+        ],
+        "groupId": null,
+        "strategies": [
+          "s3"
+        ],
+        "text": "The adult will stay beside Sofía and check the bite site when her teeth release, obtaining care if needed. Once she is safe, the adult will use redirection with the least intrusive prompt that works, such as pointing to the map paper. The materials will remain available for her to choose without another instruction to draw.",
+        "safetyFirst": true
+      }
+    ],
+    "programs": [
+      {
+        "kind": "replacement",
+        "title": "Requesting an item or a turn",
+        "function": "tangibles",
+        "outcome": "item",
+        "area": "communication",
+        "definition": "When another person controls access to a preferred item or activity, Sofía directs a request to that person by words, sign, gesture or picture. Score independent if she identifies the item or indicates that she wants a turn before a prompt. Waiting for the turn is scored separately.",
+        "procedure": [
+          "1. During functional communication training (stg-2), begin with an available train book or tablet. Clarify whose turn it is before practicing with a shared item (stg-1).",
+          "2. Make the item visible and allow 5 seconds for a request. If needed, point toward the item or model a turn-request gesture.",
+          "3. Give Sofía the available item immediately. If someone is using it, acknowledge her request at once and offer her the next turn without ending the other person's turn early.",
+          "4. Fade the model and gesture. Practice with her mother and grandmother, then with shared materials at home and equipment at the park.",
+          "5. Record the item, whether the request was independent or prompted, and whether she received it immediately or on the next turn."
+        ],
+        "targets": [
+          "Request an available item from its holder",
+          "Request the next turn with a shared item or activity"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait before prompting a request",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "replacement",
+        "title": "Requesting a break",
+        "function": "escape",
+        "outcome": "break",
+        "area": "communication",
+        "definition": "When a demand or transition is presented, Sofía indicates to the adult by words, sign, gesture or break card that she wants to pause. Score independent if she requests the pause before a prompt. Resuming the activity is not a condition for receiving credit or the break.",
+        "procedure": [
+          "1. During functional communication training (stg-2), place the break card within reach (stg-6) before presenting a short homework part, a morning departure step or the cue to leave the library.",
+          "2. In a safe location, allow 5 seconds for a request. If needed, point to the card or model a gesture for a pause. Do not delay a safety response to obtain a request.",
+          "3. Pause the activity immediately for 1 to 2 minutes following an independent or prompted request. After the break, offer help with the next part.",
+          "4. Fade the gesture and practice with both caregivers across demands and transitions. Keep the card accessible even after prompts fade.",
+          "5. Record the routine, request form, prompt needed and whether the pause followed the request."
+        ],
+        "targets": [
+          "Request a break during homework",
+          "Request a pause during a departure or transition from a preferred activity"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait in a safe teaching location",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          },
+          {
+            "label": "Initial requested break",
+            "role": "duration",
+            "value": "1 to 2",
+            "unit": "min"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "replacement",
+        "title": "Engaging in map drawing as a competing activity",
+        "function": "automatic",
+        "outcome": "competing-activity",
+        "area": "other",
+        "definition": "When map materials are available as homework resumes or tablet time ends, Sofía takes a drawing tool and begins making marks on the paper. Score independent if she starts without a prompt. Record Hand biting separately to determine whether drawing competes with it.",
+        "procedure": [
+          "1. During natural environment teaching (stg-9), set out paper and a drawing tool within reach before homework resumes or tablet time ends (stg-8).",
+          "2. Give the usual transition cue and allow 5 seconds for Sofía to begin drawing. If needed, point to the paper. Leave the activity optional.",
+          "3. Let her continue drawing as soon as she starts. Honor a break request separately; drawing is not required for a break.",
+          "4. Fade the pointing prompt. Vary the drawing materials and the caregiver who sets them out during homework and bedtime.",
+          "5. Record independent, prompted or no engagement, when drawing ended, and whether Hand biting occurred while drawing or while the materials were available but unused."
+        ],
+        "targets": [
+          "Choose map drawing when homework resumes",
+          "Choose map drawing when tablet time ends"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait before pointing to drawing materials",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Requesting help with a difficult step",
+        "function": null,
+        "outcome": null,
+        "area": "communication",
+        "definition": "When she encounters a step she cannot complete, Sofía directs a help request to an available adult using words, sign, gesture or a picture. Showing the adult the step and indicating assistance counts. Score independent if no prompt precedes the request.",
+        "procedure": [
+          "1. During homework, offer a short part of the assignment (stg-5) and stay available when Sofía reaches a difficult step.",
+          "2. Allow 5 seconds for a request. If needed, gesture toward the step or model a request for help using functional communication training (stg-2).",
+          "3. Provide help on that step immediately. If she requests a break instead, honor the break and record it separately.",
+          "4. Fade the model. Vary the caregiver, worksheet and routine, including steps that are difficult during a purchase.",
+          "5. Record the difficult step, the form of the request and whether assistance was requested independently."
+        ],
+        "targets": [
+          "Request assistance with a homework step",
+          "Indicate the part of a purchase that requires help"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait for help request",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Waiting for an agreed turn",
+        "function": null,
+        "outcome": null,
+        "area": "waiting-tolerance",
+        "definition": "After the adult identifies when a shared item will be available, Sofía leaves the item with its current user and takes her turn when offered. She may ask when it will be available or do something else while waiting. Score independent if no reminder is needed during the agreed wait.",
+        "procedure": [
+          "1. Begin with a caregiver using the train book for a brief, predictable turn. Clarify the turn boundary (stg-1), such as the end of the page.",
+          "2. Acknowledge the request for the next turn and give Sofía the opportunity to wait. If she needs support, point to the place on the page that marks the handoff.",
+          "3. Offer her the book as soon as the agreed turn ends. If she no longer wants it, accept that choice.",
+          "4. Fade the reminder, then practice with different shared items and caregivers. Move to the swing only when both children can participate safely.",
+          "5. Record the turn boundary, whether she waited independently, and whether the promised turn was offered."
+        ],
+        "targets": [
+          "Wait for a shared item at home",
+          "Wait outside the swing's path for the next turn"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Moving on when a preferred activity ends",
+        "function": null,
+        "outcome": null,
+        "area": "waiting-tolerance",
+        "definition": "At the indicated endpoint of a preferred activity, Sofía puts down the material and begins the next scheduled activity or moves with the caregiver to the next location. Score independent when she makes the transition without an additional prompt, including after a requested pause.",
+        "procedure": [
+          "1. Show Sofía the endpoint and the next activity on her visual schedule (stg-4) before tablet use or time in the library's train section.",
+          "2. Give the transition cue at that endpoint. Allow 5 seconds for her to start, then point to the next activity if needed.",
+          "3. Honor a requested pause. As soon as she makes the transition, help her access the next activity and acknowledge what she did.",
+          "4. Fade the additional point and practice with both caregivers, first at home and then on library outings.",
+          "5. Record the transition, independent or prompted initiation, and any requested pause."
+        ],
+        "targets": [
+          "Move from tablet use to the bedtime routine",
+          "Leave the library's train section with a caregiver"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait after transition cue",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Following a revised routine",
+        "function": null,
+        "outcome": null,
+        "area": "waiting-tolerance",
+        "definition": "When the caregiver identifies a change to the expected sequence, Sofía selects an available alternative or indicates the revised next step and begins it. Score independent if she does so without a prompt beyond notice of the change.",
+        "procedure": [
+          "1. Start with a small change Sofía agrees to practice at home. Show what changed and what remains the same on the visual schedule (stg-4).",
+          "2. Indicate the revised plan and wait 5 seconds. If needed, point to an available alternative, such as map drawing until dinner is ready or another outfit while clothing is in the wash.",
+          "3. Make the selected alternative available immediately. Respond to requests for clarification, help or a pause.",
+          "4. Fade the extra gesture and vary the change, caregiver and location. Practice a change to the route home only with a caregiver, discussing it while safely parked.",
+          "5. Record the change, the alternative Sofía selected or began, and the prompt required."
+        ],
+        "targets": [
+          "Choose an available activity when dinner is delayed",
+          "Choose clothing when a preferred outfit is unavailable",
+          "Follow a revised arrival routine after a route change"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait for response to revised plan",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Using a chosen calming activity",
+        "function": null,
+        "outcome": null,
+        "area": "other",
+        "definition": "During a frustrating but safe event, Sofía initiates a calming activity she has chosen and practiced, such as moving to an agreed quiet place and looking through a train book. Score the start of the activity, not an inferred emotional state. Score independent if no adult suggests the response.",
+        "procedure": [
+          "1. With Sofía, select and rehearse a calming activity when she is comfortable. Keep its materials available during a game or a change in the evening routine.",
+          "2. At a naturally occurring frustration, allow her an opportunity to start the activity. If she needs support, point to its location or model how to begin.",
+          "3. Provide access immediately and let her indicate when she wants to rejoin. Do not require quiet behavior to access support.",
+          "4. Fade the reminder. Rehearse with both caregivers and vary the game, materials and routine. Use the Crisis Plan rather than conducting a trial when someone is unsafe.",
+          "5. Record the event, chosen response, level of prompting and whether Sofía chose to return."
+        ],
+        "targets": [
+          "Initiate a calming activity after a game loss",
+          "Use a chosen calming activity during an evening change"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Completing the departure routine for school",
+        "function": null,
+        "outcome": null,
+        "area": "daily-living",
+        "definition": "Given the departure cue and her usual schedule, Sofía completes the steps from collecting her school belongings to boarding her bus. Score each step independently if she starts and completes it without an added adult prompt. Record rehearsals separately from school mornings.",
+        "procedure": [
+          "1. Rehearse with a caregiver when the bus is not due. Preview the departure sequence (stg-4) and keep the break card accessible (stg-6).",
+          "2. Give the usual departure cue. Task analysis: (1) collect school belongings, (2) go to the exit with the caregiver, (3) walk with the caregiver to the pickup place, (4) board when the bus is stopped and boarding is permitted.",
+          "3. Allow 5 seconds at a safe practice step before pointing to its picture. Honor a pause or help request. Near a vehicle, act for safety immediately rather than waiting for a teaching response.",
+          "4. Acknowledge each completed step and proceed to the next. Fade added reminders in rehearsal and have a caregiver use the sequence on actual school mornings.",
+          "5. Record independent, prompted and not completed steps, any requested break and whether she departed. Do not count pretend boarding as actual boarding."
+        ],
+        "targets": [
+          "Follow the home departure sequence",
+          "Walk to the pickup place and board with the caregiver's supervision"
+        ],
+        "measure": "task-analysis-steps",
+        "parameters": [
+          {
+            "label": "Wait at a safe departure practice step",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Completing homework with breaks",
+        "function": null,
+        "outcome": null,
+        "area": "daily-living",
+        "definition": "For each homework attempt, Sofía begins and finishes the agreed work portion, returning after any requested pause. Score independent if she finishes without prompts to start, return or continue. Count requests for subject-matter help separately; do not score academic accuracy.",
+        "procedure": [
+          "1. Present homework in short parts (stg-5). Agree on a visible endpoint with Sofía and make the break card available.",
+          "2. Give the homework cue and allow 5 seconds to begin. Point to the starting place if needed.",
+          "3. Provide requested help or a break immediately. After a break, indicate where she stopped if needed. Acknowledge completion and end the agreed portion when she reaches the endpoint.",
+          "4. Fade gestures and vary the caregiver and assignments. Increase the work portion only as Sofía completes it with access to breaks.",
+          "5. Record attempts and completed portions, noting the amount offered, prompts, breaks and whether she returned. Distinguish short teaching portions from whole assignments."
+        ],
+        "targets": [
+          "Finish an agreed portion of homework",
+          "Resume and finish a homework portion after a break"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait after homework cue",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Completing the shower and hair-washing routine",
+        "function": null,
+        "outcome": null,
+        "area": "daily-living",
+        "definition": "At the usual shower cue, Sofía begins the shower and carries out the hygiene sequence, including washing and rinsing her hair on hair-washing occasions. Score each applicable step as independent only when completed without an added caregiver prompt. Do not score unverified steps.",
+        "procedure": [
+          "1. Have the caregiver agree on the sequence and a private way to check completion with Sofía. Rehearse with dry materials outside the bathroom; the caregiver, not treatment staff, supports the actual shower.",
+          "2. Set out the usual supplies and give the shower cue. Task analysis: (1) collect towel and washing supplies, (2) enter the shower once the water is safe, (3) wash and rinse the body, (4) wet and shampoo the hair, (5) rinse out the shampoo, (6) turn off the water and dry with the towel.",
+          "3. At a safe step, allow 5 seconds to start. Point to the corresponding step on a written sequence if needed. Respond immediately if Sofía asks for help.",
+          "4. Acknowledge the step and let the routine advance. Fade verbal reminders and pointing; practice with the caregiver Sofía is comfortable with and vary familiar supplies while preserving privacy.",
+          "5. Record each applicable step as independent, prompted, not completed or not verified. Keep dry rehearsal separate from caregiver data on the evening routine."
+        ],
+        "targets": [
+          "Start the shower routine at the usual cue",
+          "Wash and rinse hair as part of the shower",
+          "Finish the routine with fewer adult prompts"
+        ],
+        "measure": "task-analysis-steps",
+        "parameters": [
+          {
+            "label": "Wait at a safe shower step",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Crossing the street with a supervising adult",
+        "function": null,
+        "outcome": null,
+        "area": "safety",
+        "definition": "At a designated crossing with a supervising adult, Sofía stops before the roadway, checks for traffic, waits for the adult's crossing signal and crosses beside the adult. Score steps separately. Independent performance means no teaching prompts, not permission to cross alone.",
+        "procedure": [
+          "1. Identify the safe stopping place together (stg-7). Begin with a marked boundary and simulated traffic well away from a roadway.",
+          "2. Approach together. Task analysis: (1) stop at the designated place before the curb, (2) look in each direction traffic may come from, (3) remain behind the curb until the adult checks traffic and signals to cross, (4) cross beside the adult while continuing to check traffic, (5) reach the opposite sidewalk together.",
+          "3. In simulation, allow up to 3 seconds before pointing to the boundary or modeling a missed step. Near actual traffic, intervene immediately for safety; never arrange a test by letting her approach traffic alone.",
+          "4. Acknowledge the safe response at once. Proceed only when the adult determines it is safe. Fade teaching gestures in simulation before varying supervised crossings and caregivers.",
+          "5. Record independent, prompted or missed steps and any safety intervention. Separate simulated from actual crossings and stop practice if safety cannot be maintained."
+        ],
+        "targets": [
+          "Complete the sequence at a simulated crossing",
+          "Complete the sequence at a supervised pedestrian crossing"
+        ],
+        "measure": "task-analysis-steps",
+        "parameters": [
+          {
+            "label": "Maximum wait in traffic-free rehearsal only",
+            "role": "prompt-delay",
+            "value": "3",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "street-crossing"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Staying beside a caregiver in a parking lot",
+        "function": null,
+        "outcome": null,
+        "area": "safety",
+        "definition": "During a supervised walk between a parked vehicle and a pedestrian area, Sofía walks alongside the caregiver and stops beside the caregiver when the caregiver stops. Score the walk as independent only if no teaching reminder or safety intervention is needed. Supervision remains in place.",
+        "procedure": [
+          "1. Practice away from vehicles on a marked route resembling the walk from a parked car to a sidewalk. Identify where the walk will end.",
+          "2. Cue Sofía to walk alongside the caregiver, then pause along the route. In traffic-free practice, allow up to 3 seconds before pointing to the place beside the caregiver.",
+          "3. Immediately acknowledge walking and stopping together and continue toward the destination when safe. At a real parking lot, do not wait to respond to separation or moving vehicles.",
+          "4. Fade added gestures in rehearsal. Vary routes and caregivers before practicing on a supervised outing. Do not withdraw safety support to obtain an independent score.",
+          "5. Record whether Sofía stayed alongside through the walk, along with prompts, safety support and whether the route was simulated."
+        ],
+        "targets": [
+          "Walk and stop beside a caregiver on a traffic-free route",
+          "Stay beside a caregiver between a parked vehicle and the pedestrian area"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Maximum wait in traffic-free rehearsal only",
+            "role": "prompt-delay",
+            "value": "3",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "safety"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Ordering food",
+        "function": null,
+        "outcome": null,
+        "area": "community",
+        "definition": "When it is her turn to order, Sofía communicates her selected food to the person taking the order using words, sign, a gesture or a picture. Score independent if that person can identify the selection without the caregiver answering or prompting.",
+        "procedure": [
+          "1. Have Sofía select a familiar food and practice with a menu or pictures while a caregiver takes the order.",
+          "2. Invite her order and wait 5 seconds. If needed, gesture toward the menu or model pointing to a selection.",
+          "3. Confirm her selection immediately and place the order she indicated. Accept a correction or a request for assistance.",
+          "4. Fade the gesture. Move from practice with family members to a familiar counter with her caregiver present, varying menu format and person taking the order.",
+          "5. Record whether the order was understood, how Sofía communicated and whether a prompt or caregiver response was needed."
+        ],
+        "targets": [
+          "Communicate a food selection in rehearsal",
+          "Place a food order during a supported outing"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait for order",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Paying for a purchase",
+        "function": null,
+        "outcome": null,
+        "area": "community",
+        "definition": "At checkout with a caregiver present, Sofía presents her item, uses the payment the caregiver has prepared and collects the purchase. Score each applicable step independently if completed after the ordinary checkout cue without the caregiver prompting or performing it.",
+        "procedure": [
+          "1. Rehearse a checkout with an item Sofía selects and a payment method the caregiver approves. Practice the transaction, not arithmetic.",
+          "2. Have the practice cashier signal that it is her turn. Task analysis: (1) present the item, (2) locate the prepared payment when given the total, (3) hand over or present the payment as indicated, (4) collect any payment materials returned to her, (5) take the purchased item.",
+          "3. At each opportunity, wait 5 seconds, then gesture toward the relevant object if needed. Help immediately on request and record that assistance.",
+          "4. Complete the transaction and give her the item at once. Fade gestures and vary the practice cashier, item and familiar store with caregiver supervision.",
+          "5. Record independent, prompted and not applicable steps, distinguishing practice from actual purchases."
+        ],
+        "targets": [
+          "Complete a practice checkout",
+          "Use caregiver-prepared payment for a supervised store purchase"
+        ],
+        "measure": "task-analysis-steps",
+        "parameters": [
+          {
+            "label": "Wait before checkout prompt",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Taking a reciprocal conversational turn",
+        "function": null,
+        "outcome": null,
+        "area": "communication",
+        "definition": "After a partner contributes to a shared topic and pauses, Sofía makes a related comment, asks a related question or indicates a related detail, then leaves an opening for the partner to respond. Score each unprompted related turn as independent; eye contact is not required.",
+        "procedure": [
+          "1. Begin with a shared train book or map during a family conversation. Have the partner add something Sofía can respond to rather than ask her to recite information.",
+          "2. The partner pauses for 5 seconds. If support is needed, point to what the partner mentioned or model a related comment.",
+          "3. Have the partner respond to her contribution immediately and continue the exchange if both want to continue.",
+          "4. Fade the model and practice with different family members, materials and topics chosen by the other person. Include a willing peer during ordinary play when available.",
+          "5. Record independent related turns, prompted turns and opportunities, noting who chose the topic."
+        ],
+        "targets": [
+          "Respond to a partner's contribution on a shared interest",
+          "Contribute a related turn on a topic the partner selected"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Partner pause before prompting",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Responding to a change of conversation topic",
+        "function": null,
+        "outcome": null,
+        "area": "communication",
+        "definition": "When a partner introduces a different topic, Sofía responds to the new subject or acknowledges the change and indicates that she would rather continue or end the conversation. Score independent if she responds to the shift without the partner having to cue her again.",
+        "procedure": [
+          "1. During a conversation Sofía has chosen to join, have the partner make a clear shift from train schedules to another familiar subject.",
+          "2. Allow 5 seconds to respond. If needed, draw attention to the new subject with a gesture or model how to indicate a preference about the change.",
+          "3. Respond immediately to her choice by discussing that topic, returning to the prior topic by mutual agreement or ending the exchange.",
+          "4. Fade the extra cue. Vary partners, starting topics and settings rather than discouraging conversation about trains.",
+          "5. Record each clear topic-change opportunity and whether Sofía responded independently, after a prompt or not at all."
+        ],
+        "targets": [
+          "Acknowledge a partner's topic change",
+          "Respond to the new topic or communicate a different conversational preference"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait after a topic change",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Repairing a misunderstood message",
+        "function": null,
+        "outcome": null,
+        "area": "communication",
+        "definition": "When a listener indicates that Sofía's message was unclear, she adds a detail, changes the wording, points or shows the listener what she means. Score independent if she provides clarifying information without a prompt beyond the listener's indication.",
+        "procedure": [
+          "1. Practice with a map Sofía drew or an item she wants someone to locate. Have the listener identify which part of the message is unclear.",
+          "2. Allow 5 seconds for a repair. If needed, gesture toward the map or item to suggest showing the listener rather than repeating the same message.",
+          "3. Have the listener confirm the meaning and act on the clarified message immediately.",
+          "4. Fade the gesture. Practice with both caregivers, then during play or a purchase when a listener genuinely needs clarification.",
+          "5. Record the listener's cue, Sofía's repair, whether it was independent and whether the listener understood."
+        ],
+        "targets": [
+          "Clarify by showing the listener a referent",
+          "Clarify by changing or adding information"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait for message repair",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Checking the meaning of an unclear peer comment",
+        "function": null,
+        "outcome": null,
+        "area": "social-play",
+        "definition": "When another person's meaning is unclear in a safe interaction, Sofía indicates uncertainty, asks what was meant or seeks clarification from a trusted adult. Score independent if she does so without coaching. She is not required to accept teasing or approach someone she considers unsafe.",
+        "procedure": [
+          "1. During a game with a familiar adult, rehearse an ambiguous but nonthreatening comment. Do not arrange teasing by peers.",
+          "2. Pause for 5 seconds. If needed, model a clarification request or gesture for help from a trusted adult.",
+          "3. Explain the comment immediately and support Sofía's choice to continue, step away or seek help. Respond to an actual safety concern rather than treating it as a teaching trial.",
+          "4. Fade the model, varying the comments and familiar partners before practicing with naturally occurring questions during community play.",
+          "5. Record the context, the means of clarification and whether the response required a prompt."
+        ],
+        "targets": [
+          "Ask what a partner meant in a safe interaction",
+          "Seek clarification from a caregiver when a peer's meaning is unclear"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait for clarification in safe practice",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Responding to an invitation to play",
+        "function": null,
+        "outcome": null,
+        "area": "social-play",
+        "definition": "When invited to play, Sofía gives a response relevant to the invitation by accepting, declining or asking about the game. Joining the offered activity also counts as acceptance. Score independent if she makes her choice clear without caregiver coaching.",
+        "procedure": [
+          "1. Begin with an invitation from a familiar partner to a game Sofía can choose to join. Offer the invitation without directing her answer.",
+          "2. Allow 5 seconds. If needed, gesture toward the game or model a way to accept, ask about it or decline.",
+          "3. Begin play at once if she accepts, explain the game if she asks, or honor her refusal. Do not score a clear refusal as a failure.",
+          "4. Fade adult cues and vary games and partners. At the park, use naturally offered invitations from willing peers rather than assigning a peer to play.",
+          "5. Record whether the response addressed the invitation, the prompt level and whether an accepted invitation led to shared play."
+        ],
+        "targets": [
+          "Respond to an invitation with a relevant choice",
+          "Enter the game when she accepts an invitation"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait after invitation",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      },
+      {
+        "kind": "skill",
+        "title": "Accessing support in a noisy setting",
+        "function": null,
+        "outcome": null,
+        "area": "community",
+        "definition": "When sound is uncomfortable, Sofía takes available hearing protection, indicates that she wants it or signals the caregiver to move with her to a quieter place. Score independent if she accesses or indicates her choice without an added prompt. Covering her ears is not an error.",
+        "procedure": [
+          "1. In a quiet rehearsal, let Sofía identify a comfortable option and a way to indicate it. Show where hearing protection is available and where she can go with the caregiver.",
+          "2. During rehearsal, allow 5 seconds after the practice cue before pointing to the available support. Do not introduce aversive noise or delay relief during an outing.",
+          "3. Provide the chosen support immediately or accompany her to the quieter place. Do not require her to remove protection or return to noise.",
+          "4. Fade the gesture. Practice locating support with both caregivers and then use naturally occurring opportunities during family outings.",
+          "5. Record what support was available, what she chose, and whether the choice or access required a prompt. Record community practice separately from school reports."
+        ],
+        "targets": [
+          "Locate or request hearing protection",
+          "Indicate a quieter location and move there with the caregiver"
+        ],
+        "measure": "percent-opportunities",
+        "parameters": [
+          {
+            "label": "Wait in quiet rehearsal only",
+            "role": "prompt-delay",
+            "value": "5",
+            "unit": "s"
+          }
+        ],
+        "mastery": {
+          "category": "general"
+        }
+      }
+    ],
+    "glossary": [
+      {
+        "strategy": "s1",
+        "definition": "Before a shared activity begins, the adult identifies whose turn it is and what will mark the handoff to the next person.",
+        "implementation": "Before Sofía and her brother share a train book, the caregiver will identify who has it first and when the next turn starts, such as at the end of the page. At the swing, the caregiver will acknowledge Sofía’s request for the next turn and offer it when her brother finishes, without cutting his turn short."
+      },
+      {
+        "strategy": "s2",
+        "definition": "The adult teaches a communication response that produces the same outcome as the target behavior in that situation.",
+        "implementation": "During safe practice, the adult will allow 5 seconds for Sofía to request an item, a turn, help or a break before gesturing toward the item, difficult step or break card. The adult will accept words, a sign, a gesture or a picture. The adult will provide help or an available item immediately, or acknowledge the request and offer the next turn if someone is still using the item. For a break request during home or community practice, the adult will pause the activity immediately for 1 to 2 minutes, then offer help with the next step. The adult will not delay a safety response to obtain a request."
+      },
+      {
+        "strategy": "s3",
+        "definition": "After a target behavior occurs, the adult uses the least intrusive prompt needed to guide the child toward a response that serves the same function.",
+        "implementation": "The adult will first protect anyone at risk, check for injury when needed and follow the Crisis Plan if safety cannot be maintained. Once it is safe, the adult will cue Sofía to request the item or next turn after a dispute over a shared item, or point to the break card when she needs a pause from a demand. The adult will honor the request. When directing Sofía to a competing activity after Hand biting, the adult will point to the map paper and leave it available for her to choose."
+      },
+      {
+        "strategy": "s4",
+        "definition": "A visual schedule shows the expected sequence of activities and identifies what will change before the transition occurs.",
+        "implementation": "When dinner is delayed, the caregiver will show Sofía what she can do while she waits and where dinner falls in the revised sequence. Before tablet time or a visit to the library’s train section, the caregiver will show when the activity ends and what comes next. The caregiver will also preview the steps for leaving home on school mornings."
+      },
+      {
+        "strategy": "s5",
+        "definition": "The adult divides an assignment into manageable portions and presents each portion with a clear endpoint.",
+        "implementation": "At homework time, the caregiver will agree on an endpoint with Sofía and show the part of the worksheet that ends there rather than presenting the full page. If she requests a break, the caregiver will grant it and show her where she stopped when she returns. The caregiver will end the agreed portion when Sofía reaches its endpoint."
+      },
+      {
+        "strategy": "s6",
+        "definition": "Placing a break card within reach before a demand gives the child a way to request a pause without first asking for the card.",
+        "implementation": "Before presenting a homework portion or cueing a school-morning departure step, the caregiver will place the card where Sofía can see and reach it. The card will remain accessible as prompts fade. Sofía can also request a pause by words, sign or gesture without using the card."
+      },
+      {
+        "strategy": "s7",
+        "definition": "The adult and child identify a visible stopping point outside the roadway before they approach a crossing.",
+        "implementation": "In traffic-free rehearsal, the caregiver and Sofía will identify a marked boundary and practice stopping there together. On the walk to the park, they will identify the stopping place before approaching the curb. The caregiver will stay beside Sofía, check traffic before signaling to cross and act immediately if she moves toward the roadway."
+      },
+      {
+        "strategy": "s8",
+        "definition": "The adult makes a preferred activity that could compete with the target behavior available before the routine in which that behavior occurs.",
+        "implementation": "Before homework resumes or tablet time ends, the adult will place paper and a drawing tool within Sofía’s reach so she can choose to draw a map. Drawing will not be required for a break. The adult will record whether she draws and whether Hand biting occurs while she is drawing or while the materials are available but unused."
+      },
+      {
+        "strategy": "s9",
+        "definition": "The adult teaches a skill when an opportunity arises in an everyday activity and responds with the outcome relevant to that activity.",
+        "implementation": "When homework resumes or tablet time ends, the adult will give the usual transition cue with map materials already within reach. If Sofía does not begin drawing independently, the adult will point to the paper. If she starts, the adult will let her continue; if she does not, the materials will remain available without another direction to draw."
+      },
+      {
+        "strategy": "s10",
+        "definition": "The adult provides the least intrusive prompt needed for a correct response and reduces that assistance as the child responds to the usual cue.",
+        "implementation": "During safe teaching opportunities, the adult will usually wait 5 seconds after the cue before helping Sofía, for example by pointing to the starting place on her worksheet. On later opportunities, the adult will reduce or omit the gesture as she begins independently. In traffic-free safety rehearsal, the adult will wait no more than 3 seconds before pointing to the stopping place or modeling the missed step. Near actual traffic, the adult will act immediately rather than wait for a teaching response."
+      },
+      {
+        "strategy": "s11",
+        "definition": "The child practices the full sequence of a task on each opportunity, with assistance only at the steps where it is needed.",
+        "implementation": "For the evening shower, Sofía and her caregiver will agree on the sequence and a private way to check completion. After dry rehearsal, the caregiver will support the actual routine from gathering supplies through drying, including washing and rinsing her hair on hair-washing occasions. The caregiver will let Sofía complete familiar steps independently, point to the written step when needed and distinguish unverified steps from steps confirmed as independent."
+      },
+      {
+        "strategy": "s12",
+        "definition": "Behavioral rehearsal provides a safe simulation in which a learner practices a response and receives feedback before using it in the actual situation.",
+        "implementation": "Away from traffic, Sofía will practice the crossing sequence with a caregiver at a marked boundary. Each caregiver will also rehearse the immediate stop cue and accompanying her to safety. In a separate home rehearsal, the caregivers will practice protecting her brother and checking for injury without staging aggression. The BCBA will give feedback on whether the caregiver acted for safety before prompting a request."
+      }
+    ],
+    "caregiverGoals": [
+      {
+        "kind": "interventions",
+        "title": "Prepare homework and transitions before difficulty begins",
+        "procedure": "The BCBA will use in-person Behavioral Skills Training with the mother in English and the grandmother in Spanish. Each caregiver will practice showing a change on the visual schedule (stg-4), presenting a short homework part (stg-5) and making the break card accessible before the demand (stg-6). The BCBA will model the setup, observe each caregiver rehearse it and give feedback on whether the supports were in place before the cue.",
+        "baselinePercent": "0"
+      },
+      {
+        "kind": "programs",
+        "title": "Teach requests and daily routines with progressively less prompting",
+        "procedure": "In person, the BCBA will model how to arrange an opportunity for Requesting a break (prg-2) and how to teach a step of the school departure or evening hygiene routine. Each caregiver will rehearse giving the cue, allowing an independent response, using the least intrusive prompt needed and fading it at the next opportunity. The BCBA will give feedback on prompt timing and on distinguishing an independent response from a prompted one.",
+        "baselinePercent": "0"
+      },
+      {
+        "kind": "reinforcement",
+        "title": "Deliver the outcome that matches the request",
+        "procedure": "Using a homework example and a shared train book, the BCBA will model providing a pause for a break request (prg-2) and the item or next available turn for an item request (prg-1). The mother and grandmother will rehearse recognizing requests made by words, sign, gesture or picture and responding immediately without requiring a different form. The BCBA will give feedback on the match between the request and the outcome and on following through when another person's turn ends.",
+        "baselinePercent": "0"
+      },
+      {
+        "kind": "extra",
+        "title": "Carry out the safety response at home and near traffic",
+        "procedure": "In traffic-free rehearsal, each caregiver will identify the stopping place (stg-7), practice an immediate stop cue and accompany Sofía to safety without waiting for a break request. In a separate home rehearsal, each will practice moving her brother out of reach, checking for injury and following the Crisis Plan, including calling 911 if safety cannot be maintained. The BCBA will give feedback on whether protection came before prompting; neither child will be exposed to a hazard to test caregiver performance.",
+        "baselinePercent": "0"
+      }
+    ],
+    "abcExamples": [
+      {
+        "behavior": "Physical aggression",
+        "antecedent": "Diego picked up Sofía's train book during homework time at home.",
+        "response": "Sofía pushed Diego to the floor and kicked his leg once.",
+        "consequence": "Diego cried and the book was left with Sofía.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Verbal outbursts",
+        "antecedent": "The grandmother asked Sofía to start her math worksheet.",
+        "response": "Sofía said she was done with school and screamed and yelled insults for 12 minutes.",
+        "consequence": "The grandmother gave her the tablet, and she calmed within 2 minutes.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Verbal outbursts",
+        "antecedent": "At the public library, Sofía was told it was time to leave the train section.",
+        "response": "She refused, sat on the floor and screamed for 9 minutes.",
+        "consequence": "A staff member asked the mother to take her outside.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Leaving the area and school refusal",
+        "antecedent": "Sofía was walking to the park holding her mother's hand.",
+        "response": "She pulled her wrist out of her mother's hand and ran across the street without looking.",
+        "consequence": "No cars were coming; the family went on to the park.",
+        "from": "observations"
+      },
+      {
+        "behavior": "Hand biting",
+        "antecedent": "Sofía's tablet was taken at bedtime.",
+        "response": "She bit her right wrist once and screamed for 15 minutes.",
+        "consequence": "The tablet was not given back.",
+        "from": "observations"
+      }
+    ],
+    "weeklyHours": "25"
+  },
+  "decisions": {
+    "undecided": [
+      {
+        "part": "programs",
+        "title": "Responding to a change of conversation topic"
+      },
+      {
+        "part": "programs",
+        "title": "Checking the meaning of an unclear peer comment"
+      },
+      {
+        "part": "programs",
+        "title": "Accessing support in a noisy setting"
+      }
+    ],
+    "rejected": [
+      {
+        "part": "programs",
+        "title": "Repairing a misunderstood message"
+      }
+    ]
+  }
+}

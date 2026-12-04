@@ -57,7 +57,7 @@ test("create a case, see it in the list, restart the app and open it again", asy
   expect(readdirSync(caseFolder)).toEqual(["aba-case.json"]);
   const data = JSON.parse(readFileSync(path.join(caseFolder, "aba-case.json"), "utf8"));
   expect(data).toEqual({
-    schemaVersion: 5,
+    schemaVersion: 12,
     id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
     label: "R.T. initial assessment",
     clientAge: { years: 5, months: 3 },
@@ -66,6 +66,8 @@ test("create a case, see it in the list, restart the app and open it again", asy
     files: [],
     sources: [],
     sections: {},
+    // An empty client sheet (schema 7, T9 PR 2).
+    clientSheet: { sheet: { client: {} }, history: [] },
   });
 
   await page.getByRole("link", { name: "All cases" }).click();
@@ -116,7 +118,7 @@ test("folders that are not cases show plainly as unreadable and are never change
   writeFileSync(path.join(casesFolder, "Scans to sort", "notes.txt"), "the user's own file");
   mkdirSync(path.join(casesFolder, "Broken"));
   writeFileSync(path.join(casesFolder, "Broken", "aba-case.json"), "{ half a fi");
-  seedCase(casesFolder, "From the future", { ...SAMPLE_CASE, id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d", schemaVersion: 7, drafts: {} });
+  seedCase(casesFolder, "From the future", { ...SAMPLE_CASE, id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d", schemaVersion: 99, drafts: {} });
   // A copied folder: the same id under a later name.
   seedCase(casesFolder, "M.F. sample case copy", SAMPLE_CASE);
   const before = snapshot(casesFolder);
@@ -159,7 +161,7 @@ test("a PDF put into the case's folder shows when the case is opened again, and 
   await page.getByRole("link", { name: SAMPLE_CASE.label }).click();
   await expect(heading(page)).toHaveText("Case summary");
   await page.getByRole("navigation", { name: "Steps of the case" }).getByRole("link", { name: "Documents" }).click();
-  await expect(folderPdfs).toHaveAccessibleName("There is 1 PDF in the case's folder you have not added");
+  await expect(folderPdfs).toHaveAccessibleName("There is 1 document in the case's folder you have not added");
   await expect(folderPdfs.getByRole("listitem")).toHaveText([/^vineland-3\.pdf · /]);
   const data = JSON.parse(readFileSync(path.join(caseFolder, "aba-case.json"), "utf8"));
   expect(data.files).toEqual([{ name: "vineland-3.pdf", bytes: 27, modifiedAt: statSync(path.join(caseFolder, "vineland-3.pdf")).mtime.toISOString() }]);
@@ -362,7 +364,10 @@ test("Settings says so when the cases folder cannot be shown or checked", async 
       throw new Error("Simulated failure");
     });
   });
+  // Settings reads the folder again when it is opened again: Home must be on screen first, or
+  // the second address can replace the first before it shows and Settings is never left.
   await goTo(page, "/");
+  await expect(heading(page)).toHaveText("Cases");
   await goTo(page, "/settings");
   await expect(section.getByRole("status")).toHaveText("Where your cases are kept could not be checked. Try again in a moment.");
 });

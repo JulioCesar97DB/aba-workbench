@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { JUDGE_SCHEMA_NAME, type JudgeInput } from "../src/lib/judge.ts";
+import { JUDGE_PROMPT_VERSION, JUDGE_SCHEMA_NAME, type JudgeInput } from "../src/lib/judge.ts";
 import { mockProvider } from "../src/lib/providers/mock.ts";
 import { responsesRequest } from "../src/lib/providers/openai.ts";
 import type { GenerateEvent, GenerateOptions, Provider } from "../src/lib/providers/types.ts";
@@ -40,6 +40,7 @@ const JUDGE: JudgeInput = {
   keyFacts: [{ id: "f1", fact: "A fact." }],
   caseNotes: [],
   payerFacts: ["Discharge grounds as the payer lists them."],
+  practice: [{ title: "what she confirmed", text: "Caregiver training by Behavioral Skills Training, in person." }],
   format: "json-schema",
   repair: null,
 };
@@ -100,13 +101,15 @@ test("judge: scores the current versions through the app's own path, with the JS
   const judged = sent.at(-1)!;
   assert.match(judged.prompt.system, /reviewer of an evaluation set/);
   assert.doesNotMatch(judged.prompt.system, /ABA Matrix template has 22 sections|Write the/);
-  assert.equal(judged.prompt.sources.length, 1, "the case's sources, as her requests send them");
+  // Judge v3: her confirmed practice first (from the input), then the case's sources as her requests send them.
+  assert.equal(judged.prompt.sources.length, JUDGE.practice.length + 1, "her confirmed practice, then the case's sources");
+  assert.match(judged.prompt.sources[0].title, /^Her confirmed practice: what she confirmed$/u);
   assert.match(judged.prompt.task, /<section-under-review title="Medical Necessity Criteria">\nA drafted paragraph/);
   assert.match(judged.prompt.task, /<section title="Risk Assessment">\nHer own risk text\./);
   assert.equal(judged.outputFormat?.name, JUDGE_SCHEMA_NAME);
   assert.equal(judged.cacheKey, caseCacheKey(caseId));
   const meta = events.find((event) => event.type === "meta") as { rulesVersions: Record<string, string> } | undefined;
-  assert.deepEqual(meta?.rulesVersions, { judge: "2", rubric: "1" });
+  assert.deepEqual(meta?.rulesVersions, { judge: JUDGE_PROMPT_VERSION, rubric: "1" });
 
   const plain = await service.prepareJudge(caseId, "medical-necessity", "openai", { ...JUDGE, format: "plain-json" });
   assert.ok(plain.outcome === "ready");
@@ -168,5 +171,8 @@ test("only src/main/outgoing.ts builds the judge's prompt, and only the section 
   const using = (pattern: RegExp) => files.filter((file) => pattern.test(readFileSync(file, "utf8"))).map((file) => file.split(path.sep).join("/")).sort();
   assert.deepEqual(using(/buildJudgePrompt\(/), ["src/lib/judge.ts", "src/main/outgoing.ts"]);
   assert.deepEqual(using(/prepareJudgeRequest\(/), ["src/main/outgoing.ts", "src/main/sections.ts"]);
-  assert.deepEqual(using(/outputFormat: \{|outputFormat =/), ["src/main/sections.ts"], "her requests never ask for a schema");
+  // The plan judge (pnpm eval-plan) likewise: built in src/lib/plan-judge.ts, prepared in outgoing.ts, run by the case map service only.
+  assert.deepEqual(using(/buildPlanJudgePrompt\(/), ["src/lib/plan-judge.ts", "src/main/outgoing.ts"]);
+  assert.deepEqual(using(/preparePlanJudgeRequest\(/), ["src/main/case-map-service.ts", "src/main/outgoing.ts"]);
+  assert.deepEqual(using(/outputFormat: \{|outputFormat =/), ["src/main/case-map-service.ts", "src/main/sections.ts"], "her requests never ask for a schema: only the two judges do");
 });

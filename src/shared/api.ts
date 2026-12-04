@@ -1,6 +1,9 @@
 import type { GenerationEvent } from "../lib/generation-events.ts";
+import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResult } from "./client-sheet.ts";
 import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRequestKind } from "./case-map.ts";
+import type { DecidedPart, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
 import type { ReportSectionId } from "./report-sections.ts";
+import type { SendReviewAnswer, SendReviewAnswerResult, SendReviewUpdate, SentSourceResult } from "./send-review.ts";
 import type { SectionDetail, SectionRequestInput, SectionSummary } from "./sections.ts";
 import type { AddPdfsResult, CaseSources, DroppedPdf, FailedSave, NewTextSource, ReadSourceTextResult, SourceChange, SourceSaveResult } from "./sources.ts";
 
@@ -23,6 +26,28 @@ export interface AppInfo {
    */
   developmentBuild: boolean;
 }
+
+/**
+ * An update of the app (src/main/updates.ts). "ready": Windows has downloaded a newer stable
+ * version, which installs when she closes the app or now ("Actualizar ahora"). "available":
+ * the Mac found a newer stable release, which she downloads from its page.
+ */
+export type UpdateNotice = { kind: "none" } | { kind: "ready"; version: string } | { kind: "available"; version: string };
+
+export interface UpdateState {
+  notice: UpdateNotice;
+  /** She chose "Más tarde": the notice is not shown again in this run (Settings still says it). */
+  dismissed: boolean;
+  /** "Actualizar ahora" passed its checks and the app is closing to install it. */
+  restarting: boolean;
+}
+
+/**
+ * "Actualizar ahora": "restarting" when the app is closing to install; otherwise why it did
+ * not: an AI request is running, a change could not be saved, saving has not finished, or
+ * there is no update ready.
+ */
+export type InstallUpdateResult = { outcome: "restarting" | "ai-running" | "not-saved" | "still-saving" | "not-ready" };
 
 /** The languages the screens can be shown in. The assessment itself is always English. */
 export const LANGUAGES = ["en", "es"] as const;
@@ -47,6 +72,12 @@ export interface Settings {
 export type CasesFolderState = "ready" | "not-created-yet" | CasesFolderProblem;
 export type CasesFolderProblem = "missing" | "not-a-folder" | "not-allowed" | "not-writable" | "inside-app";
 
+/**
+ * A cloud service that syncs the cases folder (src/main/synced-folder.ts). "other": a
+ * provider in macOS's ~/Library/CloudStorage that is none of these.
+ */
+export type SyncService = "OneDrive" | "Google Drive" | "Dropbox" | "iCloud Drive" | "Box" | "other";
+
 export interface CasesFolderInfo {
   /**
    * The folder's full path, to show the user where their cases are (owner's decision,
@@ -56,6 +87,11 @@ export interface CasesFolderInfo {
   /** ABA Workbench in the home folder, not a folder chosen in Settings. */
   isDefault: boolean;
   state: CasesFolderState;
+  /**
+   * The cloud service that syncs this folder, read from its path, or null: Settings warns
+   * beside the folder for as long as it is synced (owner's decision 8 of the T9 plan).
+   */
+  syncedWith: SyncService | null;
 }
 
 /** The outcome of choosing the cases folder in the system's dialog. */
@@ -134,6 +170,8 @@ export interface CaseProgress {
   mapPartToApprove: MapPartId | null;
   /** Each section's state and whether it is copied for ABA Matrix (T8), in the report's order. */
   sections: Array<Pick<SectionSummary, "id" | "state" | "copied">>;
+  /** Its plan (step 3): items decided, out of its items. */
+  plan: PlanSummary;
 }
 
 /** A case as Home lists it, with how far it is; null when that could not be read (the case is still listed). */
@@ -159,6 +197,8 @@ export interface CaseDetail extends CaseSummary {
   notes: string;
   /** Its case map (src/shared/case-map.ts): parts approved, out of parts with something in them. */
   caseMap: CaseMapSummary;
+  /** Its plan (src/shared/plan.ts): items decided, out of its items. */
+  plan: PlanSummary;
   /** How far it is when it was opened, as Home lists it; null when that could not be read. */
   progress: CaseProgress | null;
 }
@@ -173,7 +213,43 @@ export type MapSaveFailure = { outcome: "case-unavailable" } | { outcome: "not-s
  * the version of the part the change wrote (her editing pass, which her next change
  * names), and the id of an item just added. version is null when nothing changed.
  */
-export type MapSaveResult = { outcome: "saved"; map: CaseMapView; summary: CaseMapSummary; version: number | null; itemId: string | null } | MapSaveFailure;
+export type MapSaveResult =
+  | {
+      outcome: "saved";
+      map: CaseMapView;
+      summary: CaseMapSummary;
+      version: number | null;
+      itemId: string | null;
+      /** The plan (step 3), which lives in the case map, as saved, and its summary for the sidebar. */
+      plan: PlanView;
+      planSummary: PlanSummary;
+      /** Decisions on plan items write several parts: each part's editing pass now. */
+      versions?: Partial<Record<PlanPartId, number>>;
+    }
+  | MapSaveFailure;
+
+/** A part of the case map or of the plan, as the interface names it. */
+export type AnyPartId = MapPartId | PlanPartId;
+
+/** The plan (step 3), the map it is built from, and her plan standing instructions and confirmed intro. */
+export type GetPlanResult = { outcome: "read"; plan: PlanView; map: CaseMapView; instructions: PlanInstructionsView } | { outcome: "case-unavailable" };
+
+/** One decision on a plan item: accept, reject, or bring back to undecided ("Recuperar"). */
+export interface PlanDecisionInput {
+  part: DecidedPart;
+  itemId: string;
+  decision: "accepted" | "rejected" | "proposed";
+}
+
+/**
+ * Plan fields copied for ABA Matrix (plain text only), and marked: `markers` counts the
+ * [MISSING] and [CHECK] in what was copied; `result` is the plan as saved with its marks
+ * (null when the mark could not be saved, though the clipboard holds the text).
+ */
+export type PlanCopyResult = { outcome: "copied"; markers: number; result: MapSaveResult | null } | { outcome: "field-not-found" } | { outcome: "case-unavailable" };
+
+/** The HBI intro confirmed: her plan instructions as saved now. */
+export type HbiIntroResult = { outcome: "saved"; instructions: PlanInstructionsView } | { outcome: "not-saved" };
 
 /** The map, and her standing instructions for it (her thresholds, D16): empty until she confirms them. */
 export type GetCaseMapResult = { outcome: "read"; map: CaseMapView; instructions: string } | { outcome: "case-unavailable" };
@@ -211,7 +287,9 @@ export type StartSectionResult =
   | { outcome: "version-not-found" }
   | { outcome: "case-unavailable" }
   /** A generation is already running in this window. */
-  | { outcome: "busy" };
+  | { outcome: "busy" }
+  /** The plan's AI proposal needs the map's behaviors part approved (the Plan step's D6). */
+  | { outcome: "map-not-approved" };
 
 /** The model used on each provider (chosen in Settings, or the default), and the provider she drafted with last. */
 export interface AiPreferences {
@@ -323,7 +401,30 @@ export type GenerationUpdateEvent =
   | { type: "map-preview"; step: MapRequestKind; part: MapPartId; id: string; item: Record<string, unknown>; replaces: string | null }
   /** One request's parts saved: the whole map as saved, the parts written, and how many problems the checks still found. */
   | { type: "map-saved"; step: MapRequestKind; result: MapSaveResult; written: MapPartId[]; kept: MapPartId[]; problems: number }
+  /** The review of the behaviors' definitions at work (T3): after a draft's behaviors, or on its own; asked again as plain JSON when a route refuses its schema. */
+  | { type: "map-review"; phase: "reviewing" | "plain-json" }
+  /** The review's record saved (done, or failed: it could not run): the whole map, and how many findings it has. */
+  | { type: "map-review-saved"; result: MapSaveResult; status: "done" | "failed"; findings: number }
+  /**
+   * The plan's AI proposal at work (the Plan step, PR 2; D8): which request ("plan-change" for
+   * a "Cambio"), what it is doing, how much has arrived and how many items passed so far.
+   */
+  | { type: "plan-progress"; step: PlanStep; phase: "writing" | "repairing" | "plain-json"; characters: number; arrived?: number; values?: number }
+  /** An item of the answer that arrived and reads (D8: items show as they arrive), shown by its title until its request saves. Nothing is saved by this event. */
+  | { type: "plan-preview"; step: PlanStep; part: PlanPartId; id: string; title: string }
+  /** One request's parts saved: the whole plan as saved, the parts written, and how many problems the checks still found. */
+  | { type: "plan-saved"; step: PlanStep; result: MapSaveResult; written: PlanPartId[]; problems: number; shortfall?: string | null }
+  /** The AI review of the plan at work (D19). */
+  | { type: "plan-review"; phase: "reviewing" | "plain-json" }
+  /** The review's record saved (done, or failed: it could not run), and how many findings it has. */
+  | { type: "plan-review-saved"; result: MapSaveResult; status: "done" | "failed"; findings: number }
   | { type: "finished"; cancelled: boolean };
+
+/** A request of the plan's AI: the three of the proposal, or a "Cambio" (D18). */
+export type PlanStep = "plan-interventions" | "plan-programs" | "plan-glossary" | "plan-abc" | "plan-change";
+
+/** What a "Cambio" asks to change (D18): one item, or one function's block. */
+export type PlanChangeTarget = { part: DecidedPart; itemId: string } | { function: string };
 
 export interface GenerationUpdate {
   generationId: string;
@@ -451,6 +552,16 @@ export type ChatGptSignOutResult =
 
 export interface AbaApi {
   getAppInfo(): Promise<AppInfo>;
+  /** The update's state (src/main/updates.ts); none in development and tests. */
+  getUpdateState(): Promise<UpdateState>;
+  /** Called with each change of the update's state; returns the function that stops it. */
+  onUpdateState(listener: (state: UpdateState) => void): () => void;
+  /** "Actualizar ahora" (Windows): quits and installs, unless an AI request runs or a change is unsaved. */
+  installUpdateNow(): Promise<InstallUpdateResult>;
+  /** "Más tarde": hides the notice for this run. */
+  dismissUpdate(): Promise<void>;
+  /** Mac: opens the newer release's page in the browser; false when there is none. */
+  openUpdatePage(): Promise<boolean>;
   /**
    * Development check: runs the mock provider (no AI call, no key, no cost) with the real
    * prompt builder and rules. The interface picks the id (see isGenerationId) so it can
@@ -471,6 +582,11 @@ export interface AbaApi {
   chooseCasesFolder(): Promise<ChooseCasesFolderResult>;
   /** Opens the cases folder in Finder or Explorer. False when it cannot be opened (missing, say). */
   showCasesFolder(): Promise<boolean>;
+  /**
+   * The service that syncs the cases folder, when Home has not yet shown its notice for this
+   * folder, and remembers it as shown; null otherwise. Home shows the notice once.
+   */
+  takeSyncedFolderNotice(): Promise<SyncService | null>;
   /** The cases in the cases folder, and the folders in it that cannot be opened. */
   listCases(): Promise<CaseList>;
   /** Makes the case's folder and data file. A label the checks refuse (checkCaseLabel) is refused. */
@@ -532,6 +648,11 @@ export interface AbaApi {
   /** Opens a PDF source's copy in the system's PDF viewer. False when it is not in the folder any more. */
   openSourcePdf(caseId: string, sourceId: string): Promise<boolean>;
   /**
+   * Reads the text of the case's PDFs this version has not read yet (T9, PR 3), or of one PDF again ("Volver a leer el PDF").
+   * Null when the case cannot be used.
+   */
+  readPdfTexts(caseId: string, sourceId?: string): Promise<CaseSources | null>;
+  /**
    * Before the window closes or the app quits, the main process asks the interface to
    * save everything still waiting; `listener` answers once nothing is under way, `ok`
    * false when a change could not be saved (src/main/close-guard.ts). Returns the
@@ -543,7 +664,18 @@ export interface AbaApi {
   /** The interface put a kept text back in its box: that box's next save is built on it, so it may replace the kept one. */
   failedSaveShown(id: string): Promise<void>;
   /** Runs a change that could not be saved again (a source's, or what was typed in a section, its instructions or the notes). */
-  retryFailedSave(id: string): Promise<SourceSaveResult | SectionSaveResult | NotesSaveResult | InstructionsSaveResult | MapSaveResult>;
+  retryFailedSave(id: string): Promise<SourceSaveResult | SectionSaveResult | NotesSaveResult | InstructionsSaveResult | MapSaveResult | ClientSheetSaveResult>;
+
+  /*
+   * The client sheet (src/shared/client-sheet.ts; T9, PR 2): what she types for the app to
+   * hide. Real client data, kept in the case's file on her disk only; every request of the case is de-identified with it (T9, PR 4).
+   */
+  /** The case's sheet. */
+  readClientSheet(caseId: string): Promise<ClientSheetReadResult>;
+  /** How many values the sheet holds, for the card on Documentos: no value is sent to the window. */
+  countClientSheet(caseId: string): Promise<ClientSheetCountResult>;
+  /** Saves the whole sheet as she types (`sheet`: a ClientSheet as JSON text). */
+  saveClientSheet(caseId: string, sheet: string): Promise<ClientSheetSaveResult>;
 
   /*
    * A case's report sections (src/shared/sections.ts). Nothing is ever deleted: every
@@ -574,7 +706,7 @@ export interface AbaApi {
    * definition thresholds, D16), for all her cases. `caseId` is the case she typed them in:
    * where a save that failed is shown again.
    */
-  saveSectionInstructions(caseId: string, sectionId: ReportSectionId | "case-map", text: string): Promise<InstructionsSaveResult>;
+  saveSectionInstructions(caseId: string, sectionId: ReportSectionId | "case-map" | "plan", text: string): Promise<InstructionsSaveResult>;
   /** Saves her notes for this session, in the case. */
   saveSessionNotes(caseId: string, text: string): Promise<NotesSaveResult>;
   /** "Start a new session": archives the notes (kept in the case, never sent again) and empties the box. */
@@ -594,6 +726,12 @@ export interface AbaApi {
    * (src/lib/judge.ts). The answer streams as generation updates ("text", then "done"); nothing is saved.
    */
   judgeSection(caseId: string, sectionId: ReportSectionId, generationId: string, provider: DraftingProvider, input: unknown): Promise<StartSectionResult>;
+  /**
+   * Development only, for pnpm eval-plan (docs/evaluation.md): the plan judge scores one part
+   * of the case's plan against the plan rubric. Answered only in a development build started
+   * with --hidden, like judgeSection. `input` is a PlanJudgeInput (src/lib/plan-judge.ts).
+   */
+  judgePlan(caseId: string, generationId: string, provider: DraftingProvider, input: unknown): Promise<StartSectionResult>;
 
   /*
    * The case map (src/shared/case-map.ts). Nothing is ever deleted: each part keeps every
@@ -603,25 +741,69 @@ export interface AbaApi {
   /** The whole map, every part with its versions and the items of the version shown. */
   getCaseMap(caseId: string): Promise<GetCaseMapResult>;
   /** Saves her change to an item or a group as she types. `item` is the item's fields as JSON: values and [CHECK]s only. */
-  saveMapItem(caseId: string, part: MapPartId, collection: MapCollection, itemId: string, item: string, editing: number | null): Promise<MapSaveResult>;
+  saveMapItem(caseId: string, part: AnyPartId, collection: MapCollection, itemId: string, item: string, editing: number | null): Promise<MapSaveResult>;
   /** Adds an item or a group (her own), with what she typed so far (JSON); the answer names its id. */
-  addMapItem(caseId: string, part: MapPartId, collection: MapCollection, item: string, editing: number | null): Promise<MapSaveResult>;
+  addMapItem(caseId: string, part: AnyPartId, collection: MapCollection, item: string, editing: number | null): Promise<MapSaveResult>;
   /** Removes an item or a group from the version she works in; earlier versions keep it. */
   removeMapItem(caseId: string, part: MapPartId, collection: MapCollection, itemId: string, editing: number | null): Promise<MapSaveResult>;
   /** Shows another version of a part: nothing is lost, only which one is current changes. */
   setMapPartVersion(caseId: string, part: MapPartId, version: number): Promise<MapSaveResult>;
   /** Approves a version of a part (null takes the approval back). */
   approveMapPart(caseId: string, part: MapPartId, version: number | null): Promise<MapSaveResult>;
+  /** The plan (step 3), with the map it is built from and her plan instructions. */
+  getPlan(caseId: string): Promise<GetPlanResult>;
+  /**
+   * Her decisions on plan items (accept, reject, recover), each part in its editing pass.
+   * `onlyUndecided`: "Aceptar lo que queda", which never accepts an item she rejected.
+   */
+  decidePlanItems(caseId: string, changes: PlanDecisionInput[], editing: Partial<Record<PlanPartId, number | null>>, onlyUndecided: boolean): Promise<MapSaveResult>;
+  /** Copies plan fields for ABA Matrix, by id (several: "the whole block"), as plain text, and marks them copied. */
+  copyPlanFields(caseId: string, fieldIds: string[]): Promise<PlanCopyResult>;
+  /** Confirms (or replaces) the HBI intro, once for all her cases. */
+  confirmHbiIntro(text: string): Promise<HbiIntroResult>;
   /**
    * "Draft the map" / "Update the map" (step 1, pull request 2): the AI's two requests, one
    * after the other. Progress arrives as "map-progress" updates, each request's saved parts
    * as "map-saved"; Stop is cancelGeneration.
    */
   startMapDraft(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+  /**
+   * "Review the definitions again" (T3): the AI's review of the behaviors' definitions on its
+   * own, one request. Progress arrives as "map-review", its saved record as "map-review-saved";
+   * Stop is cancelGeneration.
+   */
+  startMapReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+  /**
+   * "Proponer el plan con la IA" (the Plan step, PR 2; D8): the three requests, then the review.
+   * `from` "programs" runs only the programs request and what follows it ("Proponer los
+   * programas", after it failed). Progress arrives as "plan-progress", each request's saved
+   * parts as "plan-saved", the review as "plan-review-saved"; Stop is cancelGeneration.
+   */
+  startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs" | "abc"): Promise<StartSectionResult>;
+  /** "Cambio" (D18): one small request for one item, or one for a function's block, in her words; it comes back as a new proposed version. */
+  startPlanChange(caseId: string, generationId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string): Promise<StartSectionResult>;
+  /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */
+  startPlanReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+
+  /*
+   * The screen before each send (src/shared/send-review.ts; T9, PR 5). A request with something new waits for her answer;
+   * one with nothing new goes, and the window is told so (the one-line summary).
+   */
+  /** What the main process says about the requests of the window's cases: a screen to show, a request prepared again, a screen closed, a request sent. Returns the function that stops listening. */
+  onSendReview(listener: (update: SendReviewUpdate) => void): () => void;
+  /** Her answer on the screen of a request that waits: send (with the listed values she let go as they are), cancel, or hide a text. */
+  answerSendReview(reviewId: string, answer: SendReviewAnswer): Promise<SendReviewAnswerResult>;
+  /** "Ver el texto tal como se envía": one source of a send, exactly as sent. */
+  readSentSource(reviewId: string, sourceId: string): Promise<SentSourceResult>;
 }
 
 export const IPC_CHANNELS = {
   getAppInfo: "app:get-info",
+  getUpdateState: "updates:get-state",
+  updateStateChanged: "updates:state-changed",
+  installUpdateNow: "updates:install-now",
+  dismissUpdate: "updates:dismiss",
+  openUpdatePage: "updates:open-page",
   startMockGeneration: "generation:start-mock",
   cancelGeneration: "generation:cancel",
   generationUpdate: "generation:update",
@@ -630,6 +812,7 @@ export const IPC_CHANNELS = {
   getCasesFolder: "cases-folder:get",
   chooseCasesFolder: "cases-folder:choose",
   showCasesFolder: "cases-folder:show",
+  takeSyncedFolderNotice: "cases-folder:take-sync-notice",
   listCases: "cases:list",
   createCase: "cases:create",
   openCase: "cases:open",
@@ -656,6 +839,7 @@ export const IPC_CHANNELS = {
   addDroppedPdf: "sources:add-dropped-pdf",
   addFolderPdf: "sources:add-folder-pdf",
   openSourcePdf: "sources:open-pdf",
+  readPdfTexts: "sources:read-pdf-texts",
   flushSaves: "saves:flush",
   savesFlushed: "saves:flushed",
   listFailedSaves: "saves:list-failed",
@@ -670,18 +854,33 @@ export const IPC_CHANNELS = {
   saveSectionInstructions: "sections:save-instructions",
   saveSessionNotes: "sections:save-notes",
   startNewSession: "sections:new-session",
+  readClientSheet: "client-sheet:read",
+  countClientSheet: "client-sheet:count",
+  saveClientSheet: "client-sheet:save",
   copySection: "sections:copy",
   readReport: "sections:read-report",
   judgeSection: "eval:judge-section",
+  judgePlan: "eval:judge-plan",
   getCaseMap: "case-map:get",
   saveMapItem: "case-map:save-item",
   addMapItem: "case-map:add-item",
   removeMapItem: "case-map:remove-item",
   setMapPartVersion: "case-map:set-current",
   approveMapPart: "case-map:approve",
+  getPlan: "plan:get",
+  decidePlanItems: "plan:decide",
+  copyPlanFields: "plan:copy",
+  confirmHbiIntro: "plan:confirm-intro",
   startMapDraft: "case-map:draft",
+  startMapReview: "case-map:review",
+  startPlanDraft: "plan:draft",
+  startPlanChange: "plan:change",
+  startPlanReview: "plan:review",
   getAiPreferences: "settings:get-ai",
   setModel: "settings:set-model",
+  sendReviewUpdate: "send-review:update",
+  answerSendReview: "send-review:answer",
+  readSentSource: "send-review:read-source",
 } as const;
 
 /** Generation ids are UUIDs (crypto.randomUUID()); anything else is refused. */

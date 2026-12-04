@@ -4,6 +4,8 @@ import { checkSourceTitle, isSourceDate, MAX_SOURCE_TEXT_LENGTH, MAX_SOURCES } f
 import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH } from "../shared/section-text.ts";
 import { MAX_CONSISTENCY_ITEM_LENGTH } from "../lib/rules.ts";
 import { CaseMapSchema } from "./case-map.ts";
+import { emptyStoredSheet, StoredClientSheetSchema } from "./client-sheet.ts";
+import { StoredSendReviewSchema } from "./send-review-store.ts";
 
 /*
  * A case's data file: aba-case.json, inside the case's folder, next to its PDFs (which
@@ -17,7 +19,29 @@ import { CaseMapSchema } from "./case-map.ts";
  * Version 4 adds the case map (src/main/case-map.ts), which a case has only once she
  * drafts or types one. Version 5 adds, on a section, when she last copied it for ABA
  * Matrix and which version (owner's decision T8, Revisión y copia); a section never copied
- * has neither. Later phases add their own keys and raise the version, with a migration.
+ * has neither. Version 6 adds the plan (the Plan step's D1 and D5, 2026-11-28): six parts
+ * inside the case map, and the plan's copied marks; a case has them only once she writes a
+ * plan. Older apps kept unknown parts losslessly, but they would let her change the map under
+ * a plan they cannot see, so the version is raised and "a newer file is never written to"
+ * stops them. Version 7 adds the client sheet (T9, PR 2: src/main/client-sheet.ts), what she
+ * types for the app to hide before anything reaches the AI; every case has one, empty until
+ * she fills it in. An older app would keep it losslessly, but the version is raised so that
+ * an app that does not know the sheet never writes a case whose sheet it cannot show.
+ * Version 8 adds, on a PDF source, its text as the app read it (T9, PR 3: src/main/pdf-sources.ts),
+ * with the reader's version; a PDF of an older file has none and is read again when the case is
+ * used. An older app would keep it losslessly, but the version is raised so that an app that still
+ * sends PDFs as files never writes a case that a newer app reads as text.
+ * Version 9 adds her confirmation on the screen before sending (T9, PR 5: src/main/send-review.ts),
+ * which a case has only once she first confirmed a send: fingerprints of the sheet and the sources
+ * and hashes of what was found, never a value. A version 8 case reads as never confirmed. The
+ * version is raised so that an app with no screen before sending never writes to a case whose
+ * sends she confirms.
+ * Version 10 adds the ABC examples (T6) and version 11 her weekly baselines and STO#1 (T7), both inside the plan.
+ * Version 12 adds Word documents (task 6 of the stable 1.0): a source of kind "docx", copied into the folder like a PDF, with
+ * its text as the app read it in "docxText" (the same record as a PDF's "pdfText"); the list of files also lists the .docx files
+ * at the top of the folder. An older app does not know the kind and would drop the documents from what it sends without a
+ * word, so the version is raised and an older app refuses the case.
+ * Later phases add their own keys and raise the version, with a migration.
  *
  * Rules that keep a user's data safe:
  * - A key this version does not know is kept as it is when the file is saved.
@@ -28,14 +52,14 @@ import { CaseMapSchema } from "./case-map.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 5;
+export const CASE_SCHEMA_VERSION = 12;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
  * megabytes.
  */
 export const MAX_CASE_FILE_BYTES = 50_000_000;
-/** The most PDFs a case lists. */
+/** The most files (PDFs and Word documents) a case lists. */
 export const MAX_LISTED_FILES = 10_000;
 
 /** UTC only, as the app writes it ("2026-11-22T15:00:00.000Z"). */
@@ -107,18 +131,59 @@ const TextSourceSchema = z.looseObject({
   text: z.string().max(MAX_SOURCE_TEXT_LENGTH),
 });
 
+/** The most characters of a PDF's or a Word document's text the app keeps: the readers stop there (src/main/pdf-text/extract.ts, src/main/docx-text/extract.ts). */
+export const MAX_PDF_TEXT_LENGTH = 2_000_000;
+const PageListSchema = z.array(z.int().min(1).max(100_000)).max(10_000);
+
+/**
+ * A PDF's text as the app read it (version 8): the reader's version, when, and what it found. A status or a reason a newer
+ * app writes is kept as it is, and read as "not read yet" (src/main/pdf-sources.ts).
+ */
+const StoredPdfTextSchema = z.looseObject({
+  extractor: z.string().min(1).max(200),
+  extractedAt: TimestampSchema,
+  status: z.string().regex(/^[a-z][a-z-]{0,31}$/),
+  text: z.string().max(MAX_PDF_TEXT_LENGTH).optional(),
+  pageCount: z.int().min(0).max(100_000).optional(),
+  pagesWithoutText: PageListSchema.optional(),
+  pagesNeedingReview: PageListSchema.optional(),
+  reason: z.string().regex(/^[a-z][a-z-]{0,31}$/).optional(),
+  /** The file it read: its size and time in the case's folder (a file replaced under the same name is read again). */
+  fileBytes: z.int().min(0).optional(),
+  fileModifiedAt: TimestampSchema.optional(),
+});
+export type StoredPdfText = z.infer<typeof StoredPdfTextSchema>;
+
 const PdfSourceSchema = z.looseObject({
   ...SourceShape,
   kind: z.literal("pdf"),
   /** The copy's name in the case's folder. */
   file: StoredFileNameSchema,
   bytes: z.int().min(0),
+  /** Its text, once read (version 8). */
+  pdfText: StoredPdfTextSchema.optional(),
 });
 
-const SourceSchema = z.discriminatedUnion("kind", [TextSourceSchema, PdfSourceSchema]);
+/** A Word document (version 12): its copy in the folder, and its text in the same record as a PDF's (src/main/docx-sources.ts). */
+const DocxSourceSchema = z.looseObject({
+  ...SourceShape,
+  kind: z.literal("docx"),
+  /** The copy's name in the case's folder. */
+  file: StoredFileNameSchema,
+  bytes: z.int().min(0),
+  /** Its text, once read. */
+  docxText: StoredPdfTextSchema.optional(),
+});
+
+const SourceSchema = z.discriminatedUnion("kind", [TextSourceSchema, PdfSourceSchema, DocxSourceSchema]);
 export type StoredSource = z.infer<typeof SourceSchema>;
 export type StoredTextSource = z.infer<typeof TextSourceSchema>;
 export type StoredPdfSource = z.infer<typeof PdfSourceSchema>;
+export type StoredDocxSource = z.infer<typeof DocxSourceSchema>;
+/** A source copied into the case's folder: a PDF or a Word document. */
+export type StoredFileSource = StoredPdfSource | StoredDocxSource;
+/** A Word document's text, as stored: the same record as a PDF's. */
+export type StoredDocxText = StoredPdfText;
 
 /*
  * The report's sections (version 3), by section id. Each keeps every version ever made,
@@ -138,6 +203,9 @@ const UsageRecordSchema = z.looseObject({
   reasoningTokens: z.int().min(0).nullable().optional(),
 });
 
+/** What a request's block sent: each part's version, and for a plan part a fingerprint of what was sent of it (review of PR 4, S1). */
+const MapUsedSchema = z.array(z.looseObject({ part: z.string().regex(/^[a-z][a-zA-Z0-9]{0,31}$/), version: VersionNumberSchema, sent: z.string().regex(/^[0-9a-f]{16}$/).optional() })).max(50);
+
 /** What an AI version was made from and by, so any version can be traced back. */
 const GenerationRecordSchema = z.looseObject({
   provider: z.string().max(32),
@@ -149,6 +217,8 @@ const GenerationRecordSchema = z.looseObject({
   sourcesUsed: z.array(z.looseObject({ id: z.string().max(64), title: z.string().max(1000) })).max(MAX_SOURCES),
   /** Her other sections sent as context, by id and version. */
   sectionsUsed: z.array(z.looseObject({ id: z.string().max(64), version: VersionNumberSchema })).max(100),
+  /** The approved case map parts sent, by part and version (absent: written before the map was sent). */
+  mapUsed: MapUsedSchema.optional(),
   /** Her standing instructions and session notes as they were sent. */
   instructions: z.string().max(MAX_NOTES_LENGTH * 2).optional(),
   notes: z.string().max(MAX_NOTES_LENGTH * 2).optional(),
@@ -182,6 +252,8 @@ const StoredVersionSchema = z.looseObject({
       costUsd: z.number().min(0).nullable(),
       /** Her sections it compared against, by id and version. */
       sectionsCompared: z.array(z.looseObject({ id: z.string().max(64), version: VersionNumberSchema })).max(100),
+      /** The approved case map parts the check sent, as for a version (absent: no request was prepared, or written before the map was sent). */
+      mapUsed: MapUsedSchema.optional(),
       /** Her own text of this section it compared against, by version (absent: none, or written before it was compared). */
       ownTextCompared: VersionNumberSchema.nullable().optional(),
       /** The check's tokens, as for a version (absent: no request was answered, or written before they were kept). */
@@ -189,6 +261,8 @@ const StoredVersionSchema = z.looseObject({
       /** What the earlier checks of this version cost and used, before "Check again" replaced them (kept in the totals). */
       earlierCostUsd: z.number().min(0).optional(),
       earlierUsage: UsageRecordSchema.optional(),
+      /** Why a check that failed sent nothing, when it failed closed (T9, PR 4: "raw_input", "deidentify_failed", "pdf_not_read"). */
+      failure: z.string().max(64).optional(),
     })
     .optional(),
 });
@@ -245,6 +319,10 @@ const CaseFileSchema = z.looseObject({
   sessionNotesArchive: z.array(ArchivedNotesSchema).max(10_000).optional(),
   /** The case map (version 4): absent until she drafts or types one. */
   caseMap: CaseMapSchema.optional(),
+  /** The client sheet (version 7): what she types for the app to hide. Real client data: never logged, never sent. */
+  clientSheet: StoredClientSheetSchema,
+  /** Her last confirmation on the screen before sending (version 9): hashes only. Absent until she first confirms a send. */
+  sendReview: StoredSendReviewSchema.optional(),
 });
 
 /** A case's data, as the app holds it; unknown keys ride along. */
@@ -257,7 +335,16 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * MIGRATIONS[n] upgrades a version-n file. A version 1 file is read as version 2 with no
  * sources, a version 2 file as version 3 with no sections, a version 3 file as version 4
  * with no case map (D7: no map until she drafts or types one), and a version 4 file as
- * version 5 with no section copied (T8: the marks start with the first copy); it is
+ * version 5 with no section copied (T8: the marks start with the first copy), and a version
+ * 5 file as version 6 with no plan (the Plan step's D5: the migration adds nothing), and a
+ * version 6 file as version 7 with an empty client sheet (T9, PR 2), and a version 7 file as
+ * version 8 with no PDF text yet (T9, PR 3: each PDF is read again when the case is used), and a
+ * version 8 file as version 9 never confirmed (T9, PR 5: the screen before sending shows in full), and a version 9 file as
+ * version 10 with no ABC examples (T6: the migration adds nothing; an older app refuses a version 10 file), and a version 10
+ * file as version 11 with no weekly baselines or STO#1 of hers (T7: the migration adds nothing; the plan inputs' new fields are
+ * optional, and an older app refuses a version 11 file), and a version 11 file as version 12 with no Word documents (task 6 of the
+ * stable 1.0: the migration adds nothing; the next opening lists the folder's .docx files, and an older app refuses a version 12
+ * file); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -269,6 +356,20 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   3: (data) => data,
   // Nothing to add: a section's copied mark is optional, so an older file reads as nothing copied (T8).
   4: (data) => data,
+  // Nothing to add: the plan's parts are optional parts of the case map (D5).
+  5: (data) => data,
+  // An empty client sheet. A key "clientSheet" in a version 6 file (none was ever written) is kept and must read as version 7's.
+  6: (data) => ("clientSheet" in data ? data : { ...data, clientSheet: emptyStoredSheet() }),
+  // Nothing to add: a PDF's text is optional, and read again when the case is used (T9, PR 3).
+  7: (data) => data,
+  // Nothing to add: a case with no confirmation shows the screen before sending in full at its next send (T9, PR 5).
+  8: (data) => data,
+  // Nothing to add: the ABC examples are an optional plan part of the case map (T6).
+  9: (data) => data,
+  // Nothing to add: the agency's step and her weekly baselines are optional fields of the plan's inputs (T7).
+  10: (data) => data,
+  // Nothing to add: a case has no Word document until she adds one; opening the case lists the folder's .docx files (task 6).
+  11: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";
@@ -419,7 +520,7 @@ function orderedSource(source: StoredSource): Record<string, unknown> {
 
 /** The file's text: the known keys first, in a fixed order, then any others as they were. */
 export function serializeCaseFile(data: CaseData): string {
-  const { schemaVersion, id, label, clientAge, createdAt, updatedAt, files, sources, sessionNotes, sessionNotesArchive, sections, caseMap, ...rest } = data;
+  const { schemaVersion, id, label, clientAge, createdAt, updatedAt, files, sources, sessionNotes, sessionNotesArchive, sections, caseMap, clientSheet, sendReview, ...rest } = data;
   const ordered = {
     schemaVersion,
     id,
@@ -433,6 +534,8 @@ export function serializeCaseFile(data: CaseData): string {
     ...(sessionNotesArchive ? { sessionNotesArchive } : {}),
     sections,
     ...(caseMap ? { caseMap } : {}),
+    clientSheet,
+    ...(sendReview ? { sendReview } : {}),
     ...rest,
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
@@ -464,6 +567,7 @@ export function newCaseData(options: { id: string; label: string; clientAge: Cli
     files: (options.files ?? []).map((file) => ({ ...file })),
     sources: [],
     sections: {},
+    clientSheet: emptyStoredSheet(),
   };
 }
 
