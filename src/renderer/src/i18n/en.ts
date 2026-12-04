@@ -2081,6 +2081,7 @@ export const en = {
       confirm: "Confirm",
       notes: {
         "not-a-name": "Kept as your answer only: it is not a name, so the client details did not change.",
+        "name-kept": "Kept as your answer only: the item gave no names to choose from, so the client details did not change. If this name is right, add it in the client details.",
         "too-long": "Kept as your answer only: it is longer than the value it is about can hold, so the map did not change.",
         gone: "Kept as your answer only: the value it was about is no longer in the map.",
         refused: "Kept as your answer only: the map could not take it as a value.",

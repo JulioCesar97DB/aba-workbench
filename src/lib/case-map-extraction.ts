@@ -21,7 +21,7 @@ import { BARRIER_TAGS, EVIDENCE_TOOLS, FUNCTION_NAMES, MAP_PART_LIMITS, MAP_TEXT
 export { MAP_REQUEST_KINDS, type MapRequestKind } from "../shared/case-map.ts";
 import type { MapRequestKind } from "../shared/case-map.ts";
 import { allowedThresholds, withoutAllowedThresholds, type ThresholdField } from "../shared/case-map-thresholds.ts";
-import { CLIENT_SHEET_PART, isAnswerTarget, nameChoicesOk, OPEN_ITEM_GROUPS, OPEN_ITEM_LIMITS, OPEN_ITEM_WEIGHTS } from "../shared/open-items.ts";
+import { CLIENT_SHEET_PART, isAnswerTarget, OPEN_ITEM_GROUPS, OPEN_ITEM_LIMITS, OPEN_ITEM_WEIGHTS } from "../shared/open-items.ts";
 
 /** The parts each request returns. Risks name behaviors, so they come with the behaviors. */
 export const PARTS_OF_REQUEST = {
@@ -266,9 +266,9 @@ const OpenItemZ = z
       if (target.part === "client-name") return isAnswerTarget(CLIENT_SHEET_PART, target.field) ? { part: CLIENT_SHEET_PART, key: "client", field: target.field } : undefined;
       return isAnswerTarget(target.part, target.field) && (target.part === "client" || target.key.trim() !== "") ? { part: target.part, key: target.part === "client" ? "client" : target.key.trim(), field: target.field } : undefined;
     }),
-  })
-  // The client's name only from two names or more, every one a name, never Yes/No (review of item 155, M1, S3).
-  .transform((item) => (item.target?.part === CLIENT_SHEET_PART && !nameChoicesOk(item.choices ?? []) ? { ...item, target: undefined } : item));
+  });
+// An item about the client's name keeps its target as a marker even without two names to choose from: its answer may be a
+// name, so it is never sent; the app writes the sheet only from two names or more (openItemDisplay; review of item 155, M1, S3).
 /** The question of the one open item that gathers the AI's notes on empty values. */
 export const OTHER_DETAILS = "Other details to confirm";
 

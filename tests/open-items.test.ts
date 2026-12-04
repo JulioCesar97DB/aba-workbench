@@ -291,7 +291,58 @@ test("S6: several notes on empty values are one item, not one each; a client-nam
     JSON.stringify({ client: null, caregivers: [], settings: [], deficits: [], strengths: [], facts: [], report: [], openItems: [{ kind: "check", question: "Is Teo the name the family uses?", text: "", choices: ["Yes", "No"], group: "answer-now", weight: "changes", homeSection: 1, target: { part: "client-name", key: "", field: "preferredName" } }] }),
   );
   assert.ok(one.ok);
-  assert.equal((one.answer as { openItems: Array<{ target?: unknown }> }).openItems[0].target, undefined);
+  // Kept as a marker (its answer is never sent), but it never writes the sheet: no names to choose from.
+  const yesNo = (one.answer as { openItems: Array<{ target?: { part: string; field: string } }> }).openItems[0];
+  assert.deepEqual(yesNo.target, { part: "client-sheet", key: "client", field: "preferredName" });
+  const shownYesNo = openItemDisplay({ id: "oi-1", kind: "check", text: "", status: "open", choices: ["Yes", "No"], itemRef: { part: "client-sheet", itemId: "client", field: "preferredName" } });
+  assert.equal(shownYesNo.target, null);
+  assert.equal(shownYesNo.aboutName, true);
   const schema = mapAnswerSchema("map-behaviors") as { properties: { openItems: { items: { properties: { target: { properties: { part: { enum: string[] } } } } } } } };
   assert.ok(!schema.properties.openItems.items.properties.target.properties.part.enum.includes("behaviors"));
+});
+
+/* The check of fa4f977: answers that are not names, and names that must never be sent */
+
+test("isNameLike: answer words and lowercase words are not names; real names, with their particles, are", () => {
+  const not = ["Yes", "No", "yes", "Sí", "Not sure", "I'm not sure", "I don't know", "Don't know", "Dont know", "Idk", "Dunno", "Unclear", "Unknown", "Pending", "TBD", "Check with mom", "Same as before", "Ask mom", "Either", "Mom", "Mother", "No sé", "N/A", "Both", "None", "Neither", "Later", "Confirm", "mateo", "Ana María José Luz", "de la"];
+  for (const text of not) assert.equal(isNameLike(text), false, text);
+  const names = ["Mateo", "Matías", "Mary-Jo", "O'Neil", "Jean Luc", "Ana María", "Ana María José", "María de la Cruz", "Van Dijk", "Pieter van Dijk"];
+  for (const text of names) assert.equal(isNameLike(text), true, text);
+});
+
+test("a typed answer that is not a name never reaches the client sheet, and is never sent", () => {
+  const data = caseWith([nameItem(["Mateo", "Matías"])]);
+  for (const typed of ["I don't know", "Check with mom", "Pending", "Same as before", "Idk", "Dunno", "TBD", "Mom"]) {
+    const next = (answerOpenItem(data, "oi-1", { kind: "typed", value: typed }, {}, T1) as { data: CaseData }).data;
+    assert.deepEqual(clientSheetOf(next), clientSheetOf(data), typed);
+    assert.equal((itemOf(next, "oi-1").answer as { note: string }).note, "not-a-name", typed);
+    assert.deepEqual(herAnswers(next), [], typed);
+  }
+});
+
+test("the answer of an item about the client's name never leaves, even when it cannot write the sheet", () => {
+  const sent = (data: CaseData) => [JSON.stringify(herAnswers(data)), mapForPlanPrompt(data), herMapForPrompt(data, ["client", "openItems"]) ?? ""].join("\n");
+  // No names to choose from, or only one: a typed name is kept on the item, not written, not sent.
+  for (const choices of [[], ["Mateo"]]) {
+    const data = caseWith([nameItem(choices)]);
+    const next = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Santiago" }, {}, T1) as { data: CaseData }).data;
+    assert.deepEqual(clientSheetOf(next), clientSheetOf(data));
+    assert.equal((itemOf(next, "oi-1").answer as { note: string }).note, "name-kept");
+    assert.equal(itemOf(next, "oi-1").status, "resolved");
+    assert.ok(!sent(next).includes("Santiago"), "Santiago is never sent");
+  }
+  // A full name refused for a first name is not sent either; the choices of the item are not sent in <her-map>.
+  const data = caseWith([nameItem(["Mateo", "Matías"])]);
+  const refused = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Matías Ficticio" }, {}, T1) as { data: CaseData }).data;
+  assert.equal((itemOf(refused, "oi-1").answer as { note: string }).note, "not-a-name");
+  assert.ok(!sent(refused).includes("Matías"), "neither the refused full name nor the item's names are sent");
+  // A name chosen and written to the sheet is not sent as an answer (the sheet hides it).
+  const chosen = (answerOpenItem(data, "oi-1", { kind: "choice", value: "Matías" }, {}, T1) as { data: CaseData }).data;
+  assert.equal(clientSheetOf(chosen).client.firstName, "Matías");
+  assert.deepEqual(herAnswers(chosen), []);
+  assert.ok(!(herMapForPrompt(chosen, ["openItems"]) ?? "").includes("Matías"));
+  // Other answers are still sent.
+  const other = caseWith([old("oi-2", "check", "Anything else?", { question: "Anything else?" })]);
+  const answered = (answerOpenItem(other, "oi-2", { kind: "typed", value: "Half days at school" }, {}, T1) as { data: CaseData }).data;
+  assert.deepEqual(herAnswers(answered), [{ question: "Anything else?", answer: "Half days at school" }]);
 });

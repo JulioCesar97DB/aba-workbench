@@ -95,6 +95,8 @@ export function answerOpenItem(
 
   let wrote: "map" | "sheet" | null = null;
   let note: AnswerNote | null = null;
+  // About the client's name, with no names to choose from: kept on the item, never written, never sent (check of fa4f977).
+  if (valued && value !== "" && !target && shown.aboutName) note = "name-kept";
   if (valued && value !== "" && target) {
     if (target.part === CLIENT_SHEET_PART) {
       const field = target.field as ClientNameField;

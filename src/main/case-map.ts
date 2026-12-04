@@ -1479,6 +1479,14 @@ function valuesOnly(value: unknown): unknown {
   return out;
 }
 
+/** An open item about the client's name without its answer's value and its choices, which may be names; any other item as it is. */
+function withoutNameAnswer(item: StoredItem): StoredItem {
+  if (!openItemDisplay(item).aboutName) return item;
+  const { choices: _choices, answer, ...rest } = item;
+  void _choices;
+  return { ...rest, ...(isPlainObject(answer) ? { answer: { kind: answer.kind, value: "" } } : {}) } as StoredItem;
+}
+
 /**
  * Her map, for an update (D12, "her-map"): the parts she approved, whole, and in every
  * other part the items she typed or changed by hand. Each item with its id. Null when she
@@ -1490,7 +1498,9 @@ export function herMapForPrompt(data: WithCaseMap, parts: readonly MapPartId[]):
     const view = mapPartView(data, part);
     const stored = currentPartVersion(storedPart(data, part));
     if (!stored) continue;
-    const items = view.status === "approved" ? stored.content.items : stored.content.items.filter((item) => typeof item.editedAt === "string");
+    const kept = view.status === "approved" ? stored.content.items : stored.content.items.filter((item) => typeof item.editedAt === "string");
+    // The answer and the choices of an item about the client's name may be names: they never leave (check of fa4f977).
+    const items = part === "openItems" ? kept.map(withoutNameAnswer) : kept;
     const groups = part === "behaviors" ? (view.status === "approved" ? (stored.content.groups ?? []) : (stored.content.groups ?? []).filter((group) => typeof group.editedAt === "string")) : [];
     if (items.length === 0 && groups.length === 0) continue;
     out[part] = { ...(view.status === "approved" ? { approved: true } : {}), items: valuesOnly(items), ...(groups.length > 0 ? { groups: valuesOnly(groups) } : {}) };
@@ -1773,7 +1783,8 @@ export function herAnswers(data: WithCaseMap): Array<{ question: string; answer:
     const item = openItemDisplay(raw);
     // An answer written into the map or the client sheet is already there, as hers, where a later edit of hers wins (review of
     // item 155, S5); a name is not sent as an answer at all (N7).
-    if (!item.done || !item.answer || item.answer.kind === "later" || item.answer.wrote !== null) return [];
+    // An item about the client's name is never sent, whatever its answer (a name she typed, a full name refused: check of fa4f977).
+    if (!item.done || !item.answer || item.answer.kind === "later" || item.answer.wrote !== null || item.aboutName) return [];
     const answer = item.answer.kind === "not-applicable" ? "Does not apply." : item.answer.value;
     return [{ question: item.question, answer, ...(item.target ? { about: `${item.target.part}.${item.target.field}` } : {}) }];
   });

@@ -2062,6 +2062,7 @@ export const es: Messages = {
       confirm: "Confirmar",
       notes: {
         "not-a-name": "Quedó solo como tu respuesta: no es un nombre, así que los datos del cliente no cambiaron.",
+        "name-kept": "Quedó solo como tu respuesta: el pendiente no daba nombres para elegir, así que los datos del cliente no cambiaron. Si el nombre es correcto, añádelo en los datos del cliente.",
         "too-long": "Quedó solo como tu respuesta: es más larga de lo que cabe en el valor al que se refiere, así que el mapa no cambió.",
         gone: "Quedó solo como tu respuesta: el valor al que se refería ya no está en el mapa.",
         refused: "Quedó solo como tu respuesta: el mapa no pudo tomarla como valor.",

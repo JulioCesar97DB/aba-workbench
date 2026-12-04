@@ -65,22 +65,33 @@ export function isAnswerTarget(part: string, field: string): boolean {
   return answerTarget(part, field) !== null;
 }
 
-/** Words that answer a question but are never a name (review of item 155, M1). */
+/** Words that answer a question but are never a name (review of item 155, M1, and its check). Compared without apostrophes. */
 const NOT_NAME_WORDS = new Set(
-  "yes no si sí not sure unsure unknown none other maybe ask both neither n/a na ninguno ninguna otro otra desconocido quizás quizas tal vez ambos the a and or of is to".split(" "),
+  (
+    "yes no si sí not sure unsure unknown none other maybe ask both neither n/a na ninguno ninguna otro otra desconocido quizás quizas tal vez ambos the a and or of is to " +
+    "i im dont do know idk dunno tbd tbc pending unclear check with mom mommy mother dad daddy father parent same as before later either confirm sé se nose " +
+    "grandma grandmother grandpa grandfather teacher school doctor"
+  ).split(" "),
 );
+
+/** Lowercase particles a name may hold ("María de la Cruz", "van Dijk"). */
+const NAME_PARTICLES = new Set("de del la las los van von da dos du di".split(" "));
 
 /**
  * Whether a text can be a person's name, for the client sheet: letters (any language), spaces,
- * hyphens, apostrophes and periods only, at most three words and NAME_ANSWER_MAX characters,
- * and none of its words an answer word ("Yes", "No", "Not sure", "ask"...).
+ * hyphens, apostrophes and periods only; at most three words (particles aside) and NAME_ANSWER_MAX characters;
+ * every word starts with a capital letter, but for the particles (de, la, van...); and none of
+ * its words an answer word ("Yes", "I don't know", "Pending", "Mom"...).
  */
 export function isNameLike(text: string): boolean {
   const value = text.normalize("NFC").trim();
   if (value === "" || value.length > NAME_ANSWER_MAX) return false;
   if (!/^\p{L}[\p{L}\p{M}'’.\- ]*$/u.test(value)) return false;
   const words = value.split(/\s+/);
-  if (words.length > 3) return false;
+  // At most three words, the particles aside ("María de la Cruz" is two).
+  if (words.filter((word) => !NAME_PARTICLES.has(word)).length > 3 || words.length > 6) return false;
+  if (words.some((word) => !NAME_PARTICLES.has(word) && !/^\p{Lu}/u.test(word))) return false;
+  if (words.every((word) => NAME_PARTICLES.has(word))) return false;
   return !words.some((word) => NOT_NAME_WORDS.has(word.toLowerCase().replace(/[.’']/g, "")));
 }
 
@@ -90,7 +101,7 @@ export function nameChoicesOk(choices: readonly string[]): boolean {
 }
 
 /** What happened to an answer's value: written into the map or the client sheet, or kept on the item only, and why. */
-export const ANSWER_NOTES = ["not-a-name", "too-long", "gone", "refused"] as const;
+export const ANSWER_NOTES = ["not-a-name", "name-kept", "too-long", "gone", "refused"] as const;
 export type AnswerNote = (typeof ANSWER_NOTES)[number];
 
 export interface OpenItemAnswer {
@@ -115,6 +126,11 @@ export interface OpenItemDisplay {
   /** Whether the AI gave the weight (an item from before has none: it orders as "changes" and shows no badge). */
   weightGiven: boolean;
   homeSection: number | null;
+  /**
+   * About the client's name (its itemRef names the client sheet), whether or not its answer may write the sheet: the answer of
+   * such an item may be a name, so it is never sent to the AI (review of item 155, check of fa4f977).
+   */
+  aboutName: boolean;
   /** The map value (or the client's name) the answer writes, when there is one. */
   target: { part: string; itemId: string; field: string } | null;
   answer: OpenItemAnswer | null;
@@ -175,6 +191,7 @@ export function openItemDisplay(raw: unknown): OpenItemDisplay {
     weight,
     weightGiven,
     homeSection: typeof item.homeSection === "number" ? item.homeSection : null,
+    aboutName: ref !== null && ref.part === CLIENT_SHEET_PART,
     target,
     answer,
     done,
