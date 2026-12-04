@@ -243,10 +243,11 @@ export interface PlanDecisionInput {
 
 /**
  * Plan fields copied for ABA Matrix (plain text only), and marked: `markers` counts the
- * [MISSING] and [CHECK] in what was copied; `result` is the plan as saved with its marks
+ * [MISSING] and [CHECK] in what was copied, `reviews` the [REVIEW] marks taken out of it (the
+ * AI's text went without its mark: she is warned); `result` is the plan as saved with its marks
  * (null when the mark could not be saved, though the clipboard holds the text).
  */
-export type PlanCopyResult = { outcome: "copied"; markers: number; result: MapSaveResult | null } | { outcome: "field-not-found" } | { outcome: "case-unavailable" };
+export type PlanCopyResult = { outcome: "copied"; markers: number; reviews: number; result: MapSaveResult | null } | { outcome: "field-not-found" } | { outcome: "case-unavailable" };
 
 /** The HBI intro confirmed: her plan instructions as saved now. */
 export type HbiIntroResult = { outcome: "saved"; instructions: PlanInstructionsView } | { outcome: "not-saved" };
@@ -300,12 +301,13 @@ export interface AiPreferences {
 /**
  * A copy for ABA Matrix. `markers` counts the [MISSING]/[CHECK] markers in what was put on
  * the clipboard, and `allMissing` says whether every one is [MISSING] (the copied line's
- * words, P2). Once the clipboard holds it, the copy is marked in the case (owner's
+ * words, P2). `reviews` counts the [REVIEW] marks taken out of what was copied: the AI's text
+ * went without its mark, so the copied line warns her (item 157). Once the clipboard holds it, the copy is marked in the case (owner's
  * decision T8): `marked` is the section and the sections as saved, or null when the mark
  * could not be saved (the clipboard holds the text all the same).
  */
 export type CopySectionResult =
-  | { outcome: "copied"; markers: number; allMissing: boolean; marked: { section: SectionDetail; sections: SectionSummary[] } | null }
+  | { outcome: "copied"; markers: number; allMissing: boolean; reviews: number; marked: { section: SectionDetail; sections: SectionSummary[] } | null }
   | { outcome: "version-not-found" }
   | { outcome: "case-unavailable" };
 

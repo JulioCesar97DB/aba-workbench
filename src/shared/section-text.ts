@@ -109,24 +109,59 @@ export function linesAsParagraphs(text: string): string {
 }
 
 export interface SectionMarker {
-  kind: "missing" | "check";
-  /** What the marker says after "MISSING:" or "CHECK:". */
+  /**
+   * missing: a fact or a number she must supply; check: a doubt for her to resolve; review:
+   * clinical content the AI wrote because the documents lack it (owner's decision of
+   * 2026-12-04, item 157), shown and counted like a [CHECK], never copied, never blocking.
+   */
+  kind: "missing" | "check" | "review";
+  /** What the marker says after "MISSING:", "CHECK:" or "REVIEW:". */
   note: string;
   /** The paragraph it is in (0-based). */
   paragraph: number;
 }
 
-const MARKER = /\[(MISSING|CHECK)\s*:\s*([^\]]*)\]/gu;
+const MARKER = /\[(MISSING|CHECK|REVIEW)\s*:\s*([^\]]*)\]/gu;
+const KINDS = { MISSING: "missing", CHECK: "check", REVIEW: "review" } as const;
 
-/** The [MISSING: ...] and [CHECK: ...] markers in a text, in order. */
+/** The [MISSING: ...], [CHECK: ...] and [REVIEW: ...] markers in a text, in order. */
 export function findMarkers(text: string): SectionMarker[] {
   const markers: SectionMarker[] = [];
   splitParagraphs(text).forEach((paragraph, index) => {
     for (const match of paragraph.matchAll(MARKER)) {
-      markers.push({ kind: match[1] === "MISSING" ? "missing" : "check", note: match[2].trim(), paragraph: index });
+      markers.push({ kind: KINDS[match[1] as keyof typeof KINDS], note: match[2].trim(), paragraph: index });
     }
   });
   return markers;
+}
+
+/** The [REVIEW: ...] marks in a text: what the AI wrote for her to review, by their notes. */
+export function reviewNotes(text: string): string[] {
+  return [...text.matchAll(REVIEW_MARK)].map((match) => (match[1] ?? "").trim());
+}
+
+/**
+ * A [REVIEW] or [REVIEW: ...] mark, its note holding at most one level of brackets
+ * ("[REVIEW: is [CLIENT]'s routine]"), with the spaces before it. The same shape as a [CHECK]
+ * note in copy-text.ts.
+ */
+export const REVIEW_MARK = /[ \t]*\[REVIEW(?:\s*:([^[\]]*(?:\[[^[\]]*\][^[\]]*)*))?\]/gu;
+
+/** The text with its review mark number `index` (0-based, in reviewNotes' order) taken out: "Reviewed". */
+export function withoutReviewMark(text: string, index: number): string {
+  let seen = -1;
+  return text
+    .replace(REVIEW_MARK, (whole) => (++seen === index ? "" : whole))
+    .replace(/[ \t]+([.,;:!?)])/gu, "$1")
+    .trim();
+}
+
+/** Every [REVIEW: ...] note in a value of the map or the plan, anywhere in it (its strings, its claims, its lists), in field order. */
+export function reviewNotesOf(value: unknown): string[] {
+  if (typeof value === "string") return reviewNotes(value);
+  if (Array.isArray(value)) return value.flatMap(reviewNotesOf);
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap(reviewNotesOf);
 }
 
 /**

@@ -14,6 +14,7 @@ import { useAutosave, useKeptText, type AutosaveStatus } from "../autosave.tsx";
 import { onRetried, retry, useFailedSavesLoaded, useSectionFailures } from "../case-saves.tsx";
 import { casePath } from "../case-steps.tsx";
 import { Button } from "../components/Button.tsx";
+import { reviewChipClass } from "../components/ReviewMark.tsx";
 import { cn } from "../components/cn.ts";
 import { Icon } from "../components/Icon.tsx";
 import { ButtonLink, TextLink } from "../components/Link.tsx";
@@ -149,6 +150,8 @@ interface Copied {
   serial: number;
   markers: number;
   allMissing: boolean;
+  /** [REVIEW] marks taken out of what was copied (item 157). */
+  reviews: number;
   marked: boolean;
 }
 
@@ -322,7 +325,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     // The line names where to paste it, what is still marked, and whether this is the approved version (P2).
     const done = result?.outcome === "copied";
     focusAfterCopy.current = done && finishes;
-    setCopied(result?.outcome === "copied" ? { number: version.number, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, marked: result.marked !== null } : "failed");
+    setCopied(result?.outcome === "copied" ? { number: version.number, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, reviews: result.reviews, marked: result.marked !== null } : "failed");
     setCopyAnnounced(true);
   }
 
@@ -869,10 +872,11 @@ function CopiedLine({ copied, section, approvedVersion, next, caseId }: { copied
     );
   }
   const lead = copiedLead(copied);
-  const warn = lead.key !== "copiedLead" || approvedVersion !== copied.number;
+  const warn = lead.key !== "copiedLead" || copied.reviews > 0 || approvedVersion !== copied.number;
   return (
     <p data-testid="copied-line" className={cn("max-w-reading text-sm font-medium", warn ? "text-warning" : "text-success")}>
       {lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })}{" "}
+      {copied.reviews > 0 ? `${t("reviewMark.copied", { count: copied.reviews })} ` : null}
       {withSlot(t("section.pasteWhere", { section: SLOT }), <span lang="en">{section.title}</span>)}
       {approvedVersion === null ? ` ${t("section.copiedNotApprovedYet")}` : approvedVersion !== copied.number ? ` ${t("section.copiedOtherVersion", { number: copied.number, approved: approvedVersion })}` : null}
       {next ? (
@@ -906,7 +910,9 @@ export function MarkNotSaved({ className }: { className?: string }) {
 function copiedSentence(t: TFunction, copied: Copied | "failed", section: ReportSection, approvedVersion: number | null, next: ReportSection | null): string {
   if (copied === "failed") return t("section.copyFailed");
   const lead = copiedLead(copied);
-  const parts = [lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count }), t("section.pasteWhere", { section: section.title })];
+  const parts = [lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })];
+  if (copied.reviews > 0) parts.push(t("reviewMark.copied", { count: copied.reviews }));
+  parts.push(t("section.pasteWhere", { section: section.title }));
   if (approvedVersion === null) parts.push(t("section.copiedNotApprovedYet"));
   else if (approvedVersion !== copied.number) parts.push(t("section.copiedOtherVersion", { number: copied.number, approved: approvedVersion }));
   if (next) parts.push(t("section.nextSectionLink", { section: next.title }));
@@ -1332,14 +1338,14 @@ function Composer({ version, nextNumber, providers, onRequest, onEdit }: { versi
   );
 }
 
-/** The markers the model leaves stand out in the text. Also "Leer todo" (Review.tsx). */
+/** The markers the model leaves stand out in the text: [MISSING] and [CHECK] in amber, [REVIEW] (the AI wrote it, item 157) as the AI's chip. Also "Leer todo" (Review.tsx). */
 export function Highlighted({ text }: { text: string }) {
-  const parts = text.split(/(\[(?:MISSING|CHECK)\s*:[^\]]*\])/u);
+  const parts = text.split(/(\[(?:MISSING|CHECK|REVIEW)\s*:[^\]]*\])/u);
   return (
     <>
       {parts.map((part, index) =>
         index % 2 === 1 ? (
-          <mark key={index} className="rounded-sm bg-warning-subtle px-0.5 text-warning">
+          <mark key={index} data-marker={part.startsWith("[REVIEW") ? "review" : undefined} className={part.startsWith("[REVIEW") ? `${reviewChipClass} px-0.5` : "rounded-sm bg-warning-subtle px-0.5 text-warning"}>
             {part}
           </mark>
         ) : (
@@ -1724,7 +1730,7 @@ function BeforeApprove({
         {markers.map((marker, index) => (
           <CheckItem key={`marker-${index}`} tone="warning">
             <span>
-              {marker.kind === "missing" ? t("section.missingLabel") : t("section.checkLabel")}: <span lang="en">{marker.note}</span>
+              {marker.kind === "missing" ? t("section.missingLabel") : marker.kind === "review" ? t("reviewMark.label") : t("section.checkLabel")}: <span lang="en">{marker.note}</span>
             </span>
             <ParagraphLink number={marker.paragraph + 1} />
           </CheckItem>

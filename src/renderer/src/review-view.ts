@@ -32,15 +32,17 @@ export function firstToCopy(sections: ReadonlyArray<Pick<SectionSummary, "id" | 
   );
 }
 
-/** What a section's text still has marked: how many markers, and whether all of them are [MISSING: …]. */
+/** What a section's text still has marked: how many markers, whether all of them are [MISSING: …], and how many are [REVIEW: …] (item 157). */
 export interface Marked {
   count: number;
   allMissing: boolean;
+  /** The [REVIEW] marks among them: the AI wrote that text; copied without the mark. */
+  reviews: number;
 }
 
 export function markedIn(text: string | null): Marked {
   const markers = text === null ? [] : findMarkers(text);
-  return { count: markers.length, allMissing: markers.every((marker) => marker.kind === "missing") };
+  return { count: markers.length, allMissing: markers.every((marker) => marker.kind === "missing"), reviews: markers.filter((marker) => marker.kind === "review").length };
 }
 
 /** A row's words, as the row shows them; null when the section has no text. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clipboardText, resolveItemIds, stepWithoutNumber, withoutCheckNotes } from "../src/shared/copy-text.ts";
+import { clipboardText, resolveItemIds, stepWithoutNumber, withoutCheckNotes, withoutCopyNotes, withoutReviewNotes } from "../src/shared/copy-text.ts";
 
 // Invented names only.
 const names = new Map([
@@ -37,4 +37,16 @@ test("[CHECK] notes never reach the clipboard; [MISSING] does", () => {
   assert.equal(withoutCheckNotes("A baseline of 20%. [CHECK: not measured in session]\n\nNext paragraph."), "A baseline of 20%.\n\nNext paragraph.");
   assert.equal(withoutCheckNotes("[MISSING: baseline]"), "[MISSING: baseline]");
   assert.equal(clipboardText("Practice (stg-6) daily. [CHECK: how often?]", names), "Practice (Functional communication training) daily.");
+});
+
+test("item 157 (privacy): a [REVIEW] mark is never in copied text; the AI's text around it stays", () => {
+  assert.equal(withoutReviewNotes("Staff give a warning before each transition. [REVIEW: proposed from the tantrums at transitions]"), "Staff give a warning before each transition.");
+  assert.equal(withoutReviewNotes("A bare [REVIEW] mark, and [REVIEW: is [CLIENT]'s routine right?] one with brackets."), "A bare mark, and one with brackets.");
+  assert.equal(withoutReviewNotes("One. [REVIEW: a]\n\nTwo [MISSING: minutes]. [REVIEW: b]"), "One.\n\nTwo [MISSING: minutes].");
+  assert.equal(withoutCopyNotes("A [CHECK: x] B [REVIEW: y] C [MISSING: z]."), "A B C [MISSING: z].");
+  const copied = clipboardText("Practice (stg-6) daily. [REVIEW: proposed; not in her plan] [CHECK: how often?]", names);
+  assert.equal(copied, "Practice (Functional communication training) daily.");
+  for (const text of ["[REVIEW: x]", "a [REVIEW:x] b", "a [REVIEW : x] b", "[REVIEW]", "x [REVIEW: names [CAREGIVER 1] and [CLIENT]]"]) {
+    assert.doesNotMatch(clipboardText(text, names), /REVIEW/u, text);
+  }
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkStructure, countWords, findMarkers, replaceParagraph, splitParagraphs, tidySectionText } from "../src/shared/section-text.ts";
+import { checkStructure, countWords, findMarkers, replaceParagraph, splitParagraphs, tidySectionText, reviewNotes, reviewNotesOf, withoutReviewMark } from "../src/shared/section-text.ts";
 
 test("paragraphs are split on blank lines, whatever the line endings; single line breaks stay inside a paragraph", () => {
   assert.deepEqual(splitParagraphs("One\r\n\r\nTwo\nstill two\n \n\n\nThree  "), ["One", "Two\nstill two", "Three"]);
@@ -25,6 +25,19 @@ test("markers are found with their paragraph, in order", () => {
     { kind: "missing", note: "x", paragraph: 1 },
   ]);
   assert.deepEqual(findMarkers("No [brackets] that matter."), []);
+});
+
+test("item 157: [REVIEW] marks are found like the others, listed, resolved one at a time, and found anywhere in a map or plan item", () => {
+  assert.deepEqual(findMarkers("A support. [REVIEW: proposed]\n\nB [MISSING: minutes]."), [
+    { kind: "review", note: "proposed", paragraph: 0 },
+    { kind: "missing", note: "minutes", paragraph: 1 },
+  ]);
+  const text = "A support. [REVIEW: first] Then steps [REVIEW: second].";
+  assert.deepEqual(reviewNotes(text), ["first", "second"]);
+  assert.equal(withoutReviewMark(text, 1), "A support. [REVIEW: first] Then steps.");
+  assert.equal(withoutReviewMark(text, 0), "A support. Then steps [REVIEW: second].");
+  assert.deepEqual(reviewNotesOf({ name: { value: "Visual schedule [REVIEW: a]", check: null }, steps: [{ value: "Step [REVIEW: b]" }, { value: "Plain" }], id: "stg-1" }), ["a", "b"]);
+  assert.deepEqual(reviewNotesOf({ name: "No mark" }), []);
 });
 
 test("the structure check counts paragraphs and words against the rules, and finds formatting ABA Matrix would not take", () => {

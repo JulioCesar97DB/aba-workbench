@@ -392,7 +392,7 @@ test("cases: create a case, list it, open it; the folder holds only its data fil
       ...created.case,
       files: [],
       sources: { sources: [], files: [], updatedAt: created.case.updatedAt },
-      sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", currentVersion: null, approvedVersion: null, versionCount: 0, costUsd: 0, copiedVersion: null, copied: false })),
+      sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", currentVersion: null, approvedVersion: null, versionCount: 0, costUsd: 0, copiedVersion: null, copied: false, reviews: 0 })),
       notes: "",
       caseMap: { approved: 0, withContent: 0 },
       plan: { decided: 0, total: 0 },

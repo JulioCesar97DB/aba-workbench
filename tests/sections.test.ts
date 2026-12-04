@@ -428,6 +428,18 @@ test("copy for ABA Matrix puts plain text only on the clipboard and counts the m
   assert.equal(abaMatrixText("\n\nA\n\n\nB\n"), "A\n\nB");
 });
 
+test("item 157: a [REVIEW] mark is never in what is copied; the copy counts it, and the summary counts it in the version she would copy", async () => {
+  const { service, caseId, clipboard } = await setup();
+  const result = saved(await service.saveText(caseId, "crisis-plan", "Staff follow a visual schedule at all times. [REVIEW: proposed from the reported triggers; not in her plan]\n\nThe adult stays within [MISSING: feet] of him. [REVIEW: is [CLIENT] right?]", null));
+  assert.equal(result.sections.find((section) => section.id === "crisis-plan")?.reviews, 2);
+  const copied = await service.copy(caseId, "crisis-plan", 1);
+  assert.ok(copied.outcome === "copied");
+  assert.equal(copied.reviews, 2);
+  assert.equal(copied.markers, 1, "only the [MISSING] stays");
+  assert.deepEqual(clipboard, ["Staff follow a visual schedule at all times.\n\nThe adult stays within [MISSING: feet] of him."]);
+  assert.doesNotMatch(clipboard[0], /REVIEW/u);
+});
+
 test("T8: a copy is marked in the case once the clipboard holds it; a newer version or another approval makes it not copied again", async () => {
   const { service, caseId, caseFile } = await setup();
   saved(await service.saveText(caseId, "crisis-plan", "Her crisis plan.", null));
@@ -466,7 +478,7 @@ test("T8: a copy whose mark cannot be saved is still on the clipboard, and says 
   saved(await service.saveText(caseId, "risk-assessment", "Her risk assessment.", null));
   failing = true;
   const copied = await service.copy(caseId, "risk-assessment", 1);
-  assert.deepEqual(copied, { outcome: "copied", markers: 0, allMissing: true, marked: null });
+  assert.deepEqual(copied, { outcome: "copied", markers: 0, allMissing: true, reviews: 0, marked: null });
   assert.equal(clipboard.length, 1);
   assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).sections["risk-assessment"].copiedAt, undefined);
 });

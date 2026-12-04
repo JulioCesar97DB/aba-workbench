@@ -8,6 +8,8 @@ import { useFailedSaveList } from "../case-saves.tsx";
 import { Button } from "../components/Button.tsx";
 import { cn } from "../components/cn.ts";
 import { Icon } from "../components/Icon.tsx";
+import { ReviewList } from "../components/ReviewMark.tsx";
+import { reviewNotesOf } from "../../../shared/section-text.ts";
 import { StatusBadge, type StatusTone } from "../components/StatusBadge.tsx";
 import type { PlanData } from "./data.ts";
 import { PlanItemForm, type PlanFormContext } from "./forms.tsx";
@@ -203,6 +205,8 @@ export function ItemCard<P extends DecidedPart>({
         <DecisionChip item={item} />
       </div>
       {children}
+      {/* What the AI wrote because the documents lack it (item 157): listed on the card; in the form, each field has its own "Reviewed". */}
+      {editing ? null : <ReviewList notes={reviewNotesOf(item)} />}
       <FindingLines findings={findings} />
       {editing ? <PlanItemForm caseId={caseId} part={part} item={item} data={data} context={context} title={title} onDone={closeForm} autoFocus /> : null}
       <div className="flex flex-wrap gap-1.5">

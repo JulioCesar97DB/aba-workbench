@@ -17,6 +17,8 @@ import { warningLines, type WarningLine, type WarningPart } from "../case-map/wa
 import { MAP_TERMS } from "../i18n/terms.ts";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
+import { ReviewCount } from "../components/ReviewMark.tsx";
+import { reviewNotesOf } from "../../../shared/section-text.ts";
 import { StatusBadge, type StatusTone } from "../components/StatusBadge.tsx";
 import { cn } from "../components/cn.ts";
 import { useLanguage } from "../language.tsx";
@@ -451,6 +453,7 @@ function ItemList({
   const added = previews.filter((preview) => preview.replaces === null || !savedIds.has(preview.replaces));
   const row = (item: Record<string, unknown> & { id: string; editedAt: string | null }, collection: MapCollection) => {
     const checks = countChecks(item) + (collection === "items" ? (warnings.get(item.id)?.length ?? 0) : 0);
+    const reviews = reviewNotesOf(item).length;
     const next = collection === "items" ? replacing.get(item.id) : undefined;
     return (
       <Fragment key={item.id}>
@@ -468,6 +471,7 @@ function ItemList({
               {item.editedAt ? <StatusBadge tone="accent">{t("caseMap.editedByYou")}</StatusBadge> : <StatusBadge>{t("caseMap.status.draft")}</StatusBadge>}
               {part === "behaviors" && collection === "items" && functionsOf(item) ? <span lang="en">{functionsOf(item)}</span> : null}
               {checks > 0 ? <span>{t("caseMap.checks", { count: checks })}</span> : null}
+              <ReviewCount count={reviews} />
             </span>
           </button>
         </li>
@@ -675,6 +679,8 @@ function PartRail({
   const toCheck = [...view.items.map((item) => ({ item: item as unknown as Record<string, unknown> & { id: string }, list: part })), ...view.groups.map((group) => ({ item: group as unknown as Record<string, unknown> & { id: string }, list: "groups" as const }))].flatMap(({ item, list }) =>
     [
       ...checksOf(item).map((text, index) => ({ key: `${item.id}-${index}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: [{ text, lang: "en" as const }] as WarningPart[] })),
+      // What the AI wrote because the documents lack it (item 157), after its [CHECK]s.
+      ...reviewNotesOf(item).map((text, index) => ({ key: `${item.id}-review-${index}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: [{ text: `${t("reviewMark.label")}: `, lang: undefined }, { text, lang: "en" as const }] as WarningPart[] })),
       // The checks before QA of a behavior (T3), after its [CHECK]s.
       ...(list === "groups" ? [] : (warnings.get(item.id) ?? [])).map((line) => ({ key: `${item.id}-${line.key}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: line.stale ? [...line.parts, { text: t("caseMap.qa.stale"), lang: undefined }] : line.parts })),
     ],

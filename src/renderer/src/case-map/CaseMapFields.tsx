@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { baselineDurationMean, baselineMean, FUNCTION_NAMES, MAX_MAP_LIST, suggestedIntensity, TEMPLATE_SECTIONS, type Claim, type ClaimInput, type MapPartId, type MapRef } from "../../../shared/case-map.ts";
 import { REPORT_SECTIONS } from "../../../shared/report-sections.ts";
 import { Button } from "../components/Button.tsx";
+import { ReviewMarks } from "../components/ReviewMark.tsx";
 import { Tooltip } from "../components/Tooltip.tsx";
 import { useLanguage } from "../language.tsx";
 import { MAP_TERMS } from "../i18n/terms.ts";
@@ -186,6 +187,7 @@ function ClaimText({ label, spec, value, saved, onChange, context }: { label: st
       <TextInput id={id} value={text} max={spec.max} multiline={spec.multiline} onChange={(next) => onChange(next === "" && !claim?.check ? null : { value: next, check: claim?.check ?? null })} />
       <Provenance claim={savedClaim(saved, text)} context={context} />
       {claim?.check ? <CheckLine text={claim.check} onResolve={() => onChange(claim.value === "" ? null : { value: claim.value, check: null })} /> : null}
+      <ReviewMarks text={text} onChange={(next) => onChange(next === "" && !claim?.check ? null : { value: next, check: claim?.check ?? null })} />
     </FieldRow>
   );
 }
@@ -242,6 +244,7 @@ function ClaimList({ label, spec, value, saved, onChange, context }: { label: st
           </div>
           <Provenance claim={savedInList(saved, values, index)} context={context} />
           {line.check ? <CheckLine text={line.check} onResolve={() => set(index, { ...line, check: null })} /> : null}
+          <ReviewMarks text={line.value} onChange={(next) => set(index, { ...line, value: next })} />
         </div>
       ))}
       <AddButton count={lines.length} label={t("caseMap.addLine")} onAdd={() => onChange([...lines, { value: "", check: null }])} />

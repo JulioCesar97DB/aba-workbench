@@ -113,7 +113,7 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       restore(start, end, entry.value + (possessive ? possessive[0].trim().toLowerCase() : ""), entry.placeholder, input.slice(start, end) === entry.placeholder);
       continue;
     }
-    // The app's own markers ([MISSING], [MISSING: …], [CHECK], [CHECK: …]) are text for her, not placeholders: never reported.
+    // The app's own markers ([MISSING], [MISSING: …], [CHECK], [CHECK: …], [REVIEW], [REVIEW: …]) are text for her, not placeholders: never reported.
     if (isAppMarker(inner)) continue;
     const markdownLink = input[end] === "(" && m[0].startsWith("[");
     const firstWord = labelKey(inner).split(" ")[0];

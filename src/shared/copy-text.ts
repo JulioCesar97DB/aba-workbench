@@ -1,3 +1,5 @@
+import { REVIEW_MARK } from "./section-text.ts";
+
 /*
  * What a copied text must never carry into ABA Matrix (task 8, step 2; owner's decision,
  * 2026-12-03, after the end-to-end walk):
@@ -6,7 +8,10 @@
  * - the app's item ids ("(stg-6)", "(prg-1)", "(stg-4, stg-5, stg-8)"): each becomes its
  *   name, or goes when it has none or the sentence already names it (resolveItemIds);
  * - [CHECK: ...] notes: they stay on screen, and the clipboard gets the text without them
- *   (withoutCheckNotes). [MISSING: ...] stays: it is the gap she fills when she pastes.
+ *   (withoutCheckNotes). [MISSING: ...] stays: it is the gap she fills when she pastes;
+ * - [REVIEW: ...] marks (owner's decision of 2026-12-04, item 157): what the AI wrote because
+ *   the documents lack it stays on screen, marked, and goes to the clipboard without its
+ *   mark (withoutCopyNotes); the copy counts them, so she is warned, never blocked.
  *
  * What is sent to the AI is never changed here: these run on the copy only (the step's
  * number also when a proposed step is stored).
@@ -69,7 +74,17 @@ function tidy(text: string): string {
     .trim();
 }
 
-/** The text a copy puts on the clipboard: item ids resolved, and no [CHECK] note. */
+/** The text without its [REVIEW] marks: the AI's text stays, its mark goes. */
+export function withoutReviewNotes(text: string): string {
+  return tidy(text.replace(REVIEW_MARK, ""));
+}
+
+/** The text without the notes that are for her eyes only: [CHECK] notes and [REVIEW] marks. [MISSING] stays. */
+export function withoutCopyNotes(text: string): string {
+  return withoutReviewNotes(withoutCheckNotes(text));
+}
+
+/** The text a copy puts on the clipboard: item ids resolved, and no [CHECK] note or [REVIEW] mark. */
 export function clipboardText(text: string, names: ReadonlyMap<string, string>): string {
-  return withoutCheckNotes(resolveItemIds(text, names));
+  return withoutCopyNotes(resolveItemIds(text, names));
 }

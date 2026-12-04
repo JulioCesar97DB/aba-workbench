@@ -199,7 +199,7 @@ export function PlanScreen() {
       {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail instructions={instructions} onSaved={data.setInstructions} /> : null}
       {view === "start" || view.startsWith("fn:") ? <PlanInstructionsRail caseId={caseId} text={instructions.text} onSaved={(text) => data.setInstructions({ ...instructions, text })} /> : null}
       {view === "checks" ? <ChecksRail /> : null}
-      {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} /> : null}
+      {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} /> : null}
       <NextStepCard name={next.name} nameLang={next.nameLang} body={next.body} to={next.to ? (next.to === "/report" ? casePath(caseId, "report") : `${casePath(caseId, "interventions")}?view=${next.to}`) : undefined} action={next.action} primary={next.primary} />
     </>
   );
@@ -1200,7 +1200,7 @@ function ChecksRail() {
   );
 }
 
-function CopyRail({ undecided, findings, markers }: { undecided: number; findings: number; markers: number }) {
+function CopyRail({ undecided, findings, markers, reviews }: { undecided: number; findings: number; markers: number; reviews: number }) {
   const { t } = useTranslation();
   return (
     <>
@@ -1209,6 +1209,7 @@ function CopyRail({ undecided, findings, markers }: { undecided: number; finding
           <li>{undecided > 0 ? t("planStep.copy.undecided", { count: undecided }) : t("planStep.copy.allDecided")}</li>
           <li>{findings > 0 ? t("planStep.copy.findings", { count: findings }) : t("planStep.copy.noFindings")}</li>
           <li>{markers > 0 ? t("planStep.copy.markersLeft", { count: markers }) : t("planStep.copy.noMarkers")}</li>
+          {reviews > 0 ? <li data-testid="copy-reviews">{t("reviewMark.fieldsMarked", { count: reviews })}</li> : null}
         </ul>
       </RailSection>
       <RailSection title={t("planStep.copy.notHereHeading")}>

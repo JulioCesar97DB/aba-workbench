@@ -1988,4 +1988,21 @@ export const es: Messages = {
     body: "Puede que el enlace esté desactualizado.",
     backToCases: "Ir a los casos",
   },
+  /** [REVIEW: ...]: contenido clínico que la IA escribió porque los documentos no lo dan (ítem 157). */
+  reviewMark: {
+    label: "Escrito por la IA",
+    text: "[REVIEW: {{text}}]",
+    reviewed: "Revisado",
+    reviewedHint: "Quita la marca y deja el texto.",
+    count_one: "{{count}} por revisar",
+    count_other: "{{count}} por revisar",
+    cardLead_one: "La IA escribió {{count}} parte porque los documentos no la dan. Revísala:",
+    cardLead_other: "La IA escribió {{count}} partes porque los documentos no las dan. Revísalas:",
+    copied_one: "{{count}} parte escrita por la IA se copió sin su marca [REVIEW]: revísala al pegar.",
+    copied_other: "{{count}} partes escritas por la IA se copiaron sin su marca [REVIEW]: revísalas al pegar.",
+    fieldsMarked_one: "{{count}} [REVIEW] en los campos: lo escribió la IA; se copia sin la marca.",
+    fieldsMarked_other: "{{count}} [REVIEW] en los campos: los escribió la IA; se copian sin la marca.",
+    next_one: "{{count}} parte escrita por la IA sigue marcada [REVIEW] en tus secciones. No te detiene: revísala antes de copiar.",
+    next_other: "{{count}} partes escritas por la IA siguen marcadas [REVIEW] en tus secciones. No te detienen: revísalas antes de copiar.",
+  },
 };

@@ -129,7 +129,8 @@ test("the whole-assessment rules keep the four kinds of content and the line on 
   assert.match(text, /## Four kinds of content/);
   assert.match(text, /Her standard practice/);
   assert.match(text, /Name only accepted plan items, by their exact name/, "the Plan step's PR 4: kind 4 names accepted plan items only");
-  assert.match(text, /Anything else stays \[MISSING: what she needs to decide\]/);
+  assert.match(text, /write the one this child's facts call for and mark it \[REVIEW: what she needs to decide\]/, "item 157: clinical gaps are written and marked for her review");
+  assert.match(text, /\*\*Facts and numbers are never invented\.\*\* They stay \[MISSING: \.\.\.\]/, "item 157: facts and numbers stay [MISSING]");
 });
 
 test("the interventions rules go with the Plan step's requests only (D26): listed in the README, never with a section", async () => {
