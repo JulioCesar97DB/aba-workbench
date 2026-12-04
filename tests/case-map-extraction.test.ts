@@ -142,7 +142,7 @@ interface Turn {
 }
 
 /** A provider that answers each request from a script, by kind, and records what it was sent. */
-function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }, limits: { claudeUnions?: boolean } = {}) {
+function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }, limits: { claudeUnions?: boolean; workMs?: number } = {}) {
   const sent: GenerateOptions[] = [];
   const queues = new Map<string, Turn[]>();
   /** The map requests at work at once, and the most there ever were (item 153, PR 2: at most three). */
@@ -179,7 +179,7 @@ function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn
       flight.most = Math.max(flight.most, flight.now);
       try {
         // A moment of work, so the requests a run sends together overlap.
-        await new Promise((resolve) => setTimeout(resolve, 15));
+        await new Promise((resolve) => setTimeout(resolve, limits.workMs ?? 15));
       } finally {
         flight.now--;
       }
@@ -208,7 +208,7 @@ function recordOf(map: ReturnType<typeof stored>, unit: string): ReturnType<type
 /** The part requests of a whole-map run on the test case (no sections of hers): the facts' six, then the behaviors with their risks. */
 const FACT_UNITS = ["settings", "deficits", "caregivers", "client", "strengths", "facts"] as const;
 
-async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string; names: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean; sheet?: ClientSheet; namesSource?: string } = {}) {
+async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string; names: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean; sheet?: ClientSheet; namesSource?: string; workMs?: number } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), "aba-map-draft-test-"));
   folders.push(folder);
   let n = 0;
@@ -231,7 +231,7 @@ async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[]
   if (options.sheet) await cases.changeCase(caseId, (data, _folder, now) => ({ save: setClientSheet(data, options.sheet!, now), value: null }));
   const names = options.namesSource ? await cases.addTextSource(caseId, { type: "parent-interview", text: options.namesSource }) : null;
   const ids = { obs: obs.sourceId, interview: interview.sourceId, pdf: pdfId, names: names?.outcome === "saved" ? names.sourceId : "" };
-  const model = scriptedModel(typeof script === "function" ? script(ids) : script, { claudeUnions: options.claudeUnions });
+  const model = scriptedModel(typeof script === "function" ? script(ids) : script, { claudeUnions: options.claudeUnions, workMs: options.workMs });
   const service = new CaseMapService({
     cases,
     ai: {
@@ -1706,7 +1706,9 @@ test("the definitions review closes its de-identification however it ends: stopp
 /* The map by parts (item 153, PR 2; owner's decisions of 2026-12-04) */
 
 test("by parts: at most three part requests at a time, each saved on its own; the behaviors wait for the settings", async () => {
-  const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, ["set-1"]) }] }));
+  // Each request works long enough that the parts started after the first clears its screen overlap it, even on a slow CI runner
+  // (the first part goes alone until it clears: review of item 153 PR 2, M1).
+  const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, ["set-1"]) }] }), { workMs: 400 });
   const events = await draft(service, caseId);
   assert.ok(model.flight.most >= 2, "parts go together");
   assert.ok(model.flight.most <= 3, "never more than three: " + model.flight.most);
