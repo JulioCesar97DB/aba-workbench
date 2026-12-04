@@ -55,7 +55,7 @@ test("the plan: by exact name with what each item is tied to, the caregiver goal
     assert.ok(text.includes("Plan: not for this section; it names no procedure, program or goal of the plan."), String(section));
     assert.ok(!text.includes("Visual schedule"), String(section));
   }
-  assert.match(renderPlanBlock(withPlan({ started: false }), quoteForPrompt, 4), /Plan: nothing accepted yet; a procedure, program or goal the section needs stays \[MISSING: \.\.\.\]\./);
+  assert.match(renderPlanBlock(withPlan({ started: false }), quoteForPrompt, 4), /Plan: nothing accepted yet; a procedure, program or goal the section needs is written for this child and marked \[REVIEW: what she needs to decide\]; its numbers stay \[MISSING: \.\.\.\]\./);
   assert.deepEqual(mapUsedOf(withPlan()).filter(({ part }) => part === "programs" || part === "strategies").map(({ part, version }) => ({ part, version })), [{ part: "strategies", version: 2 }, { part: "programs", version: 3 }]);
   assert.deepEqual(mapUsedOf(withPlan())[0], { part: "behaviors", version: 1 }, "the behaviors' names head the blocks");
 });

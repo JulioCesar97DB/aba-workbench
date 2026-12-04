@@ -2201,6 +2201,24 @@ export const en = {
     body: "The link may be out of date.",
     backToCases: "Go to cases",
   },
+  /** [REVIEW: ...]: clinical content the AI wrote because the documents lack it (item 157). Shown and counted like a [CHECK]; never copied; never blocking. */
+  reviewMark: {
+    label: "Written by the AI",
+    text: "[REVIEW: {{text}}]",
+    reviewed: "Reviewed",
+    reviewedHint: "Takes the mark away and keeps the text.",
+    count_one: "{{count}} to review",
+    count_other: "{{count}} to review",
+    cardLead_one: "The AI wrote {{count}} part of this because the documents do not give it. Review it:",
+    cardLead_other: "The AI wrote {{count}} parts of this because the documents do not give them. Review them:",
+    copied_one: "{{count}} part written by the AI went without its [REVIEW] mark: review it when you paste.",
+    copied_other: "{{count}} parts written by the AI went without their [REVIEW] marks: review them when you paste.",
+    fieldsMarked_one: "{{count}} [REVIEW] in the fields: the AI wrote it; it is copied without the mark.",
+    fieldsMarked_other: "{{count}} [REVIEW] in the fields: the AI wrote them; they are copied without the mark.",
+    next_one: "{{count}} part written by the AI is still marked [REVIEW] in your sections. It does not stop you: review it before you copy.",
+    next_other: "{{count}} parts written by the AI are still marked [REVIEW] in your sections. They do not stop you: review them before you copy.",
+    numbers: "A [REVIEW] note gives a number the text does not ({{numbers}}): check where it comes from.",
+  },
 };
 
 export type Messages = typeof en;

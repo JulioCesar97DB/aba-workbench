@@ -20,6 +20,7 @@ import { BARRIER_TAGS, EVIDENCE_TOOLS, FUNCTION_NAMES, MAP_PART_LIMITS, MAP_TEXT
 
 export { MAP_REQUEST_KINDS, type MapRequestKind } from "../shared/case-map.ts";
 import type { MapRequestKind } from "../shared/case-map.ts";
+import { reviewSpans } from "../shared/section-text.ts";
 import { allowedThresholds, withoutAllowedThresholds, type ThresholdField } from "../shared/case-map-thresholds.ts";
 import { CLIENT_SHEET_PART, isAnswerTarget, OPEN_ITEM_GROUPS, OPEN_ITEM_LIMITS, OPEN_ITEM_WEIGHTS } from "../shared/open-items.ts";
 
@@ -530,7 +531,10 @@ const PLACEHOLDER_SHAPE = new RegExp(String.raw`\[(?:${PLACEHOLDER_SHAPE_WORDS.j
 
 export function numbersIn(text: string): string[] {
   // The checks read texts in placeholder form (T9, PR 4): a placeholder's number ("[FAMILY 1]", "[DATE 2]") is not a number of the text.
-  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
+  // A [REVIEW: …] note's numbers are read as the value's own (item 157, review S3): a note names what the content rests on, and a
+  // number in it must be in a quote like any other, so an invented one is flagged and repaired.
+  const notesRead = reviewSpans(text).reduceRight((out, span) => `${out.slice(0, span.start)} ${span.note} ${out.slice(span.end)}`, text);
+  const withoutMarkers = notesRead.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
   const out: string[] = [];
   const rest = withoutMarkers
     .replace(DATE, (_match, month: string, day: string, year: string | undefined) => {

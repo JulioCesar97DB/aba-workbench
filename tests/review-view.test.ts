@@ -48,9 +48,11 @@ test("the one primary Copiar is on the first section ready and not copied yet, i
 test("words and marked details are counted in the text she would copy", () => {
   assert.equal(wordsIn(null), null);
   assert.equal(wordsIn("Two words."), 2);
-  assert.deepEqual(markedIn(null), { count: 0, allMissing: true });
-  assert.deepEqual(markedIn("A [MISSING: date] and [MISSING: phone]."), { count: 2, allMissing: true });
-  assert.deepEqual(markedIn("A [MISSING: date] and [CHECK: dose]."), { count: 2, allMissing: false });
+  assert.deepEqual(markedIn(null), { count: 0, allMissing: true, reviews: 0 });
+  assert.deepEqual(markedIn("A [MISSING: date] and [MISSING: phone]."), { count: 2, allMissing: true, reviews: 0 });
+  assert.deepEqual(markedIn("A [MISSING: date] and [CHECK: dose]."), { count: 2, allMissing: false, reviews: 0 });
+  // Item 157: a [REVIEW] mark is counted with the others, and on its own.
+  assert.deepEqual(markedIn("A support. [REVIEW: proposed] And [MISSING: minutes]."), { count: 2, allMissing: true, reviews: 1 }, "review N1: a [REVIEW] mark is not a detail to complete, and does not change the words");
 });
 
 test("Antes de pegar: drafts not approved and details still marked, in ABA Matrix's order; nothing for a section not started", () => {
@@ -62,8 +64,8 @@ test("Antes de pegar: drafts not approved and details still marked, in ABA Matri
   ];
   assert.deepEqual(beforePasting(sections), [
     { sectionId: S1, kind: "draft" },
-    { sectionId: S1, kind: "marked", marked: { count: 1, allMissing: false } },
-    { sectionId: S4, kind: "marked", marked: { count: 1, allMissing: true } },
+    { sectionId: S1, kind: "marked", marked: { count: 1, allMissing: false, reviews: 0 } },
+    { sectionId: S4, kind: "marked", marked: { count: 1, allMissing: true, reviews: 0 } },
   ]);
   assert.deepEqual(beforePasting([]), []);
 });

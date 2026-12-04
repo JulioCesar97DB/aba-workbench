@@ -10,6 +10,7 @@ import {
   checkDataDensity,
   checkExamples,
   checkMarkers,
+  withoutMarkers,
   checkNames,
   checkNumbers,
   checkPayerReadiness,
@@ -89,6 +90,12 @@ test("markers: a planted gap unmarked or filled is major; a malformed marker is 
   assert.deepEqual(checkMarkers("background-information", "The CDE does not state a severity level 1 or otherwise.", gap), [], "a negated mention is not filling the gap");
   const malformed = checkMarkers("risk-assessment", "The date is MISSING: unknown and [TBD].", gap);
   assert.deepEqual(malformed.map((f) => f.severity), ["minor", "minor"]);
+  // Item 157 (review S4): a [REVIEW: ...] mark as the rules write it is well formed; its slips are not.
+  assert.deepEqual(checkMarkers("crisis-plan", "Staff give a warning. [REVIEW: proposed from the triggers]", gap), []);
+  assert.equal(checkMarkers("crisis-plan", "Staff give a warning. [review: proposed]", gap).length, 1);
+  assert.equal(checkMarkers("crisis-plan", "Staff give a warning. [REVIEW]", gap).length, 1);
+  assert.equal(checkMarkers("crisis-plan", "Staff give a warning. REVIEW: proposed", gap).length, 1);
+  assert.equal(withoutMarkers("A warning. [REVIEW: proposed from the triggers] B [MISSING: x]."), "A warning. B  .");
 });
 
 test("markers: no school observation by the BCBA (case B)", () => {

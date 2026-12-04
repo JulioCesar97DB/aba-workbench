@@ -1,10 +1,10 @@
 ---
 id: section-family-caregiver-involvement
-version: 10
-updated: 2026-12-02
+version: 11
+updated: 2026-12-04
 paragraphs: 1-4
 words: 200-400
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 16, read 2026-11-21), the BCBA's answers of 2026-11-21 (ABA Matrix builds the goal ladders), the payer facts on caregiver participation (Florida Medicaid policy 4.2.2; Molina guide sections 2 and 4), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 835 words describing training procedure by procedure, and a delivery choice no source gave); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 16, read 2026-11-21), the BCBA's answers of 2026-11-21 (ABA Matrix builds the goal ladders), the payer facts on caregiver participation (Florida Medicaid policy 4.2.2; Molina guide sections 2 and 4), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 835 words describing training procedure by procedure, and a delivery choice no source gave); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -36,6 +36,6 @@ As in her assessments: 1 to 4 paragraphs, about 200 to 400 words. Density over c
 
 This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
 
-From the plan, this section gets in full the accepted caregiver goals, its own (title, procedure, baseline), and every other accepted item by exact name: the strategies with their parameters and the programs with their function and area, so the training can name what the caregivers learn to carry out. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+From the plan, this section gets in full the accepted caregiver goals, its own (title, procedure, baseline), and every other accepted item by exact name: the strategies with their parameters and the programs with their function and area, so the training can name what the caregivers learn to carry out. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) is not hers: never name it as her plan; where this section's point needs a procedure, program or goal that nothing of hers gives, write the one this child's facts call for and mark it [REVIEW: what she needs to decide], as the whole-assessment rules say (never an item she rejected, and its numbers stay [MISSING: ...]).
 
 The plan's names say what the caregivers will learn; they never stand in for what the sources say about the caregivers. Before the plan's items, keep from the sources each caregiver's language as the sources state it (a caregiver who speaks only one language, and so the language of her training) and every current response of the caregivers the sources report that keeps a behavior going (each one, for example a task dropped, an item given to calm her, staying home), as what the training addresses.

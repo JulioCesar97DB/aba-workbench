@@ -79,6 +79,20 @@ test("app markers: [MISSING …] and [CHECK …] are sent as written, never beco
   }
 });
 
+test("item 157: [REVIEW …] marks are sent as written, their names de-identified, and come back unchanged", () => {
+  const engine = new Deidentifier(SHEET, { today: TODAY });
+  for (const text of ["[REVIEW]", "[REVIEW: proposed from the tantrums at transitions]", "A visual schedule at home. [REVIEW: is Marisela able to keep it with Tomasito?]", "[REVIEW: DOB 03/14/2020 and Medicaid ID FL123456789 are not used here]"]) {
+    const sent = roundTrip(engine, text);
+    const frames = (s: string) => [...s.matchAll(/\[REVIEW\b:?/gu)].map((m) => m[0]);
+    assert.deepEqual(frames(sent.text), frames(text), sent.text);
+    assert.doesNotMatch(sent.text, /\[OTHER \d+\]|Marisela|Tomasito|FL123456789|03\/14\/2020/u, sent.text);
+  }
+  engine.deidentify("Tomasito lives with Marisela Inventado.");
+  const back = reidentify("[CLIENT] uses a visual schedule. [REVIEW: confirm with [CAREGIVER 1] that it fits the mornings]", engine.map);
+  assert.equal(back.text, "Tomasito uses a visual schedule. [REVIEW: confirm with Marisela that it fits the mornings]");
+  assert.deepEqual(back.unrestored, []);
+});
+
 test("app markers: a placeholder inside a marker keeps the marker's closing bracket, both ways", () => {
   const engine = new Deidentifier(SHEET, { today: TODAY });
   // A placeholder left in her text (one the model invented and nothing restored) inside a marker.

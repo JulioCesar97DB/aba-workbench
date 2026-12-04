@@ -32,7 +32,8 @@ test("every section of the report has writing rules, and only those sections", a
 test("every section's rules say whether her questionnaire answers confirmed them, and those with open points name them instead of inventing guidance", () => {
   for (const id of Object.keys(SECTIONS) as SectionId[]) {
     const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
-    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27$/m, id);
+    // Item 157 (review S5): a section whose clinical gaps the owner's decision of 2026-12-04 changed says so on the same line.
+    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27(?:; filling its clinical gaps with \[REVIEW: \.\.\.\], facts and numbers kept \[MISSING: \.\.\.\], is the owner's decision of 2026-12-04 \(item 157\))?$/m, id);
   }
   for (const id of ["background-information", "environmental-changes", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "medical-necessity"] as SectionId[]) {
     const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
@@ -89,7 +90,7 @@ test("her request is framed as her own correction, never a source called the BCB
 
 test("the shared request rules tell the AI to write what she says as a fact or with its real source, with an invented example", async () => {
   const { prompt, rulesVersions } = await buildSectionPrompt({ ...base, section: "background-information", request: { kind: "draft" } });
-  assert.equal(rulesVersions.requests, "8");
+  assert.equal(rulesVersions.requests, "9", "v8 (item 158), then v9 (item 157's [REVIEW] marks, merged)");
   assert.match(prompt.system, /## What she tells you\n\nShe is the BCBA who writes this report\./);
   assert.match(prompt.system, /"I saw" becomes "During direct observation, \.\.\. was observed \.\.\."/);
   assert.match(prompt.system, /Never make the BCBA the source of a fact/);

@@ -80,7 +80,7 @@ export interface SectionResult {
   text: string | null;
   words: number;
   paragraphs: number;
-  markers: Array<{ kind: "missing" | "check"; note: string }>;
+  markers: Array<{ kind: "missing" | "check" | "review"; note: string }>;
   /** `deidentified`: whether the draft's request was de-identified (T9, PR 4); absent in results from before. */
   generation: { seconds: number; usage: Usage | null; servedModel: string | null; rulesVersions: Record<string, string>; deidentified?: boolean | null } | null;
   /** The app's own consistency check after the version, when it ran. */

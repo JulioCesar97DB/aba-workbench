@@ -678,12 +678,13 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   const strategy = await service.addItem(caseId, "strategies", "items", json({ name: claim("Visual schedule"), kind: "antecedent", functions: ["escape"] }), null);
   assert.ok(strategy.outcome === "saved" && strategy.itemId === "stg-1");
   assert.deepEqual(strategy.planSummary, { decided: 1, total: 1 });
-  const typed = await service.saveItem(caseId, "strategies", "items", "stg-1", json({ name: claim("Visual schedule board") }), strategy.version);
+  // Item 157: a [REVIEW] mark on a value stays in the plan and never reaches the clipboard.
+  const typed = await service.saveItem(caseId, "strategies", "items", "stg-1", json({ name: claim("Visual schedule board [REVIEW: proposed from the escape pattern]") }), strategy.version);
   assert.ok(typed.outcome === "saved");
   assert.equal(typed.version, strategy.version, "her editing pass");
   const read = await service.getPlan(caseId);
   assert.ok(read.outcome === "read");
-  assert.equal(read.plan.parts.strategies.items[0].name?.value, "Visual schedule board");
+  assert.equal(read.plan.parts.strategies.items[0].name?.value, "Visual schedule board [REVIEW: proposed from the escape pattern]");
   assert.deepEqual(read.instructions, { text: "", hbiIntro: null });
   const rejected = await service.decide(caseId, [{ part: "strategies", itemId: "stg-1", decision: "rejected" }], { strategies: typed.version }, false);
   assert.ok(rejected.outcome === "saved");
@@ -694,11 +695,14 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   const copied = await service.copyPlanFields(caseId, ["hbi:escape:preventive"]);
   assert.ok(copied.outcome === "copied" && copied.result?.outcome === "saved");
   assert.deepEqual(clipboard, ["Visual schedule board"]);
+  assert.equal(copied.reviews, 1, "the copy counts the [REVIEW] mark it left out");
   assert.ok(copied.result.plan.copied["hbi:escape:preventive"]);
   const whole = await service.copyPlanFields(caseId, ["hbi:escape:behaviors", "hbi:escape:preventive", "hbi:escape:replacement", "hbi:escape:management"]);
   assert.ok(whole.outcome === "copied");
   assert.match(clipboard[1], /^Behaviors:\nNon-compliant behavior\n\nPreventive Strategies:\nVisual schedule board\n\nReplacement Skills:\n\[MISSING: replacement skills\]/u);
   assert.equal(whole.markers, 2);
+  assert.doesNotMatch(clipboard[1], /REVIEW/u);
+  assert.equal(whole.reviews, 1);
   assert.deepEqual(await service.copyPlanFields(caseId, ["hbi:tangibles:behaviors"]), { outcome: "field-not-found" });
 
   const intro = await service.confirmHbiIntro("Her intro.");

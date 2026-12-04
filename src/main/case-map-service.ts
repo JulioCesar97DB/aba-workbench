@@ -3,7 +3,8 @@ import type { Provider, ProviderCredential } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent, GetCaseMapResult, GetPlanResult, HbiIntroResult, MapSaveResult, PlanCopyResult, StartSectionResult } from "../shared/api.ts";
 import { DECIDED_PARTS, PLAN_PARTS, fingerprint, functionBlocks, isPlanPartId, isRejected, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
 import { caseCopyGroups } from "../shared/plan-copy.ts";
-import { withoutCheckNotes } from "../shared/copy-text.ts";
+import { withoutCopyNotes } from "../shared/copy-text.ts";
+import { reviewNotes } from "../shared/section-text.ts";
 import { defaultModel } from "../shared/models.ts";
 import { runMapDraft } from "./case-map-draft.ts";
 import { runDefinitionReview } from "./definition-review.ts";
@@ -161,12 +162,13 @@ export class CaseMapService {
     if (fields.some((field) => field === undefined)) return { outcome: "field-not-found" };
     const chosen = fields as NonNullable<(typeof fields)[number]>[];
     const block = groups.find((group) => group.whole !== null && group.fields.length === chosen.length && group.fields.every((field) => ids.includes(field.id)));
-    // The [CHECK] notes stay on screen; the clipboard gets the text without them (task 8, step 2).
-    const text = withoutCheckNotes(chosen.length === 1 ? chosen[0].text : (block?.whole ?? chosen.map((field) => field.text).join("\n\n")));
+    // The [CHECK] notes and [REVIEW] marks stay on screen; the clipboard gets the text without them (task 8, step 2; item 157).
+    const shown = chosen.length === 1 ? chosen[0].text : (block?.whole ?? chosen.map((field) => field.text).join("\n\n"));
+    const text = withoutCopyNotes(shown);
     await this.writeClipboard(text);
     // Marked only once the clipboard holds it (as T8): a mark never says more than happened.
     const marked = await this.change(caseId, (data, now) => ({ data: markPlanCopied(data, chosen.map((field) => ({ id: field.id, fingerprint: fingerprint(field.text) })), now), version: null }));
-    return { outcome: "copied", markers: text.match(/\[(?:MISSING|CHECK):/gu)?.length ?? 0, result: marked.outcome === "saved" ? marked : null };
+    return { outcome: "copied", markers: text.match(/\[(?:MISSING|CHECK):/gu)?.length ?? 0, reviews: reviewNotes(shown).length, result: marked.outcome === "saved" ? marked : null };
   }
 
   /** Confirms the HBI intro once, for all her cases (D16). */

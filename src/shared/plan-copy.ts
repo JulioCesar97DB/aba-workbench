@@ -18,6 +18,7 @@
 
 import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
 import { resolveItemIds, stepWithoutNumber } from "./copy-text.ts";
+import { reviewNotes } from "./section-text.ts";
 import { agencyStep, behaviorGoalView, goalValueText } from "./weekly-baseline.ts";
 import { byName, caregiverBaseline, caregiverMastery, masteryPercent, skillBaseline } from "./plan-compute.ts";
 import type { CaseMapView } from "./case-map.ts";
@@ -46,6 +47,8 @@ export interface CopyField {
   text: string;
   /** [MISSING: ...] and [CHECK: ...] markers in it. */
   markers: number;
+  /** [REVIEW: ...] marks in it: the AI's text, copied without its mark (item 157). */
+  reviews: number;
 }
 
 export interface CopyGroup {
@@ -74,7 +77,7 @@ const MARKER = /\[(?:MISSING|CHECK):/gu;
 const markersIn = (value: string) => value.match(MARKER)?.length ?? 0;
 const value = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
 const or = (text: string, missing: string) => (text === "" ? `[MISSING: ${missing}]` : text);
-const field = (id: string, label: string, text: string): CopyField => ({ id, label, text, markers: markersIn(text) });
+const field = (id: string, label: string, text: string): CopyField => ({ id, label, text, markers: markersIn(text), reviews: reviewNotes(text).length });
 
 /** A program's baseline as the sentence she pastes. */
 export function baselineSentence(program: ProgramItem): string {

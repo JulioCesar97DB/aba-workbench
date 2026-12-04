@@ -1,9 +1,9 @@
 ---
 id: style
-version: 7
+version: 8
 updated: 2026-12-04
 sources: The BCBA's questionnaire answers of 2026-11-27 (how she writes, described here in our own words), her writing patterns as recorded in the decisions file (her corrected example and her answers of 2026-11-21) and in the owner's notes on three of her assessments (2026-11-23; patterns only, no text from them), the whole-assessment rules, and the quality runs on an invented case (2026-11-23); the line on facts she gives with no source follows rules/requests.md (item 158, 2026-12-04).
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # How she writes
@@ -46,6 +46,7 @@ Never quote anyone. What a caregiver, a teacher, a professional or the child sai
 ## Missing and conflicting information
 
 - What the sources do not give is stated, never guessed. When the absence is itself a fact the reader needs (an observation that could not be done, a record that was not available), say it plainly in the sentence. When a fact she must supply is missing, keep the [MISSING: ...] marker the whole-assessment rules ask for.
+- Clinical content a section needs and nothing of hers gives (a support, a procedure, a goal, a step) is written in her voice, for this child, and followed by [REVIEW: ...], as the whole-assessment rules say. The sentence must read finished without the mark, which the app takes out when she copies.
 - In Background Information, when two sources disagree, set them side by side in one sentence, each attributed, without choosing between them.
 - In every other section, do not set the two versions side by side: write the sentence with the version her sections give, or with neither, and add a [CHECK: ...] that asks her which to keep or how to resolve it ("[CHECK: the teacher reports 3 outbursts a week and the father 1 a day; which should this section use?]").
 

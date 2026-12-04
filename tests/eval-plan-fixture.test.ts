@@ -23,7 +23,8 @@ test("case B's accepted plan fixture: every behavior it names is in the approved
 });
 
 test("judge v5: the accepted plan is its own document after the case's sources, without what she left undecided or rejected", () => {
-  assert.equal(JUDGE_PROMPT_VERSION, "5");
+  // v5 added the accepted plan; v6 (item 157) reads [REVIEW: ...] as marked, and keeps it.
+  assert.equal(JUDGE_PROMPT_VERSION, "6");
   const fixture = readPlanFixture(process.cwd(), FILE);
   const text = acceptedPlanForJudge(fixture)!;
   assert.match(text, /- Requesting a break: replacement for escape, area communication/);

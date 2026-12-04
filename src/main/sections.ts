@@ -15,7 +15,7 @@ import type {
 } from "../shared/api.ts";
 import { defaultModel } from "../shared/models.ts";
 import type { ReportSectionId } from "../shared/report-sections.ts";
-import { abaMatrixText, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, tidySectionText } from "../shared/section-text.ts";
+import { abaMatrixText, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, reviewNotes, tidySectionText } from "../shared/section-text.ts";
 import { versionToCopy, type SectionRequestInput, type VersionKind } from "../shared/sections.ts";
 import type { CaseData, GenerationRecord } from "./case-file.ts";
 import {
@@ -200,21 +200,22 @@ export class SectionService {
   async copy(caseId: unknown, sectionId: unknown, version: unknown): Promise<CopySectionResult> {
     const id = parse(SectionIdSchema, sectionId, "not a section.");
     const number = parse(VersionSchema, version, "not a version.");
-    // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2).
+    // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2) or [REVIEW] mark (item 157).
     const result = await this.options.cases.changeCase(caseId, (data) => {
       const text = versionText(data, id, number);
-      return { save: null, value: text === null ? null : abaMatrixText(clipboardText(text, planItemNames(planView(data), planMapInputOf(caseMapView(data)).behaviors))) };
+      return { save: null, value: text === null ? null : { text: abaMatrixText(clipboardText(text, planItemNames(planView(data), planMapInputOf(caseMapView(data)).behaviors))), reviews: reviewNotes(text).length } };
     });
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     if (result.value === null) return { outcome: "version-not-found" };
-    await this.options.writeClipboard(result.value);
+    await this.options.writeClipboard(result.value.text);
     // Marked only once the clipboard holds it (T8): a mark never says more than happened.
     const marked = await this.change(caseId, id, (data, now) => markCopied(data, id, number, now) ?? "version-not-found");
-    const markers = findMarkers(result.value);
+    const markers = findMarkers(result.value.text);
     return {
       outcome: "copied",
       markers: markers.length,
       allMissing: markers.every((marker) => marker.kind === "missing"),
+      reviews: result.value.reviews,
       marked: marked.outcome === "saved" ? { section: marked.section, sections: marked.sections } : null,
     };
   }

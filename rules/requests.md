@@ -1,8 +1,8 @@
 ---
 id: requests
-version: 8
+version: 9
 updated: 2026-12-04
-sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents); the owner's decision of 2026-12-02 (PR 4) that section requests carry the accepted plan only, no part of the map; the BCBA's first real use of the app (2026-12-04, item 158), where a correction she typed in a request came back as "The BCBA confirmed that ...".
+sources: The owner's decisions of 2026-11-23 on the approved case map in section requests (step 1, D8 to D11), with D11 changed by the owner on 2026-11-28 (each section gets in full only the items it owns) and round 3 of 2026-12-02 (thread lines, dates, the accepted plan; the Plan step's D24 and D25); the owner's decisions of 2026-11-22 (item 59) on picking up a half-done assessment, standing instructions per section, session notes and corrections; the quality runs on an invented case (2026-11-23: a session note repeated across seven sections, a shortened section that lost its incidents); the owner's decision of 2026-12-02 (PR 4) that section requests carry the accepted plan only, no part of the map; the BCBA's first real use of the app (2026-12-04, item 158), where a correction she typed in a request came back as "The BCBA confirmed that ..."; the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...].
 ---
 
 # How each request works
@@ -19,7 +19,7 @@ After the sources, the request carries her accepted plan as this section gets it
 
 - <accepted-plan> holds only what she accepted or edited in her plan; the last line counts the items she has not decided, which are not given and are not hers yet.
 - Name a plan item only by its exact name, only in a section whose rules allow it, and never describe it beyond what the block gives this section. A section the plan is "not for" names none.
-- Anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+- Anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) is not hers: never name it as her plan. Where this section needs a procedure, strategy, program or goal that neither the accepted plan nor her sections, instructions or notes give, write the one this child's facts call for and mark it [REVIEW: what she needs to decide], as the whole-assessment rules say: never an item she rejected, never under the name of an item she has not accepted, and its numbers stay [MISSING: ...].
 - The plan's names never stand in for the sources' facts: the incidents, baselines, people and their languages still come from her sections and the sources.
 - This section's rules say, in their last part, which plan items it gets and how it uses them.
 

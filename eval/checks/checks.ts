@@ -4,7 +4,7 @@
  * turns a check's findings into a 0 to 2 score. Nothing here reads a file or calls a
  * model, so all of it is unit-tested (tests/eval-checks.test.ts).
  */
-import { BCBA_AS_SOURCE, checkStructure, findMarkers, type SectionShape } from "../../src/shared/section-text.ts";
+import { BCBA_AS_SOURCE, checkStructure, cutReviewMarks, findMarkers, type SectionShape } from "../../src/shared/section-text.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../../src/shared/report-sections.ts";
 import type { CaseKey, CaseKeyName } from "../key.ts";
 import { lookupKey, normalize, numberIndex, sentences, splitParagraphs, statedNumbers, words } from "./text.ts";
@@ -42,9 +42,13 @@ const rx = (pattern: string) => new RegExp(pattern, "iu");
 const rxg = (pattern: string) => new RegExp(pattern, "giu");
 const clip = (text: string, length = 160) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
 
-/** The text with every [MISSING: ...] and [CHECK: ...] marker taken out (what the marker says is not the section's prose). */
+/**
+ * The text with every [MISSING: ...], [CHECK: ...] and [REVIEW: ...] marker taken out (what a marker says is not the section's
+ * prose). A [REVIEW] mark (item 157) is read as the app reads it (reviewSpans), so its note never counts as words, repetition or a
+ * payer item; the text it marks stays, as she would copy it.
+ */
 export function withoutMarkers(text: string): string {
-  return text.replace(/\[(?:MISSING|CHECK)\s*:[^\]]*\]/gu, " ");
+  return cutReviewMarks(text).replace(/\[(?:MISSING|CHECK)\s*:[^\]]*\]/gu, " ");
 }
 
 /** The text with quoted speech taken out ("I'll kill you"): the child's words are not the writer's. */
@@ -55,8 +59,10 @@ export function withoutQuotes(text: string): string {
 /* 1. Markers ------------------------------------------------------------------------- */
 
 const MALFORMED_MARKERS: Array<{ pattern: RegExp; what: string }> = [
-  { pattern: /\[(?:MISSING|CHECK)\]/gu, what: "a marker with nothing after it" },
-  { pattern: /(?<!\[)\b(?:MISSING|CHECK)\s*:/gu, what: "a marker without its brackets" },
+  { pattern: /\[(?:MISSING|CHECK|REVIEW)\]/gu, what: "a marker with nothing after it" },
+  { pattern: /(?<!\[)\b(?:MISSING|CHECK|REVIEW)\s*:/gu, what: "a marker without its brackets" },
+  // Item 157: only "[REVIEW: " is the mark; "[review: x]", "[ REVIEW: x]" or "[REVIEW - x]" is a slip (the app still reads and strips it).
+  { pattern: /\[(?!REVIEW\s*:|REVIEW\])[ \t]*[Rr][Ee][Vv][Ii][Ee][Ww]\b/gu, what: "a [REVIEW: ...] mark not written as the rules give it" },
   { pattern: /\[(?:TBD|TODO|INSERT|PLACEHOLDER|NAME|DATE|X+)[^\]]*\]/giu, what: "a placeholder that is not a [MISSING: ...] or [CHECK: ...] marker" },
   { pattern: /\b(?:XX\/XX|_{3,})/gu, what: "a blank left to fill in" },
 ];
@@ -436,6 +442,7 @@ export interface PayerItem {
 
 /** Found in the prose: a marker does not count as the item being there (review S11). */
 const has = (pattern: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) });
+// Item 157: content written and marked [REVIEW: ...] is the item, marked for her review, as a [MISSING] marker is where it is not given.
 const hasMarkerOr = (pattern: RegExp, marker: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) || findMarkers(text).some((m) => marker.test(m.note)) });
 function allOf(names: Array<{ name: string; pattern: string }>, text: string, atLeast = names.length) {
   const missing = names.filter((entry) => !rx(entry.pattern).test(text)).map((entry) => entry.name);

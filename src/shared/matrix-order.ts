@@ -165,9 +165,9 @@ export function matrixOrder(input: MatrixInput): MatrixEntry[] {
   });
 }
 
-/** The fields: how many, how many copied as they are now, and their [MISSING]/[CHECK] markers. */
-export function fieldTotals(groups: readonly CopyGroup[], isCopied: (field: CopyGroup["fields"][number]) => boolean): { fields: number; copied: number; markers: number } {
+/** The fields: how many, how many copied as they are now, their [MISSING]/[CHECK] markers and their [REVIEW] marks. */
+export function fieldTotals(groups: readonly CopyGroup[], isCopied: (field: CopyGroup["fields"][number]) => boolean): { fields: number; copied: number; markers: number; reviews: number } {
   const fields = groups.flatMap((group) => group.fields);
-  return { fields: fields.length, copied: fields.filter(isCopied).length, markers: fields.reduce((sum, item) => sum + item.markers, 0) };
+  return { fields: fields.length, copied: fields.filter(isCopied).length, markers: fields.reduce((sum, item) => sum + item.markers, 0), reviews: fields.reduce((sum, item) => sum + item.reviews, 0) };
 }
 

@@ -90,6 +90,8 @@ export interface SectionSummary {
   copiedVersion: number | null;
   /** Whether what she copied last is what she would copy now (isCopied): "Copiada". */
   copied: boolean;
+  /** The [REVIEW] marks in the version she would copy (versionToCopy): text the AI wrote for her to review (item 157). Absent reads as 0. */
+  reviews?: number;
 }
 
 export interface SectionDetail extends SectionSummary {

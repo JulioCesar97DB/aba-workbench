@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
-import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, type SectionShape } from "../shared/section-text.ts";
+import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
 import { ASSESSMENTS_SECTION, PLAN_NAMING_SECTIONS, SUMMARY_SECTION } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
@@ -89,7 +89,8 @@ export function sectionSummary(data: CaseData, id: ReportSectionId): SectionSumm
     costUsd: sectionCost(section),
     copiedVersion: findVersion(section, section.copiedVersion ?? null)?.number ?? null,
   };
-  return { ...summary, copied: isCopied(summary) };
+  const toCopy = findVersion(section, section.approvedVersion) ?? currentOf(section);
+  return { ...summary, copied: isCopied(summary), reviews: toCopy ? reviewNotes(toCopy.text).length : 0 };
 }
 
 /** What the AI cost for this section so far: every version and every check whose price is known (review, low 2). */

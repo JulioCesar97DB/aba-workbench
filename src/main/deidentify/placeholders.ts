@@ -58,11 +58,11 @@ export const PLACEHOLDER_WORDS: readonly string[] = [...Object.values(GROUP_LABE
 
 /**
  * The app's own markers, which the rules ask the model to write and her sections carry back
- * as context: [MISSING], [MISSING: …], [CHECK] and [CHECK: …] (rules/style.md). They are text
+ * as context: [MISSING], [MISSING: …], [CHECK], [CHECK: …], [REVIEW] and [REVIEW: …] (rules/style.md). They are text
  * for her, never placeholders: sent as written and never reported when they come back.
  */
 export function isAppMarker(inner: string): boolean {
-  return /^(?:MISSING|CHECK)(?:[ \t]*:|$)/u.test(inner.trim());
+  return /^(?:MISSING|CHECK|REVIEW)(?:[ \t]*:|$)/u.test(inner.trim());
 }
 
 /** "Caregiver_1", "caregiver-1" and "CAREGIVER1" all read "CAREGIVER 1". */

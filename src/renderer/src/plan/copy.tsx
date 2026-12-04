@@ -5,6 +5,7 @@ import { TEMPLATE_SECTIONS } from "../../../shared/case-map.ts";
 import { isCopied, type CopyField, type CopyGroup } from "../../../shared/plan-copy.ts";
 import type { PlanView } from "../../../shared/plan.ts";
 import { Button } from "../components/Button.tsx";
+import { ReviewCount } from "../components/ReviewMark.tsx";
 import { cn } from "../components/cn.ts";
 import { Icon } from "../components/Icon.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
@@ -25,13 +26,15 @@ export function sectionTitle(section: number): string {
 
 /** Copies fields (one, or a block's), and gives the plan as saved with its marks. */
 export function useCopyFields(caseId: string, onSaved: (result: MapSaveResult) => void) {
-  const [last, setLast] = useState<{ ids: string[]; ok: boolean; marked: boolean; markers: number; serial: number } | null>(null);
+  const [last, setLast] = useState<{ ids: string[]; ok: boolean; marked: boolean; markers: number; reviews: number; serial: number } | null>(null);
   const serial = useRef(0);
   /** Copies, and answers what happened (as `last`), so a screen can say it in its own live region. */
   const copy = async (ids: string[]) => {
     const result = await window.aba.copyPlanFields(caseId, ids).catch(() => null);
     const done =
-      result?.outcome === "copied" ? { ids, ok: true, marked: result.result !== null, markers: result.markers, serial: ++serial.current } : { ids, ok: false, marked: false, markers: 0, serial: ++serial.current };
+      result?.outcome === "copied"
+        ? { ids, ok: true, marked: result.result !== null, markers: result.markers, reviews: result.reviews, serial: ++serial.current }
+        : { ids, ok: false, marked: false, markers: 0, reviews: 0, serial: ++serial.current };
     if (result?.outcome === "copied" && result.result) onSaved(result.result);
     setLast(done);
     return done;
@@ -72,6 +75,7 @@ export function CopyList({ groups, plan, selected, onSelect }: { groups: readonl
               .map((group) => {
                 const copied = group.fields.filter((field) => isCopied(plan, field)).length;
                 const markers = group.fields.reduce((sum, field) => sum + field.markers, 0);
+                const reviews = group.fields.reduce((sum, field) => sum + field.reviews, 0);
                 if (group.fields.length === 1) {
                   const field = group.fields[0];
                   return (
@@ -81,6 +85,7 @@ export function CopyList({ groups, plan, selected, onSelect }: { groups: readonl
                           {group.label}
                         </span>
                         {markers > 0 ? <span className="text-xs text-warning">{t("planStep.copy.markers", { count: markers })}</span> : null}
+                        <ReviewCount count={reviews} />
                         {copied === 1 ? <CopiedMark /> : null}
                       </button>
                     </li>
@@ -94,6 +99,7 @@ export function CopyList({ groups, plan, selected, onSelect }: { groups: readonl
                         {group.label}
                       </span>
                       <span className="text-xs text-fg-muted">{t("planStep.copy.fields", { count: group.fields.length })}</span>
+                      <ReviewCount count={reviews} />
                       {copied === group.fields.length ? <CopiedMark /> : copied > 0 ? <span className="text-xs text-fg-muted">{t("planStep.copy.groupCopied", { copied, total: group.fields.length })}</span> : null}
                     </button>
                     {open ? (
@@ -105,6 +111,7 @@ export function CopyList({ groups, plan, selected, onSelect }: { groups: readonl
                                 {field.label}
                               </span>
                               {field.markers > 0 ? <span className="text-xs text-warning">{t("planStep.copy.markers", { count: field.markers })}</span> : null}
+                              <ReviewCount count={field.reviews} />
                               {isCopied(plan, field) ? <CopiedMark /> : null}
                             </button>
                           </li>
@@ -169,6 +176,7 @@ export function CopyPreview({ group, field, plan, onCopy, last }: { group: CopyG
       <p role="status" className="text-sm">
         {lastHere ? (lastHere.ok ? (lastHere.markers > 0 ? t("planStep.copy.doneMarked", { count: lastHere.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed")) : ""}
         {/* The clipboard holds it, but the mark could not be saved: said, as T8 does (review nit 19). */}
+        {lastHere?.ok && lastHere.reviews > 0 ? ` ${t("reviewMark.copied", { count: lastHere.reviews })}` : ""}
         {lastHere?.ok && !lastHere.marked ? ` ${t("planStep.copy.notMarked")}` : ""}
       </p>
     </section>

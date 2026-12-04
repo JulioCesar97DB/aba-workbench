@@ -18,20 +18,28 @@ import { codeScore, keyFactsScore, RUBRIC, RUBRIC_VERSION, SECTION_EXPECTATIONS,
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, JudgeInputSchema, judgeAnswerSchema, parseJudgeAnswer, type JudgeInput } from "../src/lib/judge.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sections.ts";
 
-/** rules/assessment.md's kind 3 as she confirmed it (2026-11-27): change it only with her confirmation (review r1 of T9 PR 6, N3). */
-const KIND3_HASH = "890bad0ddaad1418";
-/** Each confirmed section's practice as the judge reads it (herPractice), as of T9's accepted baseline: sha256, first 16 hex digits. */
+/**
+ * rules/assessment.md's kind 3 as she confirmed it (2026-11-27): change it only with her confirmation (review r1 of T9 PR 6, N3).
+ * Changed by the owner's decision of 2026-12-04 (item 157): what her instructions do not give is written and marked [REVIEW: ...].
+ */
+const KIND3_HASH = "504e828ce082b8f9";
+/**
+ * Each confirmed section's practice as the judge reads it (herPractice), as of T9's accepted baseline: sha256, first 16 hex digits.
+ * Environmental Changes, Generalization and Maintenance, Discharge and Crisis Plan changed by the owner's decision of 2026-12-04
+ * (item 157): the clinical gaps they marked [MISSING] are written and marked [REVIEW: ...]; their numbers stay [MISSING]
+ * (Generalization and Maintenance again after the review: a goal's criterion, percent or period stays [MISSING]).
+ */
 const PRACTICE_HASHES: Record<string, string> = {
   "background-information": "bc9c14da956825c0",
   "medical-necessity": "4ee6deb4a9e6627b",
   "strengths-and-weaknesses": "989b0883b0248d1e",
-  "environmental-changes": "3e01fa5d3dc45f84",
+  "environmental-changes": "84b93daafbec2e3b",
   "assessments-conducted": "91ee77a62c416039",
   "family-caregiver-involvement": "e8a4d3b790e15b09",
-  "generalization-and-maintenance": "28ab67c28fb589a6",
-  "discharge-and-service-fading-plan": "c5ffcae49c520b92",
+  "generalization-and-maintenance": "bf0b3a91d3b961ca",
+  "discharge-and-service-fading-plan": "c940525e2ecbf57d",
   "risk-assessment": "5c2d43b9dbef0179",
-  "crisis-plan": "317a0d1bdd43fd59",
+  "crisis-plan": "4e03633b8eb04656",
   "summary-and-recommendations": "2e1f8e12fb0a08d2"
 };
 
@@ -653,7 +661,7 @@ test("judge v3 and v4 (T9 PR 6; review r1 N3): her confirmed practice first, fro
   assert.match(prompt.sources[practice.length - 1].title, /^Not her practice yet: /u);
   assert.match(prompt.system, /Her confirmed practice comes first among the documents/u);
   assert.match(prompt.system, /"Not her practice yet: \.\.\." lists what is not settled with her/u);
-  assert.equal(JUDGE_PROMPT_VERSION, "5", "v5 (the Plan step's PR 4) adds her accepted plan; tests/eval-plan-fixture.test.ts");
+  assert.equal(JUDGE_PROMPT_VERSION, "6", "v5 (the Plan step's PR 4) adds her accepted plan; tests/eval-plan-fixture.test.ts; v6 (item 157) reads [REVIEW: ...] as marked");
 });
 
 test("her practice (review r1 N3): a section's rules without \"confirmed: yes\" are left out; no confirmed file is edited after her confirmation; kind 3 is pinned", () => {
