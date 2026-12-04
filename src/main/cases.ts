@@ -651,7 +651,9 @@ export class CaseLibrary {
     const { pdfExtractor, docxExtractor } = this.options;
     const result = await this.withCase(id, async (data) => {
       const entry = data.sources.find((candidate) => candidate.id === source);
-      const text = entry?.kind === "pdf" ? sendablePdfText(entry, pdfExtractor) : entry?.kind === "docx" ? sendableDocxText(entry, docxExtractor) : null;
+      // A removed document is not offered: its tables are not read.
+      const current = entry && entry.removedAt == null ? entry : undefined;
+      const text = current?.kind === "pdf" ? sendablePdfText(current, pdfExtractor) : current?.kind === "docx" ? sendableDocxText(current, docxExtractor) : null;
       return { save: null, value: text };
     });
     if (result.kind !== "unchanged") return { outcome: "case-unavailable" };

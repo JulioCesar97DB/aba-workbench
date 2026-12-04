@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { newCaseData } from "../src/main/case-file.ts";
 import { addMapItem, parseItemInput } from "../src/main/case-map.ts";
 import { htmlToText } from "../src/main/docx-text/html-text.ts";
-import { readPaste, tableFromLines, tableFromTabs, tablesFromHtml, tablesFromPipes } from "../src/shared/table-import.ts";
-import { buildItem, functionsIn, guessColumns, IGNORE, IMPORT_PARTS, rowHasContent, vocabularyOf } from "../src/renderer/src/case-map/table-fields.ts";
+import { readPaste, rowIsShort, tableFromLines, tableFromTabs, tablesFromHtml, tablesFromPipes, wasCut } from "../src/shared/table-import.ts";
+import { buildItem, functionsIn, guessColumns, IGNORE, IMPORT_PARTS, onlyFunctionNames, rowHasContent, vocabularyOf } from "../src/renderer/src/case-map/table-fields.ts";
 
 /*
  * "Paste or import your table" (item 153, PR 1): the clipboard's shapes read into rows in the app, with no AI, and each row
@@ -61,7 +61,7 @@ test("tables: Google Docs' HTML, and a table inside a cell read into that cell",
   assert.equal(tables.length, 1);
   assert.deepEqual(tables[0][0], ["Skill", "Domain", "Score"]);
   assert.equal(tables[0][1][0], "Requesting with 2-word phrases");
-  assert.equal(tables[0][1][2], "Raw / 12 /\nScaled / 7 /");
+  assert.equal(tables[0][1][2], "Raw / 12\nScaled / 7");
 });
 
 test("tables: tab-separated text from Excel, with quoted cells that hold line breaks and quotes", () => {
@@ -106,8 +106,8 @@ test("tables: a PDF viewer's lines, one column name per line and cells wrapped o
   assert.deepEqual(reading.columns, { count: 4, fromHeader: true });
   assert.deepEqual(reading.tables[0].rows, [
     ["Behavior", "Operational Definition", "Function", "Baseline"],
-    ["Aggression", "Hitting, kicking or biting another\nperson with enough force to leave\na mark.", "Escape", "5 per day"],
-    ["Elopement", "Leaving the assigned area without\npermission by more than 3 feet.", "Escape, Tangibles", "2 per day"],
+    ["Aggression", "Hitting, kicking or biting another person with enough force to leave a mark.", "Escape", "5 per day"],
+    ["Elopement", "Leaving the assigned area without permission by more than 3 feet.", "Escape, Tangibles", "2 per day"],
   ]);
 });
 
@@ -116,7 +116,7 @@ test("tables: a PDF viewer's lines with the column names on one line, and rows g
   const reading = readPaste({ text }, behaviors);
   assert.deepEqual(reading.tables[0].rows, [
     ["Behavior", "Definition", "Measurement"],
-    ["Tantrum", "Crying and screaming for 10 s or\nmore.", "Duration"],
+    ["Tantrum", "Crying and screaming for 10 s or more.", "Duration"],
     ["Mouthing", "Putting non-food items past the lips.", "Frequency"],
   ]);
   // The same lines, read as two columns when she says so: the column names line still leads.
@@ -130,7 +130,7 @@ test("tables: lines with no column names are grouped in two columns by default, 
   const first = tableFromLines(lines, ["name", "text"]);
   assert.deepEqual(first, [
     ["Hand flapping", "Moving both hands up and down at the wrist."],
-    ["Whining", "a high-pitched voice\nwhile asking for items."],
+    ["Whining", "a high-pitched voice while asking for items."],
   ]);
   assert.deepEqual(tableFromLines(lines, ["name", "text"]), first);
   assert.deepEqual(tableFromLines(["Only one"], ["name", "text", "text"]), [["Only one", "", ""]]);
@@ -246,4 +246,55 @@ test("items: every importable part's rows pass the main process's check of an it
     assert.deepEqual(built.problems, [], part);
     parseItemInput(part, "items", built.input);
   }
+});
+
+test("must-fix M1: a document's row with an empty first cell keeps its cells in their columns, and a row that lost a cell is flagged", () => {
+  const html =
+    "<table><tr><td><p>Behavior</p></td><td><p>Definition</p></td><td><p>Function</p></td></tr>" +
+    "<tr><td></td><td><p>Kicks</p></td><td><p>Attention</p></td></tr>" +
+    "<tr><td><p>Biting</p></td><td><p>Teeth on skin.</p></td><td></td></tr></table>";
+  const [rows] = tablesFromPipes(htmlToText(html));
+  assert.deepEqual(rows, [
+    ["Behavior", "Definition", "Function"],
+    ["", "Kicks", "Attention"],
+    ["Biting", "Teeth on skin.", ""],
+  ]);
+  // A PDF row that lost an empty middle cell is shorter than the others: the preview asks her to check it.
+  const [pdf] = tablesFromPipes("Behavior | Definition | Function | Measure\nAggression | Hits | Frequency\nElopement | Runs off | Escape | Frequency");
+  assert.equal(rowIsShort(pdf[1], pdf), true);
+  assert.equal(rowIsShort(pdf[2], pdf), false);
+});
+
+test("must-fix M2: a function cell with more than names is kept whole as the reasoning and flagged; names alone are primary", () => {
+  const cell = "Escape from demands (primary); attention secondary, per ABC data in math class";
+  const built = buildItem("behaviors", ["Aggression", cell], ["name", "function"], null);
+  assert.deepEqual(built.input.function, { primary: [], secondary: [], evidence: [], reasoning: cell, check: null });
+  assert.deepEqual(built.problems, [{ column: 1, kind: "function-text" }]);
+  for (const names of ["Escape / Attention", "Access to tangibles", "Automatic (sensory)", "Escape, Tangibles", "Attention-maintained"]) assert.equal(onlyFunctionNames(names), true, names);
+  assert.equal(onlyFunctionNames(cell), false);
+  assert.deepEqual(buildItem("behaviors", ["Pica", "Escape / Attention"], ["name", "function"], null).input.function, { primary: ["escape", "attention"], secondary: [], evidence: [], reasoning: null, check: null });
+});
+
+test("a plain list with no column names is one column; bullets leave the names; a title cell's lines are joined by ' / '", () => {
+  const reading = readPaste({ text: "• Aggression\n• Elopement\n• SIB\n• Spitting" }, behaviors);
+  assert.deepEqual(reading.columns, { count: 1, fromHeader: false });
+  assert.equal(reading.tables[0].rows.length, 4);
+  const columns = guessColumns("behaviors", reading.tables[0].rows, false);
+  assert.deepEqual(columns, ["name"]);
+  assert.equal(buildItem("behaviors", reading.tables[0].rows[0], columns, null).title, "Aggression");
+  assert.equal(buildItem("behaviors", ["Hitting\nKicking"], ["name"], null).title, "Hitting / Kicking");
+});
+
+test("caregivers: a Name column is left out by default, so names come in only where she chooses", () => {
+  assert.deepEqual(guessColumns("caregivers", [["Name", "Relationship", "Language"]], true), [IGNORE, "role", "language"]);
+});
+
+test("limits: values past a list's 30 are flagged; a table past the readers' limits says it was not read whole", () => {
+  const many = Array.from({ length: 35 }, (_, index) => "example " + (index + 1)).join("\n");
+  const built = buildItem("behaviors", ["Tantrum", many], ["name", "examples"], null);
+  assert.equal((built.input.examples as unknown[]).length, 30);
+  assert.deepEqual(built.problems, [{ column: 1, kind: "cut" }]);
+  const long = Array.from({ length: 505 }, (_, index) => "Row " + index + "\tvalue").join("\n");
+  assert.equal(wasCut(tableFromTabs(long)), true);
+  assert.equal(wasCut(tableFromTabs("a\tb\nc\td")), false);
 });

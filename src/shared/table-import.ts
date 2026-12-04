@@ -102,6 +102,8 @@ const LINE_TAGS = new Set(["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6",
 
 interface OpenTable {
   rows: Grid;
+  /** Rows or cells past the limits were left out. */
+  cut: boolean;
   row: string[] | null;
   cell: string | null;
   /** How many columns and rows the cell being read spans. */
@@ -162,6 +164,7 @@ export function tablesFromHtml(html: string): Grid[] {
     endCell(table);
     if (!table.row) return;
     placeCarried(table);
+    if (table.rows.length >= MAX_TABLE_ROWS || table.row.length > MAX_TABLE_COLUMNS) table.cut = true;
     if (table.rows.length < MAX_TABLE_ROWS) table.rows.push(table.row.slice(0, MAX_TABLE_COLUMNS));
     table.row = null;
   };
@@ -176,15 +179,15 @@ export function tablesFromHtml(html: string): Grid[] {
     if (tag === "table") {
       if (!closing) {
         depth += 1;
-        if (depth === 1) open = { rows: [], row: null, cell: null, span: { cols: 1, rows: 1 }, carried: new Map() };
+        if (depth === 1) open = { rows: [], cut: false, row: null, cell: null, span: { cols: 1, rows: 1 }, carried: new Map() };
         else if (open && open.cell !== null) open.cell += "\n";
       } else if (depth > 0) {
         depth -= 1;
         if (depth === 0 && open) {
           endRow(open);
-          if (open.rows.length > 0) tables.push(open.rows);
+          if (open.rows.length > 0) tables.push(markCut(open.rows, open.cut));
           open = null;
-        } else if (open && open.cell !== null) open.cell += "\n";
+        } else if (open && open.cell !== null) open.cell = open.cell.replace(/ \/ $/, "") + "\n";
       }
       continue;
     }
@@ -192,7 +195,8 @@ export function tablesFromHtml(html: string): Grid[] {
     if (depth > 1) {
       // A table inside a cell: its rows are lines of the cell, its cells parts of a line.
       if (open.cell === null) continue;
-      if (tag === "tr" && closing) open.cell += "\n";
+      // The separator after a row's last cell goes: "Raw / 12", not "Raw / 12 /".
+      if (tag === "tr" && closing) open.cell = open.cell.replace(/ \/ $/, "") + "\n";
       else if ((tag === "td" || tag === "th") && closing) open.cell += " / ";
       else if (tag === "br" || (LINE_TAGS.has(tag) && closing)) open.cell += "\n";
       continue;
@@ -216,9 +220,9 @@ export function tablesFromHtml(html: string): Grid[] {
   }
   if (open) {
     endRow(open);
-    if (open.rows.length > 0) tables.push(open.rows);
+    if (open.rows.length > 0) tables.push(markCut(open.rows, open.cut));
   }
-  return tables.map(tidy).filter((grid) => grid.length > 0);
+  return tables.map((grid) => markCut(tidy(grid), wasCut(grid))).filter((grid) => grid.length > 0);
 }
 
 /* ---------- Tab-separated text ---------- */
@@ -226,6 +230,7 @@ export function tablesFromHtml(html: string): Grid[] {
 /** Tab-separated rows, with Excel's quoting: a cell that starts with a quote runs to its closing quote ("" is one quote). */
 export function tableFromTabs(text: string): Grid {
   const rows: Grid = [];
+  let cut = false;
   let row: string[] = [];
   let cell = "";
   let i = 0;
@@ -252,7 +257,10 @@ export function tableFromTabs(text: string): Grid {
       row = [];
       cell = "";
       atCellStart = true;
-      if (rows.length >= MAX_TABLE_ROWS) break;
+      if (rows.length >= MAX_TABLE_ROWS) {
+        cut = source.slice(i + 1).trim() !== "";
+        break;
+      }
     } else {
       cell += char;
       atCellStart = false;
@@ -263,7 +271,10 @@ export function tableFromTabs(text: string): Grid {
     row.push(cell);
     rows.push(row);
   }
-  return tidy(rows.map((cells) => cells.map(cellText)));
+  return markCut(
+    tidy(rows.map((cells) => cells.map(cellText))),
+    cut || rows.some((cells) => cells.length > MAX_TABLE_COLUMNS),
+  );
 }
 
 /** The closing quote of a quoted cell: followed by a tab, a line break or the end. -1 when there is none. */
@@ -285,9 +296,10 @@ function closingQuote(text: string, from: number): number {
 
 /* ---------- " | " rows (the app's document text) ---------- */
 
+/** A " | " row's cells. A row that starts or ends with "|" had an empty first or last cell (the readers trim each row). */
 function pipeCells(line: string): string[] | null {
-  if (!/\s\|(?:\s|$)/.test(line)) return null;
-  const cells = line.split(/\s\|(?=\s|$)/).map((cell) => cell.trim());
+  if (!/(?:^|\s)\|(?:\s|$)/.test(line)) return null;
+  const cells = line.split(/(?:^|\s)\|(?=\s|$)/).map((cell) => cell.trim());
   return cells.length >= 2 ? cells : null;
 }
 
@@ -295,9 +307,11 @@ function pipeCells(line: string): string[] | null {
 export function tablesFromPipes(text: string): Grid[] {
   const tables: Grid[] = [];
   let run: Grid = [];
+  let cut = false;
   const end = () => {
-    if (run.length >= 2) tables.push(tidy(run));
+    if (run.length >= 2) tables.push(markCut(tidy(run), cut));
     run = [];
+    cut = false;
   };
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
     const cells = pipeCells(line.trim());
@@ -305,6 +319,7 @@ export function tablesFromPipes(text: string): Grid[] {
       end();
       continue;
     }
+    if (run.length >= MAX_TABLE_ROWS || cells.length > MAX_TABLE_COLUMNS) cut = true;
     if (run.length < MAX_TABLE_ROWS)
       run.push(
         cells.slice(0, MAX_TABLE_COLUMNS).map((cell) =>
@@ -421,6 +436,7 @@ const MAX_CELL_LINES = 20;
 export function tableFromLines(lines: readonly string[], kinds: readonly CellKind[]): Grid {
   const k = Math.max(1, Math.min(kinds.length, MAX_TABLE_COLUMNS));
   const n = Math.min(lines.length, MAX_TABLE_ROWS * k);
+  const cut = lines.length > n;
   if (n === 0) return [];
   if (n < k) return [[...lines.slice(0, n), ...new Array<string>(k - n).fill("")]];
   const best: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(k).fill(Infinity));
@@ -446,20 +462,26 @@ export function tableFromLines(lines: readonly string[], kinds: readonly CellKin
     // No whole number of rows fits within the longest cell: one cell per line, the last row padded.
     const rows: Grid = [];
     for (let i = 0; i < n; i += k) rows.push(Array.from({ length: k }, (_, c) => lines[i + c] ?? ""));
-    return rows;
+    return markCut(rows, cut);
   }
   const cells: string[] = [];
   let at = n;
   let column = 0;
   while (at > 0) {
     const start = from[at][column];
-    cells.unshift(lines.slice(start, at).join("\n"));
+    // A PDF wraps a cell's text at the column's edge: its lines are one text, joined by a space.
+    cells.unshift(lines.slice(start, at).join(" "));
     at = start;
     column = (column - 1 + k) % k;
   }
   const rows: Grid = [];
   for (let i = 0; i < cells.length; i += k) rows.push(cells.slice(i, i + k));
-  return rows;
+  return markCut(rows, cut);
+}
+
+/** A plain list (one short name per line, no sentence): read as one column, not grouped in pairs. */
+function looksLikeList(lines: readonly string[]): boolean {
+  return lines.length >= 2 && lines.every((line) => line.length <= 60 && line.split(" ").length <= 6 && !/[.!?:;]$/.test(line));
 }
 
 /** Text whose lines split on runs of two or more spaces into the same number of cells (some PDF viewers): those rows. */
@@ -511,22 +533,47 @@ export function readPaste(paste: { html?: string | null; text: string }, vocabul
   const lines = textLines(paste.text);
   if (lines.length === 0) return { shape: "lines", tables: [], columns: { count: columns ?? 2, fromHeader: false } };
   const header = headerLines(lines, vocabulary);
-  const count = Math.max(1, Math.min(columns ?? header?.names.length ?? 2, MAX_TABLE_COLUMNS));
+  const count = Math.max(1, Math.min(columns ?? header?.names.length ?? (looksLikeList(lines) ? 1 : 2), MAX_TABLE_COLUMNS));
   const names = header ? Array.from({ length: count }, (_, index) => header.names[index] ?? "") : null;
   const kinds: CellKind[] = Array.from({ length: count }, (_, index) => {
     const field = names && names[index] ? vocabulary.fieldOf(names[index]) : null;
     return field ? vocabulary.kindOf(field) : index === 0 ? "name" : "text";
   });
   const body = tableFromLines(header ? lines.slice(header.used) : lines, kinds);
-  const rows = names ? [names, ...body] : body;
+  const rows = markCut(names ? [names, ...body] : body, wasCut(body));
   return { shape: "lines", tables: rows.length > 0 ? [{ rows, header: names !== null }] : [], columns: { count, fromHeader: header !== null && header.names.length === count } };
 }
 
-/** Rows made even: as many cells as the widest row, rows and columns with nothing in them dropped. */
+/**
+ * Rows with nothing in them dropped, and columns with nothing in them in any row. A row keeps its own length: one shorter
+ * than the others (a document's row that lost a cell) is not padded here, so the preview can ask her to check it (rowIsShort).
+ */
 function tidy(rows: Grid): Grid {
   const kept = rows.filter((row) => row.some((cell) => cell.trim() !== ""));
   const width = Math.min(MAX_TABLE_COLUMNS, Math.max(0, ...kept.map((row) => row.length)));
-  const even = kept.map((row) => Array.from({ length: width }, (_, index) => row[index] ?? ""));
-  const used = Array.from({ length: width }, (_, column) => even.some((row) => row[column].trim() !== ""));
-  return even.map((row) => row.filter((_, column) => used[column]));
+  const used = Array.from({ length: width }, (_, column) => kept.some((row) => (row[column] ?? "").trim() !== ""));
+  return kept.map((row) => row.slice(0, width).filter((_, column) => used[column]));
+}
+
+/** How many columns a table has: its longest row. */
+export function tableWidth(rows: Grid): number {
+  return Math.max(0, ...rows.map((row) => row.length));
+}
+
+/** A row with fewer cells than the table: a cell of it may have been lost, so its values may sit in the wrong columns. */
+export function rowIsShort(row: readonly string[], rows: Grid): boolean {
+  return row.length < tableWidth(rows);
+}
+
+/** Tables a reader stopped short of reading whole (past MAX_TABLE_ROWS rows or MAX_TABLE_COLUMNS columns). */
+const CUT_TABLES = new WeakSet<Grid>();
+
+/** Whether a reader left part of this table out: the preview says so. */
+export function wasCut(rows: Grid): boolean {
+  return CUT_TABLES.has(rows);
+}
+
+function markCut(rows: Grid, cut: boolean): Grid {
+  if (cut) CUT_TABLES.add(rows);
+  return rows;
 }

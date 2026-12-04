@@ -1,5 +1,5 @@
-import { FUNCTION_NAMES, MAP_PART_LIMITS, MAP_TEXT_LIMITS, MEASURES, SETTING_EVIDENCE, SETTING_KINDS, STRENGTH_KINDS, type MapPartId } from "../../../shared/case-map.ts";
-import { headerKey, type CellKind, type Grid, type HeaderVocabulary } from "../../../shared/table-import.ts";
+import { FUNCTION_NAMES, MAX_MAP_LIST, MAP_PART_LIMITS, MAP_TEXT_LIMITS, MEASURES, SETTING_EVIDENCE, SETTING_KINDS, STRENGTH_KINDS, type MapPartId } from "../../../shared/case-map.ts";
+import { headerKey, tableWidth, type CellKind, type Grid, type HeaderVocabulary } from "../../../shared/table-import.ts";
 
 /*
  * "Paste or import your table" (item 153, PR 1): which column of her table goes into which field of a part of the case map,
@@ -64,7 +64,8 @@ export const IMPORT_FIELDS: Record<ImportPart, readonly ImportField[]> = {
     f("setting", "text", "name", T.name, ["setting", "where", "context", "environment"]),
   ],
   caregivers: [
-    f("role", "title", "name", T.name, ["caregiver", "caregivers", "role", "relationship", "relation", "caregiver role", "parent", "name"]),
+    // A "Name" or "Parent" column holds people's names: it is left out unless she chooses where it goes (review of item 153, S3).
+    f("role", "title", "name", T.name, ["caregiver", "caregivers", "role", "relationship", "relation", "caregiver role"]),
     f("language", "text", "name", T.name, ["language", "languages", "primary language"]),
     f("availability", "text", "text", T.text, ["availability", "schedule", "available"]),
     f("participation", "text", "text", T.text, ["participation", "involvement", "training", "parent training"]),
@@ -112,7 +113,7 @@ export const IGNORE = "ignore";
  * column is the title and the others are left out until she chooses.
  */
 export function guessColumns(part: ImportPart, rows: Grid, header: boolean): ColumnChoice[] {
-  const width = rows[0]?.length ?? 0;
+  const width = tableWidth(rows);
   const taken = new Set<string>();
   return Array.from({ length: width }, (_, column) => {
     if (!header) return column === 0 ? IMPORT_FIELDS[part][0].id : IGNORE;
@@ -135,12 +136,31 @@ export function fitted(text: string, max: number): { text: string; cut: boolean 
   return chars.length <= max ? { text, cut: false } : { text: chars.slice(0, max).join("").trimEnd(), cut: true };
 }
 
+/** A line without the bullet or number it starts with. */
+function unbulleted(line: string): string {
+  return line.replace(/^\s*(?:[-•·*▪◦‣–]|\(?\d{1,2}[.)]|[a-z][.)])\s+/u, "").trim();
+}
+
 /** A cell's lines as list values: bullets and numbers at their start dropped. */
 export function listValues(text: string): string[] {
   return text
     .split("\n")
-    .map((line) => line.replace(/^\s*(?:[-•·*▪◦‣–]|\(?\d{1,2}[.)]|[a-z][.)])\s+/u, "").trim())
+    .map(unbulleted)
     .filter((line) => line !== "");
+}
+
+/** A cell on one line: its lines (a Word cell's paragraphs) joined by " / ", bullets dropped (review of item 153, S4). */
+function oneLine(text: string): string {
+  return listValues(text).join(" / ");
+}
+
+/** The words a cell of functions may hold besides their names ("Escape / Attention", "Access to tangibles", "Automatic reinforcement"). */
+const FUNCTION_FILLER = /\b(?:and|or|of|to|from|the|access|reinforcement|reinforced|maintained|by|function|functions|social|positive|negative|items?|preferred|demands?|tasks?)\b|[/,;&+()\-–]/gi;
+const FUNCTION_NAMES_TEXT = /\b(?:tangibles?|attention|escape|avoidance|avoid|sensory|automatic|self-stimulat\w*|non-social)\b/gi;
+
+/** Whether a cell is only names of functions, so nothing she wrote is lost by keeping the names alone (review of item 153, M2). */
+export function onlyFunctionNames(text: string): boolean {
+  return text.replace(FUNCTION_NAMES_TEXT, " ").replace(FUNCTION_FILLER, " ").trim() === "";
 }
 
 /** Her five functions named in a cell ("Escape / Attention", "Access to tangibles"), in the order she wrote them. */
@@ -176,7 +196,8 @@ export function choiceFor(part: ImportPart, field: string, text: string): string
 
 export interface RowProblem {
   column: number;
-  kind: "cut" | "unknown-choice";
+  /** "cut": cut at its limit; "unknown-choice": names no option, left empty; "function-text": kept whole as the function's reasoning, for her to choose the functions. */
+  kind: "cut" | "unknown-choice" | "function-text";
 }
 
 export interface BuiltItem {
@@ -197,7 +218,9 @@ export function buildItem(part: ImportPart, row: readonly string[], columns: rea
   const baseline: string[] = [];
   const score: Record<string, string> = {};
   const functions: string[] = [];
-  const reasoning: string[] = [];
+  const reasoning: Array<{ text: string; column: number }> = [];
+  const listColumns = new Map<string, number>();
+  let baselineColumn = -1;
   let measure: string | null = null;
   let intensity: string | null = null;
   columns.forEach((choice, column) => {
@@ -212,12 +235,13 @@ export function buildItem(part: ImportPart, row: readonly string[], columns: rea
     switch (field.shape) {
       case "title":
       case "text": {
-        const joined = field.shape === "title" || field.max <= T.name ? cell.replace(/\s*\n\s*/g, " ") : cell;
+        const joined = field.shape === "title" || field.max <= T.name ? oneLine(cell) : cell;
         texts.set(field.id, [...(texts.get(field.id) ?? []), joined]);
         break;
       }
       case "list":
         lists.set(field.id, [...(lists.get(field.id) ?? []), ...listValues(cell).map(note)]);
+        listColumns.set(field.id, column);
         break;
       case "choice": {
         const option = choiceFor(part, field.id, cell);
@@ -227,9 +251,15 @@ export function buildItem(part: ImportPart, row: readonly string[], columns: rea
         break;
       }
       case "function": {
+        // Only names ("Escape / Attention"): her functions, primary. Anything more ("attention secondary, per ABC data"):
+        // the whole cell is kept as the reasoning and flagged, so she chooses the functions (review of item 153, M2).
         const named = functionsIn(cell);
-        for (const name of named) if (!functions.includes(name)) functions.push(name);
-        if (named.length === 0) reasoning.push(cell.replace(/\s*\n\s*/g, " "));
+        if (named.length > 0 && onlyFunctionNames(cell)) {
+          for (const name of named) if (!functions.includes(name)) functions.push(name);
+        } else {
+          reasoning.push({ text: cell.replace(/\s*\n\s*/g, " "), column });
+          if (named.length > 0) problems.push({ column, kind: "function-text" });
+        }
         break;
       }
       case "baseline": {
@@ -246,10 +276,11 @@ export function buildItem(part: ImportPart, row: readonly string[], columns: rea
         if (field.id === "frequency" || field.id === "duration") measure ??= field.id;
         const label = header?.[column]?.trim() || null;
         baseline.push(note(field.id === "baseline" || !label ? flat : label + ": " + flat));
+        baselineColumn = column;
         break;
       }
       case "score":
-        score[field.id] = score[field.id] ? score[field.id] + " " + cell.replace(/\s*\n\s*/g, " ") : cell.replace(/\s*\n\s*/g, " ");
+        score[field.id] = score[field.id] ? score[field.id] + " " + oneLine(cell) : oneLine(cell);
         break;
     }
   });
@@ -260,13 +291,23 @@ export function buildItem(part: ImportPart, row: readonly string[], columns: rea
     if (out.cut) problems.push({ column, kind: "cut" });
     input[id] = claim(out.text);
   }
-  for (const [id, values] of lists) input[id] = values.slice(0, 30).map(claim);
+  // A list holds MAX_MAP_LIST values at most: the rest are left out, and the cell says so (review of item 153, S2).
+  for (const [id, values] of lists) {
+    if (values.length > MAX_MAP_LIST) problems.push({ column: listColumns.get(id) ?? -1, kind: "cut" });
+    input[id] = values.slice(0, MAX_MAP_LIST).map(claim);
+  }
   if (part === "behaviors") {
     if (measure) input.measure = claim(measure);
     if (intensity) input.intensity = claim(intensity);
-    if (baseline.length > 0) input.baseline = { observations: [], other: baseline.slice(0, 30).map(claim) };
+    if (baseline.length > MAX_MAP_LIST) problems.push({ column: baselineColumn, kind: "cut" });
+    if (baseline.length > 0) input.baseline = { observations: [], other: baseline.slice(0, MAX_MAP_LIST).map(claim) };
     if (functions.length > 0 || reasoning.length > 0) {
-      const text = reasoning.length > 0 ? fitted(reasoning.join(" "), T.text).text : null;
+      let text: string | null = null;
+      if (reasoning.length > 0) {
+        const out = fitted(reasoning.map((entry) => entry.text).join(" "), T.text);
+        if (out.cut) problems.push({ column: reasoning[0].column, kind: "cut" });
+        text = out.text;
+      }
       input.function = { primary: functions.slice(0, 5), secondary: [], evidence: [], reasoning: text, check: null };
     }
   }

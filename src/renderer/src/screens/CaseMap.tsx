@@ -73,6 +73,8 @@ export function CaseMapScreen() {
   // "Paste or import your table" (item 153): the part it adds to while open, and what the last import added.
   const [importing, setImporting] = useState<ImportPart | null>(null);
   const [imported, setImported] = useState<{ part: MapPartId; count: number } | null>(null);
+  // While her rows are being added the dialog stays open, so what is left to add is always shown (review of item 153, S5).
+  const importBusy = useRef(false);
 
   const load = useCallback(async () => {
     const result = await window.aba.getCaseMap(caseId).catch(() => null);
@@ -159,12 +161,17 @@ export function CaseMapScreen() {
   async function importRows(target: ImportPart, inputs: Array<Record<string, unknown>>, onProgress: (done: number) => void): Promise<number> {
     let done = 0;
     let first: string | null = null;
-    for (const input of inputs) {
-      const result = await act(target, () => window.aba.addMapItem(caseId, target, "items", JSON.stringify(input), editing.current[target] ?? null), true);
-      if (result?.outcome !== "saved") break;
-      first ??= result.itemId ?? null;
-      done += 1;
-      onProgress(done);
+    importBusy.current = true;
+    try {
+      for (const input of inputs) {
+        const result = await act(target, () => window.aba.addMapItem(caseId, target, "items", JSON.stringify(input), editing.current[target] ?? null), true);
+        if (result?.outcome !== "saved") break;
+        first ??= result.itemId ?? null;
+        done += 1;
+        onProgress(done);
+      }
+    } finally {
+      importBusy.current = false;
     }
     if (done > 0) {
       setImported({ part: target, count: done });
@@ -396,7 +403,7 @@ export function CaseMapScreen() {
         part={importing ?? "behaviors"}
         open={importing !== null}
         onOpenChange={(open) => {
-          if (!open) setImporting(null);
+          if (!open && !importBusy.current) setImporting(null);
         }}
         existing={importing ? map.parts[importing].items.length : 0}
         sources={opened.sources.sources}

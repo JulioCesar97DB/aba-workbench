@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { SourceSummary } from "../../../shared/sources.ts";
-import { looksLikeHeader, readPaste, type Grid, type PasteReading } from "../../../shared/table-import.ts";
+import { looksLikeHeader, readPaste, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, rowIsShort, tableWidth, wasCut, type Grid, type PasteReading } from "../../../shared/table-import.ts";
 import { Button } from "../components/Button.tsx";
 import { Dialog, DialogClose } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -269,7 +269,7 @@ function Preview({
 
   const headerRow = header ? (table.rows[0] ?? null) : null;
   const body = header ? table.rows.slice(1) : table.rows;
-  const width = table.rows[0]?.length ?? 0;
+  const width = tableWidth(table.rows);
   const room = roomIn(part, existing);
   const built = body.map((row) => buildItem(part, row, columns, headerRow));
   const candidates = body.map((row, index) => !added.has(index) && rowHasContent(row, columns, headerRow));
@@ -435,10 +435,16 @@ function Preview({
                         <span lang="en" className="line-clamp-4 break-words whitespace-pre-line">
                           {row[column]}
                         </span>
+                        {column === 0 && rowIsShort(row, table.rows) ? (
+                          <span data-testid="import-short-row" className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 text-xs text-warning">
+                            <Icon name="alert" size={12} />
+                            {t("caseMap.import.shortRow")}
+                          </span>
+                        ) : null}
                         {problem && !ignored ? (
                           <span className="mt-1 inline-flex items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 text-xs text-warning">
                             <Icon name="alert" size={12} />
-                            {problem.kind === "cut" ? t("caseMap.import.cut") : t("caseMap.import.unknownChoice")}
+                            {problem.kind === "cut" ? t("caseMap.import.cut") : problem.kind === "function-text" ? t("caseMap.import.functionText") : t("caseMap.import.unknownChoice")}
                           </span>
                         ) : null}
                       </td>
@@ -457,6 +463,7 @@ function Preview({
           {t("caseMap.import.hers")}
         </p>
         {!mapped ? <p className="font-medium text-warning">{t("caseMap.import.noField")}</p> : null}
+        {wasCut(table.rows) ? <p className="font-medium text-warning">{t("caseMap.import.notWhole", { rows: MAX_TABLE_ROWS, columns: MAX_TABLE_COLUMNS })}</p> : null}
         {overRoom > 0 ? <p className="font-medium text-warning">{t("caseMap.import.room", { count: room, left: overRoom })}</p> : null}
         {progress?.failed ? (
           <p role="alert" className="font-medium text-danger">
