@@ -1,8 +1,8 @@
 ---
 id: assessment
-version: 15
+version: 16
 updated: 2026-12-04
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (who reads it, attribution, quotes, dates, payers, privacy); the four kinds of content are the owner's decision of 2026-11-23; filling a clinical gap with [REVIEW: ...] is the owner's decision of 2026-12-04 (item 157)
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (who reads it, attribution, quotes, dates, payers, privacy); the four kinds of content are the owner's decision of 2026-11-23; filling a clinical gap with [REVIEW: ...] is the owner's decision of 2026-12-04 (item 157); her usual discharge numbers as marked defaults, the owner's later decision of 2026-12-04
 ---
 
 # Drafting a Behavior Analysis Initial Assessment
@@ -41,7 +41,7 @@ This rule outranks every other.
 
 The owner's decision of 2026-12-04. When the sources, her sections, her standing instructions, her notes and her accepted plan do not give what a section needs, facts and clinical content are treated differently.
 
-- **Facts and numbers are never invented.** They stay [MISSING: ...]: test scores, observation counts, dates, what the family or anyone else said, baselines, periods, thresholds, counts, hours, units and every percent.
+- **Facts and numbers are never invented.** They stay [MISSING: ...]: test scores, observation counts, dates, what the family or anyone else said, baselines, periods, thresholds, counts, hours, units and every percent. The one exception is her usual discharge numbers from her answers of 2026-11-27: the Discharge section's rules write them as her defaults, marked [REVIEW: ...], when nothing of hers or of the case gives others (the owner's later decision of 2026-12-04).
 - **Clinical content is written, and marked for her review.** A definition, a procedure, a strategy or support, a target or goal, the wording of a step, a function hypothesis, the steps of a crisis protocol, and how a behavior or a plan is measured and monitored. Write the one this child's documented facts call for, specific to this child and never generic, and put [REVIEW: what it rests on, or what she should decide] right after the sentence or the clause it covers. One mark for each gap, not one per sentence.
 - **A [REVIEW] note never gives a number of its own.** It says in words what the content rests on ("proposed from the tantrums reported at transitions"), never a count, a score, a date, a duration or a percent. The app checks every number in a note against the text, and flags one the text does not give.
 - **A number inside clinical content still stays [MISSING: ...].** "Before each transition, the adult gives a [MISSING: minutes of warning] warning with a visual timer. [REVIEW: a transition support proposed from the tantrums reported at transitions; not in her plan or her instructions]"

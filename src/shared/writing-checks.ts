@@ -5,6 +5,7 @@
  * text the same way. Each function returns the sentences it found, with their paragraph.
  */
 import type { ReportSectionId } from "./report-sections.ts";
+import { cutReviewMarks } from "./section-text.ts";
 import { sentences, splitParagraphs, statedNumbers, words } from "./text-analysis.ts";
 
 /** What a check found: the sentence (or quote) it is about, in which paragraph (0-based). */
@@ -20,42 +21,8 @@ export interface WritingHit {
   detail?: string;
 }
 
-/** Where a [REVIEW] mark starts: "[", spaces, "review" in any case and a word's end ("[Review: x]", "[ REVIEW - x]"; never "[Reviewed]"). */
-const REVIEW_START = /\[[ \t]*review\b/giu;
-
 /**
- * The text with every [REVIEW] mark taken out, read as the app reads it once #69 (review-marks) is in
- * (src/shared/section-text.ts, reviewSpans and cutReviewMarks there; use them then): from its "[" to the
- * "]" that closes it at any depth ("[REVIEW: per the CDE [p. 4]]"), in any case; one never closed, or
- * closed only after a blank line, runs to the end of its line.
- */
-function cutReviewMarks(text: string): string {
-  let out = "";
-  let from = 0;
-  for (const match of text.matchAll(REVIEW_START)) {
-    if (match.index < from) continue;
-    const open = match.index;
-    const lineEnd = text.indexOf("\n", open) === -1 ? text.length : text.indexOf("\n", open);
-    const paragraphEnd = text.indexOf("\n\n", open) === -1 ? text.length : text.indexOf("\n\n", open);
-    let depth = 0;
-    let close = -1;
-    for (let at = open; at < paragraphEnd; at++) {
-      if (text[at] === "[") depth++;
-      else if (text[at] === "]" && --depth === 0) {
-        close = at + 1;
-        break;
-      }
-    }
-    let end = close === -1 ? lineEnd : close;
-    while (text[end] === "]") end++;
-    out += text.slice(from, open) + " ";
-    from = end;
-  }
-  return out + text.slice(from);
-}
-
-/**
- * The text with every marker taken out: [REVIEW] at any depth and in any case, [MISSING: ...] and
+ * The text with every marker taken out: [REVIEW] at any depth and in any case, as the app reads it (cutReviewMarks), [MISSING: ...] and
  * [CHECK: ...] in any case (what a marker says is not the section's prose, and it is never copied).
  */
 export function withoutMarkers(text: string): string {
