@@ -10,6 +10,9 @@ import { useAutosave, useKeptText } from "../autosave.tsx";
 import { onRetried, retry, useMapFailures } from "../case-saves.tsx";
 import { MapFields, type MapFormContext } from "../case-map/CaseMapFields.tsx";
 import { MapAiButton, MapDraftPanel, MapWays, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { ImportTableDialog } from "../case-map/ImportTable.tsx";
+import { isImportPart, type ImportPart } from "../case-map/table-fields.ts";
+import { Icon, type IconName } from "../components/Icon.tsx";
 import { isDrafting, useMapDraft, useOnMapSaved, type MapPreview } from "../case-map/draft.ts";
 import { checksOf, countChecks, fieldsOf, itemInput, itemTitle } from "../case-map/specs.ts";
 import { BehaviorWarnings, LineParts, ReviewStatus } from "../case-map/definition-warnings.tsx";
@@ -67,6 +70,9 @@ export function CaseMapScreen() {
   const clearFocus = useCallback(() => setFocusItem(null), [setFocusItem]);
   const addButton = useRef<HTMLButtonElement | null>(null);
   const setSources = useSetCaseSources();
+  // "Paste or import your table" (item 153): the part it adds to while open, and what the last import added.
+  const [importing, setImporting] = useState<ImportPart | null>(null);
+  const [imported, setImported] = useState<{ part: MapPartId; count: number } | null>(null);
 
   const load = useCallback(async () => {
     const result = await window.aba.getCaseMap(caseId).catch(() => null);
@@ -143,6 +149,34 @@ export function CaseMapScreen() {
       setFocusItem(result.itemId);
       select(part, result.itemId);
     }
+  }
+
+  /**
+   * Her table's rows, added one after another exactly as "Add" adds an item she then types: the same call with the row's
+   * values, in her editing pass, so they are hers and take the path of anything she types (no new path to the AI).
+   * Stops at the first that cannot be saved; resolves how many were added.
+   */
+  async function importRows(target: ImportPart, inputs: Array<Record<string, unknown>>, onProgress: (done: number) => void): Promise<number> {
+    let done = 0;
+    let first: string | null = null;
+    for (const input of inputs) {
+      const result = await act(target, () => window.aba.addMapItem(caseId, target, "items", JSON.stringify(input), editing.current[target] ?? null), true);
+      if (result?.outcome !== "saved") break;
+      first ??= result.itemId ?? null;
+      done += 1;
+      onProgress(done);
+    }
+    if (done > 0) {
+      setImported({ part: target, count: done });
+      select(target, first);
+    }
+    return done;
+  }
+
+  function openImport(target: ImportPart) {
+    setImported(null);
+    if (target !== part) select(target, null);
+    setImporting(target);
   }
 
   async function show(version: number) {
@@ -281,6 +315,7 @@ export function CaseMapScreen() {
         {showWays ? (
           <MapWays
             caseId={caseId}
+            onImport={() => openImport("behaviors")}
             onByHand={() => {
               if (part !== "behaviors") select("behaviors", null);
               void act("behaviors", () => window.aba.addMapItem(caseId, "behaviors", "items", "{}", editing.current.behaviors ?? null), true).then((result) => {
@@ -305,6 +340,16 @@ export function CaseMapScreen() {
             {t("caseMap.actionFailed")}
           </p>
         ) : null}
+        {imported && imported.part === part ? (
+          <div role="status" data-testid="import-done" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-success bg-success-subtle px-3.5 py-2 text-md text-success">
+            <Icon name="check" size={16} />
+            <span className="font-medium">{t("caseMap.import.done", { count: imported.count })}</span>
+            <span className="flex-1" />
+            <Button size="sm" onClick={() => setImported(null)}>
+              {t("caseMap.ai.dismiss")}
+            </Button>
+          </div>
+        ) : null}
         {view.outOfDate ? <p className="text-sm text-warning">{t("caseMap.outOfDate", { reasons: view.outOfDate.reasons.join("; ") })}</p> : null}
         {part === "report" && view.items.length === 0 && previews.length === 0 ? (
           <p className="max-w-measure text-md text-fg-muted">{t("caseMap.reportEmpty")}</p>
@@ -315,9 +360,21 @@ export function CaseMapScreen() {
               <Button onClick={() => void add("items")}>{t("caseMap.add.client")}</Button>
             </div>
           )
-        ) : showWays && part === "behaviors" ? null : (
+        ) : showWays && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
+          <EmptyPart part={part} quiet={showWays} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
+        ) : (
           <div className="grid items-start gap-5 @3xl:grid-cols-[15rem_1fr]">
-            <ItemList view={view} part={part} warnings={warnings} previews={previews} selectedId={selectedId} addRef={addButton} onAdd={(collection) => void add(collection)} onSelect={(id) => select(part, id)} />
+            <ItemList
+              view={view}
+              part={part}
+              warnings={warnings}
+              previews={previews}
+              selectedId={selectedId}
+              addRef={addButton}
+              onAdd={(collection) => void add(collection)}
+              onImport={isImportPart(part) ? () => openImport(part) : null}
+              onSelect={(id) => select(part, id)}
+            />
             <div className="min-w-0">{previewView ?? editor ?? <p className="text-md text-fg-muted">{view.items.length === 0 && previews.length === 0 ? t("caseMap.emptyPart") : t("caseMap.chooseItem")}</p>}</div>
           </div>
         )}
@@ -334,6 +391,17 @@ export function CaseMapScreen() {
       >
         <p>{t("caseMap.removeBody")}</p>
       </ConfirmDialog>
+      <ImportTableDialog
+        caseId={caseId}
+        part={importing ?? "behaviors"}
+        open={importing !== null}
+        onOpenChange={(open) => {
+          if (!open) setImporting(null);
+        }}
+        existing={importing ? map.parts[importing].items.length : 0}
+        sources={opened.sources.sources}
+        onImport={(inputs, onProgress) => (importing ? importRows(importing, inputs, onProgress) : Promise.resolve(0))}
+      />
     </WorkArea>
   );
 }
@@ -356,22 +424,48 @@ function PartStatus({ view }: { view: MapPartView }) {
   );
 }
 
-/** The status dot of a part: hollow when empty, amber while it waits for her, green once approved. */
-function Dot({ status }: { status: MapPartView["status"] }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("size-2 shrink-0 rounded-full", status === "empty" && "border border-border-control", status === "approved" && "bg-dot-done", (status === "draft" || status === "corrected") && "bg-dot-draft")}
-    />
-  );
-}
-
 function PartName({ part }: { part: MapPartId }) {
   const { t } = useTranslation();
   return <span>{t(`caseMap.parts.${part}`)}</span>;
 }
 
-/** The parts, each with its status and how many items it holds; the one shown is the current page. */
+/** Each part's icon (item 153): the same one on its tab and in its empty state. */
+export const PART_ICONS: Record<MapPartId, IconName> = {
+  client: "person",
+  caregivers: "people",
+  settings: "place",
+  deficits: "growth",
+  strengths: "star",
+  behaviors: "pulse",
+  risks: "alert",
+  facts: "note",
+  openItems: "flag",
+  report: "report",
+};
+
+/**
+ * A part's count at a glance (item 153): hollow "0" when empty; amber while it holds the AI's draft; grey once she typed or
+ * corrected it; green with a check once approved. The color only repeats the status said in words (sr-only, and the header).
+ */
+function PartCount({ id, view }: { id: MapPartId; view: MapPartView }) {
+  const count = view.items.length;
+  const empty = count === 0 && view.groups.length === 0;
+  const tone = empty
+    ? "border border-border-control text-fg-muted"
+    : view.status === "approved"
+      ? "bg-success-subtle text-success"
+      : view.status === "draft"
+        ? "bg-accent-subtle text-fg-on-accent-subtle"
+        : "bg-neutral-subtle text-fg";
+  return (
+    <span data-testid={`part-count-${id}`} data-state={empty ? "empty" : view.status} className={cn("inline-flex h-4.5 min-w-4.5 items-center justify-center gap-0.5 rounded-full px-1.5 font-mono text-2xs leading-none font-semibold", tone)}>
+      {!empty && view.status === "approved" ? <Icon name="check" size={10} /> : null}
+      {id === "behaviors" && view.groups.length > 0 ? `${count} · ${view.groups.length}` : count}
+    </span>
+  );
+}
+
+/** The parts, each with its icon, its status and how many items it holds; the one shown is the current page. */
 function PartBar({ map, part }: { map: CaseMapView; part: MapPartId }) {
   const { t } = useTranslation();
   return (
@@ -379,17 +473,16 @@ function PartBar({ map, part }: { map: CaseMapView; part: MapPartId }) {
       <ul className="flex flex-wrap gap-1 rounded-md bg-surface-muted p-1.5">
         {MAP_PARTS.map((id) => {
           const view = map.parts[id];
-          const count = view.items.length;
           return (
             <li key={id}>
               <Link
                 to={`?part=${id}`}
                 aria-current={id === part ? "true" : undefined}
-                className="flex min-h-control-sm items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm text-fg no-underline hover:bg-surface aria-[current=true]:border-border-control aria-[current=true]:bg-surface aria-[current=true]:font-semibold"
+                className="group flex min-h-control-sm items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm text-fg no-underline hover:bg-surface aria-[current=true]:border-border-control aria-[current=true]:bg-surface aria-[current=true]:font-semibold aria-[current=true]:shadow-[inset_0_-2px_0_var(--color-accent)]"
               >
-                <Dot status={view.status} />
+                <Icon name={PART_ICONS[id]} size={15} className="text-fg-muted group-aria-[current=true]:text-accent" />
                 <PartName part={id} />
-                {count > 0 ? <span className="font-mono text-xs text-fg-muted">{id === "behaviors" ? `${count} · ${view.groups.length}` : count}</span> : null}
+                <PartCount id={id} view={view} />
                 <span className="sr-only">{view.status === "empty" ? t("caseMap.status.empty") : statusText(t, view)}</span>
               </Link>
             </li>
@@ -397,6 +490,34 @@ function PartBar({ map, part }: { map: CaseMapView; part: MapPartId }) {
         })}
       </ul>
     </nav>
+  );
+}
+
+/**
+ * An empty part (item 153): its icon and one line on what to do first: import her table where the part takes one, add an
+ * item by hand, or ask the AI (the AI's way is the card above while the map is empty, the header's button once it is not).
+ */
+function EmptyPart({ part, quiet, addRef, onAdd, onImport }: { part: Exclude<MapPartId, "report">; quiet: boolean; addRef: RefObject<HTMLButtonElement | null>; onAdd: () => void; onImport: (() => void) | null }) {
+  const { t } = useTranslation();
+  return (
+    <section data-testid="map-empty-part" className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border-control px-6 py-8 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-surface-muted text-fg-muted">
+        <Icon name={PART_ICONS[part]} size={24} />
+      </span>
+      <p className="max-w-measure text-md">{t(`caseMap.empty.${part}`)}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {onImport ? (
+          <Button variant={quiet ? "secondary" : "primary"} onClick={onImport}>
+            <Icon name="table" />
+            {t("caseMap.import.open")}
+          </Button>
+        ) : null}
+        <Button ref={addRef} onClick={onAdd}>
+          <Icon name="plus" />
+          {t(`caseMap.add.${part}`)}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -409,6 +530,7 @@ function ItemList({
   selectedId,
   addRef,
   onAdd,
+  onImport,
   onSelect,
 }: {
   view: MapPartView;
@@ -419,6 +541,8 @@ function ItemList({
   selectedId: string | null;
   addRef: RefObject<HTMLButtonElement | null>;
   onAdd: (collection: MapCollection) => void;
+  /** "Paste or import your table", in a part that takes one (item 153). */
+  onImport: (() => void) | null;
   onSelect: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -478,8 +602,15 @@ function ItemList({
   return (
     <div className="flex flex-col gap-3">
       {part !== "report" ? (
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {onImport ? (
+            <Button size="sm" onClick={onImport}>
+              <Icon name="table" />
+              {t("caseMap.import.open")}
+            </Button>
+          ) : null}
           <Button ref={addRef} size="sm" onClick={() => onAdd("items")}>
+            <Icon name="plus" />
             {t(`caseMap.add.${part as Exclude<MapPartId, "report">}`)}
           </Button>
         </div>
@@ -492,11 +623,15 @@ function ItemList({
       ) : null}
       {part === "behaviors" ? (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <Eyebrow className="text-fg-muted">{t("caseMap.groupsHeading")}</Eyebrow>
+          <Eyebrow className="flex items-center gap-1.5 text-fg-muted">
+            <Icon name="layers" size={13} />
+            {t("caseMap.groupsHeading")}
+          </Eyebrow>
           <p className="text-xs text-fg-muted">{t("caseMap.groupsHint")}</p>
           <ul className="flex flex-col gap-0.5">{view.groups.map((group) => row(group as unknown as Record<string, unknown> & { id: string; editedAt: string | null }, "groups"))}</ul>
           <div>
             <Button size="sm" onClick={() => onAdd("groups")}>
+              <Icon name="plus" />
               {t("caseMap.add.groups")}
             </Button>
           </div>

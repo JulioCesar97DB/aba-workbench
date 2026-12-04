@@ -221,7 +221,7 @@ function Finished({ draft }: { draft: MapDraft }) {
  * The two ways to start an empty map, as on every step (UX-3's TwoWays): by hand, or with
  * the AI. With no AI connected, the AI card offers "Connect the AI" instead (P7).
  */
-export function MapWays({ caseId, onByHand }: { caseId: string; onByHand: () => void }) {
+export function MapWays({ caseId, onByHand, onImport }: { caseId: string; onByHand: () => void; onImport: () => void }) {
   const { t } = useTranslation();
   const providers = useProviders();
   return (
@@ -231,11 +231,18 @@ export function MapWays({ caseId, onByHand }: { caseId: string; onByHand: () => 
       hand={{
         title: t("caseMap.ways.byHandTitle"),
         body: t("caseMap.ways.byHandBody"),
+        // Her own table first (item 153): pasted or imported in a second, with no AI; one behavior at a time after it.
         actions: (
-          <Button onClick={onByHand}>
-            <Icon name="pencil" />
-            {t("caseMap.add.behaviors")}
-          </Button>
+          <>
+            <Button variant="primary" onClick={onImport}>
+              <Icon name="table" />
+              {t("caseMap.import.open")}
+            </Button>
+            <Button onClick={onByHand}>
+              <Icon name="pencil" />
+              {t("caseMap.add.behaviors")}
+            </Button>
+          </>
         ),
       }}
       ai={{
@@ -243,6 +250,13 @@ export function MapWays({ caseId, onByHand }: { caseId: string; onByHand: () => 
         body: (
           <>
             {t("caseMap.ways.withAiBody")} {t("caseMap.ai.time")}
+            <span className="mt-2 flex flex-wrap items-center gap-1.5 font-medium">
+              <Icon name="table" size={14} />
+              {t("caseMap.ways.importLead")}
+              <button type="button" onClick={onImport} className="font-semibold underline underline-offset-2 hover:no-underline">
+                {t("caseMap.ways.importLink")}
+              </button>
+            </span>
           </>
         ),
         actions: <MapAiButton caseId={caseId} hasMap={false} align="start" />,
