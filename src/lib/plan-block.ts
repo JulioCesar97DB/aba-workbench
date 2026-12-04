@@ -134,17 +134,27 @@ export type MapUsed = Array<{ part: "behaviors" | BlockPlanPart | SectionInputPa
 /** What sections 13 and 21 read besides the plan block's parts (T6), recorded with what was sent of it. */
 export type SectionInputPart = "abcExamples" | "planInputs";
 
-/** For section 13, the ABC examples and the functions sent; for 21, the hours and the program counts sent. Null for every other section. */
-export function sectionInputFingerprint(input: PlanBlockInput, section: number): { part: SectionInputPart; version: number; sent: string } | null {
-  if (section === ASSESSMENTS_SECTION) return { part: "abcExamples", version: input.abc?.version ?? 0, sent: fingerprint(JSON.stringify([input.abc?.examples ?? [], input.functions ?? []])) };
-  if (section === SUMMARY_SECTION) return { part: "planInputs", version: input.weeklyHours?.version ?? 0, sent: fingerprint(JSON.stringify([input.weeklyHours?.hours ?? null, programCounts(input.plan)])) };
+/**
+ * For section 13, the ABC examples and the functions sent; for 21, the hours and the program counts sent. Null for every other section.
+ * The version is null when the case has no version of that plan part yet (no ABC examples, no weekly hours: every case before the Plan
+ * step); then the record leaves the entry out, since the case file needs a version of 1 or more (and 0.4.0 must read it).
+ */
+export function sectionInputFingerprint(input: PlanBlockInput, section: number): { part: SectionInputPart; version: number | null; sent: string; present: boolean } | null {
+  if (section === ASSESSMENTS_SECTION) {
+    const examples = input.abc?.examples ?? [];
+    return { part: "abcExamples", version: input.abc?.version || null, sent: fingerprint(JSON.stringify([examples, input.functions ?? []])), present: examples.length > 0 };
+  }
+  if (section === SUMMARY_SECTION) {
+    const hours = input.weeklyHours?.hours ?? null;
+    return { part: "planInputs", version: input.weeklyHours?.version || null, sent: fingerprint(JSON.stringify([hours, programCounts(input.plan)])), present: hours !== null };
+  }
   return null;
 }
 
 export function mapUsedOf(input: PlanBlockInput, section?: number): MapUsed {
   const used: MapUsed = input.behaviors ? [{ part: "behaviors", version: input.behaviors.version }] : [];
   const extra = section !== undefined ? sectionInputFingerprint(input, section) : null;
-  if (extra) used.push(extra);
+  if (extra?.version) used.push({ part: extra.part, version: extra.version, sent: extra.sent });
   const plan = input.plan;
   if (!plan.started) return used;
   return [...used, ...BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [{ part, version: plan.versions[part]!, sent: sentFingerprint(plan, part) }] : []))];

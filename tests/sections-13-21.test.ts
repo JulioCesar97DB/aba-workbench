@@ -93,6 +93,21 @@ test("a version of section 13 or 21 is marked when what its block would send cha
   assert.deepEqual(sectionInputsChangedSince(more, undefined, ASSESSMENTS_SECTION), [], "a version with no record is not marked");
 });
 
+test("before the Plan step, sections 13 and 21 record no entry for the ABC examples or the hours (never version 0), and are marked once they are added", () => {
+  const input: PlanBlockInput = { behaviors: { version: 1, names: [{ id: "beh-1", name: "Hitting" }] }, plan: { started: false }, functions: [{ id: "beh-1", primary: ["escape"], secondary: [] }], abc: { version: null, examples: [] }, weeklyHours: { version: null, hours: null } };
+  for (const section of [ASSESSMENTS_SECTION, SUMMARY_SECTION]) {
+    const used = mapUsedOf(input, section);
+    assert.deepEqual(used, [{ part: "behaviors", version: 1 }], "section " + section + " records only what has a version");
+    assert.ok(used.every((entry) => entry.version >= 1));
+  }
+  const { data } = invented("20");
+  const before = [{ part: "behaviors", version: 1 }];
+  assert.deepEqual(sectionInputsChangedSince(data, before, ASSESSMENTS_SECTION), ["abcExamples"], "13: ABC examples added later");
+  assert.deepEqual(sectionInputsChangedSince(data, before, SUMMARY_SECTION), ["planInputs"], "21: hours added later");
+  const { data: noHours } = invented("about twenty");
+  assert.deepEqual(sectionInputsChangedSince(noHours, before, SUMMARY_SECTION), [], "21: hours that are not a number send nothing new");
+});
+
 test("privacy (T6): a client name in an ABC example, a hypothesis statement or her hours note never leaves unhidden", async () => {
   const { data } = invented("20, Odalinda");
   const sources = [{ id: "src-obs", title: "Observation notes", kind: "text" as const, text: "Invented notes with no names." }];

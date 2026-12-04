@@ -1794,11 +1794,15 @@ export function planChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ par
 /**
  * For Assessments Conducted and Summary and Recommendations (T6): whether what the section's own inputs send now (the accepted ABC
  * examples and the functions; the hours and the program counts) differs from what a version recorded. A version with no record of
- * them is not marked.
+ * them is not marked. A version whose record has no entry for them was drafted before the case had any (no ABC examples, no weekly
+ * hours: the entry is left out, as its version would be 0): it is marked once they are there.
  */
 export function sectionInputsChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number; sent?: string }> | undefined, section: number): SectionInputPart[] {
-  const recorded = mapUsed?.find((entry) => entry.part === "abcExamples" || entry.part === "planInputs");
-  if (!recorded?.sent) return [];
+  if (!mapUsed) return [];
   const now = sectionInputFingerprint(planBlockInput(data), section);
-  return now && now.part === recorded.part && now.sent !== recorded.sent ? [now.part] : [];
+  if (!now) return [];
+  const recorded = mapUsed.find((entry) => entry.part === "abcExamples" || entry.part === "planInputs");
+  if (!recorded) return now.present ? [now.part] : [];
+  if (!recorded.sent) return [];
+  return now.part === recorded.part && now.sent !== recorded.sent ? [now.part] : [];
 }
