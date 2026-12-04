@@ -13,7 +13,7 @@ How the owner publishes a new version of ABA Workbench, and how the installed ap
 
 ## Steps
 
-1. **Raise the version on `dev`.** In a pull request to `dev`, set `version` in `package.json` to the new `X.Y.Z` (a plain version: no suffix for a version the apps should update to), change the README's [Download](../README.md#download) links to the new file names, and add the version's release notes as `docs/release-notes/X.Y.Z.md` (for her, in Spanish; see [1.0.0.md](release-notes/1.0.0.md)). The release body starts with that file, followed by the files' names, how to install them and their SHA-256; without the file the release workflow fails before it creates the release, and on every pull request it assembles the notes and prints them in its log, so a missing file shows before the tag. Merge it once its checks pass.
+1. **Raise the version on `dev`.** In a pull request to `dev`, set `version` in `package.json` to the new `X.Y.Z` (a plain version: no suffix for a version the apps should update to), change the README's [Download](../README.md#download) links to the new file names, and add the version's release notes as `docs/release-notes/X.Y.Z.md` (for her, in Spanish; see [0.4.0.md](release-notes/0.4.0.md)). The release body starts with that file, followed by the files' names, how to install them and their SHA-256; without the file the release workflow fails before it creates the release, and on every pull request it assembles the notes and prints them in its log, so a missing file shows before the tag. Merge it once its checks pass.
 2. **`dev` → `main`.** Open a pull request from `dev` to `main` and merge it once `ci.yml` and `release.yml` have passed on it.
 3. **Tag `main`.**
 
