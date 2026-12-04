@@ -673,8 +673,23 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
       }),
     );
   };
-  const openItems = (items: ReadonlyArray<{ kind: string; text: string; homeSection: number | null }>): AnswerItem[] =>
-    items.map((item, index) => ({ key: `new-open-${kind}-${index + 1}`, kind: item.kind, text: item.text, itemRef: null, homeSection: item.homeSection, status: "open" }));
+  // An open item's question, choices, group and weight are kept when the AI gave them (item 155); its target names an item by
+  // its key in this answer (or its id in the map), which the save turns into the item's id (applyMapAnswer).
+  type OpenIn = { kind: string; text: string; homeSection: number | null; question?: string; choices?: string[]; group?: string; weight?: string; target?: { part: string; key: string; field: string } };
+  const openItems = (items: ReadonlyArray<OpenIn>): AnswerItem[] =>
+    items.map((item, index) => ({
+      key: `new-open-${kind}-${index + 1}`,
+      kind: item.kind,
+      ...(item.question ? { question: item.question } : {}),
+      text: item.text,
+      ...(item.choices && item.choices.length > 0 ? { choices: item.choices } : {}),
+      ...(item.group ? { group: item.group } : {}),
+      ...(item.weight ? { weight: item.weight } : {}),
+      itemRef: null,
+      ...(item.target ? { target: item.target } : {}),
+      homeSection: item.homeSection,
+      status: "open",
+    }));
 
   if (kind === "map-facts") {
     const facts = answer as FactsAnswer;

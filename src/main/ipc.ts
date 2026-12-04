@@ -535,6 +535,11 @@ export function registerIpc(options: {
     return sectionCall(() => options.caseMap.addItem(caseId, part, collection, item, editing), "The item could not be added.");
   });
 
+  ipcMain.handle(IPC_CHANNELS.answerOpenItem, (event, caseId: unknown, itemId: unknown, answer: unknown, editing: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.answerOpenItem(caseId, itemId, answer, editing), "The answer could not be saved.");
+  });
+
   ipcMain.handle(IPC_CHANNELS.removeMapItem, (event, caseId: unknown, part: unknown, collection: unknown, itemId: unknown, editing: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.caseMap.removeItem(caseId, part, collection, itemId, editing), "The item could not be removed.");

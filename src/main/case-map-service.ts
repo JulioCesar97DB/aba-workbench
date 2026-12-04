@@ -19,6 +19,8 @@ import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type ClientItem, type MapColl
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
+import { ANSWER_KINDS, OPEN_ITEM_LIMITS } from "../shared/open-items.ts";
+import { answerOpenItem, type OpenItemAnswerInput } from "./open-items.ts";
 
 /*
  * The case map, as the interface reaches it (src/main/ipc.ts): reading it, her changes to
@@ -36,6 +38,7 @@ const ItemIdSchema = z.string().regex(MAP_ITEM_ID);
 const EditingSchema = z.int().min(1).max(1_000_000).nullable();
 const VersionSchema = z.int().min(1).max(1_000_000);
 const ApproveSchema = VersionSchema.nullable();
+const AnswerSchema = z.strictObject({ kind: z.enum(ANSWER_KINDS), value: z.string().max(OPEN_ITEM_LIMITS.answer) }).nullable();
 
 function refuse(message: string): never {
   throw new Error(`Refused: ${message}`);
@@ -397,6 +400,15 @@ export class CaseMapService {
     const input = itemInput(text);
     const pass = parse<number | null>(EditingSchema, editing, "not a version.");
     return this.change(caseId, (data, now) => addMapItem(data, id, list, input, pass, now));
+  }
+
+  /** Her answer to an open item (item 155): recorded as hers, and written into the map value (or the client's name) it is about. */
+  async answerOpenItem(caseId: unknown, itemId: unknown, answer: unknown, editing: unknown): Promise<MapSaveResult> {
+    const item = parse<string>(ItemIdSchema, itemId, "not an item.");
+    const input = parse<OpenItemAnswerInput | null>(AnswerSchema, answer, "not an answer.");
+    if (input && (input.kind === "choice" || input.kind === "typed") && input.value.trim() === "") refuse("an answer needs words.");
+    const pass = parse<number | null>(EditingSchema, editing, "not a version.");
+    return this.change(caseId, (data, now) => answerOpenItem(data, item, input, pass, now));
   }
 
   async removeItem(caseId: unknown, part: unknown, collection: unknown, itemId: unknown, editing: unknown): Promise<MapSaveResult> {

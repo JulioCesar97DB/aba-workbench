@@ -25,6 +25,14 @@ const PATHS = {
   panel: <path d="M2.5 3h11v10h-11z M10 3v10" />,
   // The client sheet: kept only on her computer.
   lock: <path d="M3.5 7.5h9v6h-9z M5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2" />,
+  // Open items (item 155): a question she can answer now, a document that is missing, something to check outside the app.
+  question: <path d="M2.5 3.5h11v7.5H8.5L5.5 13.5v-2.5h-3z M6.3 5.8a1.7 1.7 0 1 1 2.3 1.6c-.4.2-.6.5-.6.9 M8 9.6v.1" />,
+  document: <path d="M4 1.5h5.5L12.5 4.5v10h-8.5z M9.5 1.5v3h3 M6 8.5h4.5 M6 11h4.5" />,
+  external: <path d="M9 2.5h4.5V7 M13.5 2.5 7.5 8.5 M11.5 9.5v4h-9v-9h4" />,
+  // "Más tarde": something kept for later.
+  clock: <path d="M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z M8 5v3.2l2.2 1.4" />,
+  // "No aplica".
+  close: <path d="M4 4l8 8 M12 4l-8 8" />,
   // "Agregar": a new row (a person, an address).
   plus: <path d="M8 3v10 M3 8h10" />,
   // "Paste or import your table" (item 153): a table, and the clipboard she pastes it from.

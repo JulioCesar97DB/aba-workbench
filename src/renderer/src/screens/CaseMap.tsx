@@ -13,6 +13,7 @@ import { MapAiButton, MapDraftPanel, MapWays, ThresholdsBlock } from "../case-ma
 import { ImportTableDialog } from "../case-map/ImportTable.tsx";
 import { isImportPart, type ImportPart } from "../case-map/table-fields.ts";
 import { Icon, type IconName } from "../components/Icon.tsx";
+import { OpenItemsBoard } from "../case-map/OpenItems.tsx";
 import { isDrafting, useMapDraft, useOnMapSaved, type MapPreview } from "../case-map/draft.ts";
 import { checksOf, countChecks, fieldsOf, itemInput, itemTitle } from "../case-map/specs.ts";
 import { BehaviorWarnings, LineParts, ReviewStatus } from "../case-map/definition-warnings.tsx";
@@ -367,6 +368,24 @@ export function CaseMapScreen() {
               <Button onClick={() => void add("items")}>{t("caseMap.add.client")}</Button>
             </div>
           )
+        ) : part === "openItems" && !selectedId?.startsWith("oi-") ? (
+          <OpenItemsBoard
+            caseId={caseId}
+            view={view}
+            disabled={drafting}
+            editingFor={() => editing.current.openItems ?? null}
+            onSaved={(result) => accept(result, "openItems", true)}
+            onEdit={(id) => select("openItems", id)}
+            onAdd={() => void add("items")}
+          />
+        ) : part === "openItems" ? (
+          <div className="flex flex-col items-start gap-3">
+            <Button size="sm" onClick={() => select("openItems", null)}>
+              <Icon name="arrow" className="rotate-180" />
+              {t("caseMap.open.back")}
+            </Button>
+            <div className="w-full min-w-0">{editor}</div>
+          </div>
         ) : showWays && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
           <EmptyPart part={part} quiet={showWays} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
         ) : (

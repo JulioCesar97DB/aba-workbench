@@ -12,6 +12,7 @@ import {
   MAX_MAP_VERSIONS,
   FUNCTION_NAMES,
   mapPartStatus,
+  isMapPartId,
   type CaseMapSummary,
   type CaseMapView,
   type MapCollection,
@@ -45,6 +46,7 @@ import {
   isAccepted,
 } from "../shared/plan.ts";
 import { weeklyHours } from "../shared/plan-compute.ts";
+import { ANSWER_TARGETS, OPEN_ITEM_LIMITS, openItemDisplay, type AnswerKind } from "../shared/open-items.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 
 /** A part of the case map or of the plan (the plan lives in the case map: D1 of the Plan step). */
@@ -212,9 +214,15 @@ const OpenItemSchema = z.looseObject({
   id: ItemIdSchema,
   kind: WordSchema,
   text: z.string().max(T.text),
-  itemRef: z.looseObject({ part: z.string().max(32), itemId: ItemIdSchema }).nullable().optional(),
+  itemRef: z.looseObject({ part: z.string().max(32), itemId: ItemIdSchema, field: z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,39}$/).optional() }).nullable().optional(),
   homeSection: SectionNumberSchema.nullable().optional(),
   status: WordSchema,
+  // Item 155 (2026-12-04): a short question, its choices, its group and weight, and her answer. Optional: older items have none.
+  question: z.string().max(OPEN_ITEM_LIMITS.question).optional(),
+  choices: z.array(z.string().max(OPEN_ITEM_LIMITS.choice)).max(OPEN_ITEM_LIMITS.choices).optional(),
+  group: WordSchema.optional(),
+  weight: WordSchema.optional(),
+  answer: z.looseObject({ kind: WordSchema, value: z.string().max(OPEN_ITEM_LIMITS.answer), at: TimestampSchema }).nullable().optional(),
   ...edited,
 });
 const ReportItemSchema = z.looseObject({
@@ -974,6 +982,58 @@ export function saveMapItem<D extends WithCaseMap>(
   return writeContent(data, part, next, editing, now);
 }
 
+/**
+ * Her answer to an open item (item 155): recorded on the item as hers, which closes it ("resolved"; "dismissed" when it does
+ * not apply), or keeps it open for later. A null answer opens it again. Written like any change of hers, in her editing pass.
+ */
+export function setOpenItemAnswer<D extends WithCaseMap>(
+  data: D,
+  itemId: string,
+  answer: { kind: AnswerKind; value: string } | null,
+  editing: number | null,
+  now: string,
+): { data: D; version: number; item: StoredItem } | "item-not-found" {
+  const stored = storedPart(data, "openItems");
+  const content = currentContent(stored);
+  const items = [...content.items];
+  let index = items.findIndex((item) => item.id === itemId);
+  if (index === -1) {
+    const earlier = latestStoredItem(stored, "items", itemId);
+    if (!earlier) return "item-not-found";
+    if (items.length >= PART_LIMITS.openItems) refuse("this part is full.");
+    items.push(earlier);
+    index = items.length - 1;
+  }
+  const status = answer === null || answer.kind === "later" ? "open" : answer.kind === "not-applicable" ? "dismissed" : "resolved";
+  const item = { ...items[index], status, answer: answer === null ? null : { kind: answer.kind, value: answer.value, at: now }, editedAt: now } as StoredItem;
+  items[index] = item;
+  return { ...writeContent(data, "openItems", { ...content, items }, editing, now), item };
+}
+
+/**
+ * An answer written into the map value its open item is about, as her edit of that value (her ref first, earlier refs kept, its
+ * [CHECK] cleared: the answer settles it). A single value is replaced; a list gets the answer as a new entry, unless it holds it.
+ * Null when the item or the value is not there, or already holds the answer.
+ */
+export function writeAnswerToMap<D extends WithCaseMap>(data: D, target: { part: string; itemId: string; field: string }, value: string, now: string): { data: D; version: number } | null {
+  const fields = ANSWER_TARGETS[target.part];
+  if (!fields || !isMapPartId(target.part)) return null;
+  const part = target.part;
+  const item = currentContent(storedPart(data, part)).items.find((entry) => entry.id === target.itemId);
+  if (!item) return null;
+  let input: Record<string, unknown>;
+  if (fields.single.includes(target.field)) {
+    input = { [target.field]: { value, check: null } };
+  } else if (fields.lists.includes(target.field)) {
+    const list = Array.isArray(item[target.field]) ? (item[target.field] as unknown[]).filter(isClaim) : [];
+    if (list.some((claim) => String(claim.value).trim().toLowerCase() === value.trim().toLowerCase())) return null;
+    if (list.length >= MAX_MAP_LIST) return null;
+    input = { [target.field]: [...list.map((claim) => ({ value: claim.value, check: claim.check })), { value, check: null }] };
+  } else return null;
+  const saved = saveMapItem(data, part, "items", target.itemId, input, null, now);
+  return saved === null || saved === "item-not-found" ? null : saved;
+}
+
 /** Adds an item (or a group) she typed or started: hers, with a new id. */
 export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, rawInput: unknown, editing: number | null, now: string): { data: D; version: number; itemId: string } {
   const input = parseItemInput(part, collection, rawInput);
@@ -1203,7 +1263,19 @@ export function applyMapAnswer<D extends WithCaseMap>(
   const written: MapPartId[] = [];
   const kept: MapPartId[] = [];
   const behaviorIds = new Map<string, string>();
-  const order = (Object.keys(parts) as MapPartId[]).sort((a, b) => (a === "behaviors" ? -1 : b === "behaviors" ? 1 : 0));
+  // Each item's id by its part and key, for an open item's target (item 155): the open items are saved last.
+  const keyIds = new Map<string, string>();
+  const rank = (part: MapPartId) => (part === "behaviors" ? -1 : part === "openItems" ? 1 : 0);
+  const order = (Object.keys(parts) as MapPartId[]).sort((a, b) => rank(a) - rank(b));
+  /** An open item's target as its itemRef: the item's id in the map now, or null when the answer named no item there. */
+  const refOf = (target: unknown): Record<string, unknown> | null => {
+    if (!isPlainObject(target) || typeof target.part !== "string" || typeof target.key !== "string" || typeof target.field !== "string") return null;
+    if (target.part === "client-sheet") return { part: target.part, itemId: "client", field: target.field };
+    if (!isMapPartId(target.part)) return null;
+    const known = (id: string) => currentContent(storedPart(next, target.part as MapPartId)).items.some((item) => item.id === id);
+    const id = keyIds.get(`${target.part}:${target.key}`) ?? (known(target.key) ? target.key : null);
+    return id === null ? null : { part: target.part, itemId: id, field: target.field };
+  };
   const mapIds = (keys: unknown) => (Array.isArray(keys) ? [...new Set(keys.map((key) => behaviorIds.get(String(key))).filter((id): id is string => id !== undefined))] : []);
   const problems = [...record.problems];
 
@@ -1235,15 +1307,16 @@ export function applyMapAnswer<D extends WithCaseMap>(
       const used = new Set<string>();
       const out: StoredItem[] = [];
       for (const raw of incoming) {
-        const { key, behaviorKeys, ...rest } = raw;
+        const { key, behaviorKeys, target, ...rest } = raw;
         const id = part === "client" ? "client" : everIds.has(key) && !used.has(key) ? key : newId();
         used.add(id);
+        keyIds.set(`${part}:${key}`, id);
         if (part === "behaviors" && !isGroup) behaviorIds.set(key, id);
         if (hers.has(id)) {
           out.push(hers.get(id)!);
           continue;
         }
-        const linked = isGroup || part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : {};
+        const linked = isGroup || part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : part === "openItems" ? { itemRef: refOf(target) } : {};
         out.push({ ...rest, ...linked, id } as StoredItem);
       }
       for (const [id, item] of hers) if (!used.has(id)) out.push(item);
@@ -1650,6 +1723,21 @@ export function planShortfallOf(data: WithCaseMap): string | null {
 }
 
 /** The map parts the plan's requests send (D6): each with whether she approved it, and its items (values only) with their ids. */
+/**
+ * Her answers to the open items (item 155), for a prompt that reads the map: each question with her answer, and the value it
+ * settled. An item she marked as not applying says so; one she keeps for later is still open, so it is not sent.
+ */
+export function herAnswers(data: WithCaseMap): Array<{ question: string; answer: string; about?: string }> {
+  const stored = currentPartVersion(storedPart(data, "openItems"));
+  if (!stored) return [];
+  return stored.content.items.flatMap((raw) => {
+    const item = openItemDisplay(raw);
+    if (!item.done || !item.answer || item.answer.kind === "later") return [];
+    const answer = item.answer.kind === "not-applicable" ? "Does not apply." : item.answer.value;
+    return [{ question: item.question, answer, ...(item.target ? { about: `${item.target.part}.${item.target.field}` } : {}) }];
+  });
+}
+
 const PLAN_MAP_PARTS: readonly MapPartId[] = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"];
 
 export function mapForPlanPrompt(data: WithCaseMap): string {
@@ -1664,6 +1752,8 @@ export function mapForPlanPrompt(data: WithCaseMap): string {
       ...(part === "behaviors" && (stored.content.groups ?? []).length > 0 ? { groups: valuesOnly(stored.content.groups) } : {}),
     };
   }
+  const answers = herAnswers(data);
+  if (answers.length > 0) out.herAnswers = answers;
   return JSON.stringify(out);
 }
 

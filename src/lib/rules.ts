@@ -376,8 +376,8 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
   const readWhatIHave = input.herSections.length > 0;
   const what =
     input.kind === "map-facts"
-      ? `Map request: case facts. Return the client, the caregivers, the settings, the deficit areas, the strengths, the facts with their home sections and the open items${readWhatIHave ? ", and the report on her sections (Read what I have: her sections come first and her text wins)" : "; her sections are not given, so the report is an empty list"}.`
-      : "Map request: behaviors. Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; the risks; and the open items. A behavior's settingIds are ids from <map-facts>.";
+      ? `Map request: case facts. Return the client, the caregivers, the settings, the deficit areas, the strengths, the facts with their home sections and the open items (few, each a short question: "Open items she can answer")${readWhatIHave ? ", and the report on her sections (Read what I have: her sections come first and her text wins)" : "; her sections are not given, so the report is an empty list"}.`
+      : "Map request: behaviors. Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; the risks; and the open items (few, each a short question: \"Open items she can answer\"). A behavior's settingIds are ids from <map-facts>.";
   parts.push(
     [
       what,

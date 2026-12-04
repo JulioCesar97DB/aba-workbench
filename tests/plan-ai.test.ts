@@ -1114,7 +1114,7 @@ test("the plan judge (pnpm eval-plan, development only): refuses what is not a p
 
 test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and 6): section 14's entries name the strategies they use by their exact names, in the rules, the interventions request and the rules' own example", async () => {
   const rules = readFileSync(path.join(process.cwd(), "rules", "plan.md"), "utf8");
-  assert.match(rules, /^version: 5$/m);
+  assert.match(rules, /^version: 6$/m); // v6 (item 155): her answers to the map's open questions
   assert.match(rules, /its capitals follow the sentence/);
   assert.match(rules, /Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses/);
   assert.match(rules, /never an abbreviation/);
