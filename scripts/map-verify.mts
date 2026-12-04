@@ -13,9 +13,10 @@
  *   --planted file.json                           no draft: the behaviors in the file typed in by hand, then
  *                                                 "Review the definitions again" (T3) on them
  *
- * Requests on the real route: 3 (the facts, the behaviors, then the review of the definitions,
- * T3); at most 8 if all three are asked again as plain JSON and both map requests need their
- * one repair. With --planted: 1 (2 if asked again as plain JSON).
+ * Requests on the real route (item 153, PR 2): 8 on case B, one per part of the map (the client,
+ * caregivers, settings, deficits, strengths, facts, the behaviors with their risks), up to three
+ * at a time, then the review of the definitions (T3); each part may add one repair, and one plain-
+ * JSON resend if the route refuses the schema. With --planted: 1 (2 if asked again as plain JSON).
  *
  * The summary also gives the review's findings and the code's checks before QA on the
  * behaviors saved (src/shared/definition-checks.ts).
