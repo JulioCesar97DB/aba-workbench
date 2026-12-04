@@ -219,7 +219,7 @@ async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSou
 /** Her sections as sent: each text de-identified (titles and ids are the app's). */
 async function sectionsSent<S extends { text: string }>(privacy: OutgoingPrivacy, sections: readonly S[]): Promise<S[]> {
   const out: S[] = [];
-  for (const section of sections) out.push({ ...section, text: await privacy.text(section.text, "One of her sections") });
+  for (const section of sections) out.push({ ...section, text: await privacy.text(section.text, "One of your sections") });
   return out;
 }
 
@@ -267,12 +267,12 @@ export async function prepareJudgeRequest(input: {
     keyFacts: await Promise.all(input.judge.keyFacts.map(async (fact) => ({ id: fact.id, fact: await privacy.text(fact.fact, "The case key") }))),
     caseNotes: await privacy.value(input.judge.caseNotes, "The case key"),
     payerFacts: await privacy.value(input.judge.payerFacts, "The payer's facts"),
-    practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Her confirmed practice") }))),
-    ...(input.judge.acceptedPlan ? { acceptedPlan: await privacy.text(input.judge.acceptedPlan, "Her accepted plan") } : {}),
+    practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Your confirmed practice") }))),
+    ...(input.judge.acceptedPlan ? { acceptedPlan: await privacy.text(input.judge.acceptedPlan, "Your accepted plan") } : {}),
     repair: input.judge.repair ? { previousAnswer: await privacy.text(input.judge.repair.previousAnswer, "The judge's previous answer"), problems: await privacy.value(input.judge.repair.problems, "The judge's problems") } : null,
   };
-  const notes = await privacy.optional(input.notes, "Her session notes");
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions");
+  const notes = await privacy.optional(input.notes, "Your session notes");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions");
   return preparedOf(privacy, {
     prompt: buildJudgePrompt(judge, input.section, sections, sources, { notes, instructions }),
     rulesVersions: { judge: JUDGE_PROMPT_VERSION, rubric: input.judge.rubricVersion },
@@ -311,19 +311,19 @@ async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequ
     case "draft":
       return request;
     case "improve":
-      return { kind: "improve", currentText: await privacy.text(request.currentText, "Her text of the section") };
+      return { kind: "improve", currentText: await privacy.text(request.currentText, "Your text of the section") };
     case "change":
-      return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Her request") };
+      return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Your request") };
     case "paragraph": {
       const currentText = await paragraphsSent(privacy, request.currentText);
-      return { kind: "paragraph", currentText, paragraphIndex: request.paragraphIndex, request: await privacy.text(request.request, "Her request") };
+      return { kind: "paragraph", currentText, paragraphIndex: request.paragraphIndex, request: await privacy.text(request.request, "Your request") };
     }
     case "consistency":
       return {
         kind: "consistency",
         currentText: await privacy.text(request.currentText, "The section's text"),
-        ownText: await privacy.optional(request.ownText, "Her own text of the section"),
-        herRequest: await privacy.optional(request.herRequest, "Her request"),
+        ownText: await privacy.optional(request.ownText, "Your own text of the section"),
+        herRequest: await privacy.optional(request.herRequest, "Your request"),
       };
   }
 }
@@ -349,8 +349,8 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions");
-  const notes = await privacy.optional(input.notes, "Her session notes");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions");
+  const notes = await privacy.optional(input.notes, "Your session notes");
   const request = await sectionRequestSent(privacy, input.request);
   // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
   // Only what this section's block renders is de-identified, shown on the screen before sending and kept in the request's
@@ -520,9 +520,9 @@ export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> &
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
-  const herMap = await privacy.optionalJson(input.herMap, "Her case map");
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions for the map");
-  const notes = await privacy.optional(input.notes, "Her session notes");
+  const herMap = await privacy.optionalJson(input.herMap, "Your case map");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions for the map");
+  const notes = await privacy.optional(input.notes, "Your session notes");
   const mapFacts = await privacy.optionalJson(input.mapFacts, "The case map's facts");
   const repair = await repairSent(privacy, input.repair);
   const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, format: input.format, repair }, input.rulesDir);
@@ -556,12 +556,12 @@ export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources">
   const caseMap = await privacy.json(input.caseMap, "The case map");
   const blocks = (await privacy.json(input.blocks, "The plan's blocks")).text;
   const planSoFar = await privacy.optionalJson(input.planSoFar, "The plan");
-  const doNotPropose = await privacy.optionalJson(input.doNotPropose, "What she rejected");
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions for the plan");
-  const notes = await privacy.optional(input.notes, "Her session notes");
+  const doNotPropose = await privacy.optionalJson(input.doNotPropose, "What you rejected");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions for the plan");
+  const notes = await privacy.optional(input.notes, "Your session notes");
   const target = await privacy.optionalJson(input.target, "The plan's target");
   const change = input.change
-    ? { request: await privacy.text(input.change.request, "Her words for the change"), item: await privacy.optionalJson(input.change.item, "The item she changes"), function: input.change.function }
+    ? { request: await privacy.text(input.change.request, "Your words for the change"), item: await privacy.optionalJson(input.change.item, "The item you change"), function: input.change.function }
     : null;
   const repair = await repairSent(privacy, input.repair);
   const { prompt, rulesVersions } = await buildPlanPrompt(
