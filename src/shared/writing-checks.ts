@@ -20,9 +20,92 @@ export interface WritingHit {
   detail?: string;
 }
 
-/** The text with every [MISSING: ...] and [CHECK: ...] marker taken out (what the marker says is not the section's prose). */
+/** Where a [REVIEW] mark starts: "[", spaces, "review" in any case and a word's end ("[Review: x]", "[ REVIEW - x]"; never "[Reviewed]"). */
+const REVIEW_START = /\[[ \t]*review\b/giu;
+
+/**
+ * The text with every [REVIEW] mark taken out, read as the app reads it once #69 (review-marks) is in
+ * (src/shared/section-text.ts, reviewSpans and cutReviewMarks there; use them then): from its "[" to the
+ * "]" that closes it at any depth ("[REVIEW: per the CDE [p. 4]]"), in any case; one never closed, or
+ * closed only after a blank line, runs to the end of its line.
+ */
+function cutReviewMarks(text: string): string {
+  let out = "";
+  let from = 0;
+  for (const match of text.matchAll(REVIEW_START)) {
+    if (match.index < from) continue;
+    const open = match.index;
+    const lineEnd = text.indexOf("\n", open) === -1 ? text.length : text.indexOf("\n", open);
+    const paragraphEnd = text.indexOf("\n\n", open) === -1 ? text.length : text.indexOf("\n\n", open);
+    let depth = 0;
+    let close = -1;
+    for (let at = open; at < paragraphEnd; at++) {
+      if (text[at] === "[") depth++;
+      else if (text[at] === "]" && --depth === 0) {
+        close = at + 1;
+        break;
+      }
+    }
+    let end = close === -1 ? lineEnd : close;
+    while (text[end] === "]") end++;
+    out += text.slice(from, open) + " ";
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * The text with every marker taken out: [REVIEW] at any depth and in any case, [MISSING: ...] and
+ * [CHECK: ...] in any case (what a marker says is not the section's prose, and it is never copied).
+ */
 export function withoutMarkers(text: string): string {
-  return text.replace(/\[(?:MISSING|CHECK|REVIEW)\s*:[^\]]*\]/gu, " ");
+  return cutReviewMarks(text).replace(/\[[ \t]*(?:MISSING|CHECK)\s*:[^\]]*\]/giu, " ");
+}
+
+/* What the writing checks read as one sentence ------------------------------------------ */
+
+/** A line of a list or a table: a bullet, a number and its point, or a table row. */
+const LIST_LINE = /^\s*(?:[-*•]\s|\d{1,2}[.)]\s|\|)/u;
+
+/** A heading line in capitals ("TARGET BEHAVIORS"): letters, no lower case, a few words, no closing period. */
+function isHeadingLine(line: string): boolean {
+  return /\p{Lu}/u.test(line) && !/\p{Ll}/u.test(line) && !/[.!?]\s*$/u.test(line) && line.trim().split(/\s+/u).length <= 8;
+}
+
+/**
+ * The sentences the writing checks read, each with its paragraph (review S5): a paragraph that holds a
+ * list, a table or a heading in capitals is read line by line, as each of those lines is its own unit;
+ * any other paragraph is read as sentences(). A table row and a heading are marked so the checks can
+ * leave them out.
+ */
+export function writingSentences(text: string): Array<{ text: string; paragraph: number; tableRow: boolean; heading: boolean }> {
+  const out: Array<{ text: string; paragraph: number; tableRow: boolean; heading: boolean }> = [];
+  splitParagraphs(text).forEach((paragraph, index) => {
+    const lines = paragraph.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    if (!lines.some((line) => LIST_LINE.test(line) || isHeadingLine(line))) {
+      for (const sentence of sentences(paragraph)) out.push({ text: sentence.text, paragraph: index, tableRow: false, heading: false });
+      return;
+    }
+    for (const line of lines) {
+      const tableRow = line.startsWith("|");
+      const heading = isHeadingLine(line);
+      for (const sentence of sentences(line)) out.push({ text: sentence.text, paragraph: index, tableRow, heading });
+    }
+  });
+  return out;
+}
+
+/**
+ * A range is one value (review S1): "3 to 5 times", "90% to 95%", "2-4 minutes", "between 6 and 15".
+ * Dates ("2026-12-04") and clock times ("3:30 to 5:30") are left as they are.
+ */
+const RANGE = /(?<![\d/:.-])(\d+(?:\.\d+)?)(\s*%)?\s*(?:to|-|–|through)\s*\d+(?:\.\d+)?(?![\d/:-])/giu;
+const BETWEEN = /\bbetween\s+(\d+(?:\.\d+)?)(\s*%)?\s+and\s+\d+(?:\.\d+)?(?![\d/:-])/giu;
+
+/** The values (not dates, years or clock times) a sentence states, a range counting once. */
+function valueCount(sentence: string): number {
+  const merged = sentence.replace(BETWEEN, "between $1$2").replace(RANGE, "$1$2");
+  return statedNumbers(merged).filter((number) => number.kind === "value" && !/^(?:19|20)\d\d$/.test(number.value)).length;
 }
 
 /** The text with quoted speech taken out ("I'll kill you"): the child's words are not the writer's. */
@@ -59,10 +142,12 @@ export const DENSE_NUMBERS = 3;
  */
 export function dataDensityHits(text: string): WritingHit[] {
   const hits: WritingHit[] = [];
-  const all = sentences(withoutMarkers(text));
+  const all = writingSentences(withoutMarkers(text));
   all.forEach((sentence, index) => {
-    // Data are values (scores, counts, durations); dates, years and clock times say when, not how much.
-    const count = statedNumbers(sentence.text).filter((number) => number.kind === "value" && !/^(?:19|20)\d\d$/.test(number.value)).length;
+    // A table row is a table's (the shape check reads a table in a section); a heading states no data.
+    if (sentence.tableRow || sentence.heading) return;
+    // Data are values (scores, counts, durations); dates, years and clock times say when, not how much. A range is one value.
+    const count = valueCount(sentence.text);
     if (count < DENSE_NUMBERS || MEANING.test(sentence.text)) return;
     const next = all[index + 1];
     if (next && next.paragraph === sentence.paragraph && MEANING.test(next.text)) return;
@@ -225,7 +310,7 @@ const CREDENTIALS = "Ph\\.?\\s?D|Psy\\.?\\s?D|M\\.?\\s?D|Ed\\.?\\s?D|D\\.?\\s?O|
 
 export const DATE_NAME_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; unless?: RegExp }> = [
   // Not a fraction of trials ("2/10 opportunities") or "24/7".
-  { id: "numeric-date", pattern: /\b(?!24\/7\b)\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b(?!\s+(?:opportunities|trials|items|attempts|probes|steps|sessions)\b)/u, what: "a numeric date (she gives the source, not the date; a needed date reads \"October 5, 2026\")" },
+  { id: "numeric-date", pattern: /\b(?!24\/7\b)\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b(?!\s+(?:of|opportunities|trials|items|attempts|probes|steps|sessions)\b)/u, what: "a numeric date (she gives the source, not the date; a needed date reads \"October 5, 2026\")" },
   { id: "full-date", pattern: new RegExp(`\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "u"), what: "a date in narrative (only a coming change may give its day)", unless: COMING_DATE },
   { id: "doctor-name", pattern: /\bDr\.?\s+\p{Lu}/u, what: "a professional named by name (she names the role)" },
   { id: "credentials", // A credential or role before another one ("the RBT, BCaBA, and BCBA levels") is not a name.
@@ -269,7 +354,9 @@ export function acronymHits(text: string): WritingHit[] {
   const hits: WritingHit[] = [];
   const seen = new Set<string>();
   const allowed = new Set<string>(ALWAYS_ALLOWED_ABBREVIATIONS);
-  for (const sentence of sentences(withoutQuotes(withoutMarkers(text)))) {
+  for (const sentence of writingSentences(withoutQuotes(withoutMarkers(text)))) {
+    // A heading in capitals is not an abbreviation's first use ("TARGET BEHAVIORS").
+    if (sentence.heading) continue;
     for (const match of sentence.text.matchAll(ABBREVIATION)) {
       const token = match[1];
       if (seen.has(token)) continue;
@@ -291,7 +378,7 @@ export const LONG_SENTENCE_WORDS = 30;
 
 /** Sentences of more than LONG_SENTENCE_WORDS words: a soft warning, she decides. */
 export function longSentenceHits(text: string, limit = LONG_SENTENCE_WORDS): WritingHit[] {
-  return sentences(withoutMarkers(text)).flatMap((sentence) => {
+  return writingSentences(withoutMarkers(text)).flatMap((sentence) => {
     const count = words(sentence.text).length;
     return count > limit ? [{ id: "long-sentence", what: `a sentence of more than ${limit} words`, sentence: sentence.text, paragraph: sentence.paragraph, detail: String(count) }] : [];
   });

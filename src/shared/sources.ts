@@ -29,7 +29,7 @@ export const SOURCE_TYPE_NAMES: Record<Exclude<SourceType, "other">, string> = {
   "vineland-3": "Vineland-3",
   "basc-3": "BASC-3",
   "ablls-r": "ABLLS-R",
-  // Her answer p2q9 (case schema 13): documents she has in hand besides the CDE.
+  // Her answer p2q9: documents she has in hand besides the CDE (the case schema stays 12: an older app shows them as "Other").
   prescription: "Prescription / physician order",
   "medication-list": "Medication list",
   "prior-aba": "Prior ABA assessment",
@@ -48,14 +48,15 @@ export function guessPdfType(fileName: string): SourceType {
   if (/vineland/.test(name)) return "vineland-3";
   if (/basc/.test(name)) return "basc-3";
   if (/ablls/.test(name)) return "ablls-r";
-  if (/prescription|physician.?s?.?order|(^|[^a-z])rx([^a-z]|$)/.test(name)) return "prescription";
-  if (/medication|(^|[^a-z])meds([^a-z]|$)/.test(name)) return "medication-list";
-  if (/(prior|previous|old)[^a-z]*aba|(^|[^a-z])aba[^a-z]*(assessment|evaluation|reassessment|treatment.?plan)/.test(name)) return "prior-aba";
   if (/(^|[^a-z])iep([^a-z]|$)/.test(name)) return "iep";
   if (/(^|[^a-z])cde([^a-z]|$)|diagnostic/.test(name)) return "cde";
   if (/(^|[^a-z])(fba|qabf)([^a-z]|$)/.test(name)) return "fba-questionnaire";
   // FAST and MAS only as acronyms in capitals: "Fast track summary" is not a questionnaire.
   if (/(^|[^A-Za-z])(FAST|MAS)([^A-Za-z]|$)/.test(fileName)) return "fba-questionnaire";
+  // Her p2q9 documents, after every other type (review S3): "CDE with medication history" is a CDE.
+  if (/prescription|physician.?s?.?order|(^|[^a-z])rx([^a-z]|$)/.test(name)) return "prescription";
+  if (/medication|(^|[^a-z])meds([^a-z]|$)/.test(name)) return "medication-list";
+  if (/(^|[^a-z])(prior|previous|old)[^a-z]+aba([^a-z]|$)|(^|[^a-z])aba[^a-z]+(assessment|evaluation|reassessment|treatment.?plan)/.test(name)) return "prior-aba";
   return "other";
 }
 

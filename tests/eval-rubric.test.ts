@@ -36,9 +36,9 @@ const PRACTICE_HASHES: Record<string, string> = {
   "environmental-changes": "84b93daafbec2e3b",
   "assessments-conducted": "91ee77a62c416039",
   "family-caregiver-involvement": "e8a4d3b790e15b09",
-  "generalization-and-maintenance": "bf0b3a91d3b961ca",
-  // Her usual numbers (p11q2, p11q6), offered as her defaults marked [REVIEW: ...]: the owner's decision of 2026-12-04, which replaces item 157's [MISSING: ...] for them.
-  "discharge-and-service-fading-plan": "0892a9e5eb4ed014",
+  "generalization-and-maintenance": "28ab67c28fb589a6",
+  // Her usual numbers (p11q2, p11q6), offered as her defaults marked for her review: the owner's decision of 2026-12-04.
+  "discharge-and-service-fading-plan": "de9463ada25dcb73",
   "risk-assessment": "5c2d43b9dbef0179",
   "crisis-plan": "4e03633b8eb04656",
   "summary-and-recommendations": "2e1f8e12fb0a08d2"

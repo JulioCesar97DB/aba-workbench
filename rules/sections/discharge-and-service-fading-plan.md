@@ -44,11 +44,11 @@ Do not state hours or units for the current request; they belong to Summary and 
 
 ## Her usual numbers
 
-Her answers of 2026-11-27 give the numbers she usually uses, and she changes them for each child and each agency. When her standing instructions, her sections, her notes or the sources give other numbers for this case, write those, unmarked: they win. When nothing of hers or of the case gives them, write hers in the criteria and mark them once, right after the sentence that holds them: [REVIEW: her usual numbers; change them for this child and this agency]. They are her own defaults, not invented, so they are the one case where a period or a threshold is written instead of [MISSING: ...].
+Her answers of 2026-11-27 give the numbers she usually uses, and she changes them for each child and each agency. When her standing instructions, her sections, her notes or the sources give other numbers for this case, write those, unmarked: they win. When nothing of hers or of the case gives them, write hers in the criteria and mark them once, right after the sentence that holds them: [REVIEW: your usual numbers; change them for this child and this agency]. They are her own defaults, not invented, so they are the one case where a period or a threshold is written instead of [MISSING: ...].
 
 - Fading begins when each target behavior holds at its criterion (zero for a dangerous behavior; for any other, the low rate she sets stays [MISSING: ...]) and the replacement skills reach about 80% for 3 months.
 - Services end when the target behaviors stay at their criterion and the replacement skills hold at 90% to 95% for 6 months.
-- Direct hours are reduced first at the RBT level, then the BCaBA level, then the BCBA level.
+- Direct hours are reduced first at the registered behavior technician (RBT) level, then the BCaBA level, then the BCBA level: write the RBT's title in full the first time, as every abbreviation outside her always-allowed ones.
 
 The criterion sentence for the replacement programs takes these numbers in place of its [MISSING: the mastery level and period she sets]. The phases themselves stay in ABA Matrix's table, never described in the text.
 

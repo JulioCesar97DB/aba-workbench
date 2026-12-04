@@ -1247,7 +1247,7 @@ export const en = {
     "data-density": "{{detail}} numbers with nothing that says what they mean.",
     "meta": "A sentence about the text or the evidence, not about the child.",
     "filler": "Filler, hedging or a superlative.",
-    "first-person": "The first person: the BCBA is written in the third person.",
+    "first-person": "The first person: you write yourself as “the BCBA”, in the third person.",
     "addressed": "A sentence addressed to you or to the reader.",
     "promise": "A promised outcome.",
     "hours": "Hours of service: only Summary and Recommendations gives them.",

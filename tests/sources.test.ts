@@ -80,6 +80,13 @@ test("sources: titles, dates, text and the type a PDF's name suggests", () => {
   assert.equal(guessPdfType("Medication list.pdf"), "medication-list");
   assert.equal(guessPdfType("Prior ABA assessment.pdf"), "prior-aba");
   assert.equal(guessPdfType("ABA reassessment 2025.pdf"), "prior-aba");
+  // The other types first, and whole words (review S3).
+  assert.equal(guessPdfType("CDE ABA evaluation recommendation.pdf"), "cde");
+  assert.equal(guessPdfType("CDE with medication history.pdf"), "cde");
+  assert.equal(guessPdfType("IEP and prescription.pdf"), "iep");
+  assert.equal(guessPdfType("Harold ABA assessment.pdf"), "prior-aba", "an ABA assessment, by its own words");
+  assert.equal(guessPdfType("bold aba.pdf"), "other", "\"old\" inside a word is not \"old\"");
+  assert.equal(guessPdfType("Old ABA plan.pdf"), "prior-aba");
   // FAST and MAS are FBA tools only as capitalized acronyms (review L5).
   assert.equal(guessPdfType("FAST caregiver.pdf"), "fba-questionnaire");
   assert.equal(guessPdfType("MAS.pdf"), "fba-questionnaire");

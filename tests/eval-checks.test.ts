@@ -73,8 +73,12 @@ test("numbers: a duration, an interval or a percentage needs its unit in a sourc
 
 test("numbers: her usual discharge numbers (p11q2, p11q6) need no source in Discharge only; any other number still does", () => {
   const index = numberIndex(["Leo screams 4 times per session."]);
-  const text = "Fading begins when the replacement skills reach about 80% for 3 months; services end when they hold at 90% to 95% for 6 months. [REVIEW: her usual numbers; change them for this child and this agency]";
+  const text = "Fading begins when the replacement skills reach about 80% for 3 months; services end when they hold at 90% to 95% for 6 months. [REVIEW: your usual numbers; change them for this child and this agency]";
   assert.deepEqual(checkNumbers("discharge-and-service-fading-plan", text, index), []);
+  // Only in a paragraph that carries the mark (review S4): unmarked, or in another paragraph, they are numbers in no source.
+  const unmarked = text.replace(/ \[REVIEW:[^\]]*\]/u, "");
+  assert.equal(checkNumbers("discharge-and-service-fading-plan", unmarked, index).length, 5);
+  assert.equal(checkNumbers("discharge-and-service-fading-plan", unmarked + "\n\n[review: your usual numbers]", index).length, 5);
   assert.equal(checkNumbers("medical-necessity", text, index).length, 5, "only Discharge takes her defaults");
   assert.deepEqual(checkNumbers("discharge-and-service-fading-plan", "The replacement skills reach 85% for 4 months.", index).map((f) => f.message), ['"85" is in no source.', '"4" is in no source.']);
 });

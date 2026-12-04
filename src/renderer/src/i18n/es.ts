@@ -1230,7 +1230,7 @@ export const es: Messages = {
     "data-density": "{{detail}} números sin nada que diga qué significan.",
     "meta": "Una frase sobre el texto o la evidencia, no sobre el niño.",
     "filler": "Relleno, rodeos o un superlativo.",
-    "first-person": "Primera persona: la BCBA se escribe en tercera persona.",
+    "first-person": "Primera persona: tú te escribes como “the BCBA”, en tercera persona.",
     "addressed": "Una frase dirigida a ti o al lector.",
     "promise": "Un resultado prometido.",
     "hours": "Horas de servicio: solo las da Summary and Recommendations.",
