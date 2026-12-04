@@ -35,6 +35,7 @@
     "src/renderer/src/components/chip-state.ts",
     "src/renderer/src/case-map/warnings.ts",
     "src/renderer/src/case-map/draft-state.ts",
+    "src/renderer/src/case-map/table-fields.ts",
     "src/renderer/src/plan/ai-state.ts",
     "src/renderer/src/shell/announcer-timing.ts",
     "scripts/**/*",

@@ -28,7 +28,7 @@ import {
   type UpdateState,
   isGenerationId,
 } from "../shared/api.ts";
-import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
+import type { AddPdfsResult, FailedSave, ReadDocumentTablesResult, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
 import type { CaseLibrary } from "./cases.ts";
 import type { FailedSaves, SaveResult } from "./failed-saves.ts";
 import type { ConnectionService } from "./connections.ts";
@@ -374,6 +374,11 @@ export function registerIpc(options: {
   ipcMain.handle(IPC_CHANNELS.readSourceText, (event, caseId: unknown, sourceId: unknown): Promise<ReadSourceTextResult> => {
     assertTrusted(event);
     return sourceCall(() => options.cases.readSourceText(caseId, sourceId), "The text could not be read.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.readDocumentTables, (event, caseId: unknown, sourceId: unknown): Promise<ReadDocumentTablesResult> => {
+    assertTrusted(event);
+    return sourceCall(() => options.cases.readDocumentTables(caseId, sourceId), "The tables could not be read.");
   });
 
   ipcMain.handle(IPC_CHANNELS.choosePdfs, async (event, caseId: unknown): Promise<AddPdfsResult> => {
