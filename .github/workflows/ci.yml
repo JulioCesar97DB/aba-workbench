@@ -112,6 +112,7 @@ jobs:
       # account runs it; every other step here runs as the elevated runneradmin.
       - name: Credentials save as a standard Windows user
         if: runner.os == 'Windows'
+        timeout-minutes: 15
         shell: pwsh
         run: ./scripts/windows-standard-user-check.ps1
 

@@ -74,7 +74,32 @@ if (!(await startOver.startOver())) fail("Start over did not set the damaged fil
 if (logged.slice(before).some((line) => line.includes("owner-only"))) fail("Start over could not make the file set aside owner-only");
 else console.log("ok: Start over set the damaged file aside, owner-only.");
 
-// 3. Diagnostic: 0.4.0's icacls /restore, as this user. Never fails the check.
+// 3. A credentials file an elevated run of 0.4.0 wrote (her workaround): owned by the
+//    Administrators group, one entry for this user. The ps1 made it, elevated, in the folder
+//    it passes here. A read, two saves over it and Start over must work as a standard user.
+const elevated = process.argv[2];
+if (elevated) {
+  const elevatedFile = path.join(elevated, "valid", CREDENTIALS_FILE_NAME);
+  const startBefore = logged.length;
+  try {
+    const store = new CredentialsStore(elevatedFile, { log });
+    const read = await store.read();
+    if (!read.ok || !read.credentials) fail("the file an elevated run wrote could not be read");
+    await store.update((current) => ({ ...current, claude: { apiKey: "sk-ant-invented-for-ci", savedAt: new Date().toISOString() } }));
+    await store.update((current) => ({ ...current, claude: null }));
+    checkOwnerOnly(await describeAccess(elevatedFile), "saves over a file an elevated run wrote");
+  } catch (error) {
+    fail(`a save over a file an elevated run wrote failed (${(error as { code?: unknown }).code ?? "error"})`);
+  }
+  const elevatedDamaged = new CredentialsStore(path.join(elevated, "damaged", CREDENTIALS_FILE_NAME), { log });
+  if (!(await elevatedDamaged.startOver())) fail("Start over did not set aside a damaged file an elevated run wrote");
+  if (logged.slice(startBefore).some((line) => line.includes("owner-only"))) fail("a file an elevated run wrote could not be made owner-only");
+  else console.log("ok: a file an elevated run wrote: read, saved over twice, and set aside by Start over.");
+} else {
+  fail("no folder with a file an elevated run wrote was given");
+}
+
+// 4. Diagnostic: 0.4.0's icacls /restore, as this user. Never fails the check.
 const probeFolder = path.join(root, "restore probe");
 await mkdir(probeFolder, { recursive: true });
 await writeFile(path.join(probeFolder, "probe.tmp"), "");

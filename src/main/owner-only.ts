@@ -78,10 +78,32 @@ export function parseWhoamiSid(stdout: string): string | null {
   return match ? match[1] : null;
 }
 
+let logonSid: Promise<string | null> | null = null;
+
+/**
+ * The current logon session's SID ("S-1-5-5-0-123456"), from whoami /logonid, or null if
+ * whoami does not give one. A token's default access list can name it, so a new file in a
+ * folder that passes nothing down can start with an entry for it. Asked once per run.
+ */
+export function currentLogonSid(): Promise<string | null> {
+  logonSid ??= run(system32("whoami.exe"), ["/logonid"], { windowsHide: true }).then(
+    ({ stdout }) => parseLogonSid(stdout),
+    () => null,
+  );
+  return logonSid;
+}
+
+/** The SID in whoami /logonid's answer. */
+export function parseLogonSid(stdout: string): string | null {
+  const match = /\bS-1-5-5-[0-9]+-[0-9]+\b/.exec(stdout);
+  return match ? match[0] : null;
+}
+
 /**
  * The well-known accounts a new file can hold explicit entries for: SYSTEM,
  * Administrators, Users, Authenticated Users, Everyone, CREATOR OWNER, OWNER RIGHTS and
- * INTERACTIVE. Removing one that is not there changes nothing.
+ * INTERACTIVE. Removing one that is not there changes nothing. The logon session's SID
+ * (currentLogonSid) is removed too.
  */
 export const OTHER_PRINCIPALS = ["S-1-5-18", "S-1-5-32-544", "S-1-5-32-545", "S-1-5-11", "S-1-1-0", "S-1-3-0", "S-1-3-4", "S-1-5-4"] as const;
 
@@ -89,10 +111,11 @@ export const OTHER_PRINCIPALS = ["S-1-5-18", "S-1-5-32-544", "S-1-5-32-545", "S-
  * The icacls arguments that leave `file` with one entry, full control for `sid`, in the
  * order they run. Each is passed to icacls as it is, never through a shell.
  */
-export function ownerOnlyCommands(file: string, sid: string): { step: "grant" | "remove"; args: string[] }[] {
+export function ownerOnlyCommands(file: string, sid: string, logonSid: string | null = null): { step: "grant" | "remove"; args: string[] }[] {
+  const others: string[] = [...OTHER_PRINCIPALS, ...(logonSid ? [logonSid] : [])];
   return [
     { step: "grant", args: [file, "/inheritance:r", "/grant:r", `*${sid}:(F)`] },
-    { step: "remove", args: [file, "/remove:g", ...OTHER_PRINCIPALS.filter((other) => other !== sid).map((other) => `*${other}`)] },
+    { step: "remove", args: [file, "/remove:g", ...others.filter((other) => other !== sid).map((other) => `*${other}`)] },
   ];
 }
 
@@ -117,8 +140,8 @@ export function ownerOnlyProblem(icaclsOutput: string): string | null {
  */
 export async function restrictToOwner(file: string, platform: NodeJS.Platform = process.platform): Promise<void> {
   if (platform !== "win32") return;
-  const sid = await currentUserSid();
-  for (const { step, args } of ownerOnlyCommands(file, sid)) {
+  const [sid, logonSid] = await Promise.all([currentUserSid(), currentLogonSid()]);
+  for (const { step, args } of ownerOnlyCommands(file, sid, logonSid)) {
     try {
       await run(system32("icacls.exe"), args, { windowsHide: true });
     } catch (error) {
@@ -141,7 +164,15 @@ export async function describeAccess(file: string): Promise<string> {
   return stdout;
 }
 
-/** The access entries in describeAccess's answer: one per "name:(rights)". */
+/**
+ * The access entries in describeAccess's answer: one per "name:(rights)...". A mandatory
+ * integrity label ("Mandatory Label\\...:(NW)") is not an access entry: it grants nothing.
+ */
 export function accessEntries(icaclsOutput: string): string[] {
-  return icaclsOutput.split(/\r?\n/).filter((line) => /:\([A-Z,()]+\)\s*$/.test(line.trim()) || /:\(F\)/.test(line));
+  return icaclsOutput.split(/\r?\n/).filter((line) => {
+    const rights = /:((?:\([A-Za-z,]+\))+)\s*$/.exec(line.trim());
+    if (!rights) return false;
+    const codes = rights[1].replace(/[()]/g, ",").split(",").filter(Boolean);
+    return !codes.every((code) => /^N[WRX]$/.test(code));
+  });
 }

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CREDENTIALS_FILE_NAME, CredentialsStore, parseCredentials, serializeCredentials, unreadableFileName, type StoredCredentials } from "../src/main/credentials.ts";
-import { execFileSync } from "node:child_process";
 import { renameRetryingOnWindows, writeFileDurably } from "../src/main/durable-write.ts";
-import { accessEntries, describeAccess, OTHER_PRINCIPALS, OwnerOnlyError, ownerOnlyCommands, ownerOnlyProblem, parseWhoamiSid, processFailure, restrictToOwner } from "../src/main/owner-only.ts";
+import { accessEntries, describeAccess, OTHER_PRINCIPALS, OwnerOnlyError, ownerOnlyCommands, ownerOnlyProblem, parseLogonSid, parseWhoamiSid, processFailure, restrictToOwner } from "../src/main/owner-only.ts";
 
 const HOST_ID = "urn:uuid:5b6f0f8e-2d7a-4c1e-9b3a-7e2f4d6c8a10";
 const SIGNED_IN = {
@@ -173,6 +173,22 @@ test("credentials store: a save that cannot be written throws and leaves the cre
   assert.deepEqual(await readdir(dir), [], "no file and no temporary file: a secret is never written without owner-only access");
 });
 
+test("credentials store: on Windows the access list is set again when the file is first read", async (t) => {
+  const dir = await folder(t);
+  const file = path.join(dir, CREDENTIALS_FILE_NAME);
+  await writeFile(file, serializeCredentials({ hostId: HOST_ID, claude: null, chatgpt: null }));
+  const restricted: string[] = [];
+  const store = new CredentialsStore(file, { platform: "win32", log: () => undefined, restrict: async (target) => void restricted.push(target) });
+  assert.equal((await store.read()).ok, true);
+  await store.read();
+  assert.deepEqual(restricted, [file], "once, on the first read");
+  // A failure is logged by its code and the file is still read.
+  const logged: string[] = [];
+  const failing = new CredentialsStore(file, { platform: "win32", log: (line) => void logged.push(line), restrict: async () => Promise.reject(new OwnerOnlyError("grant", "exit 5")) });
+  assert.equal((await failing.read()).ok, true);
+  assert.deepEqual(logged, ["A credentials file could not be made owner-only (owner-only grant: exit 5)."]);
+});
+
 test("credentials store: leftover temporary files of a crashed save are removed at start", async (t) => {
   const dir = await folder(t);
   const file = path.join(dir, CREDENTIALS_FILE_NAME);
@@ -199,6 +215,10 @@ test("Windows owner-only: whoami's SID and the icacls commands, none of which ne
   // The user's own SID is never removed, even when it is one of the well-known ones.
   assert.ok(!ownerOnlyCommands(file, "S-1-5-18")[1].args.includes("*S-1-5-18"));
   assert.equal(OTHER_PRINCIPALS.length, 8);
+  // The logon session's SID, which a token's default access list can name, is removed too.
+  assert.equal(parseLogonSid("S-1-5-5-0-153297\r\n"), "S-1-5-5-0-153297");
+  assert.equal(parseLogonSid("ERROR: something"), null);
+  assert.deepEqual(ownerOnlyCommands(file, "S-1-5-21-1-2-3-1001", "S-1-5-5-0-153297")[1].args.slice(-1), ["*S-1-5-5-0-153297"]);
 });
 
 test("Windows owner-only: the access list read back must be one full-control entry, not inherited", () => {
@@ -211,6 +231,10 @@ test("Windows owner-only: the access list read back must be one full-control ent
   assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(I)(F)\r\n"), "the entry is inherited");
   assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(R)\r\n"), "the entry is not full control");
   assert.equal(ownerOnlyProblem("Successfully processed 0 files; Failed processing 1 files\r\n"), "0 entries");
+  // An integrity label grants nothing: not an entry. Several rights groups are one entry.
+  assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(F)\r\n         Mandatory Label\\Medium Mandatory Level:(NW)\r\n"), null);
+  assert.deepEqual(accessEntries("C:\\x\\d DESKTOP-1\\ana:(OI)(CI)(F)\r\n   Etiqueta obligatoria\\Nivel:(NW,NR)\r\n"), ["C:\\x\\d DESKTOP-1\\ana:(OI)(CI)(F)"]);
+  assert.equal(ownerOnlyProblem("C:\\x\\a.tmp DESKTOP-1\\ana:(F)\r\n         DESKTOP-1\\otro:(Rc,S,RD)\r\n"), "2 entries");
 });
 
 test("Windows owner-only: a failure names its step and the system's code, never a path", () => {
