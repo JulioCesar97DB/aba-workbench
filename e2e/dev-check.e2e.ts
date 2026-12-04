@@ -87,6 +87,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
       "openSourcePdf",
       "openUpdatePage",
       "readClientSheet",
+      "readDocumentTables",
       "readPdfTexts",
       "readReport",
       "readSentSource",

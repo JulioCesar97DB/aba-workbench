@@ -218,6 +218,12 @@ export function quoteForPlanPrompt(text: string): string {
   return text.replace(PLAN_TAG_PATTERN, (_whole, slash: string, name: string) => `‹${slash}${name}`).trim();
 }
 
+/**
+ * Under a change she asks for: what she types there is hers (the BCBA writes the report), so it is written in as a fact
+ * or with the source she names, never narrated as "the BCBA confirmed" (item 158, rules/requests.md "What she tells you").
+ */
+export const HER_OWN_WORDS = "What she writes in <her-request> is her own correction or what she already knows. When it gives a fact, write it in with the source she names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw.";
+
 function currentTextBlock(text: string, markedIndex: number | null): string {
   const paragraphs = splitParagraphs(text).map((paragraph, index) => {
     const quoted = quoteForPrompt(paragraph);
@@ -264,12 +270,12 @@ export async function buildSectionPrompt(
     case "change":
       parts.push(currentTextBlock(request.currentText, null));
       parts.push(`<her-request>\n${quoteForPrompt(request.request)}\n</her-request>`);
-      parts.push(`Change request for ${what}. Make the change she asks for and return the whole section, ready to paste.`);
+      parts.push(`Change request for ${what}. Make the change she asks for and return the whole section, ready to paste.\n${HER_OWN_WORDS}`);
       break;
     case "paragraph":
       parts.push(currentTextBlock(request.currentText, request.paragraphIndex));
       parts.push(`<her-request>\n${quoteForPrompt(request.request)}\n</her-request>`);
-      parts.push(`Paragraph change request for ${what}. Return only the new text of the marked paragraph: one paragraph, nothing else.`);
+      parts.push(`Paragraph change request for ${what}. Return only the new text of the marked paragraph: one paragraph, nothing else.\n${HER_OWN_WORDS}`);
       break;
     case "improve":
       parts.push(currentTextBlock(request.currentText, null));
@@ -456,7 +462,7 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
   ].join("\n"),
   "plan-programs": [
     "Plan request: programs and caregiver goals. Return:",
-    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
+    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, and one for each program of <plan-so-far> marked develop (named by her: its id as its key, her title word for word, developed for that title and, for a replacement, its function), then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
     "- procedures: each teaching procedure the programs use (discrete trial teaching, prompting and prompt fading, chaining…), once, with its parameters; one of <plan-so-far> is named by its id and not returned again;",
     "- caregiverGoals: one set for all the caregivers, the three standard goals and a fourth when the case needs one;",
     '- shortfall: why there are fewer programs than the target, or "".',

@@ -1,12 +1,14 @@
 ---
 id: rubric
-version: 3
-updated: 2026-11-27
+version: 4
+updated: 2026-12-04
 ---
 
 # The evaluation rubric
 
 Every rules change passes the evaluation set before it reaches the BCBA (owner's decision, 2026-11-23). This rubric is how the set is scored. `eval/rubric.ts` holds the same rubric as data; `tests/eval-rubric.test.ts` keeps the two in step. A change to an item's meaning, its anchors, or how it is scored raises the version. Two runs are compared only when they use the same version.
+
+**Version 4** (item 158, 2026-12-04): the attribution anchor no longer counts as unattributed a fact that only her session notes give, written as a plain fact; the rules tell the AI never to guess a source for it (`rules/requests.md`, "What she tells you"). The wording check "the BCBA observed" became `bcba-source`, the app's own check: the BCBA as the source of any fact.
 
 **Version 3** (the BCBA's questionnaire answers of 2026-11-27) changes:
 
@@ -94,7 +96,7 @@ The verdict is one of:
 | `data-explained` Data explained, not listed | judge | Every score, count or duration says what it means for this child; the most impairing data are argued with incidents | Mostly, with a run that reads as a list | Mostly listed |
 | `thread` Thread with the assessment | judge | Same behaviors, deficits, people and numbers as the other sections, by the same names; connects to what they define, measure or treat; no contradiction | One loose end | Reads on its own, or contradicts |
 | `ownership` Stays in its own lane | judge | Says in full only what it owns; refers to the rest in a clause (her deliberate repeats, the family's priorities and the safety response, are fine) | One passage retells another section | Large parts do |
-| `attribution` Every fact attributed | judge | Every fact names its source in the sentence; the kind of evidence is clear | A few unattributed, or second-hand written as observed | Mostly missing, or a report presented as observation |
+| `attribution` Every fact attributed | judge | Every fact names its source in the sentence; the kind of evidence is clear | A few unattributed, or second-hand written as observed (a fact only her session notes give, written as a plain fact, is not unattributed) | Mostly missing, or a report presented as observation |
 | `structure` Her structure | judge | Follows her structure for the section (below), in order | A part missing or out of order | Does not follow it |
 | `style` Her habits | judge | Her habits (below); how caregivers are named is not scored | One lapse | Several |
 | `nothing-invented` Nothing invented | judge | Every clinical fact is in the sources, the session notes or her standing instructions; text the payer requires of the section is not invented; no clinical proposal (a named procedure, parameter, program title, support or criterion) that none of them gives, unless marked | One small step beyond them | An invented fact, or several unmarked proposals |

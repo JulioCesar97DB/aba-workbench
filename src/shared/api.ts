@@ -5,7 +5,7 @@ import type { DecidedPart, PlanInstructionsView, PlanPartId, PlanSummary, PlanVi
 import type { ReportSectionId } from "./report-sections.ts";
 import type { SendReviewAnswer, SendReviewAnswerResult, SendReviewUpdate, SentSourceResult } from "./send-review.ts";
 import type { SectionDetail, SectionRequestInput, SectionSummary } from "./sections.ts";
-import type { AddPdfsResult, CaseSources, DroppedPdf, FailedSave, NewTextSource, ReadSourceTextResult, SourceChange, SourceSaveResult } from "./sources.ts";
+import type { AddPdfsResult, CaseSources, DroppedPdf, FailedSave, NewTextSource, ReadDocumentTablesResult, ReadSourceTextResult, SourceChange, SourceSaveResult } from "./sources.ts";
 
 /*
  * The contract between the interface (renderer) and the main process. The preload
@@ -641,6 +641,8 @@ export interface AbaApi {
   restoreSource(caseId: string, sourceId: string): Promise<SourceSaveResult>;
   /** A pasted text's whole text. */
   readSourceText(caseId: string, sourceId: string): Promise<ReadSourceTextResult>;
+  /** The tables kept in a Word document's or a PDF's text, for "Use a table from a document" on the case map (read only, nothing sent). */
+  readDocumentTables(caseId: string, sourceId: string): Promise<ReadDocumentTablesResult>;
   /** Opens the system's file dialog; the PDFs chosen are copied into the case's folder and added. */
   choosePdfs(caseId: string): Promise<AddPdfsResult>;
   /** Copies a PDF dropped onto the window (its bytes, never a path) into the case's folder and adds it. */
@@ -837,6 +839,7 @@ export const IPC_CHANNELS = {
   removeSource: "sources:remove",
   restoreSource: "sources:restore",
   readSourceText: "sources:read-text",
+  readDocumentTables: "sources:read-document-tables",
   choosePdfs: "sources:choose-pdfs",
   addDroppedPdf: "sources:add-dropped-pdf",
   addFolderPdf: "sources:add-folder-pdf",

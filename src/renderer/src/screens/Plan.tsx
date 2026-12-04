@@ -534,14 +534,26 @@ function FunctionView({ fn, block, behaviorsApproved, onOpenProgram, ...props }:
   );
 }
 
+/** The fields the AI can fill in a program you named, by their form labels (planStep.field). */
+const AI_FILLED_LABELS: Record<string, string> = { area: "area", definition: "definition", procedure: "procedure", targets: "targets", measure: "measure", baseline: "baselinePercent", mastery: "masteryCategory", function: "function", outcome: "outcome" };
+
 /** A program in full: what it is, its definition, numbered procedure, targets, baseline and mastery, computed by the app. */
 function ProgramBody({ program }: { program: PlanItemByPart["programs"] }) {
   const { t } = useTranslation();
   const baseline = skillBaseline(program.baseline);
   const mastery = masteryPercent(program.mastery.category, program.mastery.override?.value);
   const steps = program.procedure.filter((step) => step.value.trim() !== "");
+  // What the AI filled in a program you named, shown as the AI's while it is proposed (2026-12-04).
+  const aiFilled = program.decision === "proposed" ? new Set(program.aiFilled ?? []) : new Set<string>();
+  const filledLabels = [...aiFilled].flatMap((field) => (AI_FILLED_LABELS[field] ? [t(`planStep.field.${AI_FILLED_LABELS[field]}` as "planStep.field.definition")] : []));
   return (
     <div className="flex flex-col gap-2 text-sm">
+      {filledLabels.length > 0 ? (
+        <p data-testid="plan-ai-filled" className="flex items-center gap-1.5 rounded-md border border-accent bg-mark px-2.5 py-1.5 text-xs">
+          <Icon name="sparkle" />
+          {t("planStep.aiFilled", { fields: filledLabels.join(", ") })}
+        </p>
+      ) : null}
       <p className="flex flex-wrap gap-1.5">
         <StatusBadge>{t(`planStep.programKind.${program.kind === "replacement" ? "replacement" : "skill"}`)}</StatusBadge>
         {program.function ? (
@@ -597,8 +609,14 @@ function ProgramBody({ program }: { program: PlanItemByPart["programs"] }) {
         </span>{" "}
         <span className="text-fg-muted">{t(`planStep.baselineSource.${baseline.source}`)}</span>
       </p>
+      {aiFilled.has("measure") ? (
+        <p data-testid="plan-measure">
+          {t("planStep.measureLine", { measure: t(`planStep.measure.${program.measure === "task-analysis-steps" ? "taskAnalysis" : program.measure === "duration" ? "duration" : "percent"}` as "planStep.measure.percent") })} <span className="text-fg-muted">{t("planStep.byAi")}</span>
+        </p>
+      ) : null}
       <p data-testid="plan-mastery">
-        {t("planStep.masteryLine", { percent: mastery.percent })} <span className="text-fg-muted">{mastery.source === "override" ? t("planStep.yours") : t("planStep.byCategory")}</span>
+        {t("planStep.masteryLine", { percent: mastery.percent })}{" "}
+        <span className="text-fg-muted">{mastery.source === "override" ? t("planStep.yours") : aiFilled.has("mastery") ? t("planStep.byAi") : t("planStep.byCategory")}</span>
       </p>
       <Params parameters={program.parameters} />
     </div>

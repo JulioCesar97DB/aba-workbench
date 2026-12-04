@@ -6,7 +6,7 @@ import { Navigate, useParams } from "react-router";
 import type { DraftingProvider } from "../../../shared/api.ts";
 import { modelLabel } from "../../../shared/models.ts";
 import { findReportSection, REPORT_SECTIONS, type ReportSection } from "../../../shared/report-sections.ts";
-import { checkStructure, countWords, findMarkers, hasLinesInParagraphs, linesAsParagraphs, markerSpans, MAX_REQUEST_LENGTH, reviewNumbers, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
+import { checkStructure, countWords, findBcbaAttributions, findMarkers, hasLinesInParagraphs, linesAsParagraphs, markerSpans, MAX_REQUEST_LENGTH, reviewNumbers, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
 import { isOlderRevision, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { aiErrorCanRetry, aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
@@ -1725,6 +1725,7 @@ function BeforeApprove({
   const issues = checkStructure(version.text, detail.shape);
   const markers = findMarkers(version.text);
   const noteNumbers = reviewNumbers(version.text);
+  const attributions = findBcbaAttributions(version.text);
   const consistency = version.consistency;
   const contradictions = consistency?.status === "found" ? consistency.items.length : 0;
   const recheck =
@@ -1745,6 +1746,15 @@ function BeforeApprove({
             <ParagraphLink number={marker.paragraph + 1} />
           </CheckItem>
         ))}
+        {attributions.map((attribution, index) => (
+          <CheckItem key={`bcba-${index}`} tone="warning">
+            <span data-testid="section-bcba-source">
+              {t("section.bcbaSourceLabel")}: <span lang="en">“{attribution.sentence}”</span>
+            </span>
+            <span className="text-xs text-fg-muted">{t("section.bcbaSourceHint")}</span>
+            <ParagraphLink number={attribution.paragraph + 1} />
+          </CheckItem>
+        ))}
         {issues.map((issue, index) => (
           <CheckItem key={`structure-${index}`} tone="warning">
             <span>
@@ -1759,7 +1769,7 @@ function BeforeApprove({
             <ParagraphLink number={item.paragraph + 1} />
           </CheckItem>
         ))}
-        {markers.length === 0 && issues.length === 0 && noteNumbers.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
+        {markers.length === 0 && issues.length === 0 && noteNumbers.length === 0 && attributions.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
         {version.planChanged && version.planChanged.length > 0 ? (
           <CheckItem tone="warning">
             <span data-testid="section-plan-changed">{t("section.planChanged", { parts: version.planChanged.map((part) => t(`planStep.partNames.${part as "programs"}`)).join(", ") })}</span>
@@ -1800,7 +1810,7 @@ function BeforeApprove({
           </CheckItem>
         )}
       </ul>
-      {!approved && (markers.length > 0 || issues.length > 0 || contradictions > 0) ? <p className="text-xs text-fg-muted">{t("section.approveAnyway")}</p> : null}
+      {!approved && (markers.length > 0 || issues.length > 0 || attributions.length > 0 || contradictions > 0) ? <p className="text-xs text-fg-muted">{t("section.approveAnyway")}</p> : null}
     </section>
   );
 }
@@ -1824,6 +1834,7 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
   const text = version?.text ?? "";
   const issues = checkStructure(text, detail.shape);
   const markers = findMarkers(text);
+  const attributions = findBcbaAttributions(text);
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1.5">
       <RailHeading id={headingId}>{t("section.checksHeading")}</RailHeading>
@@ -1838,6 +1849,20 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
           ) : null}
         </CheckRow>
         <CheckRow name={t("section.checkMissing")} value={markers.length === 0 ? t("section.missingNone") : t("section.missingCount", { count: markers.length })} tone={markers.length === 0 ? "success" : "warning"} />
+        <CheckRow name={t("section.checkBcbaSource")} value={attributions.length === 0 ? t("section.missingNone") : t("section.structureIssues", { count: attributions.length })} tone={attributions.length === 0 ? "success" : "warning"}>
+          {attributions.length > 0 ? (
+            <>
+              <ul data-testid="section-bcba-source" className="flex flex-col gap-0.5 text-xs text-fg-muted">
+                {attributions.map((attribution, index) => (
+                  <li key={index} lang="en">
+                    “{attribution.sentence}”
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-fg-muted">{t("section.bcbaSourceHint")}</p>
+            </>
+          ) : null}
+        </CheckRow>
         <CheckRow name={t("section.checkConsistency")} value={t("section.consistencyAtEnd")} tone="neutral" />
       </div>
     </section>
@@ -1845,7 +1870,8 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
 }
 
 /**
- * How many checks are open on the text shown (what is marked, what the structure lacks, what
+ * How many checks are open on the text shown (what is marked, what the structure lacks, the
+ * sentences that give "the BCBA" as a source, what
  * contradicts her sections): the count on the rail's button below 1024 px (T2, mockup 13),
  * where the rail is a panel and its checks are out of view. While she writes by hand, her text
  * as last saved, as the rail's live checks read it. None while the AI writes or before a start.
@@ -1854,7 +1880,7 @@ function openChecks(detail: SectionDetail, version: SectionVersion | null, editi
   if (!version) return null;
   // While she edits, the consistency check waits for the end (LiveChecks): it is not counted.
   const contradictions = !editing && version.consistency?.status === "found" ? version.consistency.items.length : 0;
-  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + reviewNumbers(version.text).length + contradictions;
+  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + reviewNumbers(version.text).length + findBcbaAttributions(version.text).length + contradictions;
 }
 
 function structureIssueText(t: TFunction, issue: StructureIssue): string {

@@ -1,8 +1,8 @@
 ---
 id: style
-version: 7
+version: 8
 updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (how she writes, described here in our own words), her writing patterns as recorded in the decisions file (her corrected example and her answers of 2026-11-21) and in the owner's notes on three of her assessments (2026-11-23; patterns only, no text from them), the whole-assessment rules, and the quality runs on an invented case (2026-11-23).
+sources: The BCBA's questionnaire answers of 2026-11-27 (how she writes, described here in our own words), her writing patterns as recorded in the decisions file (her corrected example and her answers of 2026-11-21) and in the owner's notes on three of her assessments (2026-11-23; patterns only, no text from them), the whole-assessment rules, and the quality runs on an invented case (2026-11-23); the line on facts she gives with no source follows rules/requests.md (item 158, 2026-12-04).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
@@ -26,7 +26,7 @@ She writes first for the payer's clinical reviewer, a technical reader. Use the 
 
 ## Attribution
 
-Every claim names its source in the sentence, so the kind of evidence shows: the CDE, the IEP or the teacher, the parent interview and which caregiver, the questionnaires, direct observation and its setting. Vary the form ("his mother added", "she also reported", "in the same interview", "during direct observation in the home") so the attribution does not read as a refrain.
+Every claim names its source in the sentence, so the kind of evidence shows: the CDE, the IEP or the teacher, the parent interview and which caregiver, the questionnaires, direct observation and its setting. Vary the form ("his mother added", "she also reported", "in the same interview", "during direct observation in the home") so the attribution does not read as a refrain. A fact she gives with no source, and that no document gives, is written as a plain fact (rules/requests.md).
 
 ## Dates
 

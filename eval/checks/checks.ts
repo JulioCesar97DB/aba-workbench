@@ -4,7 +4,7 @@
  * turns a check's findings into a 0 to 2 score. Nothing here reads a file or calls a
  * model, so all of it is unit-tested (tests/eval-checks.test.ts).
  */
-import { checkStructure, cutReviewMarks, findMarkers, type SectionShape } from "../../src/shared/section-text.ts";
+import { BCBA_AS_SOURCE, checkStructure, cutReviewMarks, findMarkers, type SectionShape } from "../../src/shared/section-text.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../../src/shared/report-sections.ts";
 import type { CaseKey, CaseKeyName } from "../key.ts";
 import { lookupKey, normalize, numberIndex, sentences, splitParagraphs, statedNumbers, words } from "./text.ts";
@@ -528,9 +528,10 @@ export const WORDING_PATTERNS: Array<{ id: string; pattern: RegExp; what: string
   // "Support facilitation" is the name of a Florida ESE service, written as the sources write it (review round 1, finding 6).
   { id: "banned-word", pattern: /\b(?:utiliz\w*|(?<!\bsupport\s)facilitat\w*|leverag\w*)\b/iu, what: "a word she does not use (utilize, facilitate, leverage)" },
   {
-    id: "bcba-observed",
-    pattern: /\bBCBA(?:'s)?\s+(?:\w+\s+){0,2}?(?:observed|saw|noticed|watched|noted)\b|\b(?:observed|seen|noted) by the BCBA\b/iu,
-    what: "\"the BCBA observed\" or \"saw\" (she writes \"During direct observation, ... was observed\")",
+    // The app's own check (the section's Checks panel, item 158): one pattern for both, so the eval and the app agree.
+    id: "bcba-source",
+    pattern: BCBA_AS_SOURCE,
+    what: "\"the BCBA\" as the source of a fact (\"the BCBA observed\", \"confirmed\", \"identified\", \"told the BCBA\"; she writes the fact or its real source: \"During direct observation, ... was observed\")",
   },
   { id: "hypothesized", pattern: /\bhypothes(?:i[sz]ed|is|es|i[sz]e)\b|\bhypothetical(?:ly)?\b/iu, what: "\"hypothesized\" (she writes \"is maintained by\")" },
   {
