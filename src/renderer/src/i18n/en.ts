@@ -1612,7 +1612,7 @@ export const en = {
       elapsed: "Time so far: {{total}}",
       left: "About {{minutes}} min left (estimate)",
       leftUnderMinute: "Less than a minute left (estimate)",
-      time: "Usually 3 to 6 minutes: up to 3 parts at a time, each shown as soon as it is ready. You can keep working on other parts meanwhile, and you review everything before it is used.",
+      time: "Usually about 10 to 12 minutes: up to 3 parts at a time, each shown as soon as it is ready; most parts are ready in the first 5 minutes, and the behaviors take longest. You can keep working on other parts meanwhile, and you review everything before it is used.",
       part: "Propose this part with the AI",
       partLabel: "This part with the AI",
       partInRun: "The AI is working on this part",

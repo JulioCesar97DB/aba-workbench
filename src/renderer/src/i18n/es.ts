@@ -1593,7 +1593,7 @@ export const es: Messages = {
       elapsed: "Tiempo hasta ahora: {{total}}",
       left: "Faltan unos {{minutes}} min (estimado)",
       leftUnderMinute: "Falta menos de un minuto (estimado)",
-      time: "Suele tardar de 3 a 6 minutos: hasta 3 partes a la vez, cada una se muestra en cuanto está lista. Mientras tanto puedes seguir trabajando en otras partes, y tú revisas todo antes de que se use.",
+      time: "Suele tardar unos 10 a 12 minutos: hasta 3 partes a la vez, cada una se muestra en cuanto está lista; la mayoría está lista en los primeros 5 minutos, y las conductas son las que más tardan. Mientras tanto puedes seguir trabajando en otras partes, y tú revisas todo antes de que se use.",
       part: "Proponer esta parte con la IA",
       partLabel: "Esta parte con la IA",
       partInRun: "La IA está trabajando en esta parte",

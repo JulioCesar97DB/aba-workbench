@@ -45,20 +45,20 @@ export interface MapUnitSpec {
   lists: readonly string[];
   parts: readonly MapPartId[];
   after: readonly MapUnitId[];
-  /** About how long the part takes, in seconds, measured on a real run; the time estimate starts from it. */
+  /** About how long the part takes, in seconds, measured on the real run of 2026-12-04 on invented case B (the report and the risks alone: not measured); the time estimate starts from it. */
   seconds: number;
 }
 
 export const MAP_UNIT_SPECS: Readonly<Record<MapUnitId, MapUnitSpec>> = {
-  client: { kind: "map-facts", lists: ["client"], parts: ["client"], after: [], seconds: 120 },
-  caregivers: { kind: "map-facts", lists: ["caregivers"], parts: ["caregivers"], after: [], seconds: 75 },
-  settings: { kind: "map-facts", lists: ["settings"], parts: ["settings"], after: [], seconds: 60 },
-  deficits: { kind: "map-facts", lists: ["deficits"], parts: ["deficits"], after: [], seconds: 180 },
-  strengths: { kind: "map-facts", lists: ["strengths"], parts: ["strengths"], after: [], seconds: 90 },
-  facts: { kind: "map-facts", lists: ["facts"], parts: ["facts"], after: [], seconds: 90 },
+  client: { kind: "map-facts", lists: ["client"], parts: ["client"], after: [], seconds: 90 },
+  caregivers: { kind: "map-facts", lists: ["caregivers"], parts: ["caregivers"], after: [], seconds: 65 },
+  settings: { kind: "map-facts", lists: ["settings"], parts: ["settings"], after: [], seconds: 100 },
+  deficits: { kind: "map-facts", lists: ["deficits"], parts: ["deficits"], after: [], seconds: 185 },
+  strengths: { kind: "map-facts", lists: ["strengths"], parts: ["strengths"], after: [], seconds: 80 },
+  facts: { kind: "map-facts", lists: ["facts"], parts: ["facts"], after: [], seconds: 80 },
   report: { kind: "map-facts", lists: ["report"], parts: ["report"], after: [], seconds: 120 },
   // The risks name behaviors, so a whole-map run asks for them with the behaviors, in one request; on her own, the risks tab asks for them alone.
-  behaviors: { kind: "map-behaviors", lists: ["behaviors", "groups", "risks"], parts: ["behaviors", "risks"], after: ["settings"], seconds: 420 },
+  behaviors: { kind: "map-behaviors", lists: ["behaviors", "groups", "risks"], parts: ["behaviors", "risks"], after: ["settings"], seconds: 550 },
   risks: { kind: "map-behaviors", lists: ["risks"], parts: ["risks"], after: ["behaviors"], seconds: 120 },
 };
 
