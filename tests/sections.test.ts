@@ -1316,3 +1316,58 @@ test("S1 round 2: a kept section text says whether it was pasted, and the flag d
   assert.equal(finalVersion(data.data, "background-information")?.number, 2);
   assert.equal(finalVersion(data.data, "medical-necessity"), null);
 });
+
+test("sections 13 and 21 save before the Plan step: no ABC examples and no weekly hours; adding them later marks each draft", async () => {
+  const { service, caseId, caseFile, cases } = await setup();
+  // Before the Plan step: an approved behavior, but no ABC examples and no weekly hours. Invented data only.
+  let behaviorId = "";
+  const approved = await cases.changeCase(caseId, (data, _folder, now) => {
+    const added = addMapItem(data, "behaviors", "items", { name: { value: "Invented spitting", check: null } }, null, now);
+    behaviorId = added.itemId;
+    return { save: approveMapPart(added.data, "behaviors", added.version, now), value: null };
+  });
+  assert.equal(approved.kind, "saved");
+  for (const sectionId of ["assessments-conducted", "summary-and-recommendations"]) {
+    const events = await generate(service, caseId, sectionId, { kind: "draft" });
+    const savedEvent = events.find((e) => e.type === "saved");
+    assert.ok(savedEvent?.type === "saved" && savedEvent.result.outcome === "saved", `${sectionId} is saved`);
+    assert.equal(savedEvent.result.section.versions[0].planChanged?.length ?? 0, 0, `${sectionId}: not marked right after drafting`);
+  }
+  const text = readFileSync(caseFile, "utf8");
+  const read = readCaseFile(text);
+  assert.ok(read.ok, "the case file validates under the current schema");
+  const stored = JSON.parse(text);
+  for (const sectionId of ["assessments-conducted", "summary-and-recommendations"]) {
+    const mapUsed = stored.sections[sectionId].versions[0].generation.mapUsed as Array<{ part: string; version: number }>;
+    assert.ok(mapUsed.every((entry) => Number.isInteger(entry.version) && entry.version >= 1), `${sectionId}: every recorded version is 1 or more`);
+    assert.ok(!mapUsed.some((entry) => entry.part === "abcExamples" || entry.part === "planInputs"), `${sectionId}: no entry for an input the case does not have`);
+  }
+
+  // The Plan step: an ABC example of the approved behavior and her weekly hours.
+  const claim = (value: string) => ({ value, check: null });
+  const withAbc = await cases.changeCase(caseId, (data, _folder, now) => ({
+    save: addMapItem(data, "abcExamples", "items", { behaviorId, antecedent: claim("Asked to tidy up."), response: claim("Spat on the floor."), consequence: claim("The task was removed.") }, null, now).data,
+    value: null,
+  }));
+  assert.equal(withAbc.kind, "saved");
+  const marked = async (sectionId: string) => {
+    const result = await service.get(caseId, sectionId);
+    assert.ok(result.outcome === "read");
+    return result.section.versions[0].planChanged;
+  };
+  assert.deepEqual(await marked("assessments-conducted"), ["abcExamples"], "an ABC example added later marks 13");
+  assert.deepEqual(await marked("summary-and-recommendations"), [], "and not 21");
+  const withHours = await cases.changeCase(caseId, (data, _folder, now) => ({ save: addMapItem(data, "planInputs", "items", { weeklyHours: claim("20") }, null, now).data, value: null }));
+  assert.equal(withHours.kind, "saved");
+  assert.deepEqual(await marked("summary-and-recommendations"), ["planInputs"], "weekly hours added later mark 21");
+
+  // A new draft with them records their versions, still readable, and is not marked.
+  for (const sectionId of ["assessments-conducted", "summary-and-recommendations"]) await generate(service, caseId, sectionId, { kind: "draft" });
+  assert.ok(readCaseFile(readFileSync(caseFile, "utf8")).ok);
+  const after = JSON.parse(readFileSync(caseFile, "utf8"));
+  assert.ok(after.sections["assessments-conducted"].versions[1].generation.mapUsed.some((entry: { part: string; version: number }) => entry.part === "abcExamples" && entry.version >= 1));
+  assert.ok(after.sections["summary-and-recommendations"].versions[1].generation.mapUsed.some((entry: { part: string; version: number }) => entry.part === "planInputs" && entry.version >= 1));
+  const view = await service.get(caseId, "assessments-conducted");
+  assert.ok(view.outcome === "read");
+  assert.deepEqual(view.section.versions.find((version) => version.number === 2)?.planChanged, []);
+});
