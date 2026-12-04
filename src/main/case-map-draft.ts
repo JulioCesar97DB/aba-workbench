@@ -127,7 +127,9 @@ const RUNS = new Map<string, MapRun>();
 /** Adds part requests to a run at work; false when no run of that id works now (the screen then starts one). */
 export function addMapRunUnits(runId: string, request: MapRunRequest): boolean {
   const run = RUNS.get(runId);
-  if (!run || run.ended) return false;
+  // A run halted by Cancel on a screen (or a limit waiting does not lift) adds nothing: the screen starts a new run instead, so
+  // Try again and "Propose this part" are not lost while its cleared parts still finish (short check of item 153 PR 2).
+  if (!run || run.ended || run.halted) return false;
   run.add(request);
   return true;
 }
@@ -192,6 +194,11 @@ class MapRun {
    */
   #halted = false;
   #thrown: unknown = null;
+
+  /** Whether the run stopped starting parts (it may still finish the parts at work). */
+  get halted(): boolean {
+    return this.#halted;
+  }
   ended = false;
 
   constructor(options: MapDraftOptions, run: string, before: ReadonlySet<MapPartId>, settingsHeld = false) {

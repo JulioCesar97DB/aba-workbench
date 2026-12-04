@@ -1780,9 +1780,9 @@ async function until(check: () => boolean, info: () => unknown = () => ""): Prom
 }
 
 /** A whole-map run through the screen before sending, as a window starts it (src/main/ipc.ts). */
-async function gatedDraft(service: CaseMapService, caseId: string, gate: ReturnType<typeof sendGate>, units: MapUnitId[] | null = null) {
+async function gatedDraft(service: CaseMapService, caseId: string, gate: ReturnType<typeof sendGate>, units: MapUnitId[] | null = null, runId?: string, onEvent?: (event: GenerationUpdateEvent) => void) {
   const signal = new AbortController().signal;
-  const prepare = () => service.prepareDraft(caseId, "anthropic", units ? { units, onlySourceId: null } : null);
+  const prepare = () => service.prepareDraft(caseId, "anthropic", units ? { units, onlySourceId: null } : null, runId);
   const ready = await prepare();
   assert.ok(ready.outcome === "ready");
   const events: Array<Exclude<GenerationUpdateEvent, { type: "finished" }>> = [];
@@ -1797,7 +1797,10 @@ async function gatedDraft(service: CaseMapService, caseId: string, gate: ReturnT
         return next.outcome === "ready" ? next.run : null;
       },
     }))
+    {
       events.push(event as Exclude<GenerationUpdateEvent, { type: "finished" }>);
+      onEvent?.(event as GenerationUpdateEvent);
+    }
   })();
   return { events, done };
 }
@@ -1935,4 +1938,35 @@ test("S6, S8: with settings in the map the behaviors do not wait for the setting
   assert.ok(tried);
   assert.deepEqual(plans.at(-1), ["behaviors"], "no risks request beside the behaviors");
   assert.equal(model.of("risks").length, 0);
+});
+
+test("short check: a run halted by Cancel adds no part, so Try again and Propose this part start a new run", async () => {
+  const gate = sendGate();
+  const undo = installSendReviews(gate.reviews);
+  try {
+    const { service, caseId } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+    const runId = "run-halted";
+    const added: boolean[] = [];
+    const { done } = await gatedDraft(service, caseId, gate, ["caregivers", "settings"], runId, (event) => {
+      // While the halted run still yields (it has not ended), adding to it is refused.
+      if (event.type === "map-unit-failed") added.push(addMapRunUnits(runId, { units: ["settings"], onlySourceId: null }));
+    });
+    await until(() => gate.screens().length === 1);
+    await gate.reviews.answer(1, gate.screens()[0].reviewId, { kind: "cancel" });
+    await done;
+    assert.deepEqual(added, [false]);
+  } finally {
+    undo();
+  }
+});
+
+test("short check: a run halted by a limit waiting does not lift refuses new parts while its parts at work finish", async () => {
+  const limit = (): Turn => ({ error: new ProviderError("chatgpt_usage_limit", "A ChatGPT usage limit was reached.", 429) });
+  const { service, caseId } = await setup(() => ({ facts: [limit()], behaviors: [] }));
+  const runId = "run-limit";
+  const ready = await service.prepareDraft(caseId, "anthropic", { units: ["caregivers", "settings", "deficits"], onlySourceId: null }, runId);
+  assert.ok(ready.outcome === "ready");
+  const added: boolean[] = [];
+  for await (const event of ready.run(new AbortController().signal)) if (event.type === "map-unit-failed" && added.length === 0) added.push(addMapRunUnits(runId, { units: ["strengths"], onlySourceId: null }));
+  assert.deepEqual(added, [false]);
 });
