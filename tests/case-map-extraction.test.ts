@@ -704,7 +704,8 @@ test("a route that refuses the JSON schema is asked again for plain JSON, checke
   assert.equal(again.outputFormat, null);
   assert.match(again.prompt.task, /Answer with one JSON object and nothing else/);
   assert.match(again.prompt.task, /"caregivers"/);
-  assert.doesNotMatch(again.prompt.task.slice(again.prompt.task.indexOf("following this JSON schema")), /"settings"/, "the part's own schema");
+  // The settings list is not in the schema ("settings" is still one of the parts an open item's target may name: item 155).
+  assert.doesNotMatch(again.prompt.task.slice(again.prompt.task.indexOf("following this JSON schema")), /"settings":\{/, "the part's own schema");
   await draft(service, caseId, ["settings"]);
   assert.equal(model.of("settings")[0].outputFormat, null, "the route's refusal is remembered");
   assert.equal(recordOf(stored(caseFile), "caregivers").format, "plain-json");
