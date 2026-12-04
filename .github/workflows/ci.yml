@@ -107,6 +107,14 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Windows only: the credentials file's save path (sign-in, Claude key, Start over) as a
+      # standard local user made for this run, not elevated, as a clinician's own Windows
+      # account runs it; every other step here runs as the elevated runneradmin.
+      - name: Credentials save as a standard Windows user
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/windows-standard-user-check.ps1
+
       # electron-vite builds the main process, the preload and the interface into out/.
       - name: Build the Electron app
         run: pnpm build
