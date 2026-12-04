@@ -294,3 +294,10 @@ export interface FailedSave {
 }
 
 export type ReadSourceTextResult = { outcome: "read"; text: string } | { outcome: "source-not-found" } | { outcome: "case-unavailable" };
+
+/**
+ * The tables the app's reader kept in a Word document's or a PDF's text (one row per line, cells joined by " | "), each as rows
+ * of cells, for "Use a table from a document" on the case map (item 153). Read on her computer from the text already kept in
+ * the case: nothing is sent. "source-not-found" for a source that is not a document with text.
+ */
+export type ReadDocumentTablesResult = { outcome: "read"; tables: string[][][] } | { outcome: "source-not-found" } | { outcome: "case-unavailable" };
