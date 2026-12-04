@@ -1124,7 +1124,7 @@ test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and
   assert.match(rules, /Three of its glossary entries/, "the example's glossary is a part of it: it names strategies the three entries do not define");
   const base = { sources: [{ id: "s1", title: "Notes", kind: "text" as const, text: "x" }], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, change: null, format: "json-schema" as const, repair: null };
   const { prompt, rulesVersions } = await buildPlanPrompt({ kind: "plan-interventions", ...base });
-  assert.equal(rulesVersions.plan, "5");
+  assert.equal(rulesVersions.plan, "6");
   assert.match(prompt.task, /every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence/);
 });
 
