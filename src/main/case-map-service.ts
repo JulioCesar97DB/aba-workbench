@@ -15,12 +15,12 @@ import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./out
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, type ClientItem, type MapCollection } from "../shared/case-map.ts";
+import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, MAP_PARTS, type ClientItem, type MapCollection } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
 import { ANSWER_KINDS, OPEN_ITEM_LIMITS } from "../shared/open-items.ts";
-import { answerOpenItem, type OpenItemAnswerInput } from "./open-items.ts";
+import { answerOpenItem, type AnswerEditing, type OpenItemAnswerInput } from "./open-items.ts";
 
 /*
  * The case map, as the interface reaches it (src/main/ipc.ts): reading it, her changes to
@@ -38,6 +38,8 @@ const ItemIdSchema = z.string().regex(MAP_ITEM_ID);
 const EditingSchema = z.int().min(1).max(1_000_000).nullable();
 const VersionSchema = z.int().min(1).max(1_000_000);
 const ApproveSchema = VersionSchema.nullable();
+/** Her editing pass of each part an answer may write (the open items and the part it is about). */
+const AnswerEditingSchema = z.partialRecord(z.enum(MAP_PARTS), EditingSchema);
 const AnswerSchema = z.strictObject({ kind: z.enum(ANSWER_KINDS), value: z.string().max(OPEN_ITEM_LIMITS.answer) }).nullable();
 
 function refuse(message: string): never {
@@ -407,8 +409,8 @@ export class CaseMapService {
     const item = parse<string>(ItemIdSchema, itemId, "not an item.");
     const input = parse<OpenItemAnswerInput | null>(AnswerSchema, answer, "not an answer.");
     if (input && (input.kind === "choice" || input.kind === "typed") && input.value.trim() === "") refuse("an answer needs words.");
-    const pass = parse<number | null>(EditingSchema, editing, "not a version.");
-    return this.change(caseId, (data, now) => answerOpenItem(data, item, input, pass, now));
+    const passes = parse<AnswerEditing>(AnswerEditingSchema, editing, "not a version.");
+    return this.change(caseId, (data, now) => answerOpenItem(data, item, input, passes, now));
   }
 
   async removeItem(caseId: unknown, part: unknown, collection: unknown, itemId: unknown, editing: unknown): Promise<MapSaveResult> {

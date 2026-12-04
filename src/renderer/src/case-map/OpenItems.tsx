@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { MapSaveResult } from "../../../shared/api.ts";
-import { TEMPLATE_SECTIONS, type MapPartView } from "../../../shared/case-map.ts";
-import { CLIENT_SHEET_PART, groupOpenItems, OPEN_ITEM_LIMITS, type AnswerKind, type OpenItemDisplay, type OpenItemGroup } from "../../../shared/open-items.ts";
+import { TEMPLATE_SECTIONS, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
+import { answerTarget, CLIENT_SHEET_PART, groupOpenItems, isNameLike, OPEN_ITEM_LIMITS, type AnswerKind, type OpenItemDisplay, type OpenItemGroup } from "../../../shared/open-items.ts";
 import { Button } from "../components/Button.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
@@ -30,7 +30,8 @@ export function OpenItemsBoard({
 }: {
   caseId: string;
   view: MapPartView;
-  editingFor: () => number | null;
+  /** Her editing pass of each part (the open items', and the part an answer writes). */
+  editingFor: () => Partial<Record<MapPartId, number | null>>;
   /** The answer saved (the whole map, as every change answers): false when it was not. */
   onSaved: (result: MapSaveResult | null) => boolean;
   /** Opens the item's full form (to correct it by hand, or remove it). */
@@ -142,6 +143,12 @@ export function OpenItemsBoard({
                       <StatusBadge tone="success">{t("caseMap.words.statuses.resolved")}</StatusBadge>
                     )}
                   </span>
+                  {item.answer?.note ? (
+                    <span className="flex items-center gap-1.5 text-sm text-warning" data-testid="open-item-note">
+                      <Icon name="arrow" />
+                      {t(`caseMap.open.notes.${item.answer.note}`)}
+                    </span>
+                  ) : null}
                 </div>
                 <Button size="sm" disabled={disabled || busy === item.id} onClick={() => void answer(item.id, null)}>
                   {t("caseMap.open.reopen")}
@@ -174,13 +181,25 @@ function QuestionCard({
   // The one-line box: open at once when the item has no choices, after "Other" when it has.
   const [typing, setTyping] = useState(item.choices.length === 0);
   const [text, setText] = useState("");
+  // An answer about the client's name waits for a one-line confirmation: it changes the client details (M1).
+  const [pending, setPending] = useState<{ kind: AnswerKind; value: string } | null>(null);
   const off = disabled || busy;
+  const isName = item.target?.part === CLIENT_SHEET_PART;
+  // A typed answer is as long as the value it is about can be (M2); the client's name is a name, but any answer may be kept on the item.
+  const maxLength = item.target && !isName ? (answerTarget(item.target.part, item.target.field)?.max ?? OPEN_ITEM_LIMITS.answer) : OPEN_ITEM_LIMITS.answer;
+  const send = (value: { kind: AnswerKind; value: string }) => {
+    if (isName && !pending) {
+      setPending(value);
+      return;
+    }
+    setPending(null);
+    void onAnswer(value).then((ok) => {
+      if (ok && value.kind === "typed") setText("");
+    });
+  };
   const submit = () => {
     const value = text.trim();
-    if (value === "") return;
-    void onAnswer({ kind: "typed", value }).then((ok) => {
-      if (ok) setText("");
-    });
+    if (value !== "") send({ kind: "typed", value });
   };
   const section = item.homeSection !== null ? TEMPLATE_SECTIONS[item.homeSection - 1] : undefined;
   return (
@@ -227,7 +246,7 @@ function QuestionCard({
       {item.choices.length > 0 ? (
         <div role="group" aria-label={t("caseMap.open.choicesLabel")} className="flex flex-wrap gap-2">
           {item.choices.map((choice) => (
-            <Button key={choice} size="sm" variant="ai" disabled={off} onClick={() => void onAnswer({ kind: "choice", value: choice })}>
+            <Button key={choice} size="sm" variant="ai" disabled={off || pending !== null} onClick={() => send({ kind: "choice", value: choice })}>
               <span lang="en">{choice}</span>
             </Button>
           ))}
@@ -248,23 +267,39 @@ function QuestionCard({
           }}
         >
           <label className="sr-only" htmlFor={`answer-${item.id}`}>
-            {t("caseMap.open.answerLabel")}
+            {isName ? t("caseMap.open.typeName") : t("caseMap.open.answerLabel")}
           </label>
           <input
             id={`answer-${item.id}`}
             value={text}
-            maxLength={OPEN_ITEM_LIMITS.answer}
-            disabled={off}
+            maxLength={maxLength}
+            disabled={off || pending !== null}
             autoFocus={item.choices.length > 0}
-            placeholder={t("caseMap.open.answerPlaceholder")}
+            placeholder={isName ? t("caseMap.open.typeName") : t("caseMap.open.answerPlaceholder")}
             onChange={(event) => setText(event.target.value)}
             className="min-h-control-sm min-w-60 flex-1 rounded-md border border-border-control bg-surface px-3 text-base text-fg"
           />
-          <Button size="sm" variant="primary" type="submit" disabled={off || text.trim() === ""}>
+          <Button size="sm" variant="primary" type="submit" disabled={off || pending !== null || text.trim() === ""}>
             <Icon name="check" />
             {t("caseMap.open.saveAnswer")}
           </Button>
         </form>
+      ) : null}
+      {pending ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-mark px-3 py-2" data-testid="open-item-confirm">
+          <p className="min-w-0 flex-1 text-sm">
+            {isNameLike(pending.value)
+              ? t("caseMap.open.confirmName", { field: t(`caseMap.open.nameFields.${item.target!.field}` as "caseMap.title", { defaultValue: item.target!.field }), name: pending.value })
+              : t("caseMap.open.notNameConfirm")}
+          </p>
+          <Button size="sm" variant="primary" disabled={off} onClick={() => send(pending)}>
+            <Icon name="check" />
+            {t("caseMap.open.confirm")}
+          </Button>
+          <Button size="sm" disabled={off} onClick={() => setPending(null)}>
+            {t("caseMap.cancel")}
+          </Button>
+        </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-border pt-2.5">
         <QuietButton icon="close" disabled={off} onClick={() => void onAnswer({ kind: "not-applicable", value: "" })}>

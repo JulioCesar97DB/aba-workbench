@@ -373,8 +373,13 @@ export function CaseMapScreen() {
             caseId={caseId}
             view={view}
             disabled={drafting}
-            editingFor={() => editing.current.openItems ?? null}
-            onSaved={(result) => accept(result, "openItems", true)}
+            editingFor={() => ({ ...editing.current })}
+            onSaved={(result) => {
+              // An answer may also write the value it is about: that part's editing pass goes on too (S4).
+              const ok = accept(result, "openItems", true);
+              if (ok && result?.outcome === "saved") for (const [changed, version] of Object.entries(result.versions ?? {})) if (isMapPartId(changed) && changed !== "openItems") editing.current[changed] = version;
+              return ok;
+            }}
             onEdit={(id) => select("openItems", id)}
             onAdd={() => void add("items")}
           />

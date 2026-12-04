@@ -21,7 +21,7 @@ import { BARRIER_TAGS, EVIDENCE_TOOLS, FUNCTION_NAMES, MAP_PART_LIMITS, MAP_TEXT
 export { MAP_REQUEST_KINDS, type MapRequestKind } from "../shared/case-map.ts";
 import type { MapRequestKind } from "../shared/case-map.ts";
 import { allowedThresholds, withoutAllowedThresholds, type ThresholdField } from "../shared/case-map-thresholds.ts";
-import { CLIENT_SHEET_PART, isAnswerTarget, OPEN_ITEM_GROUPS, OPEN_ITEM_LIMITS, OPEN_ITEM_WEIGHTS } from "../shared/open-items.ts";
+import { CLIENT_SHEET_PART, isAnswerTarget, nameChoicesOk, OPEN_ITEM_GROUPS, OPEN_ITEM_LIMITS, OPEN_ITEM_WEIGHTS } from "../shared/open-items.ts";
 
 /** The parts each request returns. Risks name behaviors, so they come with the behaviors. */
 export const PARTS_OF_REQUEST = {
@@ -65,7 +65,8 @@ const claims = list(claimSchema);
  */
 const scoreRowSchema = object({ instrument: str, scale: str, score: str, percentile: str, level: str, refs: list(refSchema), origin: choice(ORIGIN_VALUES), check: str });
 /** What an open item is about (item 155): a part and an item's key, and the field its answer writes; "none" when it names no value. */
-export const OPEN_TARGET_PARTS = [NONE, "client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts", "client-name"] as const;
+// No "behaviors" and no "facts": an answer never writes them (review of item 155, S1, S6), so they are not offered.
+export const OPEN_TARGET_PARTS = [NONE, "client", "caregivers", "settings", "deficits", "strengths", "risks", "client-name"] as const;
 const openItemSchema = object({
   kind: choice(OPEN_ITEM_KINDS),
   question: str,
@@ -238,7 +239,8 @@ const rowValue = (row: Record<(typeof SCORE_FIELDS)[number], string | null>) =>
  * question, choices, group, weight and target (item 155) are optional, so an answer without them (plain JSON, an older
  * route) still reads; a target the answer cannot write (an unknown part or field) is dropped.
  */
-const OpenItemZ = z.strictObject({
+const OpenItemZ = z
+  .strictObject({
   kind: z.enum(OPEN_ITEM_KINDS),
   question: z
     .string()
@@ -256,14 +258,20 @@ const OpenItemZ = z.strictObject({
   weight: z.enum(OPEN_ITEM_WEIGHTS).optional(),
   homeSection: HomeSectionZ,
   target: z
-    .strictObject({ part: z.enum(OPEN_TARGET_PARTS), key: z.string().max(64), field: z.string().max(40) })
+    // Any part reads (a plain-JSON answer may name one the schema does not offer): one an answer cannot write is dropped below.
+    .strictObject({ part: z.string().max(40), key: z.string().max(64), field: z.string().max(40) })
     .optional()
     .transform((target) => {
       if (!target || target.part === NONE) return undefined;
       if (target.part === "client-name") return isAnswerTarget(CLIENT_SHEET_PART, target.field) ? { part: CLIENT_SHEET_PART, key: "client", field: target.field } : undefined;
       return isAnswerTarget(target.part, target.field) && (target.part === "client" || target.key.trim() !== "") ? { part: target.part, key: target.part === "client" ? "client" : target.key.trim(), field: target.field } : undefined;
     }),
-});
+  })
+  // The client's name only from two names or more, every one a name, never Yes/No (review of item 155, M1, S3).
+  .transform((item) => (item.target?.part === CLIENT_SHEET_PART && !nameChoicesOk(item.choices ?? []) ? { ...item, target: undefined } : item));
+/** The question of the one open item that gathers the AI's notes on empty values. */
+export const OTHER_DETAILS = "Other details to confirm";
+
 /** A text cut to its limit, at a word when it can be, ending with "…". */
 export function cutText(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -391,9 +399,15 @@ export function parseMapAnswer(kind: MapRequestKind, text: string): { ok: true; 
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.slice(0, 20).map((issue) => `${issue.path.join(".") || "(answer)"}: ${issue.message}`) };
   // An empty value is left out, but its note is not lost: it becomes an open item (review round 2, M3).
   const answer = parsed.data;
-  for (const note of notesOfEmptyValues(value as Record<string, unknown>)) {
-    if (answer.openItems.length >= MAP_PART_LIMITS.openItems) break;
-    if (!answer.openItems.some((item) => item.text === note)) answer.openItems.push({ kind: "check", question: undefined, text: note.slice(0, T.text), choices: undefined, homeSection: null, target: undefined });
+  // One note stays an item of its own; several are one item, "Other details to confirm", so they do not swell the count of
+  // questions she answers (review of item 155, S6).
+  const notes = notesOfEmptyValues(value as Record<string, unknown>).filter((note) => !answer.openItems.some((item) => item.text === note));
+  if (notes.length > 0 && answer.openItems.length < MAP_PART_LIMITS.openItems) {
+    answer.openItems.push(
+      notes.length === 1
+        ? { kind: "check", question: undefined, text: notes[0].slice(0, T.text), choices: undefined, homeSection: null, target: undefined }
+        : { kind: "check", question: OTHER_DETAILS, text: cutText(notes.map((note) => "- " + note).join("\n"), T.text), choices: undefined, group: "answer-now", weight: "detail", homeSection: null, target: undefined },
+    );
   }
   return { ok: true, answer, raw: value as Record<string, unknown> };
 }

@@ -20,7 +20,7 @@ You return structured data in the format the request gives. Nothing outside it i
 
 1. **Her sections** (`<her-sections>`) and **her plan so far** (`<plan-so-far>`): what she wrote, accepted or edited is final. Do not return it again and do not contradict it; name its items by their ids. The one exception is a program marked `"develop": true`: she named it and left it for you to develop (the programs request, below).
 2. **Her plan standing instructions** (`<standing-instructions>`): her usual parameters and preferences. Each line overrides the default it changes.
-3. **The approved case map** (`<case-map>`): the behaviors, their definitions, functions, antecedents and consequences, groups and risks; the client, caregivers, settings, deficits and strengths. A part marked `"approved": false` is still a draft: use it, but never present a draft fact as settled. `herAnswers` holds her answers to the map's open questions: each is hers and settles what it answers, even where a part says otherwise.
+3. **The approved case map** (`<case-map>`): the behaviors, their definitions, functions, antecedents and consequences, groups and risks; the client, caregivers, settings, deficits and strengths. A part marked `"approved": false` is still a draft: use it, but never present a draft fact as settled. `herAnswers` holds her answers to the map's open questions that are not already values of the map: each is hers and settles what it answers; where a part holds a value she edited, the part wins.
 4. **Her session notes** (`<session-notes>`), then **the sources**.
 
 What she rejected is in `<do-not-propose>`. Never propose it again, under its name or another one, and never in substance.

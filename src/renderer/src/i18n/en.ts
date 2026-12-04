@@ -1968,7 +1968,8 @@ export const en = {
       },
       openItems: {
         kind: "Kind",
-        text: "What is open",
+        question: "Question",
+        text: "Details",
         homeSection: "Home section",
         status: "Status",
       },
@@ -2074,6 +2075,16 @@ export const en = {
       reopen: "Change",
       targetMap: "Your answer updates {{part}} · {{field}}",
       targetSheet: "Your answer updates the client's {{field}} in the client details, and the other names are hidden too",
+      typeName: "Type the right name",
+      confirmName: "The client's {{field}} becomes {{name}} in the client details, and the other names are hidden too.",
+      notNameConfirm: "This is not a name, so it is kept as your answer only: the client details don't change.",
+      confirm: "Confirm",
+      notes: {
+        "not-a-name": "Kept as your answer only: it is not a name, so the client details did not change.",
+        "too-long": "Kept as your answer only: it is longer than the value it is about can hold, so the map did not change.",
+        gone: "Kept as your answer only: the value it was about is no longer in the map.",
+        refused: "Kept as your answer only: the map could not take it as a value.",
+      },
       nameFields: {
         firstName: "first name",
         lastName: "last name",

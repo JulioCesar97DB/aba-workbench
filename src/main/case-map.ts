@@ -881,6 +881,7 @@ const ITEM_INPUTS: Record<PartId, z.ZodType> = {
   facts: z.strictObject({ text: textIn(T.text), homeSection: SectionNumberSchema.nullable() }),
   openItems: z.strictObject({
     kind: WordSchema,
+    question: z.string().max(OPEN_ITEM_LIMITS.question),
     text: z.string().max(T.text),
     itemRef: z.strictObject({ part: z.string().max(32), itemId: ItemIdSchema }).nullable(),
     homeSection: SectionNumberSchema.nullable(),
@@ -982,17 +983,24 @@ export function saveMapItem<D extends WithCaseMap>(
   return writeContent(data, part, next, editing, now);
 }
 
+/** An open item as stored: in the version shown, or else the newest version that had it. */
+export function storedOpenItem(data: WithCaseMap, itemId: string): StoredItem | undefined {
+  const stored = storedPart(data, "openItems");
+  return currentContent(stored).items.find((item) => item.id === itemId) ?? latestStoredItem(stored, "items", itemId);
+}
+
 /**
  * Her answer to an open item (item 155): recorded on the item as hers, which closes it ("resolved"; "dismissed" when it does
  * not apply), or keeps it open for later. A null answer opens it again. Written like any change of hers, in her editing pass.
+ * `answer.wrote` and `answer.note` say where its value went, or why it stayed on the item only.
  */
 export function setOpenItemAnswer<D extends WithCaseMap>(
   data: D,
   itemId: string,
-  answer: { kind: AnswerKind; value: string } | null,
+  answer: { kind: AnswerKind; value: string; wrote: "map" | "sheet" | null; note: string | null } | null,
   editing: number | null,
   now: string,
-): { data: D; version: number; item: StoredItem } | "item-not-found" {
+): { data: D; version: number } | "item-not-found" {
   const stored = storedPart(data, "openItems");
   const content = currentContent(stored);
   const items = [...content.items];
@@ -1005,33 +1013,63 @@ export function setOpenItemAnswer<D extends WithCaseMap>(
     index = items.length - 1;
   }
   const status = answer === null || answer.kind === "later" ? "open" : answer.kind === "not-applicable" ? "dismissed" : "resolved";
-  const item = { ...items[index], status, answer: answer === null ? null : { kind: answer.kind, value: answer.value, at: now }, editedAt: now } as StoredItem;
-  items[index] = item;
-  return { ...writeContent(data, "openItems", { ...content, items }, editing, now), item };
+  const recorded = answer === null ? null : { kind: answer.kind, value: answer.value, at: now, wrote: answer.wrote, note: answer.note };
+  items[index] = { ...items[index], status, answer: recorded, editedAt: now } as StoredItem;
+  return writeContent(data, "openItems", { ...content, items }, editing, now);
 }
+
+export type AnswerWrite<D> = { data: D; version: number } | "too-long" | "gone" | "refused" | "unchanged";
 
 /**
  * An answer written into the map value its open item is about, as her edit of that value (her ref first, earlier refs kept, its
- * [CHECK] cleared: the answer settles it). A single value is replaced; a list gets the answer as a new entry, unless it holds it.
- * Null when the item or the value is not there, or already holds the answer.
+ * [CHECK] cleared: the answer settles it), in that part's editing pass. A single value is replaced; a list gets the answer as a
+ * new entry, unless it holds it. Never throws (review of item 155, M2): a value longer than its field is "too-long", an item no
+ * longer in the map is "gone", and any other refusal is "refused", so her answer is always recorded on the open item.
  */
-export function writeAnswerToMap<D extends WithCaseMap>(data: D, target: { part: string; itemId: string; field: string }, value: string, now: string): { data: D; version: number } | null {
-  const fields = ANSWER_TARGETS[target.part];
-  if (!fields || !isMapPartId(target.part)) return null;
+export function writeAnswerToMap<D extends WithCaseMap>(data: D, target: { part: string; itemId: string; field: string }, value: string, editing: number | null, now: string): AnswerWrite<D> {
+  const field = ANSWER_TARGETS[target.part]?.[target.field];
+  if (!field || !isMapPartId(target.part)) return "refused";
+  if (value.length > field.max) return "too-long";
   const part = target.part;
   const item = currentContent(storedPart(data, part)).items.find((entry) => entry.id === target.itemId);
-  if (!item) return null;
+  if (!item) return "gone";
   let input: Record<string, unknown>;
-  if (fields.single.includes(target.field)) {
+  if (!field.list) {
     input = { [target.field]: { value, check: null } };
-  } else if (fields.lists.includes(target.field)) {
+  } else {
     const list = Array.isArray(item[target.field]) ? (item[target.field] as unknown[]).filter(isClaim) : [];
-    if (list.some((claim) => String(claim.value).trim().toLowerCase() === value.trim().toLowerCase())) return null;
-    if (list.length >= MAX_MAP_LIST) return null;
+    if (list.some((claim) => String(claim.value).trim().toLowerCase() === value.trim().toLowerCase())) return "unchanged";
+    if (list.length >= MAX_MAP_LIST) return "refused";
     input = { [target.field]: [...list.map((claim) => ({ value: claim.value, check: claim.check })), { value, check: null }] };
-  } else return null;
-  const saved = saveMapItem(data, part, "items", target.itemId, input, null, now);
-  return saved === null || saved === "item-not-found" ? null : saved;
+  }
+  try {
+    const saved = saveMapItem(data, part, "items", target.itemId, input, editing, now);
+    return saved === null ? "unchanged" : saved === "item-not-found" ? "gone" : saved;
+  } catch (error) {
+    if (error instanceof MapInputError) return "refused";
+    throw error;
+  }
+}
+
+/**
+ * Takes back the entry an earlier answer added to a list (review of item 155, S2), when it is still there and still hers: her
+ * "Change" or a new answer does not leave the old one behind. Null when there is nothing to take back.
+ */
+export function removeAnsweredEntry<D extends WithCaseMap>(data: D, target: { part: string; itemId: string; field: string }, value: string, editing: number | null, now: string): { data: D; version: number } | null {
+  const field = ANSWER_TARGETS[target.part]?.[target.field];
+  if (!field?.list || !isMapPartId(target.part)) return null;
+  const item = currentContent(storedPart(data, target.part)).items.find((entry) => entry.id === target.itemId);
+  const list = item && Array.isArray(item[target.field]) ? (item[target.field] as unknown[]).filter(isClaim) : [];
+  const at = list.findIndex((claim) => claim.value === value && claim.origin === "her");
+  if (at === -1) return null;
+  const kept = list.filter((_claim, index) => index !== at).map((claim) => ({ value: claim.value, check: claim.check }));
+  try {
+    const saved = saveMapItem(data, target.part, "items", target.itemId, { [target.field]: kept }, editing, now);
+    return saved === null || saved === "item-not-found" ? null : saved;
+  } catch (error) {
+    if (error instanceof MapInputError) return null;
+    throw error;
+  }
 }
 
 /** Adds an item (or a group) she typed or started: hers, with a new id. */
@@ -1725,14 +1763,17 @@ export function planShortfallOf(data: WithCaseMap): string | null {
 /** The map parts the plan's requests send (D6): each with whether she approved it, and its items (values only) with their ids. */
 /**
  * Her answers to the open items (item 155), for a prompt that reads the map: each question with her answer, and the value it
- * settled. An item she marked as not applying says so; one she keeps for later is still open, so it is not sent.
+ * is about. Only answers kept on their item: one written into the map is in its part already, and one written into the client
+ * sheet is a name. An item she marked as not applying says so; one she keeps for later is still open, so it is not sent.
  */
 export function herAnswers(data: WithCaseMap): Array<{ question: string; answer: string; about?: string }> {
   const stored = currentPartVersion(storedPart(data, "openItems"));
   if (!stored) return [];
   return stored.content.items.flatMap((raw) => {
     const item = openItemDisplay(raw);
-    if (!item.done || !item.answer || item.answer.kind === "later") return [];
+    // An answer written into the map or the client sheet is already there, as hers, where a later edit of hers wins (review of
+    // item 155, S5); a name is not sent as an answer at all (N7).
+    if (!item.done || !item.answer || item.answer.kind === "later" || item.answer.wrote !== null) return [];
     const answer = item.answer.kind === "not-applicable" ? "Does not apply." : item.answer.value;
     return [{ question: item.question, answer, ...(item.target ? { about: `${item.target.part}.${item.target.field}` } : {}) }];
   });

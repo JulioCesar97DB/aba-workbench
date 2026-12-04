@@ -89,12 +89,19 @@ test("open items: grouped questions she answers with a button, a line, Doesn't a
 
   // A name, with a button: the item is closed, hers, and the client sheet takes it, the other name hidden too.
   await nameCard.getByRole("button", { name: "Matías" }).click();
+  // A name changes the client details: one line says so first, and nothing is saved until you confirm (M1).
+  await expect(nameCard.getByTestId("open-item-confirm")).toContainText("The client's first name becomes Matías in the client details");
+  expect(read().clientSheet.sheet.client.firstName).toBe("Mateo");
+  if (shots) await nameCard.screenshot({ path: path.join(shots, "open-items-5-confirm-name.png") });
+  await nameCard.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByTestId("open-items-left")).toHaveText("5 questions left");
   await expect.poll(() => openItems().find((item) => item.id === "oi-1")?.status).toBe("resolved");
   expect(read().clientSheet.sheet.client).toEqual({ firstName: "Matías", lastName: "Ficticio", nicknames: ["Teo", "Mateo"] });
 
   // A date, typed in one line: the map's value becomes hers.
   const dateCard = page.getByRole("article", { name: "When was the evaluation done?" });
+  // The box stops at what the evaluation date holds, 40 characters (M2).
+  await expect(dateCard.getByRole("textbox", { name: "Your answer" })).toHaveAttribute("maxlength", "40");
   await dateCard.getByRole("textbox", { name: "Your answer" }).fill("05/21/2026");
   await dateCard.getByRole("button", { name: "Save answer" }).click();
   await expect.poll(() => read().caseMap.parts.client.versions.at(-1).content.items[0].evaluationDate.value).toBe("05/21/2026");
@@ -108,8 +115,7 @@ test("open items: grouped questions she answers with a button, a line, Doesn't a
   await expect(page.getByTestId("open-items-left")).toHaveText("3 questions left");
   await expect(page.getByRole("progressbar", { name: "Questions answered" })).toHaveAttribute("aria-valuenow", "3");
   await page.getByTestId("open-items-done").getByText("3 answered").click();
-  await expect(page.getByTestId("open-items-done")).toContainText("Your answer: Matías");
-  if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: path.join(shots, "open-items-3-progress.png"), fullPage: true }));
+  await expect(page.getByTestId("open-items-done")).toContainText("Your answer: Matías");  if (shots) await page.waitForTimeout(400).then(() => page.screenshot({ path: path.join(shots, "open-items-3-progress.png"), fullPage: true }));
 
   // Every one answered: the empty state.
   for (const question of ["Is there a physician order for ABA?", "No CDE date in the documents.", "Does the payer cover parent training on weekends?"]) {

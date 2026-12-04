@@ -6,7 +6,7 @@ import { applyMapAnswer, herAnswers, herMapForPrompt, mapForPlanPrompt, mapPartV
 import { clientSheetOf } from "../src/main/client-sheet.ts";
 import { deidentify } from "../src/main/deidentify/index.ts";
 import { answerOpenItem, sheetWithChosenName } from "../src/main/open-items.ts";
-import { groupOpenItems, openItemDisplay } from "../src/shared/open-items.ts";
+import { groupOpenItems, isNameLike, openItemDisplay } from "../src/shared/open-items.ts";
 
 /*
  * Open items as questions she answers (item 155): the fallbacks of an item from before, the
@@ -74,12 +74,12 @@ test("open items are grouped in a fixed order, the most important first, later o
 
 test("her answer closes the item, is hers, and becomes the value it is about, marked as hers", () => {
   const data = caseWith([old("oi-1", "check", "Which evaluation date is right?", { itemRef: { part: "client", itemId: "client", field: "evaluationDate" }, choices: ["05/14/2026", "05/21/2026"] })]);
-  const result = answerOpenItem(data, "oi-1", { kind: "choice", value: "05/21/2026" }, null, T1);
+  const result = answerOpenItem(data, "oi-1", { kind: "choice", value: "05/21/2026" }, {}, T1);
   assert.notEqual(result, "item-not-found");
   const next = (result as { data: CaseData }).data;
   const item = itemOf(next, "oi-1");
   assert.equal(item.status, "resolved");
-  assert.deepEqual(item.answer, { kind: "choice", value: "05/21/2026", at: T1 });
+  assert.deepEqual(item.answer, { kind: "choice", value: "05/21/2026", at: T1, wrote: "map", note: null });
   assert.equal(item.editedAt, T1);
   const client = mapPartView(next, "client").items[0] as unknown as Record<string, { value: string; origin: string; refs: Array<{ kind: string }>; check: string | null }>;
   assert.equal(client.evaluationDate.value, "05/21/2026");
@@ -92,27 +92,28 @@ test("her answer closes the item, is hers, and becomes the value it is about, ma
 
 test("an answer about a list adds an entry; doesn't apply and later write nothing; Change opens it again", () => {
   const data = caseWith([old("oi-1", "check", "Any other medication?", { itemRef: { part: "client", itemId: "client", field: "medications" } }), old("oi-2", "check", "A detail.")]);
-  let next = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Invented drug 5 mg" }, null, T1) as { data: CaseData }).data;
+  let next = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Invented drug 5 mg" }, {}, T1) as { data: CaseData }).data;
   const meds = (mapPartView(next, "client").items[0] as unknown as { medications: Array<{ value: string; origin: string }> }).medications;
   assert.deepEqual(meds.map((claim) => [claim.value, claim.origin]), [["Melatonin 3 mg", "extracted"], ["Invented drug 5 mg", "her"]]);
   const clientVersions = mapPartView(next, "client").versions.length;
-  next = (answerOpenItem(next, "oi-2", { kind: "not-applicable", value: "ignored" }, null, T1) as { data: CaseData }).data;
+  next = (answerOpenItem(next, "oi-2", { kind: "not-applicable", value: "ignored" }, {}, T1) as { data: CaseData }).data;
   assert.equal(itemOf(next, "oi-2").status, "dismissed");
-  assert.deepEqual(itemOf(next, "oi-2").answer, { kind: "not-applicable", value: "", at: T1 });
-  next = (answerOpenItem(next, "oi-2", { kind: "later", value: "" }, null, T1) as { data: CaseData }).data;
+  assert.deepEqual(itemOf(next, "oi-2").answer, { kind: "not-applicable", value: "", at: T1, wrote: null, note: null });
+  next = (answerOpenItem(next, "oi-2", { kind: "later", value: "" }, {}, T1) as { data: CaseData }).data;
   assert.equal(itemOf(next, "oi-2").status, "open");
   assert.equal(openItemDisplay(itemOf(next, "oi-2")).later, true);
-  next = (answerOpenItem(next, "oi-1", null, null, T1) as { data: CaseData }).data;
+  next = (answerOpenItem(next, "oi-1", null, {}, T1) as { data: CaseData }).data;
   assert.equal(itemOf(next, "oi-1").status, "open");
   assert.equal(itemOf(next, "oi-1").answer, null);
-  assert.equal(mapPartView(next, "client").versions.length, clientVersions, "nothing more was written to the client");
-  assert.equal(answerOpenItem(next, "oi-99", null, null, T1), "item-not-found");
+  assert.equal(mapPartView(next, "client").versions.length, clientVersions + 1, "Change took back the entry it added (S2)");
+  assert.deepEqual((mapPartView(next, "client").items[0] as unknown as { medications: Array<{ value: string }> }).medications.map((claim) => claim.value), ["Melatonin 3 mg"]);
+  assert.equal(answerOpenItem(next, "oi-99", null, {}, T1), "item-not-found");
 });
 
 test("a name answer sets the client sheet's name and hides the other name, and nothing else in the sheet changes", () => {
   const data = caseWith([old("oi-1", "check", "Which first name is right for the client?", { itemRef: { part: "client-sheet", itemId: "client", field: "firstName" }, choices: ["Mateo", "Matías"] })]);
   const before = clientSheetOf(data);
-  const next = (answerOpenItem(data, "oi-1", { kind: "choice", value: "Matías" }, null, T1) as { data: CaseData }).data;
+  const next = (answerOpenItem(data, "oi-1", { kind: "choice", value: "Matías" }, {}, T1) as { data: CaseData }).data;
   const sheet = clientSheetOf(next);
   assert.equal(sheet.client.firstName, "Matías");
   assert.deepEqual(sheet.client.nicknames, ["Teo", "Mateo"]);
@@ -145,13 +146,13 @@ test("the AI is asked for a short question, its choices, group, weight and targe
   const parsed = parseMapAnswer(
     "map-facts",
     json([
-      { kind: "check", question: "Which first name is right?", text: "The referral and the evaluation differ.", choices: ["A", "B", "", "A"], group: "answer-now", weight: "blocks", homeSection: 1, target: { part: "client-name", key: "", field: "firstName" } },
+      { kind: "check", question: "Which first name is right?", text: "The referral and the evaluation differ.", choices: ["Ana", "Bea", "", "Ana"], group: "answer-now", weight: "blocks", homeSection: 1, target: { part: "client-name", key: "", field: "firstName" } },
       { kind: "check", question: "Q", text: "T", choices: [], group: "check-outside", weight: "detail", homeSection: 0, target: { part: "client", key: "", field: "severityLevel" } },
     ]),
   );
   assert.ok(parsed.ok);
   const [first, second] = (parsed.answer as { openItems: Array<Record<string, unknown>> }).openItems;
-  assert.deepEqual(first.choices, ["A", "B"]);
+  assert.deepEqual(first.choices, ["Ana", "Bea"]);
   assert.deepEqual(first.target, { part: "client-sheet", key: "client", field: "firstName" });
   assert.equal(second.target, undefined, "a field an answer cannot write is dropped");
   // The real run of 2026-12-04 aimed yes/no questions at a behavior's definition: an answer never writes a behavior.
@@ -187,14 +188,110 @@ test("an open item's target becomes the id of the item it names when the answer 
 });
 
 test("her answers reach what the AI reads from the map: the plan requests, and the map's update", () => {
-  const data = caseWith([old("oi-1", "check", "Which evaluation date is right?", { question: "Which evaluation date is right?", itemRef: { part: "client", itemId: "client", field: "evaluationDate" } }), old("oi-2", "check", "Kept for later.")]);
-  let next = (answerOpenItem(data, "oi-1", { kind: "typed", value: "05/21/2026" }, null, T1) as { data: CaseData }).data;
-  next = (answerOpenItem(next, "oi-2", { kind: "later", value: "" }, null, T1) as { data: CaseData }).data;
-  assert.deepEqual(herAnswers(next), [{ question: "Which evaluation date is right?", answer: "05/21/2026", about: "client.evaluationDate" }]);
+  const data = caseWith([
+    old("oi-1", "check", "Which evaluation date is right?", { question: "Which evaluation date is right?", itemRef: { part: "client", itemId: "client", field: "evaluationDate" } }),
+    old("oi-2", "check", "Kept for later."),
+    old("oi-3", "check", "Does the family want therapy in Spanish?", { question: "Does the family want therapy in Spanish?", choices: ["Yes", "No"] }),
+  ]);
+  let next = (answerOpenItem(data, "oi-1", { kind: "typed", value: "05/21/2026" }, {}, T1) as { data: CaseData }).data;
+  next = (answerOpenItem(next, "oi-2", { kind: "later", value: "" }, {}, T1) as { data: CaseData }).data;
+  next = (answerOpenItem(next, "oi-3", { kind: "choice", value: "Yes" }, {}, T1) as { data: CaseData }).data;
+  // The date is in the client part as hers (where a later edit of hers wins: S5); only the answer kept on its item is sent apart.
+  assert.deepEqual(herAnswers(next), [{ question: "Does the family want therapy in Spanish?", answer: "Yes" }]);
   const plan = JSON.parse(mapForPlanPrompt(next)) as { herAnswers: unknown; client: { items: Array<{ evaluationDate: unknown }> } };
   assert.deepEqual(plan.herAnswers, herAnswers(next));
   assert.equal(plan.client.items[0].evaluationDate, "05/21/2026");
   const herMap = JSON.parse(herMapForPrompt(next, ["client", "openItems"])!) as { openItems: { items: Array<{ id: string; answer: { value: string } }> } };
   assert.equal(herMap.openItems.items.find((item) => item.id === "oi-1")!.answer.value, "05/21/2026");
   assert.equal(JSON.parse(mapForPlanPrompt(data)).herAnswers, undefined, "no answers, no key");
+});
+
+/* The review of item 155 */
+
+const nameItem = (choices: string[], field = "firstName") => old("oi-1", "check", "Which name?", { question: "Which name?", choices, itemRef: { part: "client-sheet", itemId: "client", field } });
+
+test("M1: an answer that is not a name never becomes the client's name; it stays on the item as her answer", () => {
+  // A yes/no item about a name has no target: nothing it answers touches the sheet.
+  const yesNo = caseWith([nameItem(["Yes", "No"], "preferredName")]);
+  assert.equal(openItemDisplay(itemOf(yesNo, "oi-1")).target, null);
+  let next = (answerOpenItem(yesNo, "oi-1", { kind: "choice", value: "Yes" }, {}, T1) as { data: CaseData }).data;
+  assert.deepEqual(clientSheetOf(next), clientSheetOf(yesNo));
+  assert.equal(itemOf(next, "oi-1").status, "resolved");
+  // A real name item: a sentence typed in "Other…", or a full name in a first-name item, is kept on the item only.
+  const names = caseWith([nameItem(["Mateo", "Matías"])]);
+  for (const typed of ["Not sure, ask the mother", "Matthew Ficticio", "No", "Matías 2"]) {
+    next = (answerOpenItem(names, "oi-1", { kind: "typed", value: typed }, {}, T1) as { data: CaseData }).data;
+    assert.deepEqual(clientSheetOf(next), clientSheetOf(names), typed);
+    assert.deepEqual(itemOf(next, "oi-1").answer, { kind: "typed", value: typed, at: T1, wrote: null, note: "not-a-name" });
+  }
+  // A typed name that is a name is taken; a choice the item never offered is not.
+  next = (answerOpenItem(names, "oi-1", { kind: "typed", value: "Mattías" }, {}, T1) as { data: CaseData }).data;
+  assert.equal(clientSheetOf(next).client.firstName, "Mattías");
+  next = (answerOpenItem(names, "oi-1", { kind: "choice", value: "Lucas" }, {}, T1) as { data: CaseData }).data;
+  assert.equal(clientSheetOf(next).client.firstName, "Mateo");
+  assert.ok(isNameLike("María José") && isNameLike("O'Neil") && isNameLike("Jean-Luc") && !isNameLike("Yes") && !isNameLike("unknown") && !isNameLike("Ask the school about it"));
+});
+
+test("M2: an answer longer than its field is kept on the item, and the map is left as it was", () => {
+  const data = caseWith([old("oi-1", "check", "Which evaluation date is right?", { itemRef: { part: "client", itemId: "client", field: "evaluationDate" } })]);
+  const long = "05/21/2026, the date on the signed evaluation report";
+  const result = answerOpenItem(data, "oi-1", { kind: "typed", value: long }, {}, T1);
+  assert.notEqual(result, "item-not-found");
+  const next = (result as { data: CaseData }).data;
+  assert.deepEqual(itemOf(next, "oi-1").answer, { kind: "typed", value: long, at: T1, wrote: null, note: "too-long" });
+  assert.equal(itemOf(next, "oi-1").status, "resolved");
+  assert.equal(mapPartView(next, "client").versions.length, 1, "the client part did not change");
+  // An answer about an item no longer in the map is kept too.
+  const gone = caseWith([old("oi-1", "check", "Which role?", { itemRef: { part: "caregivers", itemId: "cg-9", field: "role" } })]);
+  assert.equal(itemOf((answerOpenItem(gone, "oi-1", { kind: "typed", value: "Aunt" }, {}, T1) as { data: CaseData }).data, "oi-1").answer && (itemOf((answerOpenItem(gone, "oi-1", { kind: "typed", value: "Aunt" }, {}, T1) as { data: CaseData }).data, "oi-1").answer as { note: string }).note, "gone");
+});
+
+test("S1: a one-line answer never replaces a narrative field", () => {
+  for (const [part, field] of [["facts", "text"], ["strengths", "text"], ["risks", "what"], ["deficits", "impact"], ["client", "diagnosis"], ["client", "schedule"], ["caregivers", "limits"], ["behaviors", "definition"]]) {
+    assert.equal(openItemDisplay(old("oi-1", "check", "Q?", { itemRef: { part, itemId: "x-1", field } })).target, null, part + "." + field);
+  }
+  assert.ok(openItemDisplay(old("oi-1", "check", "Q?", { itemRef: { part: "client", itemId: "client", field: "evaluationDate" } })).target);
+});
+
+test("S2: a new answer, or Change, takes back the entry an earlier answer added to a list", () => {
+  const data = caseWith([old("oi-1", "check", "Any other medication?", { itemRef: { part: "client", itemId: "client", field: "medications" } })]);
+  const meds = (d: CaseData) => (mapPartView(d, "client").items[0] as unknown as { medications: Array<{ value: string }> }).medications.map((claim) => claim.value);
+  let next = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Drug A 5 mg" }, {}, T1) as { data: CaseData }).data;
+  next = (answerOpenItem(next, "oi-1", { kind: "typed", value: "Drug B 5 mg" }, {}, T1) as { data: CaseData }).data;
+  assert.deepEqual(meds(next), ["Melatonin 3 mg", "Drug B 5 mg"]);
+  next = (answerOpenItem(next, "oi-1", null, {}, T1) as { data: CaseData }).data;
+  assert.deepEqual(meds(next), ["Melatonin 3 mg"]);
+});
+
+test("S4: answers given in one sitting land in one version of each part they write", () => {
+  const data = caseWith([
+    old("oi-1", "check", "Date?", { itemRef: { part: "client", itemId: "client", field: "evaluationDate" } }),
+    old("oi-2", "check", "Grade?", { itemRef: { part: "client", itemId: "client", field: "grade" } }),
+  ]);
+  const first = answerOpenItem(data, "oi-1", { kind: "typed", value: "05/21/2026" }, {}, T1) as { data: CaseData; versions: Record<string, number> };
+  assert.deepEqual(Object.keys(first.versions).sort(), ["client", "openItems"]);
+  const second = answerOpenItem(first.data, "oi-2", { kind: "typed", value: "Kindergarten" }, first.versions, T1) as { data: CaseData; versions: Record<string, number> };
+  assert.equal(mapPartView(second.data, "client").versions.length, 2, "one edited version after the AI's");
+  assert.equal(mapPartView(second.data, "openItems").versions.length, 2);
+});
+
+test("S6: several notes on empty values are one item, not one each; a client-name target needs two names", () => {
+  const notes = { client: { severityLevel: { value: "", refs: [], origin: "extracted", check: "no severity level" }, evaluator: { value: "", refs: [], origin: "extracted", check: "no evaluator named" } } };
+  const empty = { value: "", refs: [], origin: "extracted", check: "" };
+  const client = { age: empty, diagnosis: empty, severityLevel: notes.client.severityLevel, evaluator: notes.client.evaluator, evaluationDate: empty, medications: [], school: empty, grade: empty, schedule: empty, iep: empty, otherServices: [], languages: [] };
+  const parsed = parseMapAnswer("map-facts", JSON.stringify({ client, caregivers: [], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] }));
+  assert.ok(parsed.ok);
+  const open = (parsed.answer as { openItems: Array<{ question?: string; text: string }> }).openItems;
+  assert.equal(open.length, 1);
+  assert.equal(open[0].question, "Other details to confirm");
+  assert.match(open[0].text, /no severity level/);
+  assert.match(open[0].text, /no evaluator named/);
+  const one = parseMapAnswer(
+    "map-facts",
+    JSON.stringify({ client: null, caregivers: [], settings: [], deficits: [], strengths: [], facts: [], report: [], openItems: [{ kind: "check", question: "Is Teo the name the family uses?", text: "", choices: ["Yes", "No"], group: "answer-now", weight: "changes", homeSection: 1, target: { part: "client-name", key: "", field: "preferredName" } }] }),
+  );
+  assert.ok(one.ok);
+  assert.equal((one.answer as { openItems: Array<{ target?: unknown }> }).openItems[0].target, undefined);
+  const schema = mapAnswerSchema("map-behaviors") as { properties: { openItems: { items: { properties: { target: { properties: { part: { enum: string[] } } } } } } } };
+  assert.ok(!schema.properties.openItems.items.properties.target.properties.part.enum.includes("behaviors"));
 });

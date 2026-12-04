@@ -30,31 +30,77 @@ export const CLIENT_NAME_FIELDS = ["firstName", "lastName", "preferredName"] as 
 export type ClientNameField = (typeof CLIENT_NAME_FIELDS)[number];
 
 /**
- * The map values an answer may write, by part: single values (a claim) and lists of claims
- * (an answer adds an entry). Choices, ids and nested rows are not written by an answer, nor is
- * anything of a behavior: its name and definition are clinical texts a one-line answer must not
- * replace (the real run of 2026-12-04 aimed yes/no questions at definitions).
+ * The map values an answer may write, by part and field, with the longest value the field
+ * holds: short single values (a claim the answer replaces) and lists of claims (the answer is
+ * added as an entry). Only short, value-like fields (review of item 155, S1): a one-line answer
+ * never replaces a narrative (a fact, a strength, a risk, an impact, a diagnosis), nor
+ * anything of a behavior (the real run of 2026-12-04 aimed yes/no questions at definitions).
  */
-export const ANSWER_TARGETS: Readonly<Record<string, { single: readonly string[]; lists: readonly string[] }>> = {
-  client: { single: ["age", "diagnosis", "evaluator", "evaluationDate", "school", "grade", "schedule", "iep"], lists: ["medications", "languages"] },
-  caregivers: { single: ["role", "language", "availability", "participation", "limits", "mitigation"], lists: [] },
-  settings: { single: ["name", "by", "dates"], lists: [] },
-  deficits: { single: ["area", "impact"], lists: ["evidence"] },
-  strengths: { single: ["text", "setting"], lists: [] },
-  risks: { single: ["what", "level"], lists: ["evidence"] },
-  facts: { single: ["text"], lists: [] },
+export const ANSWER_TARGETS: Readonly<Record<string, Readonly<Record<string, { list: boolean; max: number }>>>> = {
+  client: {
+    age: { list: false, max: 120 },
+    evaluator: { list: false, max: 120 },
+    evaluationDate: { list: false, max: 40 },
+    school: { list: false, max: 120 },
+    grade: { list: false, max: 40 },
+    medications: { list: true, max: 1_500 },
+    languages: { list: true, max: 120 },
+  },
+  caregivers: { role: { list: false, max: 120 }, language: { list: false, max: 120 }, availability: { list: false, max: 1_500 } },
+  settings: { name: { list: false, max: 120 }, by: { list: false, max: 120 }, dates: { list: false, max: 1_500 } },
+  deficits: { area: { list: false, max: 120 }, evidence: { list: true, max: 1_500 } },
+  strengths: { setting: { list: false, max: 120 } },
+  risks: { level: { list: false, max: 120 }, evidence: { list: true, max: 1_500 } },
 };
 
-export function isAnswerTarget(part: string, field: string): boolean {
-  if (part === CLIENT_SHEET_PART) return (CLIENT_NAME_FIELDS as readonly string[]).includes(field);
-  const fields = ANSWER_TARGETS[part];
-  return fields !== undefined && (fields.single.includes(field) || fields.lists.includes(field));
+/** The longest name the client sheet takes from an answer (a name, not a sentence). */
+export const NAME_ANSWER_MAX = 60;
+
+export function answerTarget(part: string, field: string): { list: boolean; max: number } | null {
+  if (part === CLIENT_SHEET_PART) return (CLIENT_NAME_FIELDS as readonly string[]).includes(field) ? { list: false, max: NAME_ANSWER_MAX } : null;
+  return ANSWER_TARGETS[part]?.[field] ?? null;
 }
+
+export function isAnswerTarget(part: string, field: string): boolean {
+  return answerTarget(part, field) !== null;
+}
+
+/** Words that answer a question but are never a name (review of item 155, M1). */
+const NOT_NAME_WORDS = new Set(
+  "yes no si sí not sure unsure unknown none other maybe ask both neither n/a na ninguno ninguna otro otra desconocido quizás quizas tal vez ambos the a and or of is to".split(" "),
+);
+
+/**
+ * Whether a text can be a person's name, for the client sheet: letters (any language), spaces,
+ * hyphens, apostrophes and periods only, at most three words and NAME_ANSWER_MAX characters,
+ * and none of its words an answer word ("Yes", "No", "Not sure", "ask"...).
+ */
+export function isNameLike(text: string): boolean {
+  const value = text.normalize("NFC").trim();
+  if (value === "" || value.length > NAME_ANSWER_MAX) return false;
+  if (!/^\p{L}[\p{L}\p{M}'’.\- ]*$/u.test(value)) return false;
+  const words = value.split(/\s+/);
+  if (words.length > 3) return false;
+  return !words.some((word) => NOT_NAME_WORDS.has(word.toLowerCase().replace(/[.’']/g, "")));
+}
+
+/** An item about the client's name keeps its target only with two names or more to choose from, every one a name (M1, S3). */
+export function nameChoicesOk(choices: readonly string[]): boolean {
+  return choices.length >= 2 && choices.every(isNameLike);
+}
+
+/** What happened to an answer's value: written into the map or the client sheet, or kept on the item only, and why. */
+export const ANSWER_NOTES = ["not-a-name", "too-long", "gone", "refused"] as const;
+export type AnswerNote = (typeof ANSWER_NOTES)[number];
 
 export interface OpenItemAnswer {
   kind: AnswerKind;
   value: string;
   at: string;
+  /** Where the answer was written: "map" (the value it is about), "sheet" (the client's name), or null (kept on the item only). */
+  wrote: "map" | "sheet" | null;
+  /** Why it was kept on the item only, when its target could not take it. */
+  note: AnswerNote | null;
 }
 
 /** An open item as the screen shows it: the question first, its details on demand, its choices, group, weight and answer. */
@@ -91,7 +137,13 @@ function firstSentence(text: string): { question: string; details: string } {
 export function answerOf(item: Record<string, unknown>): OpenItemAnswer | null {
   const answer = item.answer;
   if (!isRecord(answer) || !(ANSWER_KINDS as readonly string[]).includes(String(answer.kind))) return null;
-  return { kind: answer.kind as AnswerKind, value: str(answer.value), at: typeof answer.at === "string" ? answer.at : "" };
+  return {
+    kind: answer.kind as AnswerKind,
+    value: str(answer.value),
+    at: typeof answer.at === "string" ? answer.at : "",
+    wrote: answer.wrote === "map" || answer.wrote === "sheet" ? answer.wrote : null,
+    note: (ANSWER_NOTES as readonly string[]).includes(String(answer.note)) ? (answer.note as AnswerNote) : null,
+  };
 }
 
 export function openItemDisplay(raw: unknown): OpenItemDisplay {
@@ -108,7 +160,9 @@ export function openItemDisplay(raw: unknown): OpenItemDisplay {
   const weightGiven = (OPEN_ITEM_WEIGHTS as readonly string[]).includes(String(item.weight));
   const weight: OpenItemWeight = weightGiven ? (item.weight as OpenItemWeight) : "changes";
   const ref = isRecord(item.itemRef) ? item.itemRef : null;
-  const target = ref && typeof ref.part === "string" && typeof ref.itemId === "string" && typeof ref.field === "string" && isAnswerTarget(ref.part, ref.field) ? { part: ref.part, itemId: ref.itemId, field: ref.field } : null;
+  const named = ref && typeof ref.part === "string" && typeof ref.itemId === "string" && typeof ref.field === "string" && isAnswerTarget(ref.part, ref.field) ? { part: ref.part, itemId: ref.itemId, field: ref.field } : null;
+  // The client's name only from two names or more (M1, S3): a yes/no item or one with no names never touches the sheet.
+  const target = named && named.part === CLIENT_SHEET_PART && !nameChoicesOk(choices) ? null : named;
   const answer = answerOf(item);
   const status = str(item.status);
   const done = status === "resolved" || status === "dismissed";
