@@ -154,6 +154,11 @@ test("the AI is asked for a short question, its choices, group, weight and targe
   assert.deepEqual(first.choices, ["A", "B"]);
   assert.deepEqual(first.target, { part: "client-sheet", key: "client", field: "firstName" });
   assert.equal(second.target, undefined, "a field an answer cannot write is dropped");
+  // The real run of 2026-12-04 aimed yes/no questions at a behavior's definition: an answer never writes a behavior.
+  const behavior = parseMapAnswer("map-facts", json([{ kind: "check", question: "Should it count at once?", text: "", choices: [], group: "answer-now", weight: "changes", homeSection: 0, target: { part: "behaviors", key: "beh-6", field: "definition" } }]));
+  assert.ok(behavior.ok);
+  assert.equal((behavior.answer as { openItems: Array<Record<string, unknown>> }).openItems[0].target, undefined);
+  assert.equal(openItemDisplay(old("oi-9", "check", "Should it count at once?", { itemRef: { part: "behaviors", itemId: "beh-6", field: "definition" } })).target, null, "nor does a stored item that names one");
 });
 
 test("an open item's target becomes the id of the item it names when the answer is saved", () => {

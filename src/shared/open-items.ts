@@ -31,7 +31,9 @@ export type ClientNameField = (typeof CLIENT_NAME_FIELDS)[number];
 
 /**
  * The map values an answer may write, by part: single values (a claim) and lists of claims
- * (an answer adds an entry). Choices, ids and nested rows are not written by an answer.
+ * (an answer adds an entry). Choices, ids and nested rows are not written by an answer, nor is
+ * anything of a behavior: its name and definition are clinical texts a one-line answer must not
+ * replace (the real run of 2026-12-04 aimed yes/no questions at definitions).
  */
 export const ANSWER_TARGETS: Readonly<Record<string, { single: readonly string[]; lists: readonly string[] }>> = {
   client: { single: ["age", "diagnosis", "evaluator", "evaluationDate", "school", "grade", "schedule", "iep"], lists: ["medications", "languages"] },
@@ -39,7 +41,6 @@ export const ANSWER_TARGETS: Readonly<Record<string, { single: readonly string[]
   settings: { single: ["name", "by", "dates"], lists: [] },
   deficits: { single: ["area", "impact"], lists: ["evidence"] },
   strengths: { single: ["text", "setting"], lists: [] },
-  behaviors: { single: ["name", "definition", "onset", "offset"], lists: ["topographies", "examples", "nonExamples", "antecedents", "consequences"] },
   risks: { single: ["what", "level"], lists: ["evidence"] },
   facts: { single: ["text"], lists: [] },
 };
