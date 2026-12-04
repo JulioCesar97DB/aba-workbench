@@ -889,7 +889,7 @@ test("a program she named is developed by 'Proponer los programas': sent marked 
         ...answer,
         programs: [
           ...answer.programs,
-          ...hers.map((item) => ({ ...base, key: item.id, kind: item.kind, title: "A title of the AI's", definition: "When asked, the child does it.", targets: ["A target of the AI's"], function: item.kind === "replacement" ? "escape" : "none", outcome: item.kind === "replacement" ? "help" : "none" })),
+          ...hers.map((item) => ({ ...base, key: item.id, kind: item.kind, title: "A title of the AI's", definition: "When asked, the child does it.", targets: ["A target of the AI's"], function: item.kind === "replacement" ? "escape" : "none", outcome: item.kind === "replacement" ? "help" : "none", measure: "task-analysis-steps", mastery: "street-crossing", parameters: [param("Trials", "count", "10", "count")] })),
         ],
       };
     };
@@ -900,7 +900,7 @@ test("a program she named is developed by 'Proponer los programas': sent marked 
     await cases.changeCase(caseId, (data, _folder, now) => {
       const sheet = setClientSheet(data, { client: { firstName: "Tomás", lastName: "Ficticio" } } as ClientSheet, now)!;
       const skill = addMapItem(sheet, "programs", "items", { kind: "skill", title: claim("Saying Tomás Ficticio's home address") }, null, now);
-      const replacement = addMapItem(skill.data, "programs", "items", { kind: "replacement", title: claim("Asking for help with a hard task"), function: "escape", targets: [claim("Help, please")] }, null, now);
+      const replacement = addMapItem(skill.data, "programs", "items", { kind: "replacement", title: claim("Asking for help with a hard task"), function: "escape", targets: [claim("Help, please")], measure: "duration", mastery: { category: "safety", override: null }, parameters: [{ label: "", role: "other", value: null, unit: "other" }] }, null, now);
       skillId = skill.itemId;
       replacementId = replacement.itemId;
       return { save: replacement.data, value: null };
@@ -918,7 +918,7 @@ test("a program she named is developed by 'Proponer los programas': sent marked 
     assert.match(soFar, new RegExp('"id":"' + replacementId + '"(?:(?!"id":"prg-).)*"develop":true', "s"));
     for (const options of model.sent) {
       const text = options.prompt.system + JSON.stringify(options.prompt);
-      assert.doesNotMatch(text, /Ficticio/, "the client's name in her title is hidden before sending");
+      assert.doesNotMatch(text, /Ficticio|Tomás/, "the client's name in her title, first name included, is hidden before sending");
     }
     plan = await read();
     const skill = plan.parts.programs.items.find((item) => item.id === skillId)!;
@@ -928,23 +928,125 @@ test("a program she named is developed by 'Proponer los programas': sent marked 
     assert.deepEqual(skill.targets.map((target) => target.value), ["A target of the AI's"]);
     assert.equal(skill.decision, "proposed", "what the AI filled comes back proposed");
     assert.equal(skill.by, "her", "her item stays hers");
+    assert.equal(skill.measure, "task-analysis-steps", "a measure still at the blank default is filled...");
+    assert.equal(skill.mastery.category, "street-crossing");
+    assert.deepEqual([...(skill.aiFilled ?? [])].sort(), ["answers", "area", "definition", "mastery", "measure", "parameters", "procedure", "targets"], "...and recorded as the AI's, so the screen shows it");
     const replacement = plan.parts.programs.items.find((item) => item.id === replacementId)!;
     assert.equal(replacement.title?.value, "Asking for help with a hard task");
     assert.deepEqual(replacement.targets.map((target) => target.value), ["Help, please"], "a field she filled stays as she wrote it");
     assert.equal(replacement.function, "escape");
     assert.equal(replacement.outcome, "help", "the outcome she left blank is filled");
+    assert.equal(replacement.measure, "duration", "a measure she chose is kept");
+    assert.equal(replacement.mastery.category, "safety", "a mastery category she chose is kept");
+    assert.deepEqual(replacement.parameters.map((parameter) => parameter.label), [""], "a parameter row she left, even with no label, is kept");
+    assert.ok(!(replacement.aiFilled ?? []).some((field) => ["measure", "mastery", "parameters", "targets", "function", "title"].includes(field)));
     assert.equal(plan.parts.programs.items.filter((item) => item.title?.value === "A title of the AI's").length, 0, "nothing added under the AI's title");
     assert.equal(namedWaiting(plan), 0);
     // "Cambio" on one of her programs still works: it comes back under its own id as a proposal.
     const changed = programsAnswer(ids, skillId, { procedures: [], caregiverGoals: [], shortfall: "" }) as { programs: Answer[] } & Answer;
-    changeTurn.answer = { ...changed, programs: [{ ...changed.programs[1], key: skillId, title: "Saying Tomás Ficticio's home address", definition: "Shorter: he says his address." }] };
+    changeTurn.answer = { ...changed, programs: [{ ...changed.programs[1], key: skillId, title: "A renamed title", definition: "Shorter: he says his address." }] };
     const change = await drain(await service.preparePlanChange(caseId, "anthropic", { part: "programs", itemId: skillId }, "Make the definition shorter."));
     assert.ok(change.some((event) => event.type === "plan-saved" && event.step === "plan-change"), JSON.stringify(change.filter((event) => event.type === "error")));
     const afterChange = (await read()).parts.programs.items.find((item) => item.id === skillId)!;
     assert.equal(afterChange.definition?.value, "Shorter: he says his address.");
-    assert.equal(afterChange.title?.value, "Saying Tomás Ficticio's home address");
+    assert.equal(afterChange.title?.value, "Saying Tomás Ficticio's home address", "a Cambio keeps her title word for word, whatever the AI returns");
+    assert.equal(afterChange.by, "her", "and the program stays hers");
     assert.equal(afterChange.decision, "proposed");
   });
+});
+
+test("a named program she rejects or writes herself while the programs request runs stays as she left it (review M1)", async () => {
+  let skillId = "";
+  let replacementId = "";
+  const midRun: Turn = {};
+  const ready = await setup((found) => ({ ...full(found), programs: (plan) => [{ answer: programsFor(found, plan) }, midRun] }));
+  const { read, cases, caseId } = ready;
+  await drain(await ready.service.preparePlanDraft(caseId, "anthropic", "all"));
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const skill = addMapItem(data, "programs", "items", { kind: "skill", title: claim("Saying his phone number") }, null, now);
+    const replacement = addMapItem(skill.data, "programs", "items", { kind: "replacement", title: claim("Asking to be alone"), function: "escape" }, null, now);
+    skillId = skill.itemId;
+    replacementId = replacement.itemId;
+    return { save: replacement.data, value: null };
+  });
+  const plan = await read();
+  const answer = programsFor(ready.ids, plan) as { programs: Answer[] } & Answer;
+  midRun.answer = { ...answer, programs: [...answer.programs, ...[skillId, replacementId].map((id, index) => ({ ...answer.programs[0], key: id, kind: index === 0 ? "skill" : "replacement", title: "x", definition: "The AI's definition.", targets: ["The AI's target"] }))] };
+  // While the request runs, she rejects the skill and writes the replacement's definition herself.
+  midRun.before = async () => {
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      const rejected = decidePlanItems(data, [{ part: "programs", itemId: skillId, decision: "rejected" }], {}, now);
+      assert.ok(rejected && rejected !== "item-not-found");
+      const written = saveMapItem(rejected.data, "programs", "items", replacementId, { definition: claim("Her own definition.") }, null, now);
+      assert.ok(written && typeof written === "object");
+      return { save: written.data, value: null };
+    });
+  };
+  await drain(await ready.service.preparePlanDraft(caseId, "anthropic", "programs"));
+  const after = await read();
+  const skill = after.parts.programs.items.find((item) => item.id === skillId)!;
+  assert.equal(skill.decision, "rejected", "her rejection is not undone");
+  assert.equal(skill.definition, null);
+  const replacement = after.parts.programs.items.find((item) => item.id === replacementId)!;
+  assert.equal(replacement.definition?.value, "Her own definition.");
+  assert.deepEqual(replacement.targets, [], "nothing of the AI's added to what she developed herself");
+  assert.equal(replacement.decision, "accepted");
+  assert.ok(!after.parts.programs.items.some((item) => item.definition?.value === "The AI's definition."), "nor added as a new program");
+});
+
+test("an AI stub she accepted as it was is developed too; the whole proposal develops her named program, after a repair when the first answer leaves it out", async () => {
+  const { namedProgramWaiting } = await import("../src/shared/plan.ts");
+  const base = { kind: "replacement", title: { value: "Asking for a break", check: null }, definition: null, procedure: [] };
+  assert.equal(namedProgramWaiting({ ...base, decision: "proposed", by: "ai" }), false, "an undecided stub of the AI is the AI's own stub");
+  assert.equal(namedProgramWaiting({ ...base, decision: "accepted", by: "ai" }), true, "accepted as it was: she named it");
+  assert.equal(namedProgramWaiting({ ...base, decision: "proposed", by: "ai", editedAt: T1 }), true, "an AI program she edited to a title only");
+  assert.equal(namedProgramWaiting({ ...base, decision: "rejected", by: "her" }), false);
+  assert.equal(namedProgramWaiting({ ...base, decision: "accepted", by: "her", title: { value: "  ", check: null } }), false, "no name, nothing to develop");
+  assert.equal(namedProgramWaiting({ ...base, decision: "accepted", by: "her", procedure: [{ value: "Her step.", check: null }] }), false);
+
+  let stubId = "";
+  let namedId = "";
+  const { service, caseId, cases, read, model } = await setup((found) => ({
+    ...full(found),
+    interventions: [{ answer: interventionsAnswer() }, { answer: interventionsAnswer() }],
+    // The first programs answer leaves her program out: the repair asks for the whole answer, and the second develops it.
+    programs: (plan) => [
+      { error: new ProviderError("connection_failed", "The connection dropped.") },
+      { answer: programsFor(found, plan) },
+      ...every((now) => {
+        const answer = programsFor(found, now) as { programs: Answer[] } & Answer;
+        return { ...answer, programs: [...answer.programs, ...[stubId, namedId].map((id) => ({ ...answer.programs[0], key: id, kind: id === namedId ? "skill" : "replacement", definition: "Developed by the AI." }))] };
+      })(plan),
+    ],
+  }));
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const named = addMapItem(data, "programs", "items", { kind: "skill", title: claim("Washing his hands") }, null, now);
+    namedId = named.itemId;
+    return { save: named.data, value: null };
+  });
+  // The first proposal fails at the programs request: the stubs stay; she accepts one as it is.
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const stub = (await read()).parts.programs.items.find((item) => item.kind === "replacement" && item.by === "ai" && item.definition === null)!;
+  stubId = stub.id;
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const result = decidePlanItems(data, [{ part: "programs", itemId: stubId, decision: "accepted" }], {}, now);
+    assert.ok(result && result !== "item-not-found");
+    return { save: result.data, value: null };
+  });
+  model.sent.length = 0;
+  const events = await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const programsSent = model.sent.filter((options) => options.prompt.task.includes("Plan request: programs"));
+  assert.equal(programsSent.length, 2, "one programs request and its repair");
+  assert.match(programsSent[0].prompt.task, new RegExp('"id":"' + stubId + '"(?:(?!"id":"prg-).)*"develop":true', "s"), "the stub she accepted is sent to develop");
+  assert.ok(events.some((event) => event.type === "plan-saved" && event.step === "plan-programs"));
+  const plan = await read();
+  for (const id of [stubId, namedId]) {
+    const item = plan.parts.programs.items.find((candidate) => candidate.id === id)!;
+    assert.equal(item.definition?.value, "Developed by the AI.", id);
+    assert.equal(item.decision, "proposed");
+  }
+  assert.equal(plan.parts.programs.items.find((item) => item.id === namedId)!.title?.value, "Washing his hands");
+  assert.equal(plan.parts.programs.items.find((item) => item.id === stubId)!.title?.value, stub.title?.value);
 });
 
 test("the checks treat her named program like a stub: the programs answer must develop it under its id, or the whole answer is asked again", () => {

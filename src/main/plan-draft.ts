@@ -780,19 +780,23 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
     for (const [part, list] of Object.entries(items) as Array<[PlanPartId, AnswerItem[]]>) {
       const owns = OWNS[kind][part];
       // A part written earlier in this run is joined, never replaced (the programs fill the interventions' stubs).
-      parts[part] = {
-        items: list,
-        owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item),
-        // Her programs named but not developed: the answer fills only their empty fields (2026-12-04).
-        ...(kind === "plan-programs" && part === "programs" ? { fill: new Set(context.check.namedIds?.keys() ?? []) } : {}),
-      };
+      parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item) };
     }
+    // Her programs named but not developed, as they were when the request started (2026-12-04): checked again when it saves.
+    const named = new Map((context.plan.parts.programs.items as unknown as Item[]).filter((item) => context.check.namedIds?.has(String(item.id))).map((item) => [String(item.id), JSON.stringify(item)]));
     const shortfall = kind === "plan-programs" ? (outcome.answer as ProgramsAnswer).shortfall : "";
     const record: MapExtractionRecord = { id: randomUUID(), kind, at: "", run, ...outcome.record, ...(shortfall ? { shortfall: cutText(shortfall, T.text) } : {}) };
     let writtenParts: PlanPartId[] = [];
     let problems = 0;
     const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
-      const applied = applyPlanAnswer(data, parts, { ...record, at: now }, now);
+      let toApply = parts;
+      if (named.size > 0 && parts.programs) {
+        // Only a named program still exactly as it was is filled: one she rejected, removed, edited, accepted or developed meanwhile stays as she left it.
+        const stored = planView(data).parts.programs.items as unknown as Item[];
+        const fill = new Set([...named].filter(([id, before]) => JSON.stringify(stored.find((item) => item.id === id)) === before).map(([id]) => id));
+        toApply = { ...parts, programs: { ...parts.programs, items: parts.programs.items.filter((item) => !named.has(String(item.key)) || fill.has(String(item.key))), fill } };
+      }
+      const applied = applyPlanAnswer(data, toApply, { ...record, at: now }, now);
       writtenParts = applied.written;
       problems = applied.problems.length;
       for (const id of applied.ids.values()) written.add(id);
@@ -894,7 +898,8 @@ export async function* runPlanChange(options: PlanRunOptions & { target: PlanCha
       yield { type: "error", code: "unreadable_answer", message: "The AI's answer did not hold the item to change, so nothing was saved.", status: null };
       return;
     }
-    parts[part] = { items: [{ ...chosen, key: target.itemId }], overwrite: new Set([target.itemId]) };
+    // A Cambio on a program she owns keeps her title word for word and stays hers.
+    parts[part] = { items: [{ ...chosen, key: target.itemId }], overwrite: new Set([target.itemId]), ...(part === "programs" && !isUndecidedAi(item!) ? { keepOwner: true } : {}) };
   }
   const record: MapExtractionRecord = { id: randomUUID(), kind: "plan-change", at: "", run: randomUUID(), ...outcome.record };
   let writtenParts: PlanPartId[] = [];

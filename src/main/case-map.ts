@@ -1422,6 +1422,8 @@ export interface PlanAnswerPart {
   matchUndecided?: boolean;
   /** Her programs named but not developed (`namedProgramWaiting`): an incoming item under one of these ids fills only its empty fields. */
   fill?: ReadonlySet<string>;
+  /** A "Cambio" on an item she owns (added, edited or accepted): it keeps her title word for word, and stays hers (`by`, `editedAt`). */
+  keepOwner?: boolean;
 }
 
 /** A program's fields the AI develops for one she named; a replacement's function and outcome too. Never its title or kind. */
@@ -1450,10 +1452,11 @@ function filledNamedProgram(original: StoredItem, incoming: Record<string, unkno
   const fields: string[] = [...FILLED_PROGRAM_FIELDS, ...(original.kind === "replacement" ? ["function", "outcome"] : [])];
   const filled: Record<string, unknown> = {};
   for (const field of fields) {
-    if (emptyProgramField(field, original[field]) && !emptyProgramField(field, incoming[field]) && incoming[field] !== undefined) filled[field] = incoming[field];
+    if (emptyProgramField(field, original[field]) && !emptyProgramField(field, incoming[field])) filled[field] = incoming[field];
   }
   if (Object.keys(filled).length === 0) return null;
-  return { ...original, ...filled, decision: "proposed", decidedAt: null } as StoredItem;
+  // What the AI filled is recorded, so the screen shows those fields as the AI's (a measure or mastery it changed is visible).
+  return { ...original, ...filled, aiFilled: Object.keys(filled), decision: "proposed", decidedAt: null } as StoredItem;
 }
 
 /**
@@ -1550,8 +1553,9 @@ export function applyPlanAnswer<D extends WithCaseMap>(
         continue;
       }
       if (original && (isUndecidedAi(original) || overwrite.has(target))) {
-        // The item it replaces, in place (a stub filled, a change she asked for).
-        const replaced = { id: target, ...item } as StoredItem;
+        // The item it replaces, in place (a stub filled, a change she asked for). A Cambio on hers keeps her title and stays hers.
+        const owner = answer.keepOwner && !isUndecidedAi(original) ? { ...(original.title !== undefined ? { title: original.title } : {}), by: original.by, ...(typeof original.editedAt === "string" ? { editedAt: original.editedAt } : {}) } : {};
+        const replaced = { id: target, ...item, ...owner } as StoredItem;
         if (at >= 0) items[at] = replaced;
         else items.push(replaced);
         ids.set(part + ":" + key, target);
@@ -1666,7 +1670,8 @@ export function mapForPlanPrompt(data: WithCaseMap): string {
 /** Plan items as a prompt sends them: values only, with their ids, and whether she accepted each. */
 export function planItemsForPrompt(items: readonly Record<string, unknown>[]): unknown[] {
   return items.map((item) => {
-    const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, ...rest } = item;
+    const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, aiFilled: _aiFilled, ...rest } = item;
+    void _aiFilled;
     void _decidedAt;
     void _editedAt;
     void _writtenFrom;
