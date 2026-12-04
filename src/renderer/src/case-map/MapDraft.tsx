@@ -15,7 +15,7 @@ import { TwoWays } from "../components/TwoWays.tsx";
 import { ButtonLink, TextLink } from "../components/Link.tsx";
 import { useProviders } from "../drafting-provider.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
-import { draftOffered, partOffered, readyCount, secondsLeft, unitOfPart } from "./draft-state.ts";
+import { activeParts, draftOffered, partOffered, readyCount, secondsLeft, unitOfPart } from "./draft-state.ts";
 import { dismissMapDraft, isDrafting, previewsNotSaved, startMapDraft, stopMapDraft, useMapDraft, useMapReview, type MapDraft, type UnitProgress, type UnitState } from "./draft.ts";
 
 /*
@@ -95,8 +95,9 @@ export function PartAiBar({ caseId, part, approved, documents }: { caseId: strin
   const [refused, setRefused] = useState<string | null>(null);
   const noteId = useId();
   if (!unit || providers.provider === null) return null;
-  const progress = isDrafting(draft) ? unitOfPart(draft, unit) : null;
-  const inRun = progress !== null && (progress.state === "waiting" || progress.state === "working" || progress.state === "repairing" || progress.state === "rate-limited");
+  // In the run when any of its part requests at work writes this part: the risks while "Behaviors and risks" runs (S8).
+  const inRun = isDrafting(draft) && activeParts(draft).has(part);
+  const progress = inRun && draft ? (draft.units.find((entry) => MAP_UNIT_SPECS[entry.unit].parts.includes(part) && (entry.state === "waiting" || entry.state === "working" || entry.state === "repairing" || entry.state === "rate-limited")) ?? unitOfPart(draft, unit)) : null;
   const offered = partOffered({ connected: true, reviewing, approved, inRun });
   const chosen = documents.some((entry) => entry.id === document) ? document : ALL_DOCUMENTS;
   async function propose() {
@@ -266,9 +267,10 @@ function UnitGrid({ draft }: { draft: MapDraft }) {
   const { t } = useTranslation();
   const providers = useProviders();
   if (draft.units.length === 0) return <p className="text-sm">{t("caseMap.ai.unitReading")}</p>;
-  async function retry(unit: MapUnitId) {
+  async function retry(progress: UnitProgress) {
     if (!providers.provider) return;
-    await startMapDraft(draft.caseId, providers.provider, { units: [unit], onlySourceId: null });
+    // Tried again as it was asked: with the one document she chose, if she chose one (S5).
+    await startMapDraft(draft.caseId, providers.provider, { units: [progress.unit], onlySourceId: progress.onlySourceId });
   }
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2" aria-label={t("caseMap.ai.partsLabel")}>
@@ -302,7 +304,7 @@ function UnitGrid({ draft }: { draft: MapDraft }) {
             ) : null}
             {(progress.state === "failed" || progress.state === "stopped") && providers.provider !== null && (!kind || aiErrorCanRetry(kind)) ? (
               <div>
-                <Button size="sm" onClick={() => void retry(progress.unit)}>
+                <Button size="sm" onClick={() => void retry(progress)}>
                   <Icon name="retry" />
                   {t("caseMap.ai.retry")}
                 </Button>

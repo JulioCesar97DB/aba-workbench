@@ -138,3 +138,8 @@ test("by parts: Propose this part is offered with an AI, on a part not approved 
   assert.equal(partOffered({ connected: false, reviewing: false, approved: false, inRun: false }), false);
   assert.equal(partOffered({ connected: true, reviewing: true, approved: false, inRun: false }), false);
 });
+
+test("S5: a part asked for with one document keeps it, so Try again asks with it again", () => {
+  const { draft: end } = run(draft(), [{ type: "map-plan", units: ["caregivers", "settings"], concurrency: 3, onlySources: { caregivers: "src-1" } }]);
+  assert.deepEqual(end.units.map((unit) => [unit.unit, unit.onlySourceId]), [["caregivers", "src-1"], ["settings", null]]);
+});

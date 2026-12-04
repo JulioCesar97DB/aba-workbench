@@ -44,6 +44,8 @@ export interface UnitProgress {
   problems: number;
   /** Items were shown as they arrived (a part that then failed showed items that were not saved: M5). */
   previewed: boolean;
+  /** The one document it reads alone ("Only this document"), or null for all of them: Try again keeps it (S5). */
+  onlySourceId: string | null;
   /** Why it failed: the provider's error code (src/renderer/src/ai-errors.ts) and its English message, shown only under "Technical details" (T11). */
   failure: { code: string | null; message: string } | null;
 }
@@ -89,7 +91,7 @@ export interface MapReviewRun {
 export type SavedMap = Extract<MapSaveResult, { outcome: "saved" }>;
 
 export function freshUnit(unit: MapUnitId): UnitProgress {
-  return { unit, state: "waiting", startedAt: null, endedAt: null, characters: 0, arrived: 0, shown: 0, values: 0, scope: "values", retryAt: null, written: [], kept: [], problems: 0, previewed: false, failure: null };
+  return { unit, onlySourceId: null, state: "waiting", startedAt: null, endedAt: null, characters: 0, arrived: 0, shown: 0, values: 0, scope: "values", retryAt: null, written: [], kept: [], problems: 0, previewed: false, failure: null };
 }
 
 export function freshDraft(id: string, caseId: string, provider: DraftingProvider, now: number, units: readonly MapUnitId[] = []): MapDraft {
@@ -123,7 +125,8 @@ export function reduceDraft(current: MapDraft, event: GenerationUpdateEvent, now
   switch (event.type) {
     case "map-plan": {
       const known = new Set(current.units.map((progress) => progress.unit));
-      return { next: { ...current, phase: "running", concurrency: event.concurrency, units: [...current.units, ...event.units.filter((unit) => !known.has(unit)).map(freshUnit)] }, saved: null };
+      const units = [...current.units, ...event.units.filter((unit) => !known.has(unit)).map(freshUnit)].map((progress) => ({ ...progress, onlySourceId: event.onlySources?.[progress.unit] ?? null }));
+      return { next: { ...current, phase: "running", concurrency: event.concurrency, units }, saved: null };
     }
     case "map-progress": {
       const next = withUnit({ ...current, phase: "running" }, event.step, (progress) => {

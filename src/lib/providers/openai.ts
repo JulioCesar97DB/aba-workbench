@@ -169,7 +169,8 @@ export function toProviderError(error: unknown, credential: ProviderCredential["
     // Before a stream opens, the plan route can answer with a bare {"detail": "..."}: by status.
     if (status === 401) return new ProviderError("chatgpt_signed_out", "ChatGPT did not accept your sign-in. Sign in again in Settings.", status);
     if (status === 403) return new ProviderError("chatgpt_not_allowed", "ChatGPT refused the request (a policy or permission check, such as the region it is sent from).", status);
-    if (status === 429) return new ProviderError("chatgpt_usage_limit", CHATGPT_ERRORS.subscription_sharing_usage_limit_exceeded.message, status);
+    // A bare 429 names no plan limit: too many requests at once, which waiting lifts (review of item 153 PR 2, S1).
+    if (status === 429) return new ProviderError("rate_limited", "ChatGPT asked to slow down: too many requests at once. Try again in a minute.", status);
     if (status === 503) return new ProviderError("chatgpt_unavailable", "ChatGPT plan use is not available just now. Try again in a few minutes.", status);
   }
   // OpenAI's 401 message quotes part of the key, so it is never passed on.
@@ -181,6 +182,10 @@ export function toProviderError(error: unknown, credential: ProviderCredential["
   }
   if (error instanceof OpenAI.NotFoundError) {
     return new ProviderError("model_not_found", "OpenAI does not know that model for this key.", status);
+  }
+  // No quota left on the key's account: waiting does not lift it (S1).
+  if (error instanceof OpenAI.RateLimitError && error.code === "insufficient_quota") {
+    return new ProviderError("quota_exceeded", "The OpenAI account has no quota left; check its billing.", status);
   }
   if (error instanceof OpenAI.RateLimitError) {
     return new ProviderError("rate_limited", "OpenAI rate limit or quota reached; check the account's billing.", status);

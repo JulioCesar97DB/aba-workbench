@@ -15,6 +15,7 @@ import { outgoingSourcesOf, prepareMapRequest, privacyFor, type OutgoingSource }
 import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runDefinitionReview } from "./definition-review.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
+import { cancelSends } from "./send-review.ts";
 
 /*
  * "Draft the map" / "Update the map" (step 1, pull request 2; D4, D5, D12 to D14, D32):
@@ -167,6 +168,9 @@ interface UnitTask {
  * before sending, so she is asked once. A rate limit makes that part wait and try again, and lowers the run's concurrency; any
  * other failure fails that part only, and the others go on.
  */
+/** A usage limit that waiting does not lift (S1): the parts not started fail with it instead of each waiting and failing. */
+const FINAL_LIMITS: ReadonlySet<string> = new Set(["chatgpt_usage_limit", "quota_exceeded"]);
+
 class MapRun {
   readonly #options: MapDraftOptions;
   readonly #run: string;
@@ -182,25 +186,53 @@ class MapRun {
   #concurrency = MAP_CONCURRENCY;
   /** Whether a request of this run has passed the screen before sending (the others wait for it). */
   #cleared = false;
+  /**
+   * The run stopped starting parts: she pressed Cancel or changed the sheet on a screen before sending (review of item 153 PR 2,
+   * M1), or a usage limit that waiting cannot lift was reached (S1). The parts not started end as stopped (or failed with it).
+   */
+  #halted = false;
   #thrown: unknown = null;
   ended = false;
 
-  constructor(options: MapDraftOptions, run: string, before: ReadonlySet<MapPartId>) {
+  constructor(options: MapDraftOptions, run: string, before: ReadonlySet<MapPartId>, settingsHeld = false) {
+    this.#settingsHeld = settingsHeld;
     this.#options = options;
     this.#run = run;
     this.#before = before;
   }
 
   add(request: MapRunRequest): void {
+    if (this.#halted) return;
     let added = false;
+    const inRun = (unit: MapUnitId) => this.#working.has(unit) || this.#queue.some((task) => task.unit === unit);
     for (const unit of request.units) {
-      if (this.#working.has(unit) || this.#queue.some((task) => task.unit === unit)) continue;
+      // The behaviors' request writes the risks too: the risks alone are not asked for while it is in the run (S8).
+      if (inRun(unit) || (unit === "risks" && inRun("behaviors"))) continue;
       this.#done.delete(unit);
       this.#queue.push({ unit, onlySourceId: request.onlySourceId, attempt: 0 });
+      if (request.onlySourceId) this.#onlySources[unit] = request.onlySourceId;
+      else delete this.#onlySources[unit];
       if (!this.#planned.includes(unit)) this.#planned.push(unit);
       added = true;
     }
-    if (added) this.#push({ type: "map-plan", units: [...this.#planned], concurrency: this.#concurrency });
+    if (added) this.#push(this.#plan());
+  }
+
+  /** The run's parts, and the one document a part reads alone (so "Try again" keeps it: S5). */
+  #plan(): RunEvent {
+    return { type: "map-plan", units: [...this.#planned], concurrency: this.#concurrency, onlySources: { ...this.#onlySources } };
+  }
+
+  readonly #onlySources: Partial<Record<MapUnitId, string>> = {};
+
+  /**
+   * Stops starting parts (M1, S1): the queue is dropped. With `cancel` (she pressed Cancel, or the sheet changed, on a screen), the
+   * run's screens that wait for her close and its later requests are refused: nothing more is sent.
+   */
+  #halt(cancel: boolean): void {
+    this.#halted = true;
+    this.#queue.length = 0;
+    if (cancel) cancelSends(this.#options.signal);
   }
 
   #push(event: RunEvent): void {
@@ -213,21 +245,35 @@ class MapRun {
     this.#wake?.();
   }
 
+  /**
+   * A part need not wait for one it builds on when the map already holds what it needs (S6): the behaviors name the settings the
+   * map holds when they start, so with settings already in the map they do not wait the ~100 s of the settings' request.
+   */
+  #waitsNotFor(unit: MapUnitId, dep: MapUnitId): boolean {
+    return unit === "behaviors" && dep === "settings" && this.#settingsHeld;
+  }
+
+  #settingsHeld = false;
+
   /** Starts what may start: up to the concurrency, each part once the parts it builds on in this run are done. */
   #schedule(): void {
-    if (this.#options.signal.aborted) return;
+    if (this.#options.signal.aborted || this.#halted) return;
+    // Until a request has passed the screen before sending, one goes at a time: she answers one screen, and a Cancel stops the
+    // run before anything else is prepared (M1).
     while (this.#working.size < (this.#cleared ? this.#concurrency : 1) && this.#queue.length > 0) {
-      const index = this.#queue.findIndex((task) => MAP_UNIT_SPECS[task.unit].after.every((dep) => !this.#planned.includes(dep) || this.#done.has(dep)));
+      const index = this.#queue.findIndex((task) => MAP_UNIT_SPECS[task.unit].after.every((dep) => !this.#planned.includes(dep) || this.#done.has(dep) || this.#waitsNotFor(task.unit, dep)));
       if (index < 0) return;
       const [task] = this.#queue.splice(index, 1);
       const work = this.#work(task)
         .catch((error: unknown) => {
           this.#thrown ??= error;
+          // Prepared again (she changed the sheet on the first screen): no part of this run starts beside the new run (M1).
+          this.#halt(false);
         })
         .finally(() => {
           this.#working.delete(task.unit);
-          // A part that ends, whatever its end, opens the way for the others (she answered its screen, or it never reached it).
-          this.#cleared = true;
+          // Only a send that cleared opens the way for the others (onCleared); a part that ended before its screen lets the next
+          // one go alone.
           this.#poke();
         });
       this.#working.set(task.unit, work);
@@ -242,6 +288,23 @@ class MapRun {
       return;
     }
     if (this.#options.signal.aborted) return;
+    // Cancel, or the sheet changed, on any screen of the run: the whole run stops (M1).
+    if (failure.code === "send_cancelled" || failure.code === "sheet_changed") {
+      this.#push({ type: "map-unit-failed", step: unit, code: failure.code, message: failure.message, status: failure.status });
+      this.#done.add(unit);
+      this.#halt(true);
+      return;
+    }
+    // A limit that waiting cannot lift (the plan's usage limit, no quota left): the parts not started fail with it (S1).
+    if (FINAL_LIMITS.has(failure.code)) {
+      const waiting = this.#queue.map((queued) => queued.unit);
+      this.#halt(false);
+      for (const step of [unit, ...waiting]) {
+        this.#push({ type: "map-unit-failed", step, code: failure.code, message: failure.message, status: failure.status });
+        this.#done.add(step);
+      }
+      return;
+    }
     if (failure.code === "rate_limited" && task.attempt < RATE_LIMIT_WAIT.length) {
       // Back off and lower the concurrency for the rest of this run, instead of failing the map (item 153, PR 2).
       this.#concurrency = Math.max(1, this.#concurrency - 1);
@@ -249,6 +312,11 @@ class MapRun {
       this.#push({ type: "map-progress", step: unit, phase: "waiting", characters: 0, retryInSeconds: Math.round(wait / 1000) });
       await abortableSleep(wait, this.#options.signal);
       if (this.#options.signal.aborted) return;
+      if (this.#halted) {
+        this.#push({ type: "map-unit-failed", step: unit, code: failure.code, message: failure.message, status: failure.status });
+        this.#done.add(unit);
+        return;
+      }
       this.#queue.unshift({ ...task, attempt: task.attempt + 1 });
       return;
     }
@@ -329,7 +397,7 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
   }
   const request = options.request ?? { units: [], onlySourceId: null };
   const units = request.units.length > 0 ? request.units : wholeMapUnits(start.data);
-  const mapRun = new MapRun(options, run, partsWithVersions(start.data));
+  const mapRun = new MapRun(options, run, partsWithVersions(start.data), mapFactsForPrompt(start.data).settingIds.size > 0);
   mapRun.add({ units, onlySourceId: request.onlySourceId });
   yield* mapRun.events();
 }
@@ -839,10 +907,10 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
     const cut = cutQuote(item.quote, numbers);
     if (cut.lost && checked === "found") quoteLost = true;
     const quote = cut.quote;
-    // Her own text needs no quote (owner's decision 2, 2026-12-04): the ref names her section or her notes, and a quote she was
-    // not asked for is kept only when it was given, never checked.
+    // Her own text needs no quote (owner's decision 2, 2026-12-04): the ref names her section or her notes. A quote the AI added
+    // anyway is dropped, never stored unchecked under her text (review of item 153 PR 2, N2).
     if (checked === "hers") {
-      const own = quote.trim() === "" ? {} : { quote };
+      const own = {};
       if (item.kind === "section") {
         const version = context.sectionVersions.get(item.id);
         return { kind: "section", sectionId: item.id, ...(version ? { version } : {}), ...own };

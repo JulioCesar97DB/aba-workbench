@@ -1606,7 +1606,7 @@ export const en = {
       unitReady: "Ready: review it in its tab",
       unitReadyChecks_one: "Ready, with {{count}} value marked [CHECK]",
       unitReadyChecks_other: "Ready, with {{count}} values marked [CHECK]",
-      unitNothingMissing: "Ready: nothing was missing",
+      unitNothingMissing: "Ready: nothing new found",
       retry: "Try again",
       stepReview: "Then · The AI reviews the definitions before QA",
       elapsed: "Time so far: {{total}}",

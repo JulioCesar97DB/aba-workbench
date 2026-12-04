@@ -17,8 +17,8 @@ const OBSERVATION = "Direct observation, invented. Home observation on 11/04/202
 
 async function stubMapAi(app: ElectronApplication, ids: { interview: string; observation: string }): Promise<void> {
   await app.evaluate((_electron, { claudeKey, ids }) => {
-    const g = globalThis as unknown as { fetch: typeof fetch; mapStub: { units: string[]; failStrengths: number } };
-    g.mapStub = { units: [], failStrengths: 1 };
+    const g = globalThis as unknown as { fetch: typeof fetch; mapStub: { units: string[]; failStrengths: number; now: number; most: number } };
+    g.mapStub = { units: [], failStrengths: 1, now: 0, most: 0 };
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     const claim = (value: string, id: string, quote: string) => ({ value, refs: [{ kind: "source", id, quote }], origin: "extracted", check: "" });
     const none = { value: "", refs: [], origin: "extracted", check: "" };
@@ -46,7 +46,10 @@ async function stubMapAi(app: ElectronApplication, ids: { interview: string; obs
         const unit = /one part of the map \(([a-zA-Z]+)\)/.exec(task)?.[1];
         if (!unit) throw new Error("The map stub answers only the map's part requests.");
         g.mapStub.units.push(unit);
+        g.mapStub.now++;
+        g.mapStub.most = Math.max(g.mapStub.most, g.mapStub.now);
         await new Promise((resolve) => setTimeout(resolve, DELAY[unit] ?? 800));
+        g.mapStub.now--;
         if (unit === "strengths" && g.mapStub.failStrengths > 0) {
           g.mapStub.failStrengths--;
           return json({ type: "error", error: { type: "invalid_request_error", message: "Stubbed refusal of this one request" } }, 400);
@@ -136,7 +139,9 @@ test("the map by parts with the AI: one part on its tab, then the whole map, thr
   await shot(page, "4-all-parts-ready", (name) => testInfo.outputPath(name));
 
   // Never more than three at a time, and her caregiver is not added twice.
-  const units = await app.evaluate(() => (globalThis as unknown as { mapStub: { units: string[] } }).mapStub.units);
+  const { units, most } = await app.evaluate(() => (globalThis as unknown as { mapStub: { units: string[]; most: number } }).mapStub);
+  expect(most).toBeLessThanOrEqual(3);
+  expect(most).toBeGreaterThanOrEqual(2);
   expect(units.filter((unit) => unit === "caregivers")).toHaveLength(2);
   expect(mapOf(home).parts.caregivers.versions.at(-1).content.items).toHaveLength(1);
   expect(mapOf(home).parts.settings.versions.at(-1).content.items).toHaveLength(1);

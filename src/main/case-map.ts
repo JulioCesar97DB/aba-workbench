@@ -1411,24 +1411,33 @@ export function applyMapAnswer<D extends WithCaseMap>(
     const fill = (incoming: AnswerItem[], current: StoredItem[], newId: () => string, isGroup: boolean): StoredItem[] => {
       const out = [...current];
       const used = new Set<string>();
+      /** The behaviors the groups hold: an AI group gets only behaviors no group holds yet (review of item 153 PR 2, M2). */
+      const grouped = new Set(isGroup ? out.flatMap((group) => (group.behaviorIds as string[] | undefined) ?? []) : []);
       for (const raw of incoming) {
         const { key, behaviorKeys, ...rest } = raw;
-        const name = isGroup ? "" : nameOfItem(part, rest);
-        const existing =
-          part === "client"
-            ? out[0]
-            : (out.find((item) => item.id === key && !used.has(item.id)) ?? (name === "" ? undefined : out.find((item) => !used.has(item.id) && nameOfItem(part, item) === name)));
-        const linked = isGroup || part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : {};
+        // An id the part held once and no longer holds: she deleted that item while the request ran; it does not come back (S3).
+        if (part !== "client" && everIds.has(key) && !out.some((item) => item.id === key)) continue;
+        if (isGroup) {
+          const free = mapIds(behaviorKeys).filter((id) => !grouped.has(id));
+          if (free.length === 0) continue;
+          for (const id of free) grouped.add(id);
+          out.push({ ...rest, behaviorIds: free, id: newId() } as StoredItem);
+          continue;
+        }
+        const name = nameOfItem(part, rest);
+        // By id, then by name: an item of this part, or one this answer just added ("Biting" and "biting" are one item: S4).
+        const byName = (item: StoredItem) => name !== "" && nameOfItem(part, item) === name;
+        const existing = part === "client" ? out[0] : (out.find((item) => item.id === key && !used.has(item.id)) ?? out.find((item) => !used.has(item.id) && byName(item)) ?? out.find(byName));
+        const linked = part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : {};
         if (existing) {
           used.add(existing.id);
-          if (part === "behaviors" && !isGroup) behaviorIds.set(key, existing.id);
-          if (isGroup) continue;
+          if (part === "behaviors") behaviorIds.set(key, existing.id);
           out[out.indexOf(existing)] = fillEmpty(existing, { ...rest, ...linked });
           continue;
         }
         const id = part === "client" ? "client" : newId();
         used.add(id);
-        if (part === "behaviors" && !isGroup) behaviorIds.set(key, id);
+        if (part === "behaviors") behaviorIds.set(key, id);
         out.push({ ...rest, ...linked, id } as StoredItem);
       }
       return out;
@@ -1455,6 +1464,19 @@ export function applyMapAnswer<D extends WithCaseMap>(
       for (const item of items) if (!behaviorIds.has(item.id)) behaviorIds.set(item.id, item.id);
       const groups = answer.mode === "fill" ? fill(answer.groups ?? [], content.groups ?? [], nextGroupId, true) : settle(answer.groups ?? [], content.groups ?? [], nextGroupId, true);
       nextContent = settleGroups({ ...nextContent, groups }, null, now);
+      // A group the AI adds is never marked as hers (M2).
+      if (answer.mode === "fill") {
+        const held = new Set((content.groups ?? []).map((group) => group.id));
+        nextContent = {
+          ...nextContent,
+          groups: (nextContent.groups ?? []).map((group) => {
+            if (held.has(group.id)) return group;
+            const unmarked = { ...group };
+            delete unmarked.editedAt;
+            return unmarked;
+          }),
+        };
+      }
     }
     // The AI's content never stops the save (review round 1, B2): a link to an id the map
     // does not have is left out, an item over the limits is left out, and each is recorded.

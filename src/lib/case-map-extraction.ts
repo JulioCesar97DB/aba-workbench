@@ -823,8 +823,21 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     if (claim.origin === "extracted" && claim.refs.length === 0) problem(where, "a value a source states needs a ref with its quote.", "no-ref");
     if (hers) {
       if (claim.refs.length === 0) problem(where, "a value from her text needs a ref naming her section (its id) or her notes (id notes); no quote is needed.", "no-ref");
-      // Named in her own text: nothing more to check. A value marked hers that cites only documents is checked as theirs.
-      if (claim.refs.length === 0 || claim.refs.some((ref) => ref.kind !== "source")) return;
+      if (claim.refs.length === 0) return;
+      // Named in her own text: no quote, but its numbers must be in the text it names (her section, her notes) or in a found quote
+      // of a document it also cites (review of item 153 PR 2, S2), or the AI could slip in a number nobody wrote. A value marked
+      // hers that cites only documents is checked as theirs, below.
+      if (claim.refs.some((ref) => ref.kind !== "source")) {
+        const herNumbers = claim.refs.flatMap((ref) => (ref.kind === "section" ? numbersIn(sectionTexts.get(ref.id) ?? "") : ref.kind === "note" ? numbersIn(notes) : quotes.get(ref) === "found" ? numbersIn(ref.quote) : []));
+        const values = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]).filter((text): text is string => text !== null) : [claim.value];
+        const notHers = [...new Set(values.flatMap((text) => numbersIn(text)).filter((number) => !herNumbers.some((written) => sameNumber(number, written))))];
+        if (notHers.length > 0) {
+          numbers.add(claim);
+          unquotedNumbers.set(claim, notHers);
+          problem(where, `the number ${notHers.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in the text of hers it names.`, "number-not-quoted");
+        }
+        return;
+      }
     }
     // Only sources with no text cited: nothing can be checked (D32 before PR 3; every source has text since).
     if (claim.refs.length > 0 && claim.refs.every((ref) => quotes.get(ref) === "not-checked")) return;

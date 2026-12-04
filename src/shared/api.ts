@@ -407,7 +407,8 @@ export type GenerationUpdateEvent =
   /** One part request's parts saved: the whole map as saved, the parts written, and how many problems the checks still found. */
   | { type: "map-saved"; step: MapUnitId; result: MapSaveResult; written: MapPartId[]; kept: MapPartId[]; problems: number }
   /** The part requests of a map run (item 153, PR 2), sent when it starts and each time a part is added to it, and how many go at a time. */
-  | { type: "map-plan"; units: MapUnitId[]; concurrency: number }
+  /** The run's parts, how many go at a time, and the one document a part reads alone ("Only this document"), kept for Try again. */
+  | { type: "map-plan"; units: MapUnitId[]; concurrency: number; onlySources?: Partial<Record<MapUnitId, string>> }
   /** A part request that failed: the run goes on with the others; the screen offers to try that part again. */
   | { type: "map-unit-failed"; step: MapUnitId; code: string; message: string; status: number | null }
   /** The review of the behaviors' definitions at work (T3): after a draft's behaviors, or on its own; asked again as plain JSON when a route refuses its schema. */

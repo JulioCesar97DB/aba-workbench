@@ -106,6 +106,11 @@ const cleanUp = async () => {
   rmSync(home, { recursive: true, force: true });
   if (args.rehearse) rmSync(profile, { recursive: true, force: true });
 };
+// On macOS the app may never become the active app nor show a Dock icon, as check:pdf-reader does (review of item 153 PR 2, S7):
+// the real run of 2026-12-04 was stopped by this guard with no cause found in the app.
+await app.evaluate(({ app: electronApp }) => {
+  if (process.platform === "darwin") electronApp.setActivationPolicy("prohibited");
+});
 await stubDialogs(app);
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((window) => window.setIgnoreMouseEvents(true)));
 const page = await app.firstWindow();
@@ -120,7 +125,14 @@ const watch = setInterval(() => {
   void windowState(app)
     .then((state) => {
       if (!showsSomething(state)) return;
-      stoppedBecause = "the app showed a window, its Dock icon, took the focus or asked for a dialog";
+      // Which condition fired, with its counts, so a stop says what it saw (S7).
+      const fired = [
+        state.visibleWindows > 0 ? `${state.visibleWindows} visible window(s)` : null,
+        state.focusedWindows > 0 ? `${state.focusedWindows} focused window(s)` : null,
+        state.dockVisible === true ? "the Dock icon visible" : null,
+        state.dialogs.length > 0 ? `dialog(s): ${state.dialogs.join(" | ").slice(0, 300)}` : null,
+      ].filter((entry): entry is string => entry !== null);
+      stoppedBecause = `the app showed something: ${fired.join("; ")}`;
       console.error(`STOPPED: ${stoppedBecause}.`);
       app.process().kill("SIGKILL");
     })

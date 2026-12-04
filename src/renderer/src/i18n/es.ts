@@ -1587,7 +1587,7 @@ export const es: Messages = {
       unitReady: "Lista: revísala en su pestaña",
       unitReadyChecks_one: "Lista, con {{count}} valor marcado [CHECK]",
       unitReadyChecks_other: "Lista, con {{count}} valores marcados [CHECK]",
-      unitNothingMissing: "Lista: no faltaba nada",
+      unitNothingMissing: "Lista: nada nuevo encontrado",
       retry: "Volver a intentar",
       stepReview: "Después · La IA revisa las definiciones antes de QA",
       elapsed: "Tiempo hasta ahora: {{total}}",

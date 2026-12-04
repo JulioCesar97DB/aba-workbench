@@ -33,6 +33,7 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   // A usage limit (the plan's, or a key's rate or quota): wait a while, check the usage, or use the other AI.
   rate_limited: "limit",
   chatgpt_usage_limit: "limit",
+  quota_exceeded: "limit",
   // The case's documents are too large to send together.
   request_too_large: "tooLarge",
   too_many_pdf_pages: "tooLarge",

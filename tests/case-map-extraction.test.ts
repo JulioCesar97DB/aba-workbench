@@ -12,6 +12,11 @@ import { ProviderError, type GenerateEvent, type GenerateOptions, type Provider 
 import { buildSectionPrompt } from "../src/lib/rules.ts";
 import { CASE_FILE_NAME } from "../src/main/case-file.ts";
 import { addMapRunUnits, setRateLimitWait } from "../src/main/case-map-draft.ts";
+import { installSendReviews, SendReviews, type ChangeSheet } from "../src/main/send-review.ts";
+import { MemoryConfirmations } from "../src/main/send-review-store.ts";
+import type { SendReviewUpdate } from "../src/shared/send-review.ts";
+import { removeMapItem } from "../src/main/case-map.ts";
+
 import { addMapItem, applyMapAnswer, approveMapPart, definitionReviewView, saveMapItem } from "../src/main/case-map.ts";
 import { refusedFormat, resetMapFormats, toAnswerParts } from "../src/main/case-map-draft.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
@@ -570,7 +575,7 @@ test("S2 and S3, decision 2 of 2026-12-04: 'her' names a section of hers or her 
   answer.caregivers[0].availability = { value: "Weekends", refs: [{ kind: "section", id: "background", quote: "" }], origin: "her", check: null };
   answer.caregivers[0].participation = { value: "Attends", refs: [{ kind: "source", id: "i", quote: "Mother interview, invented" }], origin: "her", check: null };
   answer.caregivers[0].mitigation = { value: "Train on weekends", refs: [], origin: "extracted", check: null };
-  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "Her section says nothing about work." }] }));
+  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "Her section says the mother works nights, 3 days a week." }] }));
   assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.(role|language)/.test(problem)), checks.problems.join(" | "));
   assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.availability\.refs\[0\]: “ background” is not one of her sections/.test(problem)));
   // Marked hers but citing a document only: its quote is checked as any document's, and it is stored as extracted, flagged.
@@ -1756,4 +1761,178 @@ test("by parts: a part asked for while the run works joins it; once the run ende
   assert.deepEqual(plans.at(-1), ["settings", "caregivers"]);
   assert.ok(stored(caseFile).parts.caregivers && stored(caseFile).parts.settings);
   assert.equal(addMapRunUnits(runId, { units: ["strengths"], onlySourceId: null }), false, "the run is over");
+});
+
+/* Review of item 153, PR 2 */
+
+/** The screen before sending, as the app has it, for one window; "change the sheet" saves nothing here (the run is prepared again). */
+function sendGate() {
+  const changeSheet: ChangeSheet = async () => "saved";
+  const reviews = new SendReviews({ store: new MemoryConfirmations(), changeSheet, now: () => "2026-12-04T12:00:00.000Z" });
+  const updates: SendReviewUpdate[] = [];
+  const screens = () => updates.filter((u): u is Extract<SendReviewUpdate, { type: "review" }> => u.type === "review").map((u) => u.screen);
+  return { reviews, updates, screens };
+}
+
+async function until(check: () => boolean, info: () => unknown = () => ""): Promise<void> {
+  for (let i = 0; i < 1000 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(check(), "timed out " + JSON.stringify(info()));
+}
+
+/** A whole-map run through the screen before sending, as a window starts it (src/main/ipc.ts). */
+async function gatedDraft(service: CaseMapService, caseId: string, gate: ReturnType<typeof sendGate>, units: MapUnitId[] | null = null) {
+  const signal = new AbortController().signal;
+  const prepare = () => service.prepareDraft(caseId, "anthropic", units ? { units, onlySourceId: null } : null);
+  const ready = await prepare();
+  assert.ok(ready.outcome === "ready");
+  const events: Array<Exclude<GenerationUpdateEvent, { type: "finished" }>> = [];
+  const done = (async () => {
+    for await (const event of gate.reviews.run({
+      owner: 1,
+      signal,
+      notify: (update) => gate.updates.push(update),
+      start: ready.run,
+      again: async () => {
+        const next = await prepare();
+        return next.outcome === "ready" ? next.run : null;
+      },
+    }))
+      events.push(event as Exclude<GenerationUpdateEvent, { type: "finished" }>);
+  })();
+  return { events, done };
+}
+
+test("M1: Cancel on the first screen before sending stops the whole run: no other screen opens and nothing is sent", async () => {
+  const gate = sendGate();
+  const undo = installSendReviews(gate.reviews);
+  try {
+    const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+    const { events, done } = await gatedDraft(service, caseId, gate);
+    await until(() => gate.screens().length === 1);
+    // Only the first part's request waits; the others are not prepared until a send clears.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(gate.reviews.waiting, 1);
+    await gate.reviews.answer(1, gate.screens()[0].reviewId, { kind: "cancel" });
+    await done;
+    assert.equal(gate.screens().length, 1, "no other screen");
+    assert.equal(model.sent.length, 0, "nothing sent");
+    assert.equal(gate.reviews.waiting, 0);
+    const failed = events.filter((event) => event.type === "map-unit-failed");
+    assert.deepEqual(failed.map((event) => event.type === "map-unit-failed" && event.code), ["send_cancelled"]);
+    assert.equal(events.filter((event) => event.type === "map-progress").length <= 1, true, "no other part started");
+  } finally {
+    undo();
+  }
+});
+
+test("M1: changing the sheet on the first screen prepares the run again; the old run leaves nothing behind, and each part is sent once", async () => {
+  // The same parts with no screen: what each sends, its repairs included.
+  const plain = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+  await draft(plain.service, plain.caseId, ["caregivers", "settings", "deficits", "strengths"]);
+  const once = plain.model.sent.map(unitOf).sort();
+  assert.ok(once.length >= 4);
+  const gate = sendGate();
+  const undo = installSendReviews(gate.reviews);
+  try {
+    const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+    const { events, done } = await gatedDraft(service, caseId, gate, ["caregivers", "settings", "deficits", "strengths"]);
+    await until(() => gate.screens().length === 1);
+    await gate.reviews.answer(1, gate.screens()[0].reviewId, { kind: "hide", text: "Ficticio", target: { to: "other" } });
+    const first = gate.screens()[0].reviewId;
+    const next = () => gate.screens().find((screen) => screen.reviewId !== first);
+    await until(() => next() !== undefined, () => gate.updates.map((u) => u.type));
+    assert.equal(gate.reviews.waiting, 1, "only the new run's first screen");
+    await gate.reviews.answer(1, next()!.reviewId, { kind: "send", asIs: next()!.listed.map((value: { text: string }) => value.text) });
+    await done;
+    assert.equal(gate.reviews.waiting, 0);
+    assert.deepEqual(model.sent.map(unitOf).sort(), once, "each part sent as often as with no screen: the first run left nothing behind");
+    assert.ok(!events.some((event) => event.type === "map-unit-failed"));
+  } finally {
+    undo();
+  }
+});
+
+test("S1: a usage limit that waiting does not lift fails the part and the parts not started, with no more requests", async () => {
+  setRateLimitWait(() => 0);
+  try {
+    const limit = (): Turn => ({ error: new ProviderError("chatgpt_usage_limit", "A ChatGPT usage limit was reached.", 429) });
+    const { service, caseId, model } = await setup(() => ({ facts: [limit()], behaviors: [] }));
+    const events = await draft(service, caseId, ["caregivers", "settings", "deficits", "strengths"]);
+    const failed = events.filter((event) => event.type === "map-unit-failed").map((event) => event.type === "map-unit-failed" && [event.step, event.code]);
+    assert.deepEqual(failed.map((entry) => entry && entry[0]).sort(), ["caregivers", "deficits", "settings", "strengths"]);
+    assert.ok(failed.every((entry) => entry && entry[1] === "chatgpt_usage_limit"));
+    assert.equal(model.of("strengths").length, 0, "the part not started is not sent");
+    assert.ok(!events.some((event) => event.type === "map-progress" && event.phase === "waiting"), "no wait for a limit waiting does not lift");
+  } finally {
+    setRateLimitWait(null);
+  }
+});
+
+test("M2, S3, S4: an AI group of behaviors a group holds is not added; a deleted item does not come back; one name is one item", async () => {
+  const { service, caseId, caseFile, cases } = await setup((found) => ({
+    facts: [{ answer: factsAnswer(found) }],
+    behaviors: [
+      { answer: behaviorsAnswer(found, []) },
+      {
+        answer: () => {
+          const next = behaviorsAnswer(found, []) as { behaviors: Array<Record<string, unknown>>; groups: Array<Record<string, unknown>> };
+          const [spitting, floor] = next.behaviors;
+          spitting.key = "beh-1";
+          // beh-2, which she deleted meanwhile, under its id.
+          floor.key = "beh-2";
+          const biting = { ...floor, key: "new-5", name: claim("Biting", [ref(found.obs, "he spat once on the floor")]) };
+          const biting2 = { ...floor, key: "new-6", name: claim("biting", [ref(found.obs, "he spat once on the floor")]) };
+          // The group she has, echoed under a new key.
+          return { behaviors: [spitting, floor, biting, biting2], groups: [{ ...next.groups[0], key: "new-g1", behaviorKeys: ["beh-1", "beh-2"] }], risks: [], openItems: [] };
+        },
+      },
+    ],
+  }));
+  await draft(service, caseId, ["behaviors"]);
+  const before = stored(caseFile).parts.behaviors.versions.at(-1).content;
+  assert.deepEqual(before.groups.map((group: { behaviorIds: string[] }) => group.behaviorIds), [["beh-1", "beh-2"]]);
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const removed = removeMapItem(data, "behaviors", "items", "beh-2", null, now);
+    assert.ok(removed !== "item-not-found");
+    return { save: removed.data, value: null };
+  });
+  await draft(service, caseId, ["behaviors"]);
+  const after = stored(caseFile).parts.behaviors.versions.at(-1).content;
+  assert.deepEqual(after.items.map((item: { id: string; name: { value: string } }) => [item.id, item.name.value]), [["beh-1", "Spitting"], ["beh-3", "Biting"]], "beh-2 stays deleted, Biting once");
+  assert.equal(after.groups.length, 1, "no empty group");
+  assert.ok(after.groups.every((group: { editedAt?: string }) => group.editedAt === undefined || before.groups.some((old: { id: string }) => old.id === (group as { id: string }).id)), "no AI group marked hers");
+});
+
+test("S2: a number in a value marked hers must be in the text of hers it names", () => {
+  const facts = factsAnswer({ obs: "o", interview: "i", pdf: "p" });
+  const parsed = parseMapAnswer("map-facts", JSON.stringify(facts));
+  assert.ok(parsed.ok);
+  const answer = parsed.answer as unknown as { caregivers: Array<Record<string, unknown>> };
+  answer.caregivers[0].availability = { value: "Works nights 3 days a week", refs: [{ kind: "section", id: "medical-necessity", quote: "" }], origin: "her", check: null };
+  answer.caregivers[0].limits = { value: "Baseline 14 a day", refs: [{ kind: "note", id: "notes", quote: "" }], origin: "her", check: null };
+  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "The mother works nights, 3 days a week." }], notes: "Spits at adults about 6 times a day." }));
+  assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.availability/.test(problem)), "3 is in her section");
+  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.limits: the number 14 .* is not written in the text of hers it names/.test(problem)), checks.problems.join(" | "));
+});
+
+test("S6, S8: with settings in the map the behaviors do not wait for the settings' request; the risks alone do not join a run that writes them", async () => {
+  const turns = (found: Parameters<typeof factsAnswer>[0]) => Array.from({ length: 6 }, () => ({ answer: factsAnswer(found) }));
+  const { service, caseId, model } = await setup((found) => ({ facts: turns(found), behaviors: [{ answer: behaviorsAnswer(found, []) }, { answer: behaviorsAnswer(found, []) }] }));
+  await draft(service, caseId, ["settings"]);
+  const second = await draft(service, caseId, ["settings", "behaviors"]);
+  const behaviorsStart = second.findIndex((event) => event.type === "map-progress" && event.step === "behaviors");
+  const settingsSaved = second.findIndex((event) => event.type === "map-saved" && event.step === "settings");
+  assert.ok(behaviorsStart >= 0 && behaviorsStart < settingsSaved, "the behaviors start before the settings are saved");
+  const runId = "run-risks";
+  const ready = await service.prepareDraft(caseId, "anthropic", { units: ["behaviors"], onlySourceId: null }, runId);
+  assert.ok(ready.outcome === "ready");
+  const plans: string[][] = [];
+  let tried = false;
+  for await (const event of ready.run(new AbortController().signal)) {
+    if (event.type === "map-plan") plans.push([...event.units]);
+    if (!tried) tried = addMapRunUnits(runId, { units: ["risks"], onlySourceId: null });
+  }
+  assert.ok(tried);
+  assert.deepEqual(plans.at(-1), ["behaviors"], "no risks request beside the behaviors");
+  assert.equal(model.of("risks").length, 0);
 });
