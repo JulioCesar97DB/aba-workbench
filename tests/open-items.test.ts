@@ -219,14 +219,12 @@ test("M1: an answer that is not a name never becomes the client's name; it stays
   assert.equal(itemOf(next, "oi-1").status, "resolved");
   // A real name item: a sentence typed in "Other…", or a full name in a first-name item, is kept on the item only.
   const names = caseWith([nameItem(["Mateo", "Matías"])]);
-  for (const typed of ["Not sure, ask the mother", "Matthew Ficticio", "No", "Matías 2"]) {
+  for (const [typed, note] of [["Not sure, ask the mother", "not-a-name"], ["No", "not-a-name"], ["Matías 2", "not-a-name"], ["Matthew Ficticio", "name-kept"]]) {
     next = (answerOpenItem(names, "oi-1", { kind: "typed", value: typed }, {}, T1) as { data: CaseData }).data;
     assert.deepEqual(clientSheetOf(next), clientSheetOf(names), typed);
-    assert.deepEqual(itemOf(next, "oi-1").answer, { kind: "typed", value: typed, at: T1, wrote: null, note: "not-a-name" });
+    assert.deepEqual(itemOf(next, "oi-1").answer, { kind: "typed", value: typed, at: T1, wrote: null, note }, typed);
   }
-  // A typed name that is a name is taken; a choice the item never offered is not.
-  next = (answerOpenItem(names, "oi-1", { kind: "typed", value: "Mattías" }, {}, T1) as { data: CaseData }).data;
-  assert.equal(clientSheetOf(next).client.firstName, "Mattías");
+  // A choice the item never offered is not taken either.
   next = (answerOpenItem(names, "oi-1", { kind: "choice", value: "Lucas" }, {}, T1) as { data: CaseData }).data;
   assert.equal(clientSheetOf(next).client.firstName, "Mateo");
   assert.ok(isNameLike("María José") && isNameLike("O'Neil") && isNameLike("Jean-Luc") && !isNameLike("Yes") && !isNameLike("unknown") && !isNameLike("Ask the school about it"));
@@ -334,7 +332,7 @@ test("the answer of an item about the client's name never leaves, even when it c
   // A full name refused for a first name is not sent either; the choices of the item are not sent in <her-map>.
   const data = caseWith([nameItem(["Mateo", "Matías"])]);
   const refused = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Matías Ficticio" }, {}, T1) as { data: CaseData }).data;
-  assert.equal((itemOf(refused, "oi-1").answer as { note: string }).note, "not-a-name");
+  assert.equal((itemOf(refused, "oi-1").answer as { note: string }).note, "name-kept");
   assert.ok(!sent(refused).includes("Matías"), "neither the refused full name nor the item's names are sent");
   // A name chosen and written to the sheet is not sent as an answer (the sheet hides it).
   const chosen = (answerOpenItem(data, "oi-1", { kind: "choice", value: "Matías" }, {}, T1) as { data: CaseData }).data;
@@ -345,4 +343,20 @@ test("the answer of an item about the client's name never leaves, even when it c
   const other = caseWith([old("oi-2", "check", "Anything else?", { question: "Anything else?" })]);
   const answered = (answerOpenItem(other, "oi-2", { kind: "typed", value: "Half days at school" }, {}, T1) as { data: CaseData }).data;
   assert.deepEqual(herAnswers(answered), [{ question: "Anything else?", answer: "Half days at school" }]);
+});
+
+test("only a name the item offered is written to the client sheet; any other typed name is kept for you to add", () => {
+  const data = caseWith([nameItem(["Mateo", "Matías"])]);
+  // Capitalized answer words, and a new name, are kept on the item; the sheet does not change.
+  for (const typed of ["Pendiente", "Desconocida", "Mamá", "Abuela", "Tía", "Preguntar", "Verificar", "Confirmar", "Ok", "Correct", "Undecided", "Nothing", "Nobody", "Santiago"]) {
+    const next = (answerOpenItem(data, "oi-1", { kind: "typed", value: typed }, {}, T1) as { data: CaseData }).data;
+    assert.deepEqual(clientSheetOf(next), clientSheetOf(data), typed);
+    assert.equal((itemOf(next, "oi-1").answer as { wrote: unknown }).wrote, null, typed);
+    assert.equal((itemOf(next, "oi-1").answer as { note: string }).note, "name-kept", typed);
+    assert.deepEqual(herAnswers(next), [], typed);
+  }
+  // One of the offered names typed in another case or without its accent is that name, written as the item spells it.
+  const typed = (answerOpenItem(data, "oi-1", { kind: "typed", value: "matias" }, {}, T1) as { data: CaseData }).data;
+  assert.equal(clientSheetOf(typed).client.firstName, "Matías");
+  assert.deepEqual(clientSheetOf(typed).client.nicknames, ["Teo", "Mateo"]);
 });

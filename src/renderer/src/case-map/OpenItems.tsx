@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { MapSaveResult } from "../../../shared/api.ts";
 import { TEMPLATE_SECTIONS, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
-import { answerTarget, CLIENT_SHEET_PART, groupOpenItems, isNameLike, OPEN_ITEM_LIMITS, type AnswerKind, type OpenItemDisplay, type OpenItemGroup } from "../../../shared/open-items.ts";
+import { answerTarget, CLIENT_SHEET_PART, groupOpenItems, isNameLike, offeredName, OPEN_ITEM_LIMITS, type AnswerKind, type OpenItemDisplay, type OpenItemGroup } from "../../../shared/open-items.ts";
 import { Button } from "../components/Button.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
@@ -288,9 +288,14 @@ function QuestionCard({
       {pending ? (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-mark px-3 py-2" data-testid="open-item-confirm">
           <p className="min-w-0 flex-1 text-sm">
-            {isNameLike(pending.value)
-              ? t("caseMap.open.confirmName", { field: t(`caseMap.open.nameFields.${item.target!.field}` as "caseMap.title", { defaultValue: item.target!.field }), name: pending.value })
-              : t("caseMap.open.notNameConfirm")}
+            {offeredName(pending.kind, pending.value, item.choices) !== null
+              ? t("caseMap.open.confirmName", {
+                  field: t(`caseMap.open.nameFields.${item.target!.field}` as "caseMap.title", { defaultValue: item.target!.field }),
+                  name: offeredName(pending.kind, pending.value, item.choices),
+                })
+              : isNameLike(pending.value)
+                ? t("caseMap.open.newNameConfirm")
+                : t("caseMap.open.notNameConfirm")}
           </p>
           <Button size="sm" variant="primary" disabled={off} onClick={() => send(pending)}>
             <Icon name="check" />

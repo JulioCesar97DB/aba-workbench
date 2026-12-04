@@ -95,6 +95,20 @@ export function isNameLike(text: string): boolean {
   return !words.some((word) => NOT_NAME_WORDS.has(word.toLowerCase().replace(/[.’']/g, "")));
 }
 
+/** A name compared without case or accents ("matias" is "Matías"). */
+const bare = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+
+/**
+ * The name an answer about the client's name writes to the sheet, or null (check of fa4f977): only one of the names the item
+ * offered, picked or typed (ignoring case and accents), written as the item spells it. Any other answer, a new name included,
+ * is kept on the item for her to add in the client details herself.
+ */
+export function offeredName(kind: AnswerKind, value: string, choices: readonly string[]): string | null {
+  if (kind !== "choice" && kind !== "typed") return null;
+  const found = choices.find((choice) => bare(choice) === bare(value));
+  return found !== undefined && isNameLike(found) ? found : null;
+}
+
 /** An item about the client's name keeps its target only with two names or more to choose from, every one a name (M1, S3). */
 export function nameChoicesOk(choices: readonly string[]): boolean {
   return choices.length >= 2 && choices.every(isNameLike);

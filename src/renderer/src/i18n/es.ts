@@ -2059,10 +2059,11 @@ export const es: Messages = {
       typeName: "Escribe el nombre correcto",
       confirmName: "El {{field}} del cliente pasa a ser {{name}} en sus datos, y los otros nombres también se ocultan.",
       notNameConfirm: "Esto no es un nombre, así que queda solo como tu respuesta: los datos del cliente no cambian.",
+      newNameConfirm: "Este no es uno de los nombres que usan los documentos, así que queda solo como tu respuesta: si es correcto, añádelo en los datos del cliente.",
       confirm: "Confirmar",
       notes: {
         "not-a-name": "Quedó solo como tu respuesta: no es un nombre, así que los datos del cliente no cambiaron.",
-        "name-kept": "Quedó solo como tu respuesta: el pendiente no daba nombres para elegir, así que los datos del cliente no cambiaron. Si el nombre es correcto, añádelo en los datos del cliente.",
+        "name-kept": "Quedó solo como tu respuesta: no es uno de los nombres ofrecidos, así que los datos del cliente no cambiaron. Si el nombre es correcto, añádelo en los datos del cliente.",
         "too-long": "Quedó solo como tu respuesta: es más larga de lo que cabe en el valor al que se refiere, así que el mapa no cambió.",
         gone: "Quedó solo como tu respuesta: el valor al que se refería ya no está en el mapa.",
         refused: "Quedó solo como tu respuesta: el mapa no pudo tomarla como valor.",

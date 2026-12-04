@@ -1,5 +1,5 @@
 import { cleanSheet, MAX_SHEET_LIST, MAX_SHEET_VALUE_LENGTH, type ClientSheet } from "../shared/client-sheet.ts";
-import { CLIENT_NAME_FIELDS, CLIENT_SHEET_PART, isNameLike, OPEN_ITEM_LIMITS, openItemDisplay, type AnswerKind, type AnswerNote, type ClientNameField } from "../shared/open-items.ts";
+import { CLIENT_NAME_FIELDS, CLIENT_SHEET_PART, isNameLike, OPEN_ITEM_LIMITS, offeredName, openItemDisplay, type AnswerKind, type AnswerNote, type ClientNameField } from "../shared/open-items.ts";
 import type { CaseData } from "./case-file.ts";
 import { removeAnsweredEntry, setOpenItemAnswer, storedOpenItem, writeAnswerToMap } from "./case-map.ts";
 import { clientSheetOf, setClientSheet } from "./client-sheet.ts";
@@ -40,21 +40,6 @@ export function sheetWithChosenName(sheet: ClientSheet, field: ClientNameField, 
   }
   const next: ClientSheet = { ...sheet, client: { ...sheet.client, [field]: name, nicknames } };
   return JSON.stringify(cleanSheet(next)) === JSON.stringify(cleanSheet(sheet)) ? null : cleanSheet(next);
-}
-
-/**
- * Whether a typed or chosen value may become the client's name in the sheet (review of item 155, M1): a choice the item
- * offered or a typed value, that is a name (isNameLike), and, for a first or preferred name, not a full name (no word of the
- * sheet's last name in it).
- */
-export function nameAnswerOk(sheet: ClientSheet, field: ClientNameField, kind: AnswerKind, value: string, choices: readonly string[]): boolean {
-  if (!isNameLike(value)) return false;
-  if (kind === "choice" && !choices.some((choice) => fold(choice) === fold(value))) return false;
-  if (field !== "lastName") {
-    const surname = new Set((sheet.client.lastName ?? "").split(/[\s-]+/).map(fold).filter((word) => word !== ""));
-    if (value.split(/[\s-]+/).some((word) => surname.has(fold(word)))) return false;
-  }
-  return true;
 }
 
 /** Each part's editing pass, by part: the open items' and the part an answer writes. */
@@ -100,10 +85,11 @@ export function answerOpenItem(
   if (valued && value !== "" && target) {
     if (target.part === CLIENT_SHEET_PART) {
       const field = target.field as ClientNameField;
-      const sheet = clientSheetOf(next);
-      if (!nameAnswerOk(sheet, field, input.kind, value, shown.choices)) note = "not-a-name";
+      const name = offeredName(input.kind, value, shown.choices);
+      // A name the item did not offer is kept for her to add in the client details; an answer that is not a name says so.
+      if (name === null) note = isNameLike(value) ? "name-kept" : "not-a-name";
       else {
-        const changed = sheetWithChosenName(sheet, field, value, shown.choices);
+        const changed = sheetWithChosenName(clientSheetOf(next), field, name, shown.choices);
         if (changed) next = setClientSheet(next, changed, now) ?? next;
         wrote = "sheet";
       }
