@@ -636,9 +636,14 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.sections.prepareCheck(caseId, sectionId, provider, version));
   });
 
-  ipcMain.handle(IPC_CHANNELS.startMapDraft, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
+  ipcMain.handle(IPC_CHANNELS.startMapDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, request: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
-    return startSectionRun(event, generationId, () => options.caseMap.prepareDraft(caseId, provider));
+    return startSectionRun(event, generationId, () => options.caseMap.prepareDraft(caseId, provider, request, generationId));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.addMapDraftParts, (event, generationId: unknown, request: unknown): boolean => {
+    assertTrusted(event);
+    return options.caseMap.addDraftParts(generationId, request);
   });
 
   ipcMain.handle(IPC_CHANNELS.startMapReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {

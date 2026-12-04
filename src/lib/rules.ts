@@ -3,6 +3,7 @@ import path from "node:path";
 import type { PromptParts, SourceDocument } from "./providers/types.ts";
 import { splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { mapAnswerSchema, type MapAnswerFormat, type MapRequestKind } from "./case-map-extraction.ts";
+import { MAP_UNIT_SPECS, type MapUnitId } from "../shared/case-map.ts";
 import { planAnswerSchema, type PlanAnswerFormat, type PlanRequestKind } from "./plan-extraction.ts";
 import { mapUsedOf, PLAN_BLOCK_TAGS, renderPlanBlock, type MapUsed, type PlanBlockInput } from "./plan-block.ts";
 
@@ -340,6 +341,9 @@ export interface MapPromptInput {
   notes: string | null;
   /** For the behaviors request: the facts already saved (the settings and their ids), as JSON. */
   mapFacts: string | null;
+  /** A part request (item 153, PR 2): which part, and what the map already holds of it and of the parts it names, as JSON with ids. */
+  unit?: MapUnitId | null;
+  mapSoFar?: string | null;
   format: MapAnswerFormat;
   /**
    * The repair: what of the previous answer it quotes and the problems. Unless `whole`, it
@@ -348,6 +352,20 @@ export interface MapPromptInput {
    */
   repair: { previousAnswer: string; problems: string[]; whole?: boolean } | null;
 }
+
+/** What each part request asks for (item 153, PR 2). */
+const UNIT_REQUESTS: Record<MapUnitId, string> = {
+  client: "Return the client only: age, diagnosis, evaluator and date, medications, school, grade, schedule, IEP, other services and languages.",
+  caregivers: "Return the caregivers only.",
+  settings: "Return the settings only.",
+  deficits: "Return the deficit areas only, with their scores, evidence and impact.",
+  strengths: "Return the strengths only: strengths, interests, preferences and reinforcers.",
+  facts: "Return the facts only, each with its home section.",
+  report: "Return the report on her sections only (Read what I have: her sections come first and her text wins).",
+  behaviors:
+    "Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; and the risks. A behavior's settingIds are ids from <map-facts>. A group of <map-so-far> stays as it is: return only new groups.",
+  risks: "Return the risks only. Each names its behaviors by their ids in <map-so-far> (behaviorKeys).",
+};
 
 /**
  * The prompt of one map request. The system prefix and the sources are the section
@@ -373,18 +391,29 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
   const notes = input.notes?.trim();
   if (notes) parts.push(`<session-notes>\n${quoteForPrompt(notes)}\n</session-notes>`);
   if (input.mapFacts) parts.push(`<map-facts>\n${quoteForPrompt(input.mapFacts)}\n</map-facts>`);
+  const unit = input.unit ?? null;
+  if (unit && input.mapSoFar) parts.push(`<map-so-far>\n${quoteForPrompt(input.mapSoFar)}\n</map-so-far>`);
   const readWhatIHave = input.herSections.length > 0;
-  const what =
-    input.kind === "map-facts"
+  const what = unit
+    ? [
+        `${input.kind === "map-facts" ? "Map request: case facts" : "Map request: behaviors"}, one part of the map (${unit}). ${UNIT_REQUESTS[unit]} Also return the open items this part needs, at most ${input.kind === "map-facts" ? 8 : 6}, merged, each a short question with its choices ("Open items she can answer"); leave every other list out.`,
+        input.mapSoFar
+          ? "Only what is missing: <map-so-far> holds what the map already has. An item there marked hers is hers: never change it, never return it again under a new key. For an item there with an empty field that the sources give, return it under its id as its key with only those fields filled and every other field empty (\"\" or []): the app keeps every value it has. Return as new items, each under a new key (new-1, new-2…), only what <map-so-far> does not hold yet. When nothing is missing, return empty lists."
+          : "",
+        "Quotes only for what other people's documents state: a ref to a source carries its quote. A value from her own text (her sections or her notes) has origin her and a ref naming her section's id (or notes) with quote \"\": it needs no quote.",
+      ]
+        .filter((line) => line !== "")
+        .join("\n")
+    : input.kind === "map-facts"
       ? `Map request: case facts. Return the client, the caregivers, the settings, the deficit areas, the strengths, the facts with their home sections and at most 8 open items, merged, each a short question with its choices ("Open items she can answer")${readWhatIHave ? ", and the report on her sections (Read what I have: her sections come first and her text wins)" : "; her sections are not given, so the report is an empty list"}.`
       : "Map request: behaviors. Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; the risks; and at most 6 open items, merged, each a short question with its choices (\"Open items she can answer\"). A behavior's settingIds are ids from <map-facts>.";
   parts.push(
     [
       what,
-      `Every quote is copied word for word from the place it cites. Intensity is hers: it is not asked for. ${input.herMap ? "Items of <her-map> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
+      `Every quote is copied word for word from the place it cites. Intensity is hers: it is not asked for. ${input.herMap ? "Items of <her-map> keep their ids as their keys." : unit && input.mapSoFar ? "Items of <map-so-far> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
       input.format === "json-schema"
         ? "Answer in the structured format."
-        : `Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n${JSON.stringify(mapAnswerSchema(input.kind))}`,
+        : `Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n${JSON.stringify(mapAnswerSchema(input.kind, unit ? MAP_UNIT_SPECS[unit].lists : null))}`,
     ].join("\n"),
   );
   if (input.repair) {

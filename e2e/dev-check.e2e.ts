@@ -40,6 +40,7 @@ test("the interface has window.aba and no Node.js", async ({ app }) => {
     api: [
       "addDroppedPdf",
       "addFolderPdf",
+      "addMapDraftParts",
       "addMapItem",
       "addTextSource",
       "answerOpenItem",

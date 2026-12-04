@@ -16,6 +16,71 @@ import type { DefinitionReviewView } from "./definition-checks.ts";
 export const MAP_REQUEST_KINDS = ["map-facts", "map-behaviors"] as const;
 export type MapRequestKind = (typeof MAP_REQUEST_KINDS)[number];
 
+/*
+ * The AI drafts the map by parts (item 153, PR 2; owner's decisions of 2026-12-04): one request per part of the map, up to
+ * MAP_CONCURRENCY at a time, each asking only for what the part is missing. A part request is one of the two request kinds above
+ * (its schema and checks), cut down to the lists of its part.
+ */
+
+/** The part requests, in the order a whole-map run starts them: the settings first (the behaviors name them), the behaviors next (the longest). */
+export const MAP_UNITS = ["settings", "behaviors", "deficits", "caregivers", "client", "strengths", "facts", "report", "risks"] as const;
+export type MapUnitId = (typeof MAP_UNITS)[number];
+
+export function isMapUnitId(value: unknown): value is MapUnitId {
+  return typeof value === "string" && (MAP_UNITS as readonly string[]).includes(value);
+}
+
+/** How many part requests run at a time (owner's decision 1, 2026-12-04). A rate limit lowers it for the rest of that run. */
+export const MAP_CONCURRENCY = 3;
+
+/**
+ * What each part request is: its request kind (schema, rules and checks), the lists of the answer it returns (open items always
+ * come too, joined to the saved ones), the parts it fills, and the part requests of the same run it waits for. Every
+ * part reads all the case's documents (or the one she chose): on invented case B, cutting them by type lost a third of the
+ * deficits' evidence (the interview, the observations), the settings' CDE and the client's age from the Vineland; and the
+ * documents are the cached prefix every request of the case shares, so each part reads them from the cache.
+ */
+export interface MapUnitSpec {
+  kind: MapRequestKind;
+  lists: readonly string[];
+  parts: readonly MapPartId[];
+  after: readonly MapUnitId[];
+  /** About how long the part takes, in seconds, measured on a real run; the time estimate starts from it. */
+  seconds: number;
+}
+
+export const MAP_UNIT_SPECS: Readonly<Record<MapUnitId, MapUnitSpec>> = {
+  client: { kind: "map-facts", lists: ["client"], parts: ["client"], after: [], seconds: 120 },
+  caregivers: { kind: "map-facts", lists: ["caregivers"], parts: ["caregivers"], after: [], seconds: 75 },
+  settings: { kind: "map-facts", lists: ["settings"], parts: ["settings"], after: [], seconds: 60 },
+  deficits: { kind: "map-facts", lists: ["deficits"], parts: ["deficits"], after: [], seconds: 180 },
+  strengths: { kind: "map-facts", lists: ["strengths"], parts: ["strengths"], after: [], seconds: 90 },
+  facts: { kind: "map-facts", lists: ["facts"], parts: ["facts"], after: [], seconds: 90 },
+  report: { kind: "map-facts", lists: ["report"], parts: ["report"], after: [], seconds: 120 },
+  // The risks name behaviors, so a whole-map run asks for them with the behaviors, in one request; on her own, the risks tab asks for them alone.
+  behaviors: { kind: "map-behaviors", lists: ["behaviors", "groups", "risks"], parts: ["behaviors", "risks"], after: ["settings"], seconds: 420 },
+  risks: { kind: "map-behaviors", lists: ["risks"], parts: ["risks"], after: ["behaviors"], seconds: 120 },
+};
+
+/** The part request each tab of the map offers ("Propose this part with the AI"); open items have none: every part request writes them. */
+export const MAP_UNIT_OF_PART: Readonly<Partial<Record<MapPartId, MapUnitId>>> = {
+  client: "client",
+  caregivers: "caregivers",
+  settings: "settings",
+  deficits: "deficits",
+  strengths: "strengths",
+  behaviors: "behaviors",
+  risks: "risks",
+  facts: "facts",
+  report: "report",
+};
+
+/** What one run is asked to do: its part requests, and, when she chose one, the only document they read. */
+export interface MapRunRequest {
+  units: MapUnitId[];
+  onlySourceId: string | null;
+}
+
 /** The 22 sections of the ABA Matrix template, by number: a fact's home section names one (rules/guide.md, the section map). */
 export const TEMPLATE_SECTIONS = [
   "Recipient Information",
