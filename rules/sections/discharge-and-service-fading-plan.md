@@ -1,9 +1,9 @@
 ---
 id: section-discharge-and-service-fading-plan
-version: 13
-updated: 2026-12-02
+version: 14
+updated: 2026-12-04
 paragraphs: 2-3
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 18, read 2026-11-21), the payer facts on transition and discharge (Molina guide section 8), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: sentences commenting on the evidence instead of stating criteria); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 18, read 2026-11-21), the payer facts on transition and discharge (Molina guide section 8), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: sentences commenting on the evidence instead of stating criteria); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of hers gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -23,7 +23,7 @@ Her assessments build the narrative in this order:
 2. When fading begins, and what happens if skills decline while it is under way.
 3. When services end after fading.
 
-What starts fading, what happens if skills slip, and the periods in 2 and 3 are her standard practice (see the four kinds of content): write them as her standing instructions for this section give them. When they do not, keep each sentence and mark what is missing [MISSING: ...].
+What starts fading, what happens if skills slip, and the periods in 2 and 3 are her standard practice (see the four kinds of content): write them as her standing instructions for this section give them. When they do not, write what starts fading and the steps taken if skills slip as this child's plan calls for them, and mark them once: [REVIEW: fading and relapse steps proposed; not in her standing instructions]. The periods, thresholds and counts are numbers: they stay [MISSING: ...].
 
 Within that order:
 
@@ -50,6 +50,6 @@ Her usual conditions and periods for fading and for ending services, and her rul
 
 This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
 
-From the plan, by group, as discharge criteria use it: the replacement programs by exact name with their function, the skill programs by exact name grouped by area, and the caregiver goals' titles. A criterion takes the plan as a group: one sentence for the replacement programs, one for the skill programs (naming them by area, so the reader sees which skills it covers), one for the caregiver goals, each with at most one [MISSING: the mastery level and period she sets]; never a criterion or a marker per program or per goal. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+From the plan, by group, as discharge criteria use it: the replacement programs by exact name with their function, the skill programs by exact name grouped by area, and the caregiver goals' titles. A criterion takes the plan as a group: one sentence for the replacement programs, one for the skill programs (naming them by area, so the reader sees which skills it covers), one for the caregiver goals, each with at most one [MISSING: the mastery level and period she sets]; never a criterion or a marker per program or per goal. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) is not hers: never name it as her plan; where this section's point needs a procedure, program or goal that nothing of hers gives, write the one this child's facts call for and mark it [REVIEW: what she needs to decide], as the whole-assessment rules say (never an item she rejected, and its numbers stay [MISSING: ...]).
 
 The block gives no baselines. Take each behavior's baseline from the sources, one per behavior: the baseline the sources state for it (the target behaviors' list, when there is one), as they write it. Put it once, inside that behavior's criterion sentence, with what it means for the criterion ("from a baseline of ..., which ..., to [MISSING: ...]"). Never list observation counts session by session or setting by setting, never add up, average or convert the sources' numbers, and never give a second baseline for the same behavior from another source unless the criterion needs it for a different setting. Attribute each baseline and each fact in its own sentence (direct observation, her mother's report, the IEP, the follow-up call), never through the sentence before it.

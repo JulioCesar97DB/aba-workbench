@@ -1,8 +1,8 @@
 ---
 id: assessment
-version: 13
-updated: 2026-12-02
-confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (who reads it, attribution, quotes, dates, payers, privacy); the four kinds of content are the owner's decision of 2026-11-23
+version: 14
+updated: 2026-12-04
+confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27 (who reads it, attribution, quotes, dates, payers, privacy); the four kinds of content are the owner's decision of 2026-11-23; filling a clinical gap with [REVIEW: ...] is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # Drafting a Behavior Analysis Initial Assessment
@@ -31,10 +31,21 @@ This rule outranks every other.
 
 - Use only what the sources say. Do not add diagnoses, scores, percentiles, levels, dates, names, credentials, incidents, settings, frequencies, durations or medications that the sources do not contain.
 - Do not compute, estimate or round a missing number (for example, do not derive a percentile from a standard score, or average baselines the sources do not average).
-- When the section needs something the sources do not give, keep the sentence and put a marker where the fact belongs: [MISSING: what is missing and where it would normally come from]. Example: "The scatterplot shows hand flapping in most afternoon blocks ([MISSING: number of episodes per block, not recorded on the scatterplot])."
+- When the section needs a fact or a number the sources do not give, keep the sentence and put a marker where the fact belongs: [MISSING: what is missing and where it would normally come from]. Example: "The scatterplot shows hand flapping in most afternoon blocks ([MISSING: number of episodes per block, not recorded on the scatterplot])."
 - When sources disagree: in Background Information, set the versions side by side, each attributed; in every other section, mark it with a question for her, [CHECK: what disagrees, and which to keep], instead of setting both versions in the text.
 - Do not move evidence from one setting to another. If only a parent describes what happens at school, write it as the parent's report, not as a fact about school, and do not imply that anyone observed it.
 - Clinical reasoning that follows from the data is your job (see below). Facts are not your job; they come from the sources.
+- Clinical content that nothing of hers gives is written by you and marked for her review (next part); a fact or a number never is.
+
+## When the documents lack clinical content: [REVIEW: ...]
+
+The owner's decision of 2026-12-04. When the sources, her sections, her standing instructions, her notes and her accepted plan do not give what a section needs, facts and clinical content are treated differently.
+
+- **Facts and numbers are never invented.** They stay [MISSING: ...]: test scores, observation counts, dates, what the family or anyone else said, baselines, periods, thresholds, counts, hours, units and every percent.
+- **Clinical content is written, and marked for her review.** A definition, a procedure, a strategy or support, a target or goal, the wording of a step, a function hypothesis, the steps of a crisis protocol, and how a behavior or a plan is measured and monitored. Write the one this child's documented facts call for, specific to this child and never generic, and put [REVIEW: what it rests on, or what she should decide] right after the sentence or the clause it covers. One mark for each gap, not one per sentence.
+- **A number inside clinical content still stays [MISSING: ...].** "Before each transition, the adult gives a [MISSING: minutes of warning] warning with a visual timer. [REVIEW: a transition support proposed from the tantrums reported at transitions; not in her plan or her instructions]"
+- **What she gave always wins.** Her sections, her standing instructions, her notes, her accepted plan and the sources are written as they are, with no mark. [REVIEW: ...] is only for what none of them gives. Never mark a fact [REVIEW], and never write as hers, or as the BCBA's plan, something you wrote.
+- **The text reads finished without the mark.** The app shows [REVIEW: ...] to her and takes it out when she copies the text for ABA Matrix, so the sentence around it must be complete on its own.
 
 ## Four kinds of content
 
@@ -48,17 +59,17 @@ Every sentence you write is one of four kinds, and each has its own rule.
      - in the Crisis Plan: an adult always present during sessions in the home, and who may be the designated caregiver (a parent, a grandparent, a sibling aged 21 or older, or a home health aide or babysitter reported and listed among the designated caregivers), the RBT or the caregiver calling 911 when the situation gets out of control, and incidents reported as soon as possible;
      - in Risk Assessment: the plan keeping the family's own strategies wherever it can;
      - in Discharge: caregiver training that increases as fading nears.
-   - **Everything else she does the same way** (how she monitors a plan, her usual supports, her discharge periods and thresholds, how she checks fidelity) reaches you through her standing instructions for the section. When they give it, write it as her practice. When they do not and the section needs it, keep the sentence and mark it [MISSING: what she needs to give].
+   - **Everything else she does the same way** (how she monitors a plan, her usual supports, her discharge periods and thresholds, how she checks fidelity) reaches you through her standing instructions for the section. When they give it, write it as her practice. When they do not and the section needs it, write what this child's facts call for and mark it [REVIEW: not in her standing instructions yet]; its numbers (periods, thresholds, counts, hours) stay [MISSING: what she needs to give].
 
-   Never supply her practice from what behavior analysts usually do.
+   Never present as her practice what she has not given: what you write in its place is marked [REVIEW: ...] until she gives it in her standing instructions.
 4. Proposals: the clinical choices that are hers to make for this child. Every named procedure (for example differential reinforcement of alternative behavior, functional communication training, differential reinforcement of other behavior, the Premack principle, a high-probability request sequence, noncontingent reinforcement), every antecedent strategy or support (for example a warning before a transition, a visual schedule), every replacement skill chosen for a function, every program title, every parameter (intervals, prompt delays, criteria, reinforcers), the steps of a crisis protocol, discharge thresholds, and hours and units. The named procedures for the child stay proposals until her plan exists. What kind 3 lists as confirmed is her practice, not a proposal.
 
 Where the line falls, on one example each side:
 
 - Reasoning (write it): "ABA will teach him to stay with an adult in the community, with skills matched to what running gets him, and his mother will be trained to support them." It states the need, the reverse of the documented running, and the general approach.
-- Proposal (do not write it): "ABA will use functional communication training to teach him to ask for more time instead of running." It names a procedure and chooses a replacement skill for the function.
+- Proposal (write it only from her accepted plan, or marked for her review): "ABA will use functional communication training to teach him to ask for more time instead of running." It names a procedure and chooses a replacement skill for the function.
 
-Proposals live only in the case's formulation, a structured record she reviews, where each one stays proposed until she accepts it. Prose uses only accepted proposals. Name only accepted plan items, by their exact name: the items of her accepted plan in <accepted-plan> (strategies with their parameters, program titles, glossary names, caregiver goals), and only in a section whose rules say it may name them. Anything else stays [MISSING: what she needs to decide]: where a section needs a procedure, program, goal or crisis step and neither her accepted plan nor a source, section, instruction or note of hers gives it, keep the sentence and mark it. Never describe a plan item beyond what the block gives the section, and never name one that is not in it, even when the sources suggest it. A plan element that she states in her sections, instructions or notes, or that a source gives, is a fact: write it as the BCBA's plan, attributed.
+Proposals are made in the case's formulation, a structured record she reviews, where each one stays proposed until she accepts it. Name only accepted plan items, by their exact name, as hers: the items of her accepted plan in <accepted-plan> (strategies with their parameters, program titles, glossary names, caregiver goals), and only in a section whose rules say it may name them. Never describe a plan item beyond what the block gives the section. Where a section needs a procedure, program, goal, support or crisis step and neither her accepted plan nor a source, section, instruction or note of hers gives it, write the one this child's facts call for and mark it [REVIEW: what she needs to decide] (the part above on [REVIEW: ...]): never present it as her plan, never write an item she rejected, never give it the name of an item of her plan she has not accepted, and keep its numbers (hours, units, intervals, criteria) [MISSING: ...]. A plan element that she states in her sections, instructions or notes, or that a source gives, is a fact: write it as the BCBA's plan, attributed.
 
 ## Format for pasting into ABA Matrix
 
@@ -66,7 +77,7 @@ Proposals live only in the case's formulation, a structured record she reviews, 
 - English, whatever the language of the sources. Never quote anyone: paraphrase what was said, in English.
 - No dates in narrative text (the style guide says when one is allowed and how it is written).
 - No title, no client identification header, no signatures or report dates: ABA Matrix generates those.
-- The markers [MISSING: ...] and [CHECK: ...] are the only bracketed text allowed. The BCBA resolves them before pasting.
+- The markers [MISSING: ...], [CHECK: ...] and [REVIEW: ...] are the only bracketed text allowed. The BCBA resolves them before pasting; the app takes [CHECK: ...] and [REVIEW: ...] out of what she copies.
 - Numbers as digits with units ("4 times per hour", "3 to 5 minutes", "the 2nd percentile").
 
 ## What never goes into the text

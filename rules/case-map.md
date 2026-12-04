@@ -1,7 +1,7 @@
 ---
 id: case-map
-version: 6
-updated: 2026-11-28
+version: 7
+updated: 2026-12-04
 sources: The owner's decisions D1 to D35 on the case map (2026-11-23), the assessment guide's section map, and the four kinds of content of the whole-assessment rules. Written for these rules; no text from any real assessment.
 confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (no severity level; caregivers and professionals by role; her defaults for behaviors, in the behaviors rules, by the owner's decision of 2026-11-28); the rest is pending her review
 ---
@@ -39,7 +39,9 @@ Each value is a claim: its `value`, its `refs`, its `origin` and its `check`. A 
 
 The rule outranks everything else in this request.
 
-- A value comes from her sections, her notes or the sources, or it is `ai-drafted` from facts you cite. When the case needs something nobody gives, leave the value empty (or the list empty) and add an open item that says what is missing and which section of the assessment needs it.
+- A value comes from her sections, her notes or the sources, or it is `ai-drafted` from facts you cite.
+- When the case needs a **fact or a number** nobody gives (a score, a count, a date, a baseline, what someone said, a period, a threshold, hours, a percent), leave the value empty (or the list empty) and add an open item that says what is missing and which section of the assessment needs it.
+- When the case needs **clinical content** nobody gives (a definition, an onset or offset, the wording of examples and non-examples, an antecedent or consequence class, a function's reasoning, a group's reason, how a behavior is measured, a caregiver mitigation), write it from this child's cited facts, `ai-drafted` (or `proposed` for a clinical choice), and end the value with [REVIEW: what it rests on, or what she should decide] (the owner's decision of 2026-12-04). A number it would need stays out of it: write [MISSING: ...] in its place and add an open item. Never mark a fact [REVIEW], and never write [REVIEW] on a value of hers.
 - Never compute, estimate, average or round a number the sources do not give. The app computes the baseline mean itself.
 - Never move evidence between settings: what a parent reports about school is a report, not a school observation.
 - Never write a diagnosis or a score the documents do not state.
