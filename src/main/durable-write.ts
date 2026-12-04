@@ -80,7 +80,7 @@ export async function writeFileDurably(file: string, text: string, options: Dura
     } finally {
       await handle.close();
     }
-    await rename(temporary!, file);
+    await renameRetryingOnWindows(temporary!, file);
     created = false;
   } catch (error) {
     // Only the file this call created: never one another run left behind.
@@ -90,6 +90,28 @@ export async function writeFileDurably(file: string, text: string, options: Dura
     if (temporary) inFlight.delete(temporary);
   }
   await flushFolder(path.dirname(file));
+}
+
+/**
+ * Windows: how long to wait before each new try of a rename that another program refused,
+ * in milliseconds. An antivirus or the search indexer can hold a file just written, or the
+ * file being replaced, for a moment; the rename then fails with EPERM, EACCES or EBUSY.
+ */
+const RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
+
+/** Renames `from` over `to`; on Windows, tries again a few times while another program holds either file. */
+export async function renameRetryingOnWindows(from: string, to: string, platform: NodeJS.Platform = process.platform, delays: readonly number[] = RENAME_RETRY_DELAYS_MS): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const held = code === "EPERM" || code === "EACCES" || code === "EBUSY";
+      if (platform !== "win32" || !held || attempt >= delays.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
 }
 
 /**

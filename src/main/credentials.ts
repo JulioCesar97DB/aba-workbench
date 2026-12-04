@@ -310,7 +310,9 @@ export class CredentialsStore {
     }
     // Someone widened its permissions (macOS and Linux): back to owner-only, whether or not
     // it can be read, since even a damaged one may hold a key.
-    if (this.platform !== "win32" && (info.mode & 0o077) !== 0) await this.makeOwnerOnly(this.file);
+    // On Windows the access list is set again on every first read (a few icacls runs): a
+    // list another tool or a restore from backup widened is narrowed before it is read.
+    if (this.platform === "win32" || (info.mode & 0o077) !== 0) await this.makeOwnerOnly(this.file);
     let bytes: Uint8Array;
     try {
       bytes = await readFile(this.file);
