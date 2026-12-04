@@ -54,12 +54,12 @@ export class SendHeld extends Error {
   constructor(code: SendHeldCode) {
     super(
       code === "send_cancelled"
-        ? "She cancelled the send on the screen before sending, so nothing was sent."
+        ? "You cancelled the send on the screen before sending, so nothing was sent."
         : code === "prepare_again"
-          ? "She changed what is hidden; the request is prepared again."
+          ? "You changed what is hidden; the request is prepared again."
           : code === "not_reviewed"
             ? "The request did not come through the screen before sending, so nothing was sent."
-            : "She changed what is hidden while the app waited to send its own request, so it was not sent.",
+            : "You changed what is hidden while the app waited to send its own request, so it was not sent.",
     );
     this.name = "SendHeld";
     this.code = code;

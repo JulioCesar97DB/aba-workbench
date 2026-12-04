@@ -586,7 +586,7 @@ export function cutQuote(quote: string, numbers: readonly string[] = []): { quot
   if (holding.length === 0) return { quote: first, lost: true };
   return { quote: windowAt(quote, holding[Math.floor(holding.length / 2)]), lost: false };
 }
-const NOT_HERS_CHECK = "Marked as hers, but no quote of her section or her notes was found: check it.";
+const NOT_HERS_CHECK = "Marked as yours, but no quote of your section or your notes was found: check it.";
 
 /** The answer's parts as the map stores them, with each item's key (src/main/case-map.ts turns keys into ids). */
 export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: CheckResult, context: ConvertContext): Partial<Record<MapPartId, AnswerPart>> {
