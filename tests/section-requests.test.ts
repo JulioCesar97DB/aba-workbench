@@ -82,7 +82,7 @@ test("her request is framed as her own correction, never a source called the BCB
     assert.match(prompt.task, /<\/current-text>\n\n<her-request>\n/, "nothing between the text and her words labels them");
     assert.doesNotMatch(prompt.task, /BCBA (says|said|told|confirmed|reports)\s*:|information from the BCBA/i, kind);
   }
-  assert.match(HER_OWN_WORDS, /plain fact or with the source she names, never as something the BCBA confirmed, said, noted or saw/);
+  assert.match(HER_OWN_WORDS, /with the source she names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw/);
   const draft = await buildSectionPrompt({ ...base, section: "background-information", request: { kind: "draft" } });
   assert.ok(!draft.prompt.task.includes(HER_OWN_WORDS), "a draft has no request of hers to frame");
 });
@@ -93,6 +93,9 @@ test("the shared request rules tell the AI to write what she says as a fact or w
   assert.match(prompt.system, /## What she tells you\n\nShe is the BCBA who writes this report\./);
   assert.match(prompt.system, /"I saw" becomes "During direct observation, \.\.\. was observed \.\.\."/);
   assert.match(prompt.system, /Never make the BCBA the source of a fact/);
+  // Review S1: a source only when a case document gives the same fact; never a guessed one. style.md agrees.
+  assert.match(prompt.system, /if one of the case's documents gives the same fact, attribute it as you would that document .* If none gives it, write it as a plain fact\. Never invent a source or a date for it\./);
+  assert.match(prompt.system, /A fact she gives with no source, and that no document gives, is written as a plain fact \(rules\/requests\.md\)\./);
   assert.match(prompt.system, /- Not: "The BCBA confirmed that Felix/);
   // The old wording that invited it is gone.
   assert.doesNotMatch(prompt.system, /information the BCBA obtained/);

@@ -84,11 +84,31 @@ test("the check also reads the BCBA as agent or object of a fact: identified, th
     "During the visit, he spoke to the BCBA about trains for 10 minutes.",
     "The BCBA reviewed the CDE and interviewed his grandmother.",
     "For the skills identified in the BCBA's assessment, he will request a break.",
+    // Review S2.
+    "Her grandmother later confirmed by phone to the BCBA that the program accepted Felix.",
+    "In a later call with the BCBA, his grandmother confirmed that he will start school in March.",
+    "The BCBA, during the home visit, confirmed that he naps.",
+    "Per the BCBA, he naps daily.",
+    "The BCBA reports that he naps daily.",
+    "Incidents were reported to the BCBA by the teacher.",
   ]) {
     assert.equal(findBcbaAttributions(flagged).length, 1, flagged);
   }
   for (const fine of [
     "The caregivers will have a weekly call with the BCBA.",
+    // Review M1: the plan's role sentences, passive, modal or present.
+    "Progress will be reviewed by the BCBA monthly.",
+    "Sessions will be observed by the BCBA twice a month.",
+    "Treatment fidelity will be assessed by the BCBA during supervision.",
+    "Caregivers will be informed by the BCBA of any change.",
+    "Any incident must be reported to the BCBA within 24 hours.",
+    "Incidents will be reported to the BCBA the same day.",
+    "Data collected by the RBT is reported to the BCBA weekly.",
+    "Data reported to the BCBA are graphed weekly.",
+    "Parent training includes weekly contact with the BCBA.",
+    "Each incident is followed by a call with the BCBA.",
+    // Review N1: a marker is a question to her, removed before pasting.
+    "He has two siblings [CHECK: the caregiver count was reported to the BCBA as 4; the notes say 3].",
     "District approval for a BCBA school observation was pending.",
     "The BCBA’s plan keeps the family’s strategies wherever possible.",
     "Staff will follow the BCBA's antecedent strategies in every routine.",

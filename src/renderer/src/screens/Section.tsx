@@ -1827,16 +1827,18 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
           ) : null}
         </CheckRow>
         <CheckRow name={t("section.checkMissing")} value={markers.length === 0 ? t("section.missingNone") : t("section.missingCount", { count: markers.length })} tone={markers.length === 0 ? "success" : "warning"} />
-        <CheckRow name={t("section.checkBcbaSource")} value={attributions.length === 0 ? t("section.missingNone") : t("section.missingCount", { count: attributions.length })} tone={attributions.length === 0 ? "success" : "warning"}>
+        <CheckRow name={t("section.checkBcbaSource")} value={attributions.length === 0 ? t("section.missingNone") : t("section.structureIssues", { count: attributions.length })} tone={attributions.length === 0 ? "success" : "warning"}>
           {attributions.length > 0 ? (
-            <ul data-testid="section-bcba-source" className="flex flex-col gap-0.5 text-xs text-fg-muted">
-              {attributions.map((attribution, index) => (
-                <li key={index} lang="en">
-                  “{attribution.sentence}”
-                </li>
-              ))}
-              <li>{t("section.bcbaSourceHint")}</li>
-            </ul>
+            <>
+              <ul data-testid="section-bcba-source" className="flex flex-col gap-0.5 text-xs text-fg-muted">
+                {attributions.map((attribution, index) => (
+                  <li key={index} lang="en">
+                    “{attribution.sentence}”
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-fg-muted">{t("section.bcbaSourceHint")}</p>
+            </>
           ) : null}
         </CheckRow>
         <CheckRow name={t("section.checkConsistency")} value={t("section.consistencyAtEnd")} tone="neutral" />

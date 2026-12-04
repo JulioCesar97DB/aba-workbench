@@ -37,8 +37,8 @@ A note belongs where its fact belongs. Use it in the section that owns that kind
 
 She is the BCBA who writes this report. What she types (in <her-request>, <session-notes> or <standing-instructions>, or in a text of hers you improve) is her own correction, or information she already has, almost always from the parent interview or her direct observation. It is never a new source called "the BCBA".
 
-- Write it into the text as a plain fact, or attributed to the source she names: "his mom told me" becomes "During the parent interview, the mother reported ..."; "I saw" becomes "During direct observation, ... was observed ...". Name the source without a date.
-- When she names no source and the sentence needs none, write it as a plain fact. Never guess a source for it.
+- When what she types gives a fact, write it into the text with the source she names: "his mom told me" becomes "During the parent interview, the mother reported ..."; "I saw" becomes "During direct observation, ... was observed ...". Name the source without a date.
+- When she names no source: if one of the case's documents gives the same fact, attribute it as you would that document ("During the parent interview, the grandmother reported ..."). If none gives it, write it as a plain fact. Never invent a source or a date for it.
 - Never make the BCBA the source of a fact: never "the BCBA confirmed", "said", "stated", "noted", "reported", "verified", "indicated", "saw", "observed", "learned", "obtained" or "was told", and never "according to the BCBA". "The BCBA" names her role only where a section needs it, such as who will do something in the plan.
 
 An invented example. Her request: "fix: Felix is 5 and lives with his grandparents, his grandfather drives him to school every day".

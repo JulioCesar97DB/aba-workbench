@@ -222,7 +222,7 @@ export function quoteForPlanPrompt(text: string): string {
  * Under a change she asks for: what she types there is hers (the BCBA writes the report), so it is written in as a fact
  * or with the source she names, never narrated as "the BCBA confirmed" (item 158, rules/requests.md "What she tells you").
  */
-export const HER_OWN_WORDS = "What she writes in <her-request> is her own correction or what she already knows: write it in as a plain fact or with the source she names, never as something the BCBA confirmed, said, noted or saw.";
+export const HER_OWN_WORDS = "What she writes in <her-request> is her own correction or what she already knows. When it gives a fact, write it in with the source she names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw.";
 
 function currentTextBlock(text: string, markedIndex: number | null): string {
   const paragraphs = splitParagraphs(text).map((paragraph, index) => {
