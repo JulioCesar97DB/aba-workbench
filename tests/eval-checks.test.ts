@@ -274,8 +274,8 @@ test("case keys: the numbers in each key's facts are in that case's sources", ()
 const ids = (findings: ReadonlyArray<{ message: string }>) => findings.map((f) => /^(?:Her wording \()?([a-z-]+)/.exec(f.message)?.[1]);
 
 test("wording: long dashes, her banned words, the BCBA as observer, hypothesized, a severity level (markers included)", () => {
-  assert.deepEqual(ids(checkWording("medical-necessity", "She ran — fast. Staff will utilize prompts. The BCBA observed her twice. Elopement is hypothesized to be maintained by escape.")), ["long-dash", "banned-word", "bcba-observed", "hypothesized"]);
-  assert.deepEqual(ids(checkWording("risk-assessment", "The plan will facilitate access. Tasks leveraging her interest. She was observed by the BCBA.")), ["banned-word", "banned-word", "bcba-observed"]);
+  assert.deepEqual(ids(checkWording("medical-necessity", "She ran — fast. Staff will utilize prompts. The BCBA observed her twice. Elopement is hypothesized to be maintained by escape.")), ["long-dash", "banned-word", "bcba-source", "hypothesized"]);
+  assert.deepEqual(ids(checkWording("risk-assessment", "The plan will facilitate access. Tasks leveraging her interest. She was observed by the BCBA.")), ["banned-word", "banned-word", "bcba-source"]);
   assert.deepEqual(ids(checkWording("medical-necessity", "Autism Spectrum Disorder [MISSING: severity level, not in the CDE].")), ["severity-level"], "a marker asking for the level counts too");
   assert.deepEqual(ids(checkWording("background-information", "ASD, Level 2, requiring substantial support.")), ["severity-level"]);
   const clean = "During direct observation, Nadia was observed leaving the table 3 times in 3–5 minutes. Elopement is maintained by escape from demands. The BCBA will review the data weekly.";

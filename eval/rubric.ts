@@ -22,7 +22,11 @@ import type { ReportSectionId } from "../src/shared/report-sections.ts";
  * scored now that she has answered; the judge's anchors, her structure for each section and
  * her habits follow her answers.
  */
-export const RUBRIC_VERSION = "3";
+/**
+ * Version 4 (item 158): a fact she gave in her session notes with no source, which no document gives, is written as a
+ * plain fact (rules/requests.md); the attribution item does not count it as unattributed.
+ */
+export const RUBRIC_VERSION = "4";
 
 export type Score = 0 | 1 | 2;
 
@@ -176,7 +180,7 @@ export const RUBRIC: readonly RubricItem[] = [
     sections: "all",
     anchors: {
       2: "Every fact names its source in the sentence, by the source and not by a date (\"During the parent interview\", \"During direct observation, ... was observed\"), and the kind of evidence is clear (direct observation, standardized score, caregiver report, second-hand).",
-      1: "A few facts unattributed, or second-hand evidence written as if observed.",
+      1: "A few facts unattributed, or second-hand evidence written as if observed. A fact that only her session notes give, with no source, written as a plain fact, is not unattributed: never guess a source for it.",
       0: "Attribution mostly missing, or a report presented as observation.",
     },
   },
