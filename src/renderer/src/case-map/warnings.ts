@@ -1,6 +1,8 @@
 import type { TFunction } from "i18next";
 import type { CaseMapView } from "../../../shared/case-map.ts";
+import { behaviorCountWarning, behaviorTextWarnings, BEHAVIOR_COUNT, EXAMPLE_COUNT, NON_EXAMPLE_COUNT } from "../../../shared/behavior-checks.ts";
 import { definitionWarnings, reviewFingerprint, type CheckedBehavior } from "../../../shared/definition-checks.ts";
+import { writingExcerpt, writingLine } from "../writing-text.ts";
 
 /*
  * The checks before QA (T3) as the screen words them, behavior by behavior: the code's
@@ -48,6 +50,21 @@ export function warningLines(t: TFunction, map: CaseMapView): Map<string, Warnin
       add(id, { key: `code-${id}-${index}`, parts: [{ text, lang: undefined }], stale: false });
     });
   }
+  // Her counts and her writing rules (p6q12, p1q4, p1q13…): the code's too, after the dead-man and overlap checks.
+  for (const [id, warnings] of behaviorTextWarnings(items)) {
+    warnings.forEach((warning, index) => {
+      const parts: WarningPart[] =
+        warning.kind === "examples"
+          ? [{ text: t("caseMap.qa.examplesCount", { count: warning.count, min: EXAMPLE_COUNT.min, max: EXAMPLE_COUNT.max }), lang: undefined }]
+          : warning.kind === "non-examples"
+            ? [{ text: t("caseMap.qa.nonExamplesCount", { count: warning.count, expected: NON_EXAMPLE_COUNT }), lang: undefined }]
+            : [
+                { text: t("caseMap.qa.writing", { field: t(`caseMap.qa.writingField.${warning.field}`), line: writingLine(t, warning) }), lang: undefined },
+                { text: `(${writingExcerpt(warning.excerpt, 70)})`, lang: "en" },
+              ];
+      add(id, { key: `style-${id}-${index}`, parts, stale: false });
+    });
+  }
   const review = map.definitionReview;
   if (review) {
     const current = new Map(items.map((item) => [item.id, reviewFingerprint(item)]));
@@ -74,4 +91,11 @@ export function warningLines(t: TFunction, map: CaseMapView): Map<string, Warnin
     });
   }
   return out;
+}
+
+/** The line on the number of behaviors (p6q11: 8 to 14), or null when the map is within it or has none. */
+export function behaviorCountLine(t: TFunction, count: number): string | null {
+  const warning = behaviorCountWarning(count);
+  if (!warning) return null;
+  return t(warning.kind === "few" ? "caseMap.qa.fewBehaviors" : "caseMap.qa.manyBehaviors", { count: warning.count, min: BEHAVIOR_COUNT.min, max: BEHAVIOR_COUNT.max });
 }

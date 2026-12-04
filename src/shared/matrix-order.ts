@@ -31,6 +31,8 @@ const BOX_OF: Partial<Record<SourceType, DocumentBox>> = {
   "fba-questionnaire": "FAI",
   "vineland-3": "Vineland-3",
   "basc-3": "BASC-3",
+  // Her answer p2q9: the prescription or physician order has a box of its own. The medication list and a prior ABA assessment have none.
+  prescription: "Prescription",
 };
 
 /** The score reports she uploads as an image or PDF in Assessments Conducted (p8q7). */

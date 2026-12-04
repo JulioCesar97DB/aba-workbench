@@ -370,9 +370,10 @@ test("review: the prompt sends the behaviors' fields only, no sources, with its 
 test("on screen: the code's warnings and the review's findings on each behavior; a finding on a behavior changed since is marked", () => {
   const t = ((key: string, options?: Record<string, unknown>) => `${key} ${JSON.stringify(options ?? {})}`) as unknown as Parameters<typeof warningLines>[0];
   const items = [
-    behavior("beh-1", { name: "Task refusal", definition: "Any instance in which Leo refuses a demand." }),
-    behavior("beh-2", { name: "Tantrum", definition: "Any episode in which Leo cries and drops to the floor." }),
-    behavior("beh-3", { name: "Screaming", definition: "Any instance in which Leo screams." }),
+    // Two examples and three non-examples each, as she writes them (p6q12): no count warning here.
+    behavior("beh-1", { name: "Task refusal", definition: "Any instance in which Leo refuses a demand.", examples: ["Refusal example one at home.", "Refusal example two at the park."], nonExamples: ["Refusal non-example one.", "Refusal non-example two.", "Refusal non-example three."] }),
+    behavior("beh-2", { name: "Tantrum", definition: "Any episode in which Leo cries and drops to the floor.", examples: ["Tantrum example one at home.", "Tantrum example two at the park."], nonExamples: ["Tantrum non-example one.", "Tantrum non-example two.", "Tantrum non-example three."] }),
+    behavior("beh-3", { name: "Screaming", definition: "Any instance in which Leo screams.", examples: ["Screaming example one at home.", "Screaming example two at the park."], nonExamples: ["Screaming non-example one.", "Screaming non-example two.", "Screaming non-example three."] }),
   ];
   const fingerprints = Object.fromEntries(items.map((item) => [item.id, reviewFingerprint(item)]));
   fingerprints["beh-3"] = "00000000";

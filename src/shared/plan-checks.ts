@@ -37,6 +37,7 @@ import {
   type PlanPartId,
   type PlanView,
 } from "./plan.ts";
+import { writingFindings, type WritingGroup } from "./writing-checks.ts";
 
 export interface ItemRef {
   part: PlanPartId;
@@ -66,20 +67,23 @@ export type PlanFinding = { view: PlanViewId; function: FunctionName | null } & 
   | { kind: "few-openings"; distinct: number; total: number }
   | { kind: "task-analysis-steps"; item: ItemRef; itemName: string; steps: number }
   | { kind: "baseline-not-ten"; item: ItemRef; itemName: string; percent: number }
+  /** Her writing answers on a text she pastes into ABA Matrix (src/shared/writing-checks.ts): one per item and kind. */
+  | { kind: "writing"; item: ItemRef; itemName: string; group: WritingGroup; excerpt: string; detail?: string }
   /** A finding of the AI review (PR 2, D19), on the items it names; `stale` when one of them changed since the review read it. */
   | { kind: "ai-review"; review: PlanReviewFinding["kind"]; items: ItemRef[]; why: string; procedure: string | null; behaviorName: string | null; stale: boolean }
 );
 
 export type PlanFindingKind = PlanFinding["kind"];
 
-/** The four groups of the "Antes de QA" view, in its order. */
-export const FINDING_GROUPS = ["clash", "replacement", "aversive", "other"] as const;
+/** The groups of the "Antes de QA" view, in its order. */
+export const FINDING_GROUPS = ["clash", "replacement", "aversive", "writing", "other"] as const;
 export type FindingGroup = (typeof FINDING_GROUPS)[number];
 
 export function findingGroup(kind: PlanFindingKind): FindingGroup {
   if (kind === "prompt-before-latency" || kind === "delivery-before-offset" || kind === "proximity-beyond-elopement") return "clash";
   if (kind === "no-replacement" || kind === "no-equivalent-replacement" || kind === "replacement-outcome-other" || kind === "replacement-no-outcome") return "replacement";
   if (kind === "aversive") return "aversive";
+  if (kind === "writing") return "writing";
   return "other";
 }
 
@@ -393,6 +397,30 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     // The intro is on the rail of the function views: "Ver" opens the first block (review nit 17).
     const first = blocks[0]?.function ?? null;
     if (term) findings.push({ view: first ? `fn:${first}` : "glossary", function: first, kind: "aversive", item: { part: "planInputs", id: "plan" }, itemName: "Hypothesis Based Interventions", term });
+  }
+
+  // Her writing answers on the texts she pastes into ABA Matrix (p1q4, p1q13 and the rest): one finding per item and kind.
+  const write = (part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>) => {
+    const seen = new Set<WritingGroup>();
+    for (const value of texts) {
+      for (const found of writingFindings(value, { kind: "field" })) {
+        if (seen.has(found.group)) continue;
+        seen.add(found.group);
+        findings.push({ view, function: fn, kind: "writing", item: { part, id }, itemName: name, group: found.group, excerpt: found.excerpt, ...(found.detail !== undefined ? { detail: found.detail } : {}) });
+      }
+    }
+  };
+  for (const entry of plan.parts.interventions.items.filter((item) => !isRejected(item))) {
+    const where = blockOf(entry.function);
+    const unitName = entry.behaviorIds.map((id) => nameOf(behaviorsById.get(id)?.name, id)).join("; ") || "Positive";
+    write("interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
+  }
+  for (const program of programs) write("programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
+  for (const entry of glossary) write("glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)]);
+  for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write("caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
+  if (input.hbiIntro) {
+    const first = blocks[0]?.function ?? null;
+    write("planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
   }
 
   // The glossary (D13, D15; §5.4).

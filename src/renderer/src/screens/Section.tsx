@@ -7,6 +7,7 @@ import type { DraftingProvider } from "../../../shared/api.ts";
 import { modelLabel } from "../../../shared/models.ts";
 import { findReportSection, REPORT_SECTIONS, type ReportSection } from "../../../shared/report-sections.ts";
 import { checkStructure, countWords, findBcbaAttributions, findMarkers, hasLinesInParagraphs, linesAsParagraphs, markerSpans, MAX_REQUEST_LENGTH, reviewNumbers, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
+import { openWritingFindings, writingFindings, type WritingFinding } from "../../../shared/writing-checks.ts";
 import { isOlderRevision, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { aiErrorCanRetry, aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
@@ -42,6 +43,7 @@ import { sourceName, sourceNameLang } from "../source-labels.tsx";
 import { Mono, StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { failedLine } from "../ai-errors-line.ts";
+import { writingExcerpt, writingLine } from "../writing-text.ts";
 
 /*
  * One section of the report (#/cases/<id>/report/<section id>), as in the owner's proposal
@@ -1676,6 +1678,41 @@ function CheckItem({ tone, children }: { tone: "warning" | "success" | "neutral"
   );
 }
 
+/** One finding of her writing checks: what is wrong, the words it is about and a link to the paragraph. */
+function WritingItem({ finding }: { finding: WritingFinding }) {
+  const { t } = useTranslation();
+  return (
+    <CheckItem tone="warning">
+      <span className="flex items-baseline gap-1.5">
+        <Icon name="pencil" className="shrink-0 text-fg-muted" />
+        <span>{writingLine(t, finding)}</span>
+      </span>
+      <span lang="en" className="text-xs text-fg-muted">
+        {writingExcerpt(finding.excerpt)}
+      </span>
+      <ParagraphLink number={finding.paragraph + 1} />
+    </CheckItem>
+  );
+}
+
+/** The sentences over her length, in one soft line: how many, and a link to each paragraph. */
+function LongSentences({ findings }: { findings: readonly WritingFinding[] }) {
+  const { t } = useTranslation();
+  const long = findings.filter((finding) => finding.soft);
+  if (long.length === 0) return null;
+  const paragraphs = [...new Set(long.map((finding) => finding.paragraph))];
+  return (
+    <CheckItem tone="neutral">
+      <span data-testid="section-long-sentences">{t("section.longSentences", { count: long.length })}</span>
+      <span className="flex flex-wrap gap-x-2">
+        {paragraphs.map((paragraph) => (
+          <ParagraphLink key={paragraph} number={paragraph + 1} />
+        ))}
+      </span>
+    </CheckItem>
+  );
+}
+
 /** A link to a paragraph of the text: it scrolls there and takes the focus. */
 function ParagraphLink({ number }: { number: number }) {
   const { t } = useTranslation();
@@ -1726,6 +1763,8 @@ function BeforeApprove({
   const markers = findMarkers(version.text);
   const noteNumbers = reviewNumbers(version.text);
   const attributions = findBcbaAttributions(version.text);
+  const writing = writingFindings(version.text, { kind: "section", section: detail.id });
+  const hardWriting = writing.filter((finding) => !finding.soft);
   const consistency = version.consistency;
   const contradictions = consistency?.status === "found" ? consistency.items.length : 0;
   const recheck =
@@ -1769,7 +1808,11 @@ function BeforeApprove({
             <ParagraphLink number={item.paragraph + 1} />
           </CheckItem>
         ))}
-        {markers.length === 0 && issues.length === 0 && noteNumbers.length === 0 && attributions.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
+        {hardWriting.map((finding, index) => (
+          <WritingItem key={`writing-${index}`} finding={finding} />
+        ))}
+        <LongSentences findings={writing} />
+        {markers.length === 0 && issues.length === 0 && noteNumbers.length === 0 && attributions.length === 0 && hardWriting.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
         {version.planChanged && version.planChanged.length > 0 ? (
           <CheckItem tone="warning">
             <span data-testid="section-plan-changed">{t("section.planChanged", { parts: version.planChanged.map((part) => t(`planStep.partNames.${part as "programs"}`)).join(", ") })}</span>
@@ -1810,7 +1853,7 @@ function BeforeApprove({
           </CheckItem>
         )}
       </ul>
-      {!approved && (markers.length > 0 || issues.length > 0 || attributions.length > 0 || contradictions > 0) ? <p className="text-xs text-fg-muted">{t("section.approveAnyway")}</p> : null}
+      {!approved && (markers.length > 0 || issues.length > 0 || attributions.length > 0 || hardWriting.length > 0 || contradictions > 0) ? <p className="text-xs text-fg-muted">{t("section.approveAnyway")}</p> : null}
     </section>
   );
 }
@@ -1835,6 +1878,9 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
   const issues = checkStructure(text, detail.shape);
   const markers = findMarkers(text);
   const attributions = findBcbaAttributions(text);
+  const writing = writingFindings(text, { kind: "section", section: detail.id });
+  const hardWriting = writing.filter((finding) => !finding.soft);
+  const long = writing.length - hardWriting.length;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1.5">
       <RailHeading id={headingId}>{t("section.checksHeading")}</RailHeading>
@@ -1863,6 +1909,18 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
             </>
           ) : null}
         </CheckRow>
+        <CheckRow name={t("section.checkWriting")} value={hardWriting.length === 0 ? t("section.writingNone") : t("section.structureIssues", { count: hardWriting.length })} tone={hardWriting.length === 0 ? "success" : "warning"}>
+          {hardWriting.length > 0 || long > 0 ? (
+            <ul data-testid="section-writing" className="flex flex-col gap-0.5 text-xs text-fg-muted">
+              {hardWriting.map((finding, index) => (
+                <li key={index}>
+                  {writingLine(t, finding)} <span lang="en">({writingExcerpt(finding.excerpt, 60)})</span>
+                </li>
+              ))}
+              {long > 0 ? <li>{t("section.longSentences", { count: long })}</li> : null}
+            </ul>
+          ) : null}
+        </CheckRow>
         <CheckRow name={t("section.checkConsistency")} value={t("section.consistencyAtEnd")} tone="neutral" />
       </div>
     </section>
@@ -1880,7 +1938,7 @@ function openChecks(detail: SectionDetail, version: SectionVersion | null, editi
   if (!version) return null;
   // While she edits, the consistency check waits for the end (LiveChecks): it is not counted.
   const contradictions = !editing && version.consistency?.status === "found" ? version.consistency.items.length : 0;
-  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + reviewNumbers(version.text).length + findBcbaAttributions(version.text).length + contradictions;
+  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + reviewNumbers(version.text).length + findBcbaAttributions(version.text).length + openWritingFindings(writingFindings(version.text, { kind: "section", section: detail.id })) + contradictions;
 }
 
 function structureIssueText(t: TFunction, issue: StructureIssue): string {
