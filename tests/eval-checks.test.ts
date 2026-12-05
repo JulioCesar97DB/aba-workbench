@@ -159,7 +159,7 @@ test("repetition: an incident is a retelling only with its own details, never in
 
 test("data density: three values with no clause of meaning, in that sentence or the next (review S4)", () => {
   assert.equal(checkDataDensity("medical-necessity", "She had 3, 1 and 2 episodes of aggression.").length, 1);
-  assert.deepEqual(checkDataDensity("medical-necessity", "The BCBA's standard score of 66 places her well below most same-age peers, at 1 in 100, with 3 more below."), []);
+  assert.deepEqual(checkDataDensity("medical-necessity", "Her standard score of 66 places her well below most same-age peers, at 1 in 100, with 3 more below."), []);
   const hers = "On the Vineland-3, Sofía obtained an Adaptive Behavior Composite of 72, a Communication score of 75 and a Socialization score of 68. These findings are reflected in her mother's account of mornings.";
   assert.deepEqual(checkDataDensity("medical-necessity", hers), [], "the BCBA's pattern: the scores, then what they show");
   assert.equal(checkDataDensity("medical-necessity", "She scored 72, 75 and 68 and does not like tests.").length, 1, "'does not' anywhere is not an interpretation");

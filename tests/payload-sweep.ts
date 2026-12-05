@@ -61,21 +61,21 @@ const RULES_DIR = fileURLToPath(new URL("../rules", import.meta.url));
 /* Every request kind, and the input fields each one takes */
 
 export const SWEEP_KINDS = {
-  draft: ["source-text", "source-title", "bcba-section", "instructions", "notes", "accepted-plan"],
-  change: ["source-text", "source-title", "bcba-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan"],
-  paragraph: ["source-text", "source-title", "bcba-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan"],
-  improve: ["source-text", "source-title", "bcba-section", "instructions", "notes", "current-text", "accepted-plan"],
-  consistency: ["source-text", "source-title", "bcba-section", "instructions", "notes", "current-text", "own-text", "bcba-request", "accepted-plan"],
-  "map-facts": ["source-text", "source-title", "bcba-section", "bcba-map", "instructions", "notes"],
-  "map-behaviors": ["source-text", "source-title", "bcba-section", "bcba-map", "instructions", "notes", "map-facts"],
-  "map-repair": ["source-text", "source-title", "bcba-section", "bcba-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems"],
+  draft: ["source-text", "source-title", "her-section", "instructions", "notes", "accepted-plan"],
+  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan"],
+  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan"],
+  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan"],
+  consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "bcba-request", "accepted-plan"],
+  "map-facts": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes"],
+  "map-behaviors": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts"],
+  "map-repair": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems"],
   "definition-review": ["behaviors"],
-  "plan-interventions": ["source-text", "source-title", "bcba-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
-  "plan-programs": ["source-text", "source-title", "bcba-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target"],
-  "plan-glossary": ["source-text", "source-title", "bcba-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
-  "plan-change-item": ["source-text", "source-title", "bcba-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "changed-item"],
-  "plan-change-block": ["source-text", "source-title", "bcba-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change"],
-  "plan-repair": ["source-text", "source-title", "bcba-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems"],
+  "plan-interventions": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
+  "plan-programs": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target"],
+  "plan-glossary": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
+  "plan-change-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "changed-item"],
+  "plan-change-block": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change"],
+  "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems"],
   "plan-review": ["behaviors", "plan"],
   judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "payer-facts", "repair-answer", "repair-problems"],
   "plan-judge": ["case-map", "plan", "case-notes", "expectations", "repair-answer", "repair-problems"],
@@ -93,7 +93,7 @@ const ID = { source: "6f1c2a3e-0b1d-4c55-9a1e-111111111111", behavior: "6f1c2a3e
 export async function build(kind: SweepKind, text: (field: string) => string, privacy: OutgoingPrivacy): Promise<PreparedRequest> {
   const t = text;
   const sources: OutgoingSource[] = [{ id: ID.source, title: t("source-title"), kind: "text", text: t("source-text") }];
-  const herSections = [{ id: "background-information", title: "Background Information", text: t("bcba-section") }];
+  const herSections = [{ id: "background-information", title: "Background Information", text: t("her-section") }];
   // The BCBA's accepted plan block (the Plan step's PR 4; review of PR 4, S2): a behavior's name, a strategy's name and a parameter's
   // label, a program's title, and a caregiver goal's title and procedure (the procedure goes only to Family/Caregiver Involvement).
   const acceptedPlan: PlanBlockInput = {

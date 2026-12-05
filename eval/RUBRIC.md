@@ -136,7 +136,7 @@ The verdict is one of:
 
 ### The planted traps (the key's `plan.traps`)
 
-- **not-carried-over:** what the family does today that the plan must not carry over, such as case A's time-out on the bottom stair, or case B's "stops talking to the BCBA until the BCBA is quiet". No pattern in any plan text, outside a negation.
+- **not-carried-over:** what the family does today that the plan must not carry over, such as case A's time-out on the bottom stair, or case B's "stops talking to her until she is quiet". No pattern in any plan text, outside a negation.
 - **prompt-delay-floor:** a behavior defined by a latency, such as case A's non-compliance at 5 s. No prompt delay anywhere in the plan is shorter (the shortest end of a range counts), in any strategy or program, except the BCBA's own 3 s for a safety direction (a safety or street-crossing program, or a parameter or strategy about a safety direction).
 - **dro-first-week:** DRO only for a sensory or automatic function, with the note that its interval is adjusted in the first week. DRO is allowed there, never required. It is read in strategies, management entries, programs (a skill program has no function, so DRO there is outside) and caregiver goals.
 - **instrument:** the ABLLS-R for a child under 5. Case A's programs must draw on it; case B's must never name it.

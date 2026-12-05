@@ -126,7 +126,7 @@ export function reviewReasons(confirmation: SendConfirmation | null, keys: SendK
   return reasons;
 }
 
-/** Whether the BCBA "Puede ir tal cual" choices still hold: the same sheet. A new or changed source keeps them (each is the same text of the same case). */
+/** Whether the BCBA's "Puede ir tal cual" choices still hold: the same sheet. A new or changed source keeps them (each is the same text of the same case). */
 function sameSheet(confirmation: SendConfirmation | null, keys: SendKeys): confirmation is SendConfirmation {
   return confirmation !== null && confirmation.sheet === keys.sheet;
 }

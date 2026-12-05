@@ -27,6 +27,6 @@ export const MAP_TERMS = {
     "emotional-regulation": "Emotional Regulation",
   },
   measures: { frequency: "Frequency", duration: "Duration", latency: "Latency", intensity: "Intensity" },
-  tools: { fast: "FAST", mas: "MAS", abc: "ABC data", observation: "Direct observation", interview: "Interview", "bcba-section": "BCBA's section" },
+  tools: { fast: "FAST", mas: "MAS", abc: "ABC data", observation: "Direct observation", interview: "Interview", "her-section": "BCBA's section" },
   intensities: { "1": "1", "2": "2", "3": "3" },
 } as const satisfies Record<string, Record<string, string>>;

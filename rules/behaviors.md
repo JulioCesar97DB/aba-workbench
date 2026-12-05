@@ -99,4 +99,4 @@ One behavior from a case map, for an invented child, Nadia. The BCBA's default g
 >
 > Measure: frequency. Baseline: 3 climbs in the observation of 05/14/2026 (length: 2 hours).
 
-What makes it work: every form of the behavior in the definition is one the sources record for Nadia; onset, offset and the counting rule can be observed; the exclusions keep it apart from play that is safe; the examples are the BCBA's own incidents, each opening with the BCBA's name, and the first non-example is the request the plan will teach, which marks the boundary; the threshold is the BCBA's default, not a number of the model's own.
+What makes it work: every form of the behavior in the definition is one the sources record for Nadia; onset, offset and the counting rule can be observed; the exclusions keep it apart from play that is safe; the examples are her own incidents, each opening with her name, and the first non-example is the request the plan will teach, which marks the boundary; the threshold is the BCBA's default, not a number of the model's own.

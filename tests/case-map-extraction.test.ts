@@ -713,7 +713,7 @@ test("a route that refuses the JSON schema is asked again for plain JSON, checke
   assert.equal(stored(caseFile).parts.deficits, undefined, "only the part asked for is saved");
 });
 
-test("a part request fills only what is missing (item 153, PR 2): her items stay as she wrote them, her empty fields are filled, a new item is added once, the BCBA's approved part is not asked for", async () => {
+test("a part request fills only what is missing (item 153, PR 2): the BCBA's items stay as the BCBA wrote them, the BCBA's empty fields are filled, a new item is added once, the BCBA's approved part is not asked for", async () => {
   const { service, caseId, caseFile, cases, model } = await setup((found) => ({
     facts: [{ answer: factsAnswer(found) }],
     behaviors: [

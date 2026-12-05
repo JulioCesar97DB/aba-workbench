@@ -398,7 +398,7 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
     ? [
         `${input.kind === "map-facts" ? "Map request: case facts" : "Map request: behaviors"}, one part of the map (${unit}). ${UNIT_REQUESTS[unit]} Also return the open items this part needs, at most ${input.kind === "map-facts" ? 8 : 6}, merged, each a short question with its choices ("Open items the BCBA can answer"); leave every other list out.`,
         input.mapSoFar
-          ? "Only what is missing: <map-so-far> holds what the map already has. An item there marked hers is hers: never change it, never return it again under a new key. For an item there with an empty field that the sources give, return it under its id as its key with only those fields filled and every other field empty (\"\" or []): the app keeps every value it has. Return as new items, each under a new key (new-1, new-2…), only what <map-so-far> does not hold yet. When nothing is missing, return empty lists."
+          ? "Only what is missing: <map-so-far> holds what the map already has. An item there marked hers is the BCBA's: never change it, never return it again under a new key. For an item there with an empty field that the sources give, return it under its id as its key with only those fields filled and every other field empty (\"\" or []): the app keeps every value it has. Return as new items, each under a new key (new-1, new-2…), only what <map-so-far> does not hold yet. When nothing is missing, return empty lists."
           : "",
         "Quotes only for what other people's documents state: a ref to a source carries its quote. A value from the BCBA's own text (the BCBA's sections or the BCBA's notes) has origin her and a ref naming the BCBA's section's id (or notes) with quote \"\": it needs no quote.",
       ]
@@ -410,7 +410,7 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
   parts.push(
     [
       what,
-      `Every quote is copied word for word from the place it cites. Intensity is hers: it is not asked for. ${input.herMap ? "Items of <bcba-map> keep their ids as their keys." : unit && input.mapSoFar ? "Items of <map-so-far> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
+      `Every quote is copied word for word from the place it cites. Intensity is the BCBA's: it is not asked for. ${input.herMap ? "Items of <bcba-map> keep their ids as their keys." : unit && input.mapSoFar ? "Items of <map-so-far> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
       input.format === "json-schema"
         ? "Answer in the structured format."
         : `Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n${JSON.stringify(mapAnswerSchema(input.kind, unit ? MAP_UNIT_SPECS[unit].lists : null))}`,

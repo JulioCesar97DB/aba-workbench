@@ -496,7 +496,7 @@ const KNOWN_HYPHENATED = new Set(
 const UNIT_BEFORE = /(?:(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite|ste)\.?[ \t]*(?:#|no\.?|n[º°]\.?)?|(?:^|[\s(,;])#)[ \t]*$/iu;
 
 /**
- * Right before the sheet's unit, in folded text: a unit word ("Apt.", "unidad", "the BCBA's apartment is"), a JSON key naming a unit
+ * Right before the sheet's unit, in folded text: a unit word ("Apt.", "unidad", "her apartment is"), a JSON key naming a unit
  * ("unit":"12B", "apt_no": "12B"), or a lone "#", with an optional colon, "#" or "no." between.
  */
 function unitContext(homeOnly: boolean): string {

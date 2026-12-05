@@ -1,7 +1,7 @@
 /*
  * The models the section workspace offers on each provider, most capable first. The
  * first is the default (owner's decision, 2026-11-22: the most capable); Settings lets
- * the BCBA's choose the other to halve the cost. Providers do not rank capability in their
+ * the BCBA choose the other to halve the cost. Providers do not rank capability in their
  * model lists, so the ranking is ours (src/lib/providers/index.ts uses it too).
  */
 export const MODEL_CHOICES = {

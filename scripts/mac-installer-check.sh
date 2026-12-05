@@ -219,7 +219,7 @@ launch_and_quit() {
   # The interface done loading: its renderer idle (under 10% CPU) for 10 seconds in a row.
   # Quitting asks the interface to save what is waiting and gives it 5 seconds to answer
   # (src/main/close-guard.ts); a page still busy loading under Rosetta could not, and the app
-  # would then ask the BCBA's about unsaved changes in a dialog, which nobody answers here.
+  # would then ask the BCBA about unsaved changes in a dialog, which nobody answers here.
   local renderer_pid cpu quiet=0
   waited=0
   renderer_pid=$(pids_with "$renderer" | head -n 1)

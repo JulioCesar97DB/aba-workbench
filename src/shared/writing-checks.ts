@@ -94,7 +94,7 @@ const MEANING = new RegExp(
     "than (?:most|same-age|peers|other children|typical|expected)", "(?:well|far|just) below", "below (?:average|what|expected|same-age|most)", "above average",
     "same-age peers", "in a group of", "out of (?:every )?\\d+ children", "would be expected", "for (?:her|his|their) age",
     "these (?:findings|scores|results|ratings|numbers)", "limit(?:s|ed|ing)? (?:her|his|their)", "interfer(?:es|ed|ing) with", "prevent(?:s|ed|ing)? (?:her|him|them)",
-    "keep(?:s)? (?:the BCBA|him|them) from", "unable to", "puts? (?:the BCBA|him|them|others) at risk",
+    "keep(?:s)? (?:her|him|them) from", "unable to", "puts? (?:her|him|them|others) at risk",
   ].join("|"),
   "iu",
 );

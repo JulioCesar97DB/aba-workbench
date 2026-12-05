@@ -1256,7 +1256,7 @@ test("B1: a text pasted in \"Pegar lo que ya escribiste\" over an AI draft is he
   assert.equal(edit.section.versions.find((item) => item.number === 2)!.kind, "edited");
   const after = readCaseFile(readFileSync(caseFile, "utf8"));
   assert.ok(after.ok);
-  assert.equal(finalVersion(after.data, "medical-necessity"), null, "the BCBA's edit of an AI draft she has not approved is still not final");
+  assert.equal(finalVersion(after.data, "medical-necessity"), null, "the BCBA's edit of an AI draft the BCBA has not approved is still not final");
 
   // A flag that is not true or false is refused.
   await assert.rejects(service.saveText(caseId, "background-information", "Text.", null, "yes"), /Refused/);
