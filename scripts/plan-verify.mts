@@ -2,7 +2,7 @@
  * pnpm plan-verify: the plan's first real check (the Plan step, PR 2; D30), through the real
  * app, hidden, on invented cases. It starts the built app with --hidden (no window shown, no
  * Dock icon, never the focus; checked at launch, every few seconds and at the end, as pnpm
- * eval does) and, through window.aba as she would:
+ * eval does) and, through window.aba as the BCBA would:
  *
  * 1. creates invented case B with its sources, and gives it the approved case map of the
  *    paused PR 0 (fixtures/cases/case-b-sofia/approved-map.json): the map's draft is answered
@@ -12,7 +12,7 @@
  * 3. one "Cambio" on a management entry the AI proposed;
  * 4. a second invented case with a planted plan (fixtures/plans/planted-review.json: a clash,
  *    a function with no replacement, a never-list procedure described), typed in by hand as
- *    hers, then "Revisar el plan otra vez".
+ *    the BCBA's, then "Revisar el plan otra vez".
  *
  * Requests on the real route: 6 (interventions, programs, glossary, review; the Cambio; the
  * planted review), at most 9 with one repair on each of the first three (coordinator's
@@ -183,7 +183,7 @@ if (!args.rehearse) {
 const created = await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), "Plan verify, " + CASE + " (invented)");
 if ((created as { outcome: string }).outcome !== "created") fail("could not create the case.");
 const caseId = (created as unknown as { case: { id: string } }).case.id;
-// Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+// The BCBA's client sheet, as the BCBA fills in the form (T9, PR 4): every request of the case is de-identified with it.
 const sheet = fixtureSheet(caseFolder);
 if (sheet) await saveFixtureSheet(page, caseId, sheet);
 for (const source of sources) {

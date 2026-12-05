@@ -46,7 +46,7 @@ test("markers (review S2): a [REVIEW] mark at any depth and in any case, and [MI
   assert.deepEqual(groups("Leo waits. [REVIEW: an unclosed mark with ABC\nThe YMCA staff help."), [["acronym", "YMCA"]], "an unclosed mark runs to the end of its line only");
 });
 
-test("data density (review S1): a range is one value; her default sentence is not a list", () => {
+test("data density (review S1): a range is one value; the BCBA's default sentence is not a list", () => {
   const dense = (text: string) => dataDensityHits(text).map((hit) => hit.detail);
   assert.deepEqual(dense("Services end when the replacement skills hold at 90% to 95% for 6 months."), []);
   assert.deepEqual(dense("Aggression occurs 3 to 5 times per day, lasting 2 to 4 minutes."), []);

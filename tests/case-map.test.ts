@@ -299,9 +299,9 @@ test("case map: what she changes becomes hers; what she leaves keeps where it ca
     ["her", "source"],
   );
   // A [CHECK] she edits keeps the value's origin.
-  const checked = mergeInput({ value: "Spitting", check: "her section says 3 on 11/04" }, sourceClaim("Spitting")) as Loose;
+  const checked = mergeInput({ value: "Spitting", check: "the BCBA's section says 3 on 11/04" }, sourceClaim("Spitting")) as Loose;
   assert.equal(checked.origin, "extracted");
-  assert.equal(checked.check, "her section says 3 on 11/04");
+  assert.equal(checked.check, "the BCBA's section says 3 on 11/04");
 
   // The function is a hypothesis until she changes it; then it is hers.
   const fn = saveMapItem(data, "behaviors", "items", "beh-1", { function: { primary: ["escape"], secondary: ["attention"], evidence: [], reasoning: "ABC data point to escape.", check: null } }, saved.version, T2);
@@ -619,7 +619,7 @@ test("case map service: what she typed is kept when the disk refuses it, and Try
   assert.equal(stored.caseMap.parts.caregivers.versions.at(-1).content.items[0].availability.value, "Tuesdays and Thursdays");
 });
 
-test("intensity (design 2A, 2026-11-28): the app suggests it from the per-session mean by her rule, only for a frequency behavior with a mean", () => {
+test("intensity (design 2A, 2026-11-28): the app suggests it from the per-session mean by the BCBA's rule, only for a frequency behavior with a mean", () => {
   assert.equal(suggestedIntensity(15, "frequency"), "3");
   assert.equal(suggestedIntensity(10.33, "frequency"), "3");
   assert.equal(suggestedIntensity(10, "frequency"), "2");

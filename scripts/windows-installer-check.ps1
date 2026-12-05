@@ -1,5 +1,5 @@
 <#
-  Checks the Windows installer the way she will use it, on a throwaway CI runner
+  Checks the Windows installer the way the BCBA will use it, on a throwaway CI runner
   (.github/workflows/release.yml, windows-2025). Never run it on a computer someone uses:
   it moves that user's Documents and Desktop, changes their languages, installs and
   uninstalls the app, and writes into their home folder.
@@ -13,23 +13,23 @@
                Start menu and Desktop shortcuts, nothing signed. Gives the tests the
                installed executable (ABA_PACKAGED_EXECUTABLE, through GITHUB_ENV).
     spanish    Puts Spanish first in Windows' languages, as on a Spanish Windows.
-    reinstall  The update path: adds a file of hers to the cases folder and to the app's
+    reinstall  The update path: adds a file of the BCBA's to the cases folder and to the app's
                data folder, records every file in both, then runs the installer (-Installer)
                again over the installed app, which first runs the installed app's own
                uninstaller as every update does. Checks that uninstaller ran (a file put in
                the install folder is gone), the app and its shortcuts are back, and every
-               one of her files is still there, unchanged.
+               one of the BCBA's files is still there, unchanged.
     update     The update electron-updater makes (owner's decision, 2026-12-03): seeds the
                app's data folder with a settings file if the app wrote none (invented values;
                the credentials file holds e2e/windows-installed.e2e.ts's fake key), adds an
-               invented folder of hers to the cases folder, records every file in both, then
+               invented folder of the BCBA's to the cases folder, records every file in both, then
                installs a newer build (-Installer, version -Version) over the installed app as
                electron-updater starts it (/S --updated). Checks the app is that version, in
-               the same place, not started, and every one of her files is still there,
-               unchanged (e2e/windows-updated.e2e.ts then opens her case in it).
+               the same place, not started, and every one of the BCBA's files is still there,
+               unchanged (e2e/windows-updated.e2e.ts then opens the BCBA's case in it).
     uninstall  Records every file in both folders again, uninstalls silently, and checks
                that the app, its shortcuts and its uninstall entry are gone while every one
-               of her files is still there, unchanged.
+               of the BCBA's files is still there, unchanged.
   Windows PowerShell 5.1; ASCII only, so it reads the same in any code page.
 #>
 param(
@@ -104,21 +104,21 @@ function Wait-Until([scriptblock]$condition, [int]$seconds, [string]$what) {
   }
 }
 
-# Her cases folder and the app's data folder: what neither an update nor uninstalling may touch.
+# The BCBA's cases folder and the app's data folder: what neither an update nor uninstalling may touch.
 function Get-HerFolders {
   return @((Join-Path $env:USERPROFILE "ABA Workbench"), (Join-Path $env:APPDATA "ABA Workbench"))
 }
 
-# Checks what e2e/windows-installed.e2e.ts left (her first case, her credentials file),
-# adds a file of her own to each folder, which no part of the app wrote, and records every
+# Checks what e2e/windows-installed.e2e.ts left (the BCBA's first case, the BCBA's credentials file),
+# adds a file of the BCBA's own to each folder, which no part of the app wrote, and records every
 # file in both.
 function Get-HerFilesBefore([string]$what) {
   $cases, $appData = Get-HerFolders
   foreach ($expected in @((Join-Path $cases "Invented installer check\aba-case.json"), (Join-Path $appData "credentials.json"))) {
     if (-not (Test-Path -LiteralPath $expected)) { Fail "Missing before $($what): $expected (did the installed-app check run?)" }
   }
-  Set-Content -LiteralPath (Join-Path $cases "Invented installer check\her own notes.txt") -Value "Invented notes, written by hand." -Encoding ASCII
-  Set-Content -LiteralPath (Join-Path $appData "her own file.txt") -Value "Invented file, written by hand." -Encoding ASCII
+  Set-Content -LiteralPath (Join-Path $cases "Invented installer check\the BCBA's own notes.txt") -Value "Invented notes, written by hand." -Encoding ASCII
+  Set-Content -LiteralPath (Join-Path $appData "the BCBA's own file.txt") -Value "Invented file, written by hand." -Encoding ASCII
   $before = Get-Snapshot (Get-HerFolders)
   Pass "recorded $($before.Count) files in the cases folder and the app's data folder"
   return $before
@@ -230,7 +230,7 @@ public static extern int SHSetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPt
     if ($null -eq $entry) { Fail "The app is not installed." }
     $executableBefore = Get-InstalledExecutable $entry
     $before = Get-HerFilesBefore "updating"
-    # A file in the install folder, outside her folders: the installed app's uninstaller
+    # A file in the install folder, outside the BCBA's folders: the installed app's uninstaller
     # removes the install folder whole, so it is gone only if that uninstaller ran first.
     $marker = Join-Path (Split-Path -Parent $executableBefore) "update-check.txt"
     Set-Content -LiteralPath $marker -Value "Removed by the installed app's uninstaller." -Encoding ASCII
@@ -249,7 +249,7 @@ public static extern int SHSetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPt
     if ($entry.DisplayVersion -eq $Version) { Fail "The installed app is already version $Version; the update must be newer." }
     $executableBefore = Get-InstalledExecutable $entry
     $cases, $appData = Get-HerFolders
-    # Invented values only. The app writes its settings file when she changes a setting; a
+    # Invented values only. The app writes its settings file when the BCBA changes a setting; a
     # first start may have written none.
     $settings = Join-Path $appData "settings.json"
     if (-not (Test-Path -LiteralPath $settings)) {

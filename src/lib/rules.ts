@@ -27,7 +27,7 @@ export const DEFAULT_RULES_DIR = path.join(process.cwd(), "rules");
  */
 const SYSTEM_FILES = ["assessment.md", "guide.md", "style.md", "examples.md", "payers/florida-medicaid-molina.md", "instruments.md"];
 
-/** The app's section requests add how each kind of request works (her sections, instructions, notes, corrections). */
+/** The app's section requests add how each kind of request works (the BCBA's sections, instructions, notes, corrections). */
 const SECTION_REQUEST_SYSTEM_FILES = [...SYSTEM_FILES, "requests.md"];
 
 /**
@@ -135,9 +135,9 @@ export interface ContextSection {
 /**
  * What one request of the section workspace asks:
  * - "draft": write the section from the sources;
- * - "change": rewrite the whole text as she asks, in her own words;
+ * - "change": rewrite the whole text as the BCBA asks, in the BCBA's own words;
  * - "paragraph": rewrite one paragraph only (the answer is that paragraph alone);
- * - "improve": improve a text she wrote herself.
+ * - "improve": improve a text the BCBA wrote.
  */
 export type SectionRequest =
   | { kind: "draft" }
@@ -145,7 +145,7 @@ export type SectionRequest =
   | { kind: "paragraph"; currentText: string; paragraphIndex: number; request: string }
   | { kind: "improve"; currentText: string }
   /**
-   * Checks a version against her sections, and against her own text of this section when
+   * Checks a version against the BCBA's sections, and against the BCBA's own text of this section when
    * there is one (ownText); the answer is CONSISTENCY_NONE or one "- " line per contradiction.
    */
   | { kind: "consistency"; currentText: string; ownText: string | null; herRequest: string | null };
@@ -174,42 +174,42 @@ export interface SectionPromptInput {
   section: SectionId;
   request: SectionRequest;
   sources: SourceDocument[];
-  /** Her other sections that are hers or approved, in the report's order. Never this section. */
+  /** The BCBA's other sections that are the BCBA's or approved, in the report's order. Never this section. */
   herSections: ContextSection[];
-  /** Her standing instructions for this section, for all her cases. */
+  /** The BCBA's standing instructions for this section, for all the BCBA's cases. */
   instructions: string | null;
-  /** Her notes for this session. */
+  /** The BCBA's notes for this session. */
   notes: string | null;
-  /** Her accepted plan and the behaviors' names it uses (src/main/case-map.ts, planBlockInput); nothing accepted when left out. */
+  /** The BCBA's accepted plan and the behaviors' names it uses (src/main/case-map.ts, planBlockInput); nothing accepted when left out. */
   caseMap?: PlanBlockInput;
 }
 
 /** No plan yet, and no approved behaviors: the block says nothing is accepted. */
 export const NO_PLAN: PlanBlockInput = { behaviors: null, plan: { started: false } };
 
-/** The tags the section prompt uses: text she typed can never open or close one of them. */
+/** The tags the section prompt uses: text the BCBA typed can never open or close one of them. */
 const PROMPT_TAGS = [
-  "her-sections",
+  "bcba-sections",
   "section",
   "standing-instructions",
   "session-notes",
   "current-text",
   "marked-paragraph",
-  "her-request",
-  "her-own-text",
+  "bcba-request",
+  "bcba-own-text",
   "source",
   "sources",
-  "her-map",
+  "bcba-map",
   "map-facts",
   "previous-answer",
   ...PLAN_BLOCK_TAGS,
 ];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
 /** The tags only the plan's requests use: guarded in those requests only, so the requests that existed before do not change (D26; review of PR 2, nit 9). */
-const PLAN_PROMPT_TAGS = ["case-map", "plan-blocks", "plan-so-far", "do-not-propose", "plan-target", "her-change", "changed-item", "behaviors", "plan"];
+const PLAN_PROMPT_TAGS = ["case-map", "plan-blocks", "plan-so-far", "do-not-propose", "plan-target", "bcba-change", "changed-item", "behaviors", "plan"];
 const PLAN_TAG_PATTERN = new RegExp(`<(/?)(${[...PROMPT_TAGS, ...PLAN_PROMPT_TAGS].join("|")})\\b`, "giu");
 
-/** Text typed or pasted by her, made unable to break out of the tag it is put in. */
+/** Text typed or pasted by the BCBA, made unable to break out of the tag it is put in. */
 export function quoteForPrompt(text: string): string {
   return text.replace(TAG_PATTERN, (_whole, slash: string, name: string) => `‹${slash}${name}`).trim();
 }
@@ -220,10 +220,10 @@ export function quoteForPlanPrompt(text: string): string {
 }
 
 /**
- * Under a change she asks for: what she types there is hers (the BCBA writes the report), so it is written in as a fact
- * or with the source she names, never narrated as "the BCBA confirmed" (item 158, rules/requests.md "What she tells you").
+ * Under a change the BCBA asks for: what the BCBA types there is the BCBA's (the BCBA writes the report), so it is written in as a fact
+ * or with the source the BCBA names, never narrated as "the BCBA confirmed" (item 158, rules/requests.md "What the BCBA tells you").
  */
-export const HER_OWN_WORDS = "What she writes in <her-request> is her own correction or what she already knows. When it gives a fact, write it in with the source she names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw.";
+export const HER_OWN_WORDS = "What the BCBA writes in <bcba-request> is the BCBA's own correction or what the BCBA already knows. When it gives a fact, write it in with the source the BCBA names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw.";
 
 function currentTextBlock(text: string, markedIndex: number | null): string {
   const paragraphs = splitParagraphs(text).map((paragraph, index) => {
@@ -236,8 +236,8 @@ function currentTextBlock(text: string, markedIndex: number | null): string {
 /**
  * The prompt of one request of the section workspace. The cached prefix (system: the
  * assessment rules, the payer facts, the instruments and how requests work; then the
- * sources) is the same for every request of one case; her accepted plan block after it is the
- * same for every request of one section until her plan changes; everything that changes from one request to the next
+ * sources) is the same for every request of one case; the BCBA's accepted plan block after it is the
+ * same for every request of one section until the BCBA's plan changes; everything that changes from one request to the next
  * goes in the task, after them.
  */
 export async function buildSectionPrompt(
@@ -255,7 +255,7 @@ export async function buildSectionPrompt(
   const parts: string[] = [sectionFile.body, "---"];
   if (input.herSections.length > 0) {
     const blocks = input.herSections.map((other) => `<section title="${other.title}">\n${quoteForPrompt(other.text)}\n</section>`);
-    parts.push(`<her-sections>\n${blocks.join("\n\n")}\n</her-sections>`);
+    parts.push(`<bcba-sections>\n${blocks.join("\n\n")}\n</bcba-sections>`);
   }
   const instructions = input.instructions?.trim();
   if (instructions) parts.push(`<standing-instructions>\n${quoteForPrompt(instructions)}\n</standing-instructions>`);
@@ -266,24 +266,24 @@ export async function buildSectionPrompt(
   const request = input.request;
   switch (request.kind) {
     case "draft":
-      parts.push(`Draft request. Write ${what} for the client described in the sources. Use only what the sources, her sections and her notes say. Return only the text of the section, ready to paste.`);
+      parts.push(`Draft request. Write ${what} for the client described in the sources. Use only what the sources, the BCBA's sections and the BCBA's notes say. Return only the text of the section, ready to paste.`);
       break;
     case "change":
       parts.push(currentTextBlock(request.currentText, null));
-      parts.push(`<her-request>\n${quoteForPrompt(request.request)}\n</her-request>`);
-      parts.push(`Change request for ${what}. Make the change she asks for and return the whole section, ready to paste.\n${HER_OWN_WORDS}`);
+      parts.push(`<bcba-request>\n${quoteForPrompt(request.request)}\n</bcba-request>`);
+      parts.push(`Change request for ${what}. Make the change the BCBA asks for and return the whole section, ready to paste.\n${HER_OWN_WORDS}`);
       break;
     case "paragraph":
       parts.push(currentTextBlock(request.currentText, request.paragraphIndex));
-      parts.push(`<her-request>\n${quoteForPrompt(request.request)}\n</her-request>`);
+      parts.push(`<bcba-request>\n${quoteForPrompt(request.request)}\n</bcba-request>`);
       parts.push(`Paragraph change request for ${what}. Return only the new text of the marked paragraph: one paragraph, nothing else.\n${HER_OWN_WORDS}`);
       break;
     case "improve":
       parts.push(currentTextBlock(request.currentText, null));
       parts.push(
         [
-          `Improve request. The text above is ${what} as she wrote it.`,
-          "Keep every fact of hers exactly as she wrote it: times, dates, ages, numbers, scores, names, places, frequencies and durations. Never correct, round or replace one, even where a source says otherwise; keep hers and add [CHECK: what the source says] right after it.",
+          `Improve request. The text above is ${what} as the BCBA wrote it.`,
+          "Keep every fact of the BCBA's exactly as the BCBA wrote it: times, dates, ages, numbers, scores, names, places, frequencies and durations. Never correct, round or replace one, even where a source says otherwise; keep the BCBA's and add [CHECK: what the source says] right after it.",
           "Return the improved section, ready to paste.",
         ].join("\n"),
       );
@@ -291,35 +291,35 @@ export async function buildSectionPrompt(
     case "consistency": {
       parts.push(currentTextBlock(request.currentText, null));
       const ownText = request.ownText?.trim();
-      if (ownText) parts.push(`<her-own-text>\n${quoteForPrompt(ownText)}\n</her-own-text>`);
-      // The change she asked for, when the version answers one: what she asked to change is not a contradiction (review round 1, F1).
+      if (ownText) parts.push(`<bcba-own-text>\n${quoteForPrompt(ownText)}\n</bcba-own-text>`);
+      // The change the BCBA asked for, when the version answers one: what the BCBA asked to change is not a contradiction (review round 1, F1).
       const herRequest = ownText ? request.herRequest?.trim() : undefined;
-      if (herRequest) parts.push(`<her-request>\n${quoteForPrompt(herRequest)}\n</her-request>`);
-      const against = ownText ? "her sections and with her own text of this section in <her-own-text>" : "her sections only";
+      if (herRequest) parts.push(`<bcba-request>\n${quoteForPrompt(herRequest)}\n</bcba-request>`);
+      const against = ownText ? "the BCBA's sections and with the BCBA's own text of this section in <bcba-own-text>" : "the BCBA's sections only";
       parts.push(
         [
           `Consistency check. The text above is a new version of ${what}. Compare it with ${against}: does it contradict any of them in names, numbers, scores, dates, times, behaviors, diagnoses, settings, people or services?`,
           ...(ownText
             ? [
-                "Her own text is hers. A fact of it that the new version replaces with another value (a time, a date, a number, a name) is a contradiction, with or without a [CHECK: ...] beside it. Her fact kept as she wrote it, with a [CHECK: ...] beside it quoting what a source says, is not a contradiction, and neither is a fact of hers that the new version leaves out.",
+                "The BCBA's own text is the BCBA's. A fact of it that the new version replaces with another value (a time, a date, a number, a name) is a contradiction, with or without a [CHECK: ...] beside it. The BCBA's fact kept as the BCBA wrote it, with a [CHECK: ...] beside it quoting what a source says, is not a contradiction, and neither is a fact of the BCBA's that the new version leaves out.",
               ]
             : []),
           ...(herRequest
             ? [
-                "The new version answers what she asked for in <her-request>: a difference from her own text that she asked for there is not a contradiction.",
-                // Review round 2, R1: a fact she set by a request and a later version quietly put back is caught too.
-                "Where she asked in <her-request> for a fact to change, the value she asked for is now her fact: a new version that keeps her old value or gives a third one is a contradiction (unless a later request of hers changed it again).",
+                "The new version answers what the BCBA asked for in <bcba-request>: a difference from the BCBA's own text that the BCBA asked for there is not a contradiction.",
+                // Review round 2, R1: a fact the BCBA set by a request and a later version quietly put back is caught too.
+                "Where the BCBA asked in <bcba-request> for a fact to change, the value the BCBA asked for is now the BCBA's fact: a new version that keeps the BCBA's old value or gives a third one is a contradiction (unless a later request of the BCBA's changed it again).",
               ]
             : []),
           "Do not report missing information, style, length, or differences of emphasis; only statements that cannot both be true.",
           `If there is no contradiction, answer exactly: ${CONSISTENCY_NONE}`,
-          `Otherwise answer with one line per contradiction, each starting with "- ", naming her section${ownText ? ' (or "Her own text" for her text of this section)' : ""} and saying briefly what differs. Nothing else.`,
+          `Otherwise answer with one line per contradiction, each starting with "- ", naming the BCBA's section${ownText ? " (or \"The BCBA's own text\" for the BCBA's text of this section)" : ""} and saying briefly what differs. Nothing else.`,
         ].join("\n"),
       );
       break;
     }
   }
-  // Her accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/plan-block.ts).
+  // The BCBA's accepted plan: its own block after the sources (step 1's D8; since PR 4 no part of the map, src/lib/plan-block.ts).
   const caseMap = input.caseMap ?? NO_PLAN;
   return { prompt: { system, sources: input.sources, caseMap: renderPlanBlock(caseMap, quoteForPrompt, section.templateNumber), task: parts.join("\n\n") }, rulesVersions, mapUsed: mapUsedOf(caseMap, section.templateNumber) };
 }
@@ -332,11 +332,11 @@ const MAP_RULES_FILES = { "map-facts": ["case-map.md"], "map-behaviors": ["case-
 export interface MapPromptInput {
   kind: MapRequestKind;
   sources: SourceDocument[];
-  /** Her sections that are hers or approved, in the report's order: first in the task, and final. */
+  /** The BCBA's sections that are the BCBA's or approved, in the report's order: first in the task, and final. */
   herSections: ReadonlyArray<ContextSection & { id: string }>;
-  /** The parts she corrected, typed or approved, as JSON with their ids (an update); null on a first draft. */
+  /** The parts the BCBA corrected, typed or approved, as JSON with their ids (an update); null on a first draft. */
   herMap: string | null;
-  /** Her standing instructions for the map (her thresholds, D16); null until she confirms them. */
+  /** The BCBA's standing instructions for the map (the BCBA's thresholds, D16); null until the BCBA confirms them. */
   instructions: string | null;
   notes: string | null;
   /** For the behaviors request: the facts already saved (the settings and their ids), as JSON. */
@@ -361,7 +361,7 @@ const UNIT_REQUESTS: Record<MapUnitId, string> = {
   deficits: "Return the deficit areas only, with their scores, evidence and impact.",
   strengths: "Return the strengths only: strengths, interests, preferences and reinforcers.",
   facts: "Return the facts only, each with its home section.",
-  report: "Return the report on her sections only (Read what I have: her sections come first and her text wins).",
+  report: "Return the report on the BCBA's sections only (Read what I have: the BCBA's sections come first and the BCBA's text wins).",
   behaviors:
     "Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; and the risks. A behavior's settingIds are ids from <map-facts>. A group of <map-so-far> stays as it is: return only new groups.",
   risks: "Return the risks only. Each names its behaviors by their ids in <map-so-far> (behaviorKeys).",
@@ -370,8 +370,8 @@ const UNIT_REQUESTS: Record<MapUnitId, string> = {
 /**
  * The prompt of one map request. The system prefix and the sources are the section
  * requests' own, so they share the cache; everything else goes in the task, in this order:
- * the map's rules, her sections (her text wins over the sources), her map, her standing
- * instructions, her notes, the facts already saved (behaviors), then the request.
+ * the map's rules, the BCBA's sections (the BCBA's text wins over the sources), the BCBA's map, the BCBA's standing
+ * instructions, the BCBA's notes, the facts already saved (behaviors), then the request.
  */
 export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string = DEFAULT_RULES_DIR): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string> }> {
   const [systemFiles, mapFiles] = await Promise.all([
@@ -383,9 +383,9 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
   const parts: string[] = [mapFiles.map((f) => f.body).join("\n\n---\n\n"), "---"];
   if (input.herSections.length > 0) {
     const blocks = input.herSections.map((section) => `<section id="${section.id}" title="${section.title}">\n${quoteForPrompt(section.text)}\n</section>`);
-    parts.push(`<her-sections>\n${blocks.join("\n\n")}\n</her-sections>`);
+    parts.push(`<bcba-sections>\n${blocks.join("\n\n")}\n</bcba-sections>`);
   }
-  if (input.herMap) parts.push(`<her-map>\n${quoteForPrompt(input.herMap)}\n</her-map>`);
+  if (input.herMap) parts.push(`<bcba-map>\n${quoteForPrompt(input.herMap)}\n</bcba-map>`);
   const instructions = input.instructions?.trim();
   if (instructions) parts.push(`<standing-instructions>\n${quoteForPrompt(instructions)}\n</standing-instructions>`);
   const notes = input.notes?.trim();
@@ -396,21 +396,21 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
   const readWhatIHave = input.herSections.length > 0;
   const what = unit
     ? [
-        `${input.kind === "map-facts" ? "Map request: case facts" : "Map request: behaviors"}, one part of the map (${unit}). ${UNIT_REQUESTS[unit]} Also return the open items this part needs, at most ${input.kind === "map-facts" ? 8 : 6}, merged, each a short question with its choices ("Open items she can answer"); leave every other list out.`,
+        `${input.kind === "map-facts" ? "Map request: case facts" : "Map request: behaviors"}, one part of the map (${unit}). ${UNIT_REQUESTS[unit]} Also return the open items this part needs, at most ${input.kind === "map-facts" ? 8 : 6}, merged, each a short question with its choices ("Open items the BCBA can answer"); leave every other list out.`,
         input.mapSoFar
-          ? "Only what is missing: <map-so-far> holds what the map already has. An item there marked hers is hers: never change it, never return it again under a new key. For an item there with an empty field that the sources give, return it under its id as its key with only those fields filled and every other field empty (\"\" or []): the app keeps every value it has. Return as new items, each under a new key (new-1, new-2…), only what <map-so-far> does not hold yet. When nothing is missing, return empty lists."
+          ? "Only what is missing: <map-so-far> holds what the map already has. An item there marked hers is the BCBA's: never change it, never return it again under a new key. For an item there with an empty field that the sources give, return it under its id as its key with only those fields filled and every other field empty (\"\" or []): the app keeps every value it has. Return as new items, each under a new key (new-1, new-2…), only what <map-so-far> does not hold yet. When nothing is missing, return empty lists."
           : "",
-        "Quotes only for what other people's documents state: a ref to a source carries its quote. A value from her own text (her sections or her notes) has origin her and a ref naming her section's id (or notes) with quote \"\": it needs no quote.",
+        "Quotes only for what other people's documents state: a ref to a source carries its quote. A value from the BCBA's own text (the BCBA's sections or the BCBA's notes) has origin her and a ref naming the BCBA's section's id (or notes) with quote \"\": it needs no quote.",
       ]
         .filter((line) => line !== "")
         .join("\n")
     : input.kind === "map-facts"
-      ? `Map request: case facts. Return the client, the caregivers, the settings, the deficit areas, the strengths, the facts with their home sections and at most 8 open items, merged, each a short question with its choices ("Open items she can answer")${readWhatIHave ? ", and the report on her sections (Read what I have: her sections come first and her text wins)" : "; her sections are not given, so the report is an empty list"}.`
-      : "Map request: behaviors. Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; the risks; and at most 6 open items, merged, each a short question with its choices (\"Open items she can answer\"). A behavior's settingIds are ids from <map-facts>.";
+      ? `Map request: case facts. Return the client, the caregivers, the settings, the deficit areas, the strengths, the facts with their home sections and at most 8 open items, merged, each a short question with its choices ("Open items the BCBA can answer")${readWhatIHave ? ", and the report on the BCBA's sections (Read what I have: the BCBA's sections come first and the BCBA's text wins)" : "; the BCBA's sections are not given, so the report is an empty list"}.`
+      : "Map request: behaviors. Return the target behaviors with their topographies, definitions, baselines, antecedents and consequences, functions with their evidence, and barriers; the groups; the risks; and at most 6 open items, merged, each a short question with its choices (\"Open items the BCBA can answer\"). A behavior's settingIds are ids from <map-facts>.";
   parts.push(
     [
       what,
-      `Every quote is copied word for word from the place it cites. Intensity is hers: it is not asked for. ${input.herMap ? "Items of <her-map> keep their ids as their keys." : unit && input.mapSoFar ? "Items of <map-so-far> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
+      `Every quote is copied word for word from the place it cites. Intensity is the BCBA's: it is not asked for. ${input.herMap ? "Items of <bcba-map> keep their ids as their keys." : unit && input.mapSoFar ? "Items of <map-so-far> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
       input.format === "json-schema"
         ? "Answer in the structured format."
         : `Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n${JSON.stringify(mapAnswerSchema(input.kind, unit ? MAP_UNIT_SPECS[unit].lists : null))}`,
@@ -445,12 +445,12 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
  */
 export const PLAN_RULES_FILES = ["plan.md", "interventions.md", "programs.md"] as const;
 
-/** The ABC request (T6) sends its own rules only: it proposes examples from what she recorded, not the plan. */
+/** The ABC request (T6) sends its own rules only: it proposes examples from what the BCBA recorded, not the plan. */
 export const ABC_RULES_FILES = ["abc.md"] as const;
 
-/** A change she asks for with the AI (D18): one item, or one function's block. */
+/** A change the BCBA asks for with the AI (D18): one item, or one function's block. */
 export interface PlanChangeInput {
-  /** Her words. */
+  /** The BCBA's words. */
   request: string;
   /** The item as saved, as JSON with its id (an item change). */
   item: string | null;
@@ -462,15 +462,15 @@ export interface PlanPromptInput {
   kind: PlanRequestKind;
   sources: SourceDocument[];
   herSections: ReadonlyArray<ContextSection & { id: string }>;
-  /** The map, as JSON with its ids; each part says whether she approved it (D6). */
+  /** The map, as JSON with its ids; each part says whether the BCBA approved it (D6). */
   caseMap: string;
   /** The function blocks, computed by code from the map (D7), as JSON. */
   blocks: string;
-  /** The plan as it stands: what she accepted, edited or added, and what this run already saved, with ids. Null when empty. */
+  /** The plan as it stands: what the BCBA accepted, edited or added, and what this run already saved, with ids. Null when empty. */
   planSoFar: string | null;
-  /** What she rejected, sent as "do not propose again" (D4). Null when nothing. */
+  /** What the BCBA rejected, sent as "do not propose again" (D4). Null when nothing. */
   doNotPropose: string | null;
-  /** Her plan standing instructions (D17). */
+  /** The BCBA's plan standing instructions (D17). */
   instructions: string | null;
   notes: string | null;
   /** The programs request: the count computed by code (D10), as JSON. */
@@ -487,11 +487,11 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
     "- the consequence strategies (and any teaching procedure) its management entries name, each once for the whole plan; every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence (never an abbreviation, never only a description);",
     '- its Positive paragraph (kind positive, unit "") and one Maladaptive entry for each of its units, by the unit\'s key; for a unit marked dangerous, the safety step first and what the adult does when the situation cannot be made safe (safetyFirst true);',
     "- at least one replacement stub for its function (title, function, outcome), with an outcome functionally equivalent to what the behaviors get.",
-    "A unit marked hers, a block marked positiveHers or replacementHers already has her own entry, Positive or replacement in <plan-so-far>: return nothing new for it.",
+    "A unit marked hers, a block marked positiveHers or replacementHers already has the BCBA's own entry, Positive or replacement in <plan-so-far>: return nothing new for it.",
   ].join("\n"),
   "plan-programs": [
     "Plan request: programs and caregiver goals. Return:",
-    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, and one for each program of <plan-so-far> marked develop (named by her: its id as its key, her title word for word, developed for that title and, for a replacement, its function), then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
+    "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, and one for each program of <plan-so-far> marked develop (named by the BCBA: its id as its key, the BCBA's title word for word, developed for that title and, for a replacement, its function), then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
     "- procedures: each teaching procedure the programs use (discrete trial teaching, prompting and prompt fading, chaining…), once, with its parameters; one of <plan-so-far> is named by its id and not returned again;",
     "- caregiverGoals: one set for all the caregivers, the three standard goals and a fourth when the case needs one;",
     '- shortfall: why there are fewer programs than the target, or "".',
@@ -502,16 +502,16 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
     "The app sets each entry's name (the strategy's) and the alphabetical order: do not write them.",
   ].join("\n"),
   "plan-abc": [
-    "ABC request: examples for Assessments Conducted. For each behavior of the behaviors part of <case-map>, by its id in behavior, return at least one example of what happened just before it (antecedent), what the child did (response) and what happened just after it (consequence), each taken from what the sources, her sections or her notes record of one episode, with the quotes it rests on. Prefer episodes from direct observation, then the caregivers' reports, then the FBA questionnaire; at most three examples per behavior, covering its different antecedents and functions when the records do.",
+    "ABC request: examples for Assessments Conducted. For each behavior of the behaviors part of <case-map>, by its id in behavior, return at least one example of what happened just before it (antecedent), what the child did (response) and what happened just after it (consequence), each taken from what the sources, the BCBA's sections or the BCBA's notes record of one episode, with the quotes it rests on. Prefer episodes from direct observation, then the caregivers' reports, then the FBA questionnaire; at most three examples per behavior, covering its different antecedents and functions when the records do.",
     "An example already in <plan-so-far> is not returned again. A behavior the records give no episode for gets no example: put its id in missing. Never build an example from a behavior's definition or its general antecedents alone, and never invent one.",
   ].join("\n"),
 };
 
 /**
  * The prompt of one plan request. The system prefix and the sources are the section requests'
- * own, so they share the cache; the task holds, in order: the plan's rules, her sections, the
- * map, the blocks, the plan so far, what she rejected, her plan standing instructions, her
- * notes, the target (programs), a change she asks for, then the request.
+ * own, so they share the cache; the task holds, in order: the plan's rules, the BCBA's sections, the
+ * map, the blocks, the plan so far, what the BCBA rejected, the BCBA's plan standing instructions, the BCBA
+ * notes, the target (programs), a change the BCBA asks for, then the request.
  */
 export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string = DEFAULT_RULES_DIR): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string> }> {
   const [systemFiles, planFiles] = await Promise.all([
@@ -523,7 +523,7 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
   const parts: string[] = [planFiles.map((f) => f.body).join("\n\n---\n\n"), "---"];
   if (input.herSections.length > 0) {
     const blocks = input.herSections.map((section) => '<section id="' + section.id + '" title="' + section.title + '">\n' + quoteForPlanPrompt(section.text) + "\n</section>");
-    parts.push("<her-sections>\n" + blocks.join("\n\n") + "\n</her-sections>");
+    parts.push("<bcba-sections>\n" + blocks.join("\n\n") + "\n</bcba-sections>");
   }
   parts.push("<case-map>\n" + quoteForPlanPrompt(input.caseMap) + "\n</case-map>");
   parts.push("<plan-blocks>\n" + quoteForPlanPrompt(input.blocks) + "\n</plan-blocks>");
@@ -537,11 +537,11 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
   const ask: string[] = [];
   if (input.change) {
     if (input.change.item) parts.push("<changed-item>\n" + quoteForPlanPrompt(input.change.item) + "\n</changed-item>");
-    parts.push("<her-change>\n" + quoteForPlanPrompt(input.change.request) + "\n</her-change>");
+    parts.push("<bcba-change>\n" + quoteForPlanPrompt(input.change.request) + "\n</bcba-change>");
     ask.push(
       input.change.item
-        ? "Change request for one item. Rewrite the item in <changed-item> as she asks in <her-change>, within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty. Keep what she did not ask to change."
-        : "Change request for the " + input.change.function + " block. Change that block as she asks in <her-change>, within the plan's rules, and return only the items of the block you change or add: its preventive strategies, its Positive paragraph, its Maladaptive entries (one per unit) and its replacement stubs, and nothing of any other block. An item of <plan-so-far> you rewrite keeps its id as its key; a new item gets a new key. What you leave out stays as it is. Items she accepted, edited or wrote are not returned.",
+        ? "Change request for one item. Rewrite the item in <changed-item> as the BCBA asks in <bcba-change>, within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty. Keep what the BCBA did not ask to change."
+        : "Change request for the " + input.change.function + " block. Change that block as the BCBA asks in <bcba-change>, within the plan's rules, and return only the items of the block you change or add: its preventive strategies, its Positive paragraph, its Maladaptive entries (one per unit) and its replacement stubs, and nothing of any other block. An item of <plan-so-far> you rewrite keeps its id as its key; a new item gets a new key. What you leave out stays as it is. Items the BCBA accepted, edited or wrote are not returned.",
     );
   } else ask.push(PLAN_REQUESTS[input.kind]);
   ask.push(

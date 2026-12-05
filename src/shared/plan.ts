@@ -14,14 +14,14 @@
  * - glossary: one entry per strategy, by its strategy's id; its name is the strategy's (D15).
  * - caregiverGoals: the goal blocks of Family/Caregiver Involvement (D9).
  * - abcExamples: the ABC examples of Assessments Conducted (T6), one item per example, by behavior.
- * - behaviorGoals: her weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
- *   schema version 11). Not decided item by item: each value is the app's proposal until she accepts or types it. Never
+ * - behaviorGoals: the BCBA's weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
+ *   schema version 11). Not decided item by item: each value is the app's proposal until the BCBA accepts or types it. Never
  *   sent to the AI.
- * - planInputs: one item, "plan": the weekly hours she types (D10), her override of the
+ * - planInputs: one item, "plan": the weekly hours the BCBA types (D10), the BCBA's override of the
  *   program target, and (T7) the agency's step for STO#1.
  *
  * The function blocks themselves are never stored: which blocks exist and which behaviors
- * each lists are computed by code from the map's primary and secondary functions, in her
+ * each lists are computed by code from the map's primary and secondary functions, in the BCBA
  * order (D7). Every item carries a decision (D2): proposed, accepted or rejected. Editing an
  * item accepts it (D3); a rejected item stays, under "Rechazadas", and can be recovered (D4).
  */
@@ -87,7 +87,7 @@ export const CAREGIVER_GOAL_KINDS = ["interventions", "programs", "reinforcement
 
 /**
  * What a parameter is for (coordinator's answer of 2026-11-28 to PR 1's question 3): a closed,
- * short list, so the clash check (D20) reads the role she or the AI chose and never guesses it
+ * short list, so the clash check (D20) reads the role the BCBA or the AI chose and never guesses it
  * from the label's words.
  */
 export const PARAMETER_ROLES = ["prompt-delay", "calm-before-delivery", "proximity", "interval", "duration", "count", "other"] as const;
@@ -168,11 +168,11 @@ export interface ProgramItem extends PlanDecisionFields {
     caregiverReport: TextClaim | null;
     /** The percent that report gives. */
     caregiverPercent: TextClaim | null;
-    /** Her value in place of the computed one (coordinator's answer of 2026-11-28). */
+    /** The BCBA's value in place of the computed one (coordinator's answer of 2026-11-28). */
     override: TextClaim | null;
   };
   mastery: { category: string; override: TextClaim | null };
-  /** The fields the AI filled in a program she named (2026-12-04), shown as the AI's while the program is proposed. */
+  /** The fields the AI filled in a program the BCBA named (2026-12-04), shown as the AI's while the program is proposed. */
   aiFilled?: string[];
 }
 
@@ -197,7 +197,7 @@ export interface CaregiverGoalItem extends PlanDecisionFields {
 /**
  * One ABC example of a behavior for Assessments Conducted (section 13; T6, the owner's decision of 2026-12-02): what came
  * before, what the child did and what came after, each with the place it was taken from (refs with their quotes). The AI
- * proposes it from what she recorded; only what she accepts or edits reaches the section. Never invented: a behavior with no
+ * proposes it from what the BCBA recorded; only what the BCBA accepts or edits reaches the section. Never invented: a behavior with no
  * recorded example has none, and the section marks it [MISSING].
  */
 export interface AbcExampleItem extends PlanDecisionFields {
@@ -217,9 +217,9 @@ export interface PlanInputsItem extends PlanDecisionFields {
 }
 
 /**
- * What she accepted or typed for one maladaptive behavior (T7): the weekly baseline, its three points, STO#1 and the
+ * What the BCBA accepted or typed for one maladaptive behavior (T7): the weekly baseline, its three points, STO#1 and the
  * period. A value left empty is the app's proposal, computed when shown (src/shared/weekly-baseline.ts) and never stored;
- * "Accept" or an edit stores it as hers, and clearing it brings the proposal back. The period is hers only.
+ * "Accept" or an edit stores it as the BCBA's, and clearing it brings the proposal back. The period is the BCBA's only.
  */
 export interface BehaviorGoalItem extends PlanDecisionFields {
   id: string;
@@ -274,16 +274,16 @@ export interface PlanSummary {
   total: number;
 }
 
-/** Her plan standing instructions (D17) and the HBI intro (D16), from instructions.json. */
+/** The BCBA's plan standing instructions (D17) and the HBI intro (D16), from instructions.json. */
 export interface PlanInstructionsView {
   text: string;
-  /** The intro she confirmed, or null while it is still our draft. */
+  /** The intro the BCBA confirmed, or null while it is still our draft. */
   hbiIntro: { text: string; confirmedAt: string } | null;
 }
 
 /**
- * Our draft of the two fixed sentences at the top of section 14 (D16; reading 15): not her
- * confirmed practice, so it shows as a proposal until she confirms or replaces it once.
+ * Our draft of the two fixed sentences at the top of section 14 (D16; reading 15): not the BCBA
+ * confirmed practice, so it shows as a proposal until the BCBA confirms or replaces it once.
  */
 export const HBI_INTRO_DRAFT =
   "The interventions below are organized by the hypothesized function of each maladaptive behavior identified in this assessment. For each function, preventive strategies, replacement skills and management strategies are described, so that every behavior is addressed by what maintains it.";
@@ -304,7 +304,7 @@ export function planSummary(parts: { [P in PlanPartId]: { items: ReadonlyArray<{
   return { decided, total };
 }
 
-/** A decision as written; one this version does not know (a newer app's) counts as proposed: hers to decide. */
+/** A decision as written; one this version does not know (a newer app's) counts as proposed: the BCBA's to decide. */
 export function decisionOf(item: { decision: string }): PlanDecision {
   return item.decision === "accepted" || item.decision === "rejected" ? item.decision : "proposed";
 }
@@ -315,10 +315,10 @@ export const isAccepted = (item: { decision: string }) => decisionOf(item) === "
 const filledText = (claim: unknown) => typeof (claim as { value?: unknown } | null)?.value === "string" && (claim as { value: string }).value.trim() !== "";
 
 /**
- * A program she added, edited or accepted that waits to be developed (the owner's decision of 2026-12-04): a replacement or a
- * skill, not rejected, whose name is filled in and whose definition and procedure are empty (an AI stub she accepted as it was
+ * A program the BCBA added, edited or accepted that waits to be developed (the owner's decision of 2026-12-04): a replacement or a
+ * skill, not rejected, whose name is filled in and whose definition and procedure are empty (an AI stub the BCBA accepted as it was
  * counts too: accepting it is naming it). "Proponer los programas" develops it,
- * filling only its empty fields; her title and every field she filled stay as she wrote them.
+ * filling only its empty fields; the BCBA's title and every field the BCBA filled stay as the BCBA wrote them.
  */
 export function namedProgramWaiting(item: Record<string, unknown>): boolean {
   if (item.kind !== "replacement" && item.kind !== "skill") return false;
@@ -416,8 +416,8 @@ export function blockBehaviors(map: PlanMapInput): BlockBehavior[] {
 }
 
 /**
- * One block for each of her five functions that is primary or secondary for at least one
- * behavior, in her order (D7). A behavior sits in every block of its functions. Its units:
+ * One block for each of the BCBA's five functions that is primary or secondary for at least one
+ * behavior, in the BCBA's order (D7). A behavior sits in every block of its functions. Its units:
  * a group of the map whose members are all in the block is one unit (one management entry
  * per group); every other behavior is its own unit.
  */

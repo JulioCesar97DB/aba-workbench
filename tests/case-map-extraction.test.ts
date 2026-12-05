@@ -33,7 +33,7 @@ import { minutesOfLength, type MapUnitId } from "../src/shared/case-map.ts";
  * "Draft the map" with a fake provider (step 1, pull request 2): the two requests and
  * their prompts, the JSON schema, the code checks of quotes and numbers, the repair (only
  * the failed items, merged back by key; the first answer kept when the repair cannot be
- * used), the plain-JSON resend, an update that keeps her work, and her thresholds.
+ * used), the plain-JSON resend, an update that keeps her work, and the BCBA's thresholds.
  * Invented case only.
  */
 
@@ -298,7 +298,7 @@ test("a draft by parts: one request per part on the sections' cached prefix, eac
   assert.match(behaviors.prompt.task, /# Target behaviors/);
   assert.match(behaviors.prompt.task, /Climbing furniture/, "the definition example goes with the behaviors request");
   assert.doesNotMatch(facts.prompt.system, /Climbing furniture/, "and never into the cached prefix every section request shares");
-  assert.ok(facts.prompt.task.indexOf("<her-sections>") < facts.prompt.task.indexOf("Map request"), "her sections come before the request");
+  assert.ok(facts.prompt.task.indexOf("<bcba-sections>") < facts.prompt.task.indexOf("Map request"), "the BCBA's sections come before the request");
   assert.match(facts.prompt.task, /<section id="medical-necessity"/);
   assert.match(behaviors.prompt.task, /<map-facts>[\s\S]*"id":"set-1"/);
   assert.equal(facts.outputFormat?.name, "case_map_facts_caregivers");
@@ -484,14 +484,14 @@ test("S1: a value with no ref, a quote too short to prove anything, a number in 
   has(/behaviors\[0\]\.name: a value a source states needs a ref/);
   has(/behaviors\[0\]\.antecedents\[0\]: the number 6, 8 in/);
   has(/observations\[0\]\.value\.refs\[0\]: the quote “ 3” is too short/);
-  has(/behaviors\[0\]\.offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/);
+  has(/behaviors\[0\]\.offset: .*gives a threshold that no quote gives and that is not the BCBA's default or the BCBA's own for this place/);
   assert.deepEqual([...result.failing.get("behaviors")!], [0], "the problems point at the one behavior");
-  // With her own thresholds, an AI-drafted offset may take its number from them (D16).
+  // With the BCBA's own thresholds, an AI-drafted offset may take its number from them (D16).
   const withThresholds = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext({ instructions: "End of an episode: the behavior has stopped for 15 seconds in a row." }));
   assert.ok(!withThresholds.problems.some((problem) => /offset/.test(problem)));
 });
 
-test("her default thresholds (owner's decision, 2026-11-28): an AI-drafted definition, onset or offset may state each one as the threshold it is, in its place", async () => {
+test("the BCBA's default thresholds (owner's decision, 2026-11-28): an AI-drafted definition, onset or offset may state each one as the threshold it is, in its place", async () => {
   const passes = (key: "definition" | "onset" | "offset", value: string, name = "Spitting", instructions?: string) => {
     const answer = behaviorsAnswer({ obs: "o", interview: "i" }, []);
     const [first] = answer.behaviors as Array<Record<string, unknown>>;
@@ -563,21 +563,21 @@ test("review of T2, finding 1: a default's number is never a count: invented cou
   assert.ok(problemsWith((b) => (b.offset = claim("The child has not spat for 10 seconds in a row.", cited, "extracted"))).some((p) => /offset/.test(p)));
 });
 
-test("S2 and S3, decision 2 of 2026-12-04: 'her' names a section of hers or her notes that was sent, with no quote needed; a mitigation no source states is a proposal", () => {
+test("S2 and S3, decision 2 of 2026-12-04: 'her' names a section of hers or the BCBA's notes that was sent, with no quote needed; a mitigation no source states is a proposal", () => {
   const facts = factsAnswer({ obs: "o", interview: "i", pdf: "p" });
   const parsed = parseMapAnswer("map-facts", JSON.stringify(facts));
   assert.ok(parsed.ok);
   const answer = parsed.answer as unknown as { caregivers: Array<Record<string, unknown>> };
-  // Her own text needs no quote: the ref names her section, the quote is empty (or, given, never checked).
+  // The BCBA's own text needs no quote: the ref names the BCBA's section, the quote is empty (or, given, never checked).
   answer.caregivers[0].role = { value: "Mother, works nights 3 days", refs: [{ kind: "section", id: "medical-necessity", quote: "" }], origin: "her", check: null };
   answer.caregivers[0].language = { value: "Spanish", refs: [{ kind: "section", id: "medical-necessity", quote: "words she never wrote" }], origin: "her", check: null };
   // A section that was not sent, and a value marked hers that cites only a source, are not hers.
   answer.caregivers[0].availability = { value: "Weekends", refs: [{ kind: "section", id: "background", quote: "" }], origin: "her", check: null };
   answer.caregivers[0].participation = { value: "Attends", refs: [{ kind: "source", id: "i", quote: "Mother interview, invented" }], origin: "her", check: null };
   answer.caregivers[0].mitigation = { value: "Train on weekends", refs: [], origin: "extracted", check: null };
-  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "Her section says the mother works nights, 3 days a week." }] }));
+  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "The BCBA's section says the mother works nights, 3 days a week." }] }));
   assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.(role|language)/.test(problem)), checks.problems.join(" | "));
-  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.availability\.refs\[0\]: “ background” is not one of her sections/.test(problem)));
+  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.availability\.refs\[0\]: “ background” is not one of the BCBA's sections/.test(problem)));
   // Marked hers but citing a document only: its quote is checked as any document's, and it is stored as extracted, flagged.
   assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.participation/.test(problem)), "its quote is found");
   const parts = toAnswerParts("map-facts", parsed.answer, checks, { notesSession: null, sectionVersions: new Map([["medical-necessity", 2]]), settingIds: new Set(), behaviorIds: new Set() });
@@ -611,7 +611,7 @@ test("S4: an update keeps the risks' links to the behaviors she approved", async
   const events = await draft(service, caseId);
   assert.ok(events.some((event) => event.type === "map-plan" && event.units.includes("risks") && !event.units.includes("behaviors")), "the risks alone");
   const map = stored(caseFile);
-  assert.equal(map.parts.behaviors.versions.length, 1, "her approved behaviors are not changed");
+  assert.equal(map.parts.behaviors.versions.length, 1, "the BCBA's approved behaviors are not changed");
   assert.deepEqual(map.parts.risks.versions.at(-1).content.items.at(-1).behaviorIds, ["beh-1", "beh-2"]);
   assert.match(model.of("risks")[0].prompt.task, /<map-so-far>[\s\S]*"id":"beh-1"/, "the risks see the behaviors they may name");
 });
@@ -684,7 +684,7 @@ test("M4: on ChatGPT, a map request has its own preamble and a section request k
   const options = (kind?: "case-map"): GenerateOptions => ({ signal: new AbortController().signal, model: "m", effort: "high" as const, maxOutputTokens: 10, credential: { kind: "chatgpt" as const, accessToken: "not-real" }, prompt: { system: "s", sources: [], task: "T", ...(kind ? { kind } : {}) }, cacheKey: null, outputFormat: null });
   assert.ok(String(responsesRequest(options("case-map")).instructions).startsWith(`${CHATGPT_MAP_TASK_PREAMBLE}\n\n`));
   assert.ok(String(responsesRequest(options()).instructions).startsWith(`${CHATGPT_TASK_PREAMBLE}\n\n`));
-  assert.match(CHATGPT_MAP_TASK_PREAMBLE, /<her-map>[\s\S]*<map-facts>[\s\S]*<previous-answer>/);
+  assert.match(CHATGPT_MAP_TASK_PREAMBLE, /<bcba-map>[\s\S]*<map-facts>[\s\S]*<previous-answer>/);
 });
 
 test("a route that refuses the JSON schema is asked again for plain JSON, checked the same way", async () => {
@@ -713,7 +713,7 @@ test("a route that refuses the JSON schema is asked again for plain JSON, checke
   assert.equal(stored(caseFile).parts.deficits, undefined, "only the part asked for is saved");
 });
 
-test("a part request fills only what is missing (item 153, PR 2): her items stay as she wrote them, her empty fields are filled, a new item is added once, her approved part is not asked for", async () => {
+test("a part request fills only what is missing (item 153, PR 2): the BCBA's items stay as the BCBA wrote them, the BCBA's empty fields are filled, a new item is added once, the BCBA's approved part is not asked for", async () => {
   const { service, caseId, caseFile, cases, model } = await setup((found) => ({
     facts: [{ answer: factsAnswer(found) }],
     behaviors: [
@@ -748,11 +748,11 @@ test("a part request fills only what is missing (item 153, PR 2): her items stay
   });
   assert.equal(hers, "beh-3");
   await draft(service, caseId);
-  assert.equal(model.of("caregivers").length, 1, "her approved part is not asked for again");
+  assert.equal(model.of("caregivers").length, 1, "the BCBA's approved part is not asked for again");
   const [, again] = model.of("behaviors");
   assert.match(again.prompt.task, /<map-so-far>[\s\S]*"id":"beh-1"[\s\S]*Spitting \(her name\)[\s\S]*"hers":true/, "the map so far, her items marked hers");
   assert.match(again.prompt.task, /Only what is missing/);
-  assert.doesNotMatch(again.prompt.task, /\n<her-map>\n/);
+  assert.doesNotMatch(again.prompt.task, /\n<bcba-map>\n/);
   const map = stored(caseFile);
   const latest = map.parts.behaviors.versions.at(-1);
   assert.equal(latest.kind, "update");
@@ -764,7 +764,7 @@ test("a part request fills only what is missing (item 153, PR 2): her items stay
       ["beh-3", "Hitting"],
       ["beh-4", "Screaming"],
     ],
-    "her text wins, nothing is added twice, and the new behavior gets a new id",
+    "the BCBA's text wins, nothing is added twice, and the new behavior gets a new id",
   );
   const hitting = latest.content.items[2];
   assert.ok(hitting.editedAt, "still hers");
@@ -772,11 +772,11 @@ test("a part request fills only what is missing (item 153, PR 2): her items stay
   assert.equal(hitting.function.origin, "hypothesis", "as the AI's hypothesis");
   assert.equal(hitting.definition.origin, "ai-drafted");
   assert.deepEqual(latest.content.groups.map((group: { behaviorIds: string[] }) => group.behaviorIds), [["beh-1", "beh-2"]], "the group she has stays");
-  assert.equal(map.parts.caregivers.versions.length, 1, "her approved part is never changed by the AI");
+  assert.equal(map.parts.caregivers.versions.length, 1, "the BCBA's approved part is never changed by the AI");
   assert.equal(map.parts.caregivers.approvedVersion, 1);
 });
 
-test("her confirmed thresholds go with the behaviors request as her standing instructions (D16)", async () => {
+test("the BCBA's confirmed thresholds go with the behaviors request as the BCBA's standing instructions (D16)", async () => {
   const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), {
     instructions: "End of an episode: the behavior has stopped for 10 seconds in a row.",
   });
@@ -837,7 +837,7 @@ test("R2-S1: a PDF ref next to a found text quote does not turn off the number a
   const parsed = parsedBehaviors(answer);
   const result = checkMapAnswer("map-behaviors", parsed, withPdf());
   assert.ok(result.problems.some((problem) => /antecedents\[0\]: the number 7, 8 in/.test(problem)), result.problems.join(" | "));
-  assert.ok(result.problems.some((problem) => /offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/.test(problem)));
+  assert.ok(result.problems.some((problem) => /offset: .*gives a threshold that no quote gives and that is not the BCBA's default or the BCBA's own for this place/.test(problem)));
   assert.ok(!result.problems.some((problem) => /consequences\[0\]/.test(problem)));
   const score = parsed.behaviors[0].consequences[0];
   assert.ok(result.pdfNumbers.has(score));
@@ -1745,7 +1745,7 @@ test("by parts: Use only this document sends that document alone, no sections or
   await draft(service, caseId, ["caregivers"], ids.interview);
   const [sent] = model.of("caregivers");
   assert.deepEqual(sent.prompt.sources.map((source) => source.id), [ids.interview]);
-  assert.doesNotMatch(sent.prompt.task, /<her-sections>\n/);
+  assert.doesNotMatch(sent.prompt.task, /<bcba-sections>\n/);
   assert.equal(recordOf(stored(caseFile), "caregivers").onlySourceId, ids.interview);
 });
 
@@ -1917,8 +1917,8 @@ test("S2: a number in a value marked hers must be in the text of hers it names",
   answer.caregivers[0].availability = { value: "Works nights 3 days a week", refs: [{ kind: "section", id: "medical-necessity", quote: "" }], origin: "her", check: null };
   answer.caregivers[0].limits = { value: "Baseline 14 a day", refs: [{ kind: "note", id: "notes", quote: "" }], origin: "her", check: null };
   const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "The mother works nights, 3 days a week." }], notes: "Spits at adults about 6 times a day." }));
-  assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.availability/.test(problem)), "3 is in her section");
-  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.limits: the number 14 .* is not written in the text of hers it names/.test(problem)), checks.problems.join(" | "));
+  assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.availability/.test(problem)), "3 is in the BCBA's section");
+  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.limits: the number 14 .* is not written in the text of the BCBA's it names/.test(problem)), checks.problems.join(" | "));
 });
 
 test("S6, S8: with settings in the map the behaviors do not wait for the settings' request; the risks alone do not join a run that writes them", async () => {

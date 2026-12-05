@@ -48,7 +48,7 @@ test("review of PR 4, M1: map text the block never sends adds nothing to the scr
   assert.ok(!(prepared.prompt.caseMap ?? "").includes("Quenthorpe"), "the role is not in the block");
   const found = privacy.foundValues.map((value) => value.value);
   for (const value of ["Lucía", "Quenthorpe", "Valdavia", "Mateosa", "Teodora"]) assert.ok(!found.some((text) => text.includes(value)), `${value}: found in text that is never sent`);
-  assert.equal(privacy.listedForReview, 0, "nothing listed for her review from unsent text");
+  assert.equal(privacy.listedForReview, 0, "nothing listed for the BCBA's review from unsent text");
   assert.ok(!privacy.listedTexts.some((text) => text.includes("Quenthorpe")), "the unsent role is not among the texts the request de-identified");
 });
 
@@ -64,7 +64,7 @@ test("section prompts: every section gets the same rules and sources before its 
     buildSectionPrompt({ ...SECTION_BASE, section: "risk-assessment", request: { kind: "improve", currentText: "One." }, caseMap }),
   ]);
   const [first] = prompts;
-  assert.match(first.prompt.caseMap ?? "", /^Her accepted plan, rendered by the app, as section 3 Background Information gets it/);
+  assert.match(first.prompt.caseMap ?? "", /^The BCBA's accepted plan, rendered by the app, as section 3 Background Information gets it/);
   assert.doesNotMatch(first.prompt.caseMap ?? "", /<behaviors|<case-map>/, "no part of the map is sent");
   assert.equal(new Set(prompts.slice(0, 3).map((built) => built.prompt.caseMap)).size, 3, "each section its own block");
   const [, , crisis, consistency, improve] = prompts;

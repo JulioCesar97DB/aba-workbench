@@ -101,9 +101,9 @@ test("judge: scores the current versions through the app's own path, with the JS
   const judged = sent.at(-1)!;
   assert.match(judged.prompt.system, /reviewer of an evaluation set/);
   assert.doesNotMatch(judged.prompt.system, /ABA Matrix template has 22 sections|Write the/);
-  // Judge v3: her confirmed practice first (from the input), then the case's sources as her requests send them.
-  assert.equal(judged.prompt.sources.length, JUDGE.practice.length + 1, "her confirmed practice, then the case's sources");
-  assert.match(judged.prompt.sources[0].title, /^Her confirmed practice: what she confirmed$/u);
+  // Judge v3: the BCBA's confirmed practice first (from the input), then the case's sources as her requests send them.
+  assert.equal(judged.prompt.sources.length, JUDGE.practice.length + 1, "the BCBA's confirmed practice, then the case's sources");
+  assert.match(judged.prompt.sources[0].title, /^The BCBA's confirmed practice: what she confirmed$/u);
   assert.match(judged.prompt.task, /<section-under-review title="Medical Necessity Criteria">\nA drafted paragraph/);
   assert.match(judged.prompt.task, /<section title="Risk Assessment">\nHer own risk text\./);
   assert.equal(judged.outputFormat?.name, JUDGE_SCHEMA_NAME);
@@ -117,19 +117,19 @@ test("judge: scores the current versions through the app's own path, with the JS
   assert.equal(sent.at(-1)!.outputFormat, null);
 });
 
-test("judge: her session notes and her standing instructions for the section reach the judge's prompt (review B2)", async () => {
+test("judge: the BCBA's session notes and the BCBA's standing instructions for the section reach the judge's prompt (review B2)", async () => {
   const { service, caseId, sent } = await setup();
   const draft = await service.prepareGeneration(caseId, "environmental-changes", "openai", { kind: "draft" });
   assert.ok(draft.outcome === "ready");
   await collect(draft.run);
   assert.equal((await service.saveNotes(caseId, "The YMCA program accepted her on 11/20.")).outcome, "saved");
-  assert.equal((await service.saveInstructions("environmental-changes", "Give her standard supports.")).outcome, "saved");
+  assert.equal((await service.saveInstructions("environmental-changes", "Give the BCBA's standard supports.")).outcome, "saved");
   const ready = await service.prepareJudge(caseId, "environmental-changes", "openai", JUDGE);
   assert.ok(ready.outcome === "ready");
   await collect(ready.run);
   const task = sent.at(-1)!.prompt.task;
   assert.match(task, /<session-notes>\nThe YMCA program accepted her on 11\/20\.\n<\/session-notes>/);
-  assert.match(task, /<standing-instructions>\nGive her standard supports\.\n<\/standing-instructions>/);
+  assert.match(task, /<standing-instructions>\nGive the BCBA's standard supports\.\n<\/standing-instructions>/);
   assert.match(task, /<payer-facts>\n- Discharge grounds as the payer lists them\.\n<\/payer-facts>/);
 });
 

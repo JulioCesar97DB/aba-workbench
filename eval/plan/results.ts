@@ -197,7 +197,7 @@ export function comparePlanRuns(current: PlanRunResult, baseline: PlanRunResult)
   return out;
 }
 
-/** A hash of a case's proposal inputs besides the rules and the map: its sources as loaded (with a hash of their bytes) and her notes. */
+/** A hash of a case's proposal inputs besides the rules and the map: its sources as loaded (with a hash of their bytes) and the BCBA's notes. */
 export function caseInputsHashOf(sources: ReadonlyArray<{ id: string; type: string; title: string; date: string | null; bytes: string }>, notes: string): string {
   return createHash("sha256").update(JSON.stringify({ sources, notes })).digest("hex").slice(0, 16);
 }

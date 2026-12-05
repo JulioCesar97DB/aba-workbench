@@ -22,12 +22,12 @@ test("payload sweep, CI sample: every request kind, field and route, no unlisted
   assert.equal(report.strippedSurvivors.length, 0, "the stripped reader found values of the five fields");
 });
 
-test("payload sweep, the screen before sending: a value listed for her review is never sent until she confirms it, on every request kind and route", async () => {
+test("payload sweep, the screen before sending: a value listed for the BCBA's review is never sent until she confirms it, on every request kind and route", async () => {
   const reports = await heldUntilConfirmed();
   assert.equal(reports.length, (KIND_NAMES.length - 1) * 3, "every kind but prewarm (the app never sends one), on the three routes");
   for (const report of reports) {
     const name = report.kind + " on " + report.route;
-    assert.ok(report.listed.includes(LISTED_VALUE), name + ": listed for her review");
+    assert.ok(report.listed.includes(LISTED_VALUE), name + ": listed for the BCBA's review");
     assert.equal(report.whileWaiting, 0, name + ": sent while the screen waited");
     assert.ok(report.afterConfirming > 0, name + ": not sent once she confirmed");
     assert.ok(report.listedSent, name + ": the value she let go as it is went as it is");

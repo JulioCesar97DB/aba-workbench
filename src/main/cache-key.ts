@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
  * request of one case sends the same `prompt_cache_key`, so OpenAI routes them to where
  * that case's rules and sources are cached. A key goes to OpenAI with each request, so it
  * must say nothing about the client: it is a hash of the case's internal id (a random
- * UUID the app made), never of the client's name, the case's folder name or anything she
+ * UUID the app made), never of the client's name, the case's folder name or anything the BCBA
  * wrote. The fixed prefix inside the hash keeps it from matching a plain hash of the id
  * used anywhere else.
  */

@@ -18,7 +18,7 @@ function homeWith(data: unknown): string {
   return home;
 }
 
-test("sentAsOf: each PDF's text as the app read it, removed sources left out, and the values listed for her review", async () => {
+test("sentAsOf: each PDF's text as the app read it, removed sources left out, and the values listed for the BCBA's review", async () => {
   const sheet = { client: { firstName: "Joy", lastName: "Inventada", dateOfBirth: "2018-03-09" }, caregivers: [], addresses: [], ids: [] };
   const home = homeWith({
     id: "case-1",
@@ -35,10 +35,10 @@ test("sentAsOf: each PDF's text as the app read it, removed sources left out, an
     assert.equal(record.pdfMode, "text");
     assert.equal(record.gate, "send-unreviewed");
     assert.deepEqual(record.pdfs.map((pdf) => [pdf.file, pdf.status, pdf.characters, pdf.pagesNeedingReview]), [["vineland-3.pdf", "text", 32, [2]], ["scan.pdf", "scan", null, []]]);
-    assert.ok(record.listedForReview.some((listed) => listed.text.toLowerCase() === "joy" && listed.reasons.length > 0), "the lower-case common word is listed for her review: " + JSON.stringify(record.listedForReview));
+    assert.ok(record.listedForReview.some((listed) => listed.text.toLowerCase() === "joy" && listed.reasons.length > 0), "the lower-case common word is listed for the BCBA's review: " + JSON.stringify(record.listedForReview));
     const line = describeSentAs(record);
     assert.match(line, /vineland-3\.pdf as text \(2 pages, pages 2 flagged, 32 characters\); scan\.pdf NOT SENT \(scan\) — read by reader 1/u);
-    assert.match(line, /listed for her review, sent as they are \(the app would wait for her decision\)/u);
+    assert.match(line, /listed for the BCBA's review, sent as they are \(the app would wait for the BCBA's decision\)/u);
     await assert.rejects(sentAsOf(home, "case-2", sheet), /not in the home folder/u);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -51,7 +51,7 @@ test("sentAsOf: with no sheet nothing is de-identified, so nothing is listed", a
     const record = await sentAsOf(home, "case-1", null);
     assert.deepEqual(record.listedForReview, []);
     assert.deepEqual(record.pdfs, []);
-    assert.match(describeSentAs(record), /no PDF\. Screen before each send: not shown \(--send-unreviewed\); nothing listed for her review/u);
+    assert.match(describeSentAs(record), /no PDF\. Screen before each send: not shown \(--send-unreviewed\); nothing listed for the BCBA's review/u);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

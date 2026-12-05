@@ -2,7 +2,7 @@
  * Out-of-date marks on the plan (the Plan step's D27 and §8 row 4): a part of the case map that changed
  * after a part of the plan was last written marks that plan part, naming what changed. Computed from the
  * versions both keep (no stored mark): a plan part is marked while the newest version of a map part it is
- * built from is later than its own current version; her next change to the plan part clears it. The update
+ * built from is later than its own current version; the BCBA's next change to the plan part clears it. The update
  * that proposes only for the gaps is PR 5's.
  */
 

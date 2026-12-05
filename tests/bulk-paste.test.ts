@@ -19,7 +19,7 @@ test("bulk paste: a box counts as filled only with something besides spaces and 
   assert.equal(isFilled(" x "), true);
 });
 
-test("bulk paste: the filled boxes come in ABA Matrix's order, whatever order she filled them in, with her text as pasted", () => {
+test("bulk paste: the filled boxes come in ABA Matrix's order, whatever order she filled them in, with the BCBA's text as pasted", () => {
   const boxes = filledBoxes({ [S5]: "Fifth.\n", [S1]: "  First.\n\nSecond paragraph.  ", [S2]: "   ", [S3]: "" });
   assert.deepEqual(boxes, [
     { sectionId: S1, text: "  First.\n\nSecond paragraph.  " },
@@ -107,9 +107,9 @@ test("bulk paste: only kept texts pasted here come back in the boxes, the newest
     item("2", "background-information", "Newer paste.", true),
     // The section screen's first save of a hand edit (no editing pass): that screen's alone.
     item("3", "medical-necessity", "Her hand edit of the AI draft.", false),
-    // The section screen's later saves of a pass, her instructions, and an id that is no section: never here.
+    // The section screen's later saves of a pass, the BCBA's instructions, and an id that is no section: never here.
     item("4", "risk-assessment", "An edit in a pass.", false, 2),
-    item("5", "crisis-plan", "Her instructions.", false, null, "instructions"),
+    item("5", "crisis-plan", "The BCBA's instructions.", false, null, "instructions"),
     item("6", "not-a-section", "Text.", true),
   ]);
   assert.deepEqual([...kept], [["background-information", { id: "2", text: "Newer paste." }]]);

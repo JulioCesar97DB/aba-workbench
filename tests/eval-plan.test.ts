@@ -436,7 +436,7 @@ test("review 2.1: the comparison notes a case whose plans answer another map fix
   assert.deepEqual(comparePlanRuns(base, base).notes, []);
 });
 
-test("review 2.2: the case's inputs hash changes with a source's bytes, its load or her notes", () => {
+test("review 2.2: the case's inputs hash changes with a source's bytes, its load or the BCBA's notes", () => {
   const source = { id: "followup-visit", type: "parent-interview", title: "Follow-up", date: "2026-10-20", bytes: "a1" };
   const first = caseInputsHashOf([source], "notes");
   assert.equal(caseInputsHashOf([source], "notes"), first);
@@ -541,7 +541,7 @@ test("PDF text (T9, PR 6): each plan run records how its case was sent; a compar
   const vsOld = comparePlanRuns(now, baseline);
   assert.equal(vsOld.judgeChanges.length, 0);
   assert.ok(vsOld.notCompared.some((entry) => entry.why === "another judge (de-identified on one side only)"), JSON.stringify(vsOld.notCompared.slice(0, 3)));
-  assert.match(planSummaryMarkdown(now, null, null, null), /How case-a-mateo was sent: PDFs sent as text, never as files: .*1 value listed for her review, sent as they are \(the app would wait for her decision\): "mati" \(name-inside-word; in "Automatic"\)\./u);
+  assert.match(planSummaryMarkdown(now, null, null, null), /How case-a-mateo was sent: PDFs sent as text, never as files: .*1 value listed for the BCBA's review, sent as they are \(the app would wait for the BCBA's decision\): "mati" \(name-inside-word; in "Automatic"\)\./u);
   assert.deepEqual(incompletePlanParts(now).filter((part) => /PDF|pdf|de-identified/u.test(part)), []);
   now.cases[0].runs[0].requests[0].deidentified = false;
   assert.match(incompletePlanParts(now).find((part) => /de-identified/u.test(part)) ?? "", /a plan request was not de-identified/u);

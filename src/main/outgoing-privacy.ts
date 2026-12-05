@@ -33,7 +33,7 @@ export interface FoundValue {
   placeholder: string;
   /** The value as the screen shows it. */
   value: string;
-  /** The value as her confirmation knows it: the same in every request however it was written there (case and spaces ignored). */
+  /** The value as the BCBA's confirmation knows it: the same in every request however it was written there (case and spaces ignored). */
   key: string;
   kind: FoundKind;
   source: "sheet" | "pattern";
@@ -41,7 +41,7 @@ export interface FoundValue {
   forms: string[];
 }
 
-/** One value listed for her review in a request (left as it is), by its text. */
+/** One value listed for the BCBA's review in a request (left as it is), by its text. */
 export interface ListedFinding {
   text: string;
   reasons: Possible["reason"][];
@@ -97,7 +97,7 @@ export function setDeidentifyEngine(factory: DeidentifyEngineFactory | null): ()
   };
 }
 
-/** Why a request was not sent: the screen says it in her words, by code (src/renderer/src/ai-errors.ts). */
+/** Why a request was not sent: the screen says it in the BCBA's words, by code (src/renderer/src/ai-errors.ts). */
 export type PrivacyFailureCode = "raw_input" | "deidentify_failed" | "pdf_not_read";
 
 export class PrivacyFailure extends Error {
@@ -115,7 +115,7 @@ export function privacyFailureEvent(error: unknown): { type: "error"; code: Priv
   return error instanceof PrivacyFailure ? { type: "error", code: error.code, message: error.message, status: null } : null;
 }
 
-/** What a placeholder the model invented or garbled becomes when restored: the app's own marker, which she resolves (M1). */
+/** What a placeholder the model invented or garbled becomes when restored: the app's own marker, which the BCBA resolves (M1). */
 export const INVENTED_MARK = "[CHECK: the AI left a placeholder here]";
 /** A value that is a bracketed label as written (what the engine sends as [OTHER n]). */
 const BRACKETED_VALUE = /^\s*\\?[[{<\u{3010}\u{00AB}][\s\S]*[\]}>\u{3011}\u{00BB}]\s*$/u;
@@ -159,7 +159,7 @@ export class OutgoingPrivacy {
   #sources = false;
   #listed = 0;
   readonly #possible: string[] = [];
-  /** Every value hidden, by placeholder, and every value listed for her review, by text: what the screen before sending shows (PR 5). */
+  /** Every value hidden, by placeholder, and every value listed for the BCBA's review, by text: what the screen before sending shows (PR 5). */
   readonly #hidden = new Map<string, { kind: FoundKind; source: "sheet" | "pattern"; count: number; forms: Set<string> }>();
   readonly #listedFound = new Map<string, { reasons: Set<Possible["reason"]>; placeholder: string; kind: FoundKind; count: number; words: Set<string> }>();
   readonly #today: Date;
@@ -177,7 +177,7 @@ export class OutgoingPrivacy {
   readonly #sent = new Set<string>();
 
   /**
-   * Whether [CLIENT] stands for the child's first name in this case: the sheet has the client's first name or the name she goes by.
+   * Whether [CLIENT] stands for the child's first name in this case: the sheet has the client's first name or the name the BCBA goes by.
    * Only then are the requests told to write [CLIENT] for it (review r1 M1): with neither, [CLIENT] restores to nothing (a [CHECK])
    * or to the last name.
    */
@@ -203,7 +203,7 @@ export class OutgoingPrivacy {
     return new OutgoingPrivacy(engine, options.review ?? null, today, named);
   }
 
-  /** Placeholder to value, for restoring what comes back. Stays on her computer. */
+  /** Placeholder to value, for restoring what comes back. Stays on the BCBA's computer. */
   get map(): RestoreMap {
     return this.#map;
   }
@@ -217,12 +217,12 @@ export class OutgoingPrivacy {
     this.#sources = true;
   }
 
-  /** How many values of the request were listed for her review and sent as they are (PR 5's screen shows them). */
+  /** How many values of the request were listed for the BCBA's review and sent as they are (PR 5's screen shows them). */
   get listedForReview(): number {
     return this.#listed;
   }
 
-  /** The texts listed for her review (each once): the screen before sending holds the request until she decides on each (PR 5). */
+  /** The texts listed for the BCBA's review (each once): the screen before sending holds the request until the BCBA decides on each (PR 5). */
   get listedTexts(): readonly string[] {
     return this.#possible;
   }
@@ -292,12 +292,12 @@ export class OutgoingPrivacy {
     });
   }
 
-  /** Every value listed for her review in the request so far, with why. */
+  /** Every value listed for the BCBA's review in the request so far, with why. */
   get listedFindings(): ListedFinding[] {
     return [...this.#listedFound.entries()].map(([text, l]) => ({ text, reasons: [...l.reasons], placeholder: l.placeholder, kind: l.kind, count: l.count, words: [...l.words] }));
   }
 
-  /** Every text of the case the request de-identified, as she wrote it: what "Ocultar" checks a change of the sheet against. Stays on her computer. */
+  /** Every text of the case the request de-identified, as the BCBA wrote it: what "Ocultar" checks a change of the sheet against. Stays on the BCBA's computer. */
   get originalTexts(): string[] {
     return [...this.#results.keys()];
   }
@@ -323,7 +323,7 @@ export class OutgoingPrivacy {
   }
 
   /**
-   * Structured content (her map, the plan, the behaviors), string by string: every string value and every key that is not an
+   * Structured content (the BCBA's map, the plan, the behaviors), string by string: every string value and every key that is not an
    * id the app made, and every number whose digits de-identification changes (sent as its placeholder, a string). The
    * structure stays as it is, so the checks read exactly what was sent.
    */
@@ -363,7 +363,7 @@ export class OutgoingPrivacy {
 
   /**
    * A text already in placeholder form (what the model wrote, and the problems the checks found in it), de-identified again:
-   * a value the model echoes or guesses, or one listed for her review, is hidden like any other before a repair sends it back.
+   * a value the model echoes or guesses, or one listed for the BCBA's review, is hidden like any other before a repair sends it back.
    * The text is restored, then de-identified whole; a placeholder the request did not issue goes back as [OTHER n].
    */
   async again(text: string, where = "A repair", decoded = false): Promise<string> {
@@ -433,7 +433,7 @@ export class OutgoingPrivacy {
 
   /**
    * What the model wrote, with the placeholders put back. A placeholder it invented or garbled (in brackets, or with a bracket
-   * missing) is never shown to her as written: it becomes the app's marker INVENTED_MARK, which she resolves like any [CHECK].
+   * missing) is never shown to the BCBA as written: it becomes the app's marker INVENTED_MARK, which the BCBA resolves like any [CHECK].
    */
   restore(text: string): string {
     return this.#restoreClean(text, this.#map);
@@ -477,7 +477,7 @@ export class OutgoingPrivacy {
       return u.reason === "unknown-placeholder" && MADE_UP_WORDS.has(words[0]) && words.every((word) => /^\d+$/u.test(word) || MADE_UP_LABEL_WORDS.has(word));
     }
     // Written bare: only an issued label with a number or more label words ("CAREGIVER 1 FULL NAME", "(CLIENT FULL NAME)"), and
-    // only when the request did not send it bare itself: "CLIENT NAME:" heading her form, "The CLIENT was cooperative" (S1, S2).
+    // only when the request did not send it bare itself: "CLIENT NAME:" heading the BCBA's form, "The CLIENT was cooperative" (S1, S2).
     if (!/\d/u.test(key) && !(u.reason === "no-brackets" && LABEL_MORE.test(key))) return false;
     return !this.#sentBare(u.text);
   }

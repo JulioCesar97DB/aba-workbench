@@ -10,9 +10,9 @@ import { groupOpenItems, isNameLike, openItemDisplay } from "../src/shared/open-
 
 /*
  * Open items as questions she answers (item 155): the fallbacks of an item from before, the
- * groups and their order, her answer recorded and written into the value it is about, a name
+ * groups and their order, the BCBA's answer recorded and written into the value it is about, a name
  * answer in the client sheet (and both names hidden before any send), what the AI is asked
- * for, and her answers in what the plan requests read. Invented data only.
+ * for, and the BCBA's answers in what the plan requests read. Invented data only.
  */
 
 const ID = "3f0c1a2b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
@@ -72,7 +72,7 @@ test("open items are grouped in a fixed order, the most important first, later o
   assert.equal(board.left, 5);
 });
 
-test("her answer closes the item, is hers, and becomes the value it is about, marked as hers", () => {
+test("the BCBA's answer closes the item, is hers, and becomes the value it is about, marked as hers", () => {
   const data = caseWith([old("oi-1", "check", "Which evaluation date is right?", { itemRef: { part: "client", itemId: "client", field: "evaluationDate" }, choices: ["05/14/2026", "05/21/2026"] })]);
   const result = answerOpenItem(data, "oi-1", { kind: "choice", value: "05/21/2026" }, {}, T1);
   assert.notEqual(result, "item-not-found");
@@ -86,7 +86,7 @@ test("her answer closes the item, is hers, and becomes the value it is about, ma
   assert.equal(client.evaluationDate.origin, "her");
   assert.equal(client.evaluationDate.refs[0].kind, "her");
   assert.equal(client.evaluationDate.refs[1].kind, "source", "the earlier source stays after hers");
-  assert.equal(client.evaluationDate.check, null, "her answer settles the [CHECK]");
+  assert.equal(client.evaluationDate.check, null, "the BCBA's answer settles the [CHECK]");
   assert.equal(mapPartView(next, "client").versions.at(-1)!.kind, "edited");
 });
 
@@ -187,7 +187,7 @@ test("an open item's target becomes the id of the item it names when the answer 
   assert.ok(items.every((item) => !("target" in item)));
 });
 
-test("her answers reach what the AI reads from the map: the plan requests, and the map's update", () => {
+test("the BCBA's answers reach what the AI reads from the map: the plan requests, and the map's update", () => {
   const data = caseWith([
     old("oi-1", "check", "Which evaluation date is right?", { question: "Which evaluation date is right?", itemRef: { part: "client", itemId: "client", field: "evaluationDate" } }),
     old("oi-2", "check", "Kept for later."),
@@ -210,7 +210,7 @@ test("her answers reach what the AI reads from the map: the plan requests, and t
 
 const nameItem = (choices: string[], field = "firstName") => old("oi-1", "check", "Which name?", { question: "Which name?", choices, itemRef: { part: "client-sheet", itemId: "client", field } });
 
-test("M1: an answer that is not a name never becomes the client's name; it stays on the item as her answer", () => {
+test("M1: an answer that is not a name never becomes the client's name; it stays on the item as the BCBA's answer", () => {
   // A yes/no item about a name has no target: nothing it answers touches the sheet.
   const yesNo = caseWith([nameItem(["Yes", "No"], "preferredName")]);
   assert.equal(openItemDisplay(itemOf(yesNo, "oi-1")).target, null);
@@ -329,7 +329,7 @@ test("the answer of an item about the client's name never leaves, even when it c
     assert.equal(itemOf(next, "oi-1").status, "resolved");
     assert.ok(!sent(next).includes("Santiago"), "Santiago is never sent");
   }
-  // A full name refused for a first name is not sent either; the choices of the item are not sent in <her-map>.
+  // A full name refused for a first name is not sent either; the choices of the item are not sent in <bcba-map>.
   const data = caseWith([nameItem(["Mateo", "Matías"])]);
   const refused = (answerOpenItem(data, "oi-1", { kind: "typed", value: "Matías Ficticio" }, {}, T1) as { data: CaseData }).data;
   assert.equal((itemOf(refused, "oi-1").answer as { note: string }).note, "name-kept");

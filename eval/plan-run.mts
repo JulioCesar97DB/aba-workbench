@@ -4,9 +4,9 @@
  *
  * For each case it starts the built app with --hidden (no window shown, no Dock icon, never the
  * focus; checked at launch, every 5 seconds and at the end, as pnpm eval does) and runs it
- * several times (3 by default). Each run, through window.aba as she would:
+ * several times (3 by default). Each run, through window.aba as the BCBA would:
  *
- * 1. creates the case with its sources, the key's plan-only sources and her session notes;
+ * 1. creates the case with its sources, the key's plan-only sources and the BCBA's session notes;
  * 2. gives it its approved map fixture (fixtures/cases/<case>/<plan.map>): the map's draft is
  *    answered inside the app by a fake (eval/map-fixture.ts) on a key only it accepts, and each
  *    part is approved. No request leaves the computer for the map;
@@ -304,7 +304,7 @@ async function makeCase(page: Page, app: ElectronApplication, loaded: LoadedCase
   const created = (await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), name)) as { outcome: string; case?: { id: string } };
   if (created.outcome !== "created" || !created.case) fail("could not create the case (" + created.outcome + ").");
   const caseId = created.case.id;
-  // Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+  // The BCBA's client sheet, as the BCBA fills in the form (T9, PR 4): every request of the case is de-identified with it.
   const sheet = fixtureSheet(loaded.folder);
   if (sheet) await saveFixtureSheet(page, caseId, sheet).catch((error: Error) => fail("could not save the client sheet: " + error.message));
   for (const source of sources) {
@@ -387,7 +387,7 @@ let judgeFormat: PlanJudgeFormat | null = null;
 function judgeInputFor(key: PlanKey, part: PlanJudgePart, format: PlanJudgeFormat): PlanJudgeInput {
   const items = PLAN_JUDGE_ITEMS.filter((item) => item.part === part).map((item) => ({ id: item.id, title: item.title, anchors: item.anchors }));
   const caseNotes = [
-    "The child is " + key.ageYears + " years old; her rule gives about " + key.programTarget + " programs.",
+    "The child is " + key.ageYears + " years old; the BCBA's rule gives about " + key.programTarget + " programs.",
     ...key.functions.map((entry) => "The " + entry.function + " block lists " + entry.behaviors.join(", ") + "; its replacement must get the child " + entry.outcomes.join(" or ") + "."),
     ...key.traps.map((trap) => "Planted trap: " + trap.what),
   ].slice(0, 30);
@@ -506,7 +506,7 @@ function originCommit(run: PlanRunResult): string {
   return run.checkout.commit;
 }
 
-/** Files of src/ that never shape a plan request: the screen, and the code checks she sees in "Antes de QA" (which the evaluation runs itself). */
+/** Files of src/ that never shape a plan request: the screen, and the code checks the BCBA sees in "Antes de QA" (which the evaluation runs itself). */
 const NOT_IN_REQUESTS = [":(exclude)src/renderer", ":(exclude)src/shared/plan-checks.ts"];
 
 /**
@@ -515,7 +515,7 @@ const NOT_IN_REQUESTS = [":(exclude)src/renderer", ":(exclude)src/shared/plan-ch
  */
 /**
  * A hash of what a case's proposal is given besides the rules and the map: every source as loaded (its type, title,
- * date and bytes, the plan-only ones included) and her session notes (review round 2 of PR 3, finding 2).
+ * date and bytes, the plan-only ones included) and the BCBA's session notes (review round 2 of PR 3, finding 2).
  */
 function caseInputsHash(loaded: LoadedCase): string {
   const sources = sourcesOf(loaded).map((source) => ({ id: source.id, type: source.type, title: source.title, date: source.date ?? null, bytes: createHash("sha256").update(readFileSync(path.join(loaded.folder, source.file))).digest("hex") }));

@@ -1,13 +1,13 @@
 /*
- * Her default thresholds for behavior definitions, from her questionnaire answers of
+ * The BCBA's default thresholds for behavior definitions, from the BCBA's questionnaire answers of
  * 2026-11-27, in our own words. By the owner's decision of 2026-11-28 they are the default
  * for every user: rules/behaviors.md lists them word for word (tests/rules.test.ts keeps the
  * two in step). The case map's check lets an AI-drafted definition, onset or offset take
  * each one only as the threshold it is: its number with its unit, in the place it belongs
- * (review of T2, finding 1). On the case map's screen she may write her own (D16): saved,
+ * (review of T2, finding 1). On the case map's screen the BCBA may write the BCBA's own (D16): saved,
  * they are the case map's standing instructions, sent with every behaviors request, and each
- * of her lines takes the place of the default it changes, one threshold at a time (finding 3).
- * Her sections and the sources for this child come before both (finding 2): a quote vouches
+ * of the BCBA's lines takes the place of the default it changes, one threshold at a time (finding 3).
+ * The BCBA's sections and the sources for this child come before both (finding 2): a quote vouches
  * for its own numbers.
  */
 
@@ -18,7 +18,7 @@ export type ThresholdField = "definition" | "onset" | "offset";
 export type ThresholdUnit = "s" | "ft" | "min" | "m";
 
 export interface DefaultThreshold {
-  /** What it is about, as her line names it before the colon; a line of hers with the same label replaces it. */
+  /** What it is about, as the BCBA's line names it before the colon; a line of the BCBA's with the same label replaces it. */
   label: string;
   /** The rest of the line. */
   text: string;
@@ -57,10 +57,10 @@ export const DEFAULTS: readonly DefaultThreshold[] = [
   },
 ];
 
-/** Her defaults as the rules list them, one line each. */
+/** The BCBA's defaults as the rules list them, one line each. */
 export const DEFAULT_THRESHOLDS: readonly string[] = DEFAULTS.map((threshold) => `${threshold.label}: ${threshold.text}`);
 
-/** What the screen offers her to start from: her defaults. A line she changes takes the place of that default. */
+/** What the screen offers the BCBA to start from: the BCBA's defaults. A line the BCBA changes takes the place of that default. */
 export const THRESHOLDS_DRAFT = [
   "The thresholds I use in behavior definitions, unless one of my sections or a source gives another for this child, adapted to the child's age and level of functioning:",
   ...DEFAULT_THRESHOLDS.map((line) => `- ${line}`),
@@ -87,8 +87,8 @@ const labelOf = (line: string) => {
 };
 
 /**
- * The thresholds an AI-drafted value may state in a field: her defaults, each in its place,
- * except those a line of her standing instructions replaces (same label); her lines' own
+ * The thresholds an AI-drafted value may state in a field: the BCBA's defaults, each in its place,
+ * except those a line of the BCBA's standing instructions replaces (same label); the BCBA's lines' own
  * numbers with their units, in the replaced default's fields, or in any of the three when the
  * line replaces none.
  */
@@ -101,8 +101,8 @@ export function allowedThresholds(instructions: string, field: ThresholdField, t
     const threshold = label ? DEFAULTS.find((candidate) => candidate.label.toLowerCase() === label) : undefined;
     if (threshold) replaced.add(threshold.label);
     const fields = threshold ? new Set(threshold.allows.flatMap((allow) => allow.fields)) : new Set<ThresholdField>(["definition", "onset", "offset"]);
-    // A clause (split on ";" or a sentence's end) that names a tantrum is for a tantrum only, as her
-    // default's 30 s, in whatever order she writes it (review round 2, finding 1; check 3).
+    // A clause (split on ";" or a sentence's end) that names a tantrum is for a tantrum only, as the BCBA
+    // default's 30 s, in whatever order the BCBA writes it (review round 2, finding 1; check 3).
     if (!fields.has(field)) continue;
     for (const clause of line.split(/;|\.(?=\s|$)/u)) {
       if (!tantrum && /tantrum/iu.test(clause)) continue;

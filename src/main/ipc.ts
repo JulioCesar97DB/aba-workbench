@@ -47,7 +47,7 @@ import type { SendReviewAnswer, SendReviewAnswerResult, SentSourceResult } from 
 import type { SendReviews } from "./send-review.ts";
 import type { UpdateService } from "./updates.ts";
 
-/** Her answer on the screen before sending, as the interface sends it: nothing else is accepted. */
+/** The BCBA's answer on the screen before sending, as the interface sends it: nothing else is accepted. */
 const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("send"), asIs: z.array(z.string().max(2000)).max(10_000) }),
   z.strictObject({ kind: z.literal("cancel") }),
@@ -474,7 +474,7 @@ export function registerIpc(options: {
 
   ipcMain.handle(IPC_CHANNELS.saveSectionInstructions, (event, caseId: unknown, sectionId: unknown, text: unknown) => {
     assertTrusted(event);
-    // The case is where she typed them: where a save that failed is shown again.
+    // The case is where the BCBA typed them: where a save that failed is shown again.
     if (!isCaseId(caseId)) throw new Error("Refused: not a case id.");
     return sectionCall(() => options.failedSaves.save<InstructionsSaveResult>(caseId, { kind: "instructions", sectionId, text }), "The instructions could not be saved.");
   });
@@ -516,7 +516,7 @@ export function registerIpc(options: {
   });
 
   /*
-   * The case map (src/main/case-map-service.ts checks every argument). What she types in an
+   * The case map (src/main/case-map-service.ts checks every argument). What the BCBA types in an
    * item goes through the failed saves, like a section's text, so it is kept when it cannot
    * be saved and shown again after a reload.
    */
@@ -555,7 +555,7 @@ export function registerIpc(options: {
     return sectionCall(() => options.caseMap.approve(caseId, part, version), "The approval could not be saved.");
   });
 
-  /* The plan (step 3), inside the case map: read, decided, copied. Her edits go through saveMapItem above. */
+  /* The plan (step 3), inside the case map: read, decided, copied. The BCBA's edits go through saveMapItem above. */
   ipcMain.handle(IPC_CHANNELS.getPlan, (event, caseId: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.caseMap.getPlan(caseId), "The plan could not be read.");
@@ -601,7 +601,7 @@ export function registerIpc(options: {
     const ready = await sectionCall(prepare, "The request could not be started.");
     if (ready.outcome !== "ready") return { outcome: ready.outcome };
     watch(sender);
-    // Every request of the run waits on the screen before sending when something is new (src/main/send-review.ts); when she
+    // Every request of the run waits on the screen before sending when something is new (src/main/send-review.ts); when the BCBA
     // changes the sheet on it, the run is prepared again from the case as it now is.
     const reviews = options.sendReviews;
     const run: typeof ready.run = reviews

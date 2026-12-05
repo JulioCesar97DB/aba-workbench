@@ -271,7 +271,7 @@ test("overlap: distinct behaviors stay quiet, a short word is not a topography, 
   assert.equal(warnings.size, 0);
 });
 
-test("the warnings run on her own text too, in Spanish", () => {
+test("the warnings run on the BCBA's own text too, in Spanish", () => {
   const warnings = definitionWarnings([behavior("beh-1", { name: "Off task", definition: "Cualquier periodo en que Leo deja de trabajar en la tarea." })]);
   assert.deepEqual(warnings.get("beh-1"), [{ kind: "dead-man", field: "definition", phrase: "deja de trabajar" }]);
 });

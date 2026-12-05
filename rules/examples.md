@@ -2,11 +2,11 @@
 id: examples
 version: 5
 updated: 2026-11-27
-sources: Written for these rules about an invented child, following the BCBA's questionnaire answers of 2026-11-27 and her patterns (the decisions file and the owner's notes on three of her assessments, 2026-11-23, in our own words). No text from any real assessment, and no facts shared with the invented evaluation cases.
-confirmed: the rules they follow, by the BCBA's questionnaire answers of 2026-11-27; the examples themselves are invented and not reviewed by her
+sources: Written for these rules about an invented child, following the BCBA's questionnaire answers of 2026-11-27 and the BCBA's patterns (the decisions file and the owner's notes on three of the BCBA's assessments, 2026-11-23, in our own words). No text from any real assessment, and no facts shared with the invented evaluation cases.
+confirmed: the rules they follow, by the BCBA's questionnaire answers of 2026-11-27; the examples themselves are invented and not reviewed by the BCBA
 ---
 
-# Examples of the writing she expects
+# Examples of the writing the BCBA expects
 
 Each example below is about an invented child, Nadia, 5 years old. Nothing in them is real, and none of their facts belong to the case you are writing: they show the shape and the way of explaining, not the content. Never reuse their sentences, names, dates or numbers, and use an example only for the section it belongs to.
 
@@ -30,4 +30,4 @@ A whole Strengths and Weaknesses section for the same child:
 >
 > What Nadia needs to learn follows from them: to dress with less help, to ask an adult for help, to accept a change of plans, to stay safely on the floor, and to join other children's play, building on her ease with short routines and her interest in insects.
 
-What makes it work: each strength is concrete, sourced and tied to how treatment can use it, with no scores; her preferences appear as reinforcers and the family's involvement as a strength; the qualification is attributed to its source; the needs follow Medical Necessity's areas in its order and terms, one sourced sentence each, with examples other than Medical Necessity's and without its counts; the closing states what Nadia needs to learn, each the plain reverse of a need just named, and names no procedure, strategy or program.
+What makes it work: each strength is concrete, sourced and tied to how treatment can use it, with no scores; the BCBA's preferences appear as reinforcers and the family's involvement as a strength; the qualification is attributed to its source; the needs follow Medical Necessity's areas in its order and terms, one sourced sentence each, with examples other than Medical Necessity's and without its counts; the closing states what Nadia needs to learn, each the plain reverse of a need just named, and names no procedure, strategy or program.

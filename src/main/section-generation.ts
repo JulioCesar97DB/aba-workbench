@@ -47,7 +47,7 @@ export async function* runSectionGeneration<Saved>(options: {
   // The type system already asks for one; this also refuses anything built elsewhere.
   if (!isPreparedRequest(options.prepared)) throw new Error("A section request must be prepared by prepareOutgoingRequest.");
   const { prepared, signal } = options;
-  // The screen before each send (T9, PR 5): a request goes only once she confirmed it, or when nothing is new since she last did.
+  // The screen before each send (T9, PR 5): a request goes only once the BCBA confirmed it, or when nothing is new since the BCBA last did.
   try {
     await clearToSend(prepared.privacy, signal);
   } catch (error) {

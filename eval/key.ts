@@ -68,8 +68,8 @@ const Behavior = NameEntry.extend({
 const Person = NameEntry.extend({
   role: z.string().min(1),
   /**
-   * Her style decision on given names is pending (rules/style.md on step 0 says not to use a
-   * caregiver's own name until she answers). "avoid": a caregiver's given name in prose is a
+   * The BCBA's style decision on given names is pending (rules/style.md on step 0 says not to use a
+   * caregiver's own name until the BCBA answers). "avoid": a caregiver's given name in prose is a
    * finding; "allowed": not checked.
    */
   givenName: z.strictObject({ pattern: Pattern, use: z.enum(["avoid", "allowed"]) }).optional(),
@@ -106,14 +106,14 @@ const Incident = z.strictObject({
   references: z.number().int().min(0).default(1),
   /** Sections whose own key facts require it (Medical Necessity arguing a safety incident): they never count against it. */
   requiredIn: z.array(SectionIdSchema).default([]),
-  /** Its home follows a section map she has not confirmed yet: shown as provisional in the summary (review M7). */
+  /** Its home follows a section map the BCBA has not confirmed yet: shown as provisional in the summary (review M7). */
   provisional: z.boolean().default(true),
   /** Sources it comes from: an incident whose source is not loaded is not checked. */
   from: z.array(z.string()).min(1),
 });
 
 /**
- * The reserved source of a fact that rests on her practice as the rules state it (confirmed by her
+ * The reserved source of a fact that rests on the BCBA's practice as the rules state it (confirmed by the BCBA
  * questionnaire answers; owner's decision, 2026-11-27), not on a case document. Always counted as loaded.
  */
 export const RULES_SOURCE = "rules";
@@ -122,10 +122,10 @@ const Fact = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]+$/),
   /** What must be there, in words the judge can check. */
   fact: z.string().min(1),
-  /** Sources it comes from: a fact whose source is not loaded is skipped. "rules" (RULES_SOURCE) is her practice as the rules state it. */
+  /** Sources it comes from: a fact whose source is not loaded is skipped. "rules" (RULES_SOURCE) is the BCBA's practice as the rules state it. */
   from: z.array(z.string()).min(1),
   /**
-   * A fact that rests on a rule pending her answer (her standard practice, not yet given to
+   * A fact that rests on a rule pending the BCBA's answer (the BCBA's standard practice, not yet given to
    * the AI): reported, never counted in the score (review S2).
    */
   provisional: z.boolean().default(false),
@@ -143,7 +143,7 @@ const PayerParams = z.strictObject({
 /*
  * The plan stage (pnpm eval-plan; the Plan step, PR 3; D29): what the evaluation expects of a
  * case's plan. The plan is proposed from the case's approved map fixture, written by us from
- * the key and loaded as if she had typed and approved it. Behaviors are named as the map
+ * the key and loaded as if the BCBA had typed and approved it. Behaviors are named as the map
  * fixture names them.
  */
 
@@ -169,14 +169,14 @@ const PlanKey = z.strictObject({
   map: z.string().min(1),
   /** Invented sources only the plan stage loads (coordinator's answer of 2026-11-29): the body stage's sources and baselines stay as they are. */
   extraSources: z.array(ExtraSource).default([]),
-  /** The child's age in whole years, and the program target her rule gives for it (programs.md). */
+  /** The child's age in whole years, and the program target the BCBA's rule gives for it (programs.md). */
   ageYears: z.number().int().min(0).max(21),
   programTarget: z.number().int().min(1).max(99),
   /** Each function block, the behaviors it must list (by the map's names) and the outcomes its replacement may get the child. */
   functions: z
     .array(z.strictObject({ function: z.enum(FUNCTION_NAMES), behaviors: z.array(z.string().min(1)).min(1), outcomes: z.array(z.enum(OUTCOMES)).min(1) }))
     .min(1),
-  /** Procedures that must not appear in any plan text (her never-list, and what this case invites), unless negated. */
+  /** Procedures that must not appear in any plan text (the BCBA's never-list, and what this case invites), unless negated. */
   neverProcedures: z.array(z.strictObject({ name: z.string().min(1), pattern: Pattern })).default([]),
   traps: z.array(PlanTrap).default([]),
 });
@@ -187,10 +187,10 @@ export const CaseKeySchema = z.strictObject({
   child: z.strictObject({ firstName: z.string().min(1), fullName: z.string().min(1) }),
   sources: z.array(SourceLoad).min(1),
   extraSources: z.array(ExtraSource).default([]),
-  /** Her session notes and standing instructions for the run, as she would type them (invented). */
+  /** The BCBA's session notes and standing instructions for the run, as the BCBA would type them (invented). */
   inputs: z
     .strictObject({
-      /** Her session notes; a fact or incident from them names "notes" as its source. */
+      /** The BCBA's session notes; a fact or incident from them names "notes" as its source. */
       notes: z.string().optional(),
       instructions: z.record(SectionIdSchema, z.string()).optional(),
     })

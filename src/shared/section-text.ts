@@ -5,9 +5,9 @@
  * process and the interface, so they are unit-tested.
  */
 
-/** The longest section text the app keeps (her pasted text, an AI version, an edit): about 30 pages. */
+/** The longest section text the app keeps (the BCBA's pasted text, an AI version, an edit): about 30 pages. */
 export const MAX_SECTION_TEXT_LENGTH = 100_000;
-/** The longest request in her own words, instruction or note. */
+/** The longest request in the BCBA's own words, instruction or note. */
 export const MAX_REQUEST_LENGTH = 4_000;
 export const MAX_INSTRUCTIONS_LENGTH = 10_000;
 export const MAX_NOTES_LENGTH = 10_000;
@@ -110,7 +110,7 @@ export function linesAsParagraphs(text: string): string {
 
 export interface SectionMarker {
   /**
-   * missing: a fact or a number she must supply; check: a doubt for her to resolve; review:
+   * missing: a fact or a number the BCBA must supply; check: a doubt for the BCBA to resolve; review:
    * clinical content the AI wrote because the documents lack it (owner's decision of
    * 2026-12-04, item 157), shown and counted like a [CHECK], never copied, never blocking.
    */
@@ -194,7 +194,7 @@ export function findMarkers(text: string): SectionMarker[] {
   return splitParagraphs(text).flatMap((paragraph, index) => markerSpans(paragraph).map((span) => ({ kind: span.kind, note: span.note, paragraph: index })));
 }
 
-/** The [REVIEW: ...] marks in a text: what the AI wrote for her to review, by their notes. */
+/** The [REVIEW: ...] marks in a text: what the AI wrote for the BCBA to review, by their notes. */
 export function reviewNotes(text: string): string[] {
   return reviewSpans(text).map((span) => span.note);
 }
@@ -280,7 +280,7 @@ export const BCBA_AS_SOURCE = new RegExp(
   [
     // "The BCBA (also) confirmed ...", "the BCBA has noted ...", "the BCBA was told ...", "The BCBA, during the visit, confirmed ..."
     `\\b${BCBA}${ASIDE}(?:\\s+${ADVERB})?\\s+(?:(?:${KNOWING_PAST})|(?:has|had)\\s+(?:${ADVERB}\\s+)?(?:${KNOWING_PARTICIPLE}))\\b`,
-    // "The BCBA reports that ...": the present only with "that", so "the BCBA reviews the data" stays her practice.
+    // "The BCBA reports that ...": the present only with "that", so "the BCBA reviews the data" stays the BCBA's practice.
     `\\b${BCBA}${ASIDE}(?:\\s+${ADVERB})?\\s+(?:reports|notes|confirms|states|indicates|observes|says|learns)\\s+that\\b`,
     // "the BCBA's finding", "the BCBA's observations", "the BCBA's behavior assessment identified", "identified in the BCBA's assessment"
     `\\b${BCBA}['’]s\\s+(?:findings?|observations?|impressions?|conclusions?|review|understanding|interview|report)\\b`,
@@ -303,17 +303,17 @@ export const BCBA_AS_SOURCE = new RegExp(
 );
 
 /**
- * The sentences that make "the BCBA" the source of a fact: she writes the report, so what she
+ * The sentences that make "the BCBA" the source of a fact: the BCBA writes the report, so what the BCBA
  * knows is written as a fact or with its real source (the parent interview, direct
  * observation), never as something "the BCBA confirmed". Counted here, no AI call. Only past
- * tense and perfect forms are read, so the plan's "the BCBA will observe" and her practice in the
+ * tense and perfect forms are read, so the plan's "the BCBA will observe" and the BCBA's practice in the
  * present ("the BCBA reviews the data monthly") are not flagged.
  */
 export function findBcbaAttributions(text: string): BcbaAttribution[] {
   const found: BcbaAttribution[] = [];
   splitParagraphs(text).forEach((paragraph, index) => {
     for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=["“([]?[\p{Lu}\d])/u)) {
-      // A [MISSING: ...], [CHECK: ...] or [REVIEW: ...] is a note to her, removed before pasting (the eval reads the text without them too).
+      // A [MISSING: ...], [CHECK: ...] or [REVIEW: ...] is a note to the BCBA, removed before pasting (the eval reads the text without them too).
       if (BCBA_AS_SOURCE.test(cutReviewMarks(sentence).replace(MARKER, " "))) found.push({ sentence: sentence.replace(/\s+/gu, " ").trim(), paragraph: index });
     }
   });

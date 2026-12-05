@@ -2,11 +2,11 @@
 id: interventions
 version: 3
 updated: 2026-11-28
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words) and the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words). No text from any real assessment.
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words) and the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words). No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
-# Interventions: what she uses and how she writes them
+# Interventions: what the BCBA uses and how the BCBA writes them
 
 For the Plan step: Hypothesis Based Interventions (section 14) and the Interventions glossary (section 15). The Plan step's requests load this file in their task, with the plan rules and the programs rules, which hold the replacements, skills and caregiver goals. The points that bear on a section the app already drafts are also in that section's rules: no telehealth for caregiver training (Family/Caregiver Involvement), no restraint (Crisis Plan), and no extinction or punishment named (Medical Necessity).
 
@@ -17,9 +17,9 @@ For the Plan step: Hypothesis Based Interventions (section 14) and the Intervent
 - No restraint or seclusion; when a situation cannot be made safe, emergency services are called.
 - The most intrusive strategy is redirection, or interruption and redirection, always with the least intrusive prompt that works.
 
-## What she uses
+## What the BCBA uses
 
-- The strategies and teaching procedures of her patterns (antecedent strategies by function, functional communication training, differential reinforcement of alternative behavior, the Premack principle, a high-probability request sequence, noncontingent reinforcement, scheduled breaks, prompting and prompt fading, chaining, shaping, discrete trial and natural environment teaching).
+- The strategies and teaching procedures of the BCBA's patterns (antecedent strategies by function, functional communication training, differential reinforcement of alternative behavior, the Premack principle, a high-probability request sequence, noncontingent reinforcement, scheduled breaks, prompting and prompt fading, chaining, shaping, discrete trial and natural environment teaching).
 - Also: token economy, video modeling, visual timers, and the Picture Exchange Communication System (PECS).
 - Every function gets a functionally equivalent replacement skill (for example functional communication training to ask for a break when a behavior is maintained by escape); the programs rules say how replacements are chosen and counted.
 - Differential reinforcement of other behavior (DRO): rarely, and almost only for behaviors maintained by sensory or automatic reinforcement. Give a starting interval, momentary or variable, and say that it will be adjusted to the child during the first week of implementation.
