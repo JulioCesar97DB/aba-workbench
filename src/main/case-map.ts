@@ -44,6 +44,10 @@ import {
   type PlanView,
   acceptedPlan,
   isAccepted,
+  emptyFieldsOf,
+  emptyPlanField,
+  isFillPart,
+  type FillPart,
 } from "../shared/plan.ts";
 import { weeklyHours } from "../shared/plan-compute.ts";
 import { ANSWER_TARGETS, OPEN_ITEM_LIMITS, openItemDisplay, type AnswerKind } from "../shared/open-items.ts";
@@ -238,7 +242,9 @@ const ReportItemSchema = z.looseObject({
 /* The plan's items (schema version 6; the Plan step's D1, D2, D13). */
 
 /** An item's decision (D2): proposed, accepted or rejected; a word a newer app writes is kept. */
-const decided = { decision: WordSchema.optional(), decidedAt: TimestampSchema.nullable().optional(), by: WordSchema.optional(), ...edited };
+/** A plan item's field names, as the AI-filled and declined lists hold them (item 157, schema version 13). */
+const FieldNamesSchema = z.array(z.string().regex(/^[a-z][A-Za-z]{0,39}$/)).max(20).optional();
+const decided = { decision: WordSchema.optional(), decidedAt: TimestampSchema.nullable().optional(), by: WordSchema.optional(), ...edited, aiFilled: FieldNamesSchema, aiDeclined: FieldNamesSchema };
 const ParameterSchema = z.looseObject({ label: z.string().max(T.name), role: WordSchema, value: text(T.short), unit: WordSchema });
 const ParametersSchema = z.array(ParameterSchema).max(MAX_PARAMETERS).optional();
 
@@ -977,7 +983,7 @@ export function saveMapItem<D extends WithCaseMap>(
   const before = items[index];
   const merged = mergeInput(input, before) as StoredItem;
   if (same(merged, before) && items.length === itemsOf(content, collection).length) return null;
-  items[index] = planEdited(data, part, { ...merged, id: before.id, editedAt: now } as StoredItem, now);
+  items[index] = planEdited(data, part, withoutEditedAiFields({ ...merged, id: before.id, editedAt: now } as StoredItem, before), now);
   let next = withItems(content, collection, items);
   if (part === "behaviors") next = settleGroups(next, collection === "groups" ? before.id : null, now);
   return writeContent(data, part, next, editing, now);
@@ -1137,6 +1143,28 @@ export function approveMapPart<D extends WithCaseMap>(data: D, part: MapPartId, 
  * A glossary entry records the strategy it was written from, so a later change to the
  * strategy marks it out of date. The plan's inputs carry no decision.
  */
+/**
+ * A field the AI filled that she changed by hand is hers from then on (item 157): it leaves `aiFilled`. One she emptied is
+ * removed, like "Remove": it leaves `aiFilled` and the AI does not fill it again (`aiDeclined`).
+ */
+function withoutEditedAiFields(item: StoredItem, before: StoredItem): StoredItem {
+  const filled = Array.isArray(before.aiFilled) ? (before.aiFilled as string[]) : [];
+  if (filled.length === 0) return item;
+  const changed = filled.filter((field) => !same(item[field], before[field]));
+  if (changed.length === 0) return item;
+  const emptied = changed.filter((field) => emptyPlanField(field, item[field]));
+  return withAiLists(item, filled.filter((field) => !changed.includes(field)), [...(Array.isArray(item.aiDeclined) ? (item.aiDeclined as string[]) : []), ...emptied]);
+}
+
+/** An item with its AI-filled and declined lists, each left out when empty (so an item with none reads as before item 157). */
+function withAiLists(item: StoredItem, filled: readonly string[], declined: readonly string[]): StoredItem {
+  const { aiFilled: _filled, aiDeclined: _declined, ...rest } = item;
+  void _filled;
+  void _declined;
+  const unique = [...new Set(declined)];
+  return { ...rest, ...(filled.length > 0 ? { aiFilled: [...filled] } : {}), ...(unique.length > 0 ? { aiDeclined: unique } : {}) } as StoredItem;
+}
+
 function planEdited(data: WithCaseMap, part: PartId, item: StoredItem, now: string): StoredItem {
   // Her weekly baselines are not decided item by item (T7): a value she types is hers, the rest stays the app's proposal.
   if (!isPlanPartId(part) || part === "planInputs" || part === "behaviorGoals") return item;
@@ -1181,8 +1209,12 @@ export function planSummaryOf(data: WithCaseMap): PlanSummary {
   return planSummary(planView(data).parts);
 }
 
-/** One decision on one item: accept it, reject it, or bring a rejected one back to undecided ("Recuperar", D4). */
-export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed" };
+/**
+ * One decision on one item: accept it, reject it, or bring a rejected one back to undecided ("Recuperar", D4). With `fields`, a
+ * decision on fields the AI filled in her item (item 157, D1), never on the item: "accepted" keeps them as hers, "rejected"
+ * removes them (each back to empty, and the AI does not fill it again).
+ */
+export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed"; fields?: readonly string[] };
 
 /**
  * Her decisions on plan items (D2, D4): each part written once, into her editing pass (a
@@ -1209,6 +1241,13 @@ export function decidePlanItems<D extends WithCaseMap>(
       const index = content.items.findIndex((item) => item.id === change.itemId);
       if (index === -1) return "item-not-found";
       const item = content.items[index];
+      if (change.fields) {
+        const settled = settledAiFields(part, item, change.fields, change.decision);
+        if (settled === null) continue;
+        content.items[index] = settled;
+        changed = true;
+        continue;
+      }
       const was = item.decision === "accepted" || item.decision === "rejected" ? item.decision : "proposed";
       if (was === change.decision) continue;
       if (onlyUndecided && was !== "proposed") continue;
@@ -1221,6 +1260,24 @@ export function decidePlanItems<D extends WithCaseMap>(
     versions[part] = written.version;
   }
   return Object.keys(versions).length === 0 ? null : { data: next, versions };
+}
+
+/**
+ * Her decision on fields the AI filled (item 157): accepted, they are hers (they leave `aiFilled`); removed ("rejected"), each
+ * goes back to the blank item's value and is declined, so no later proposal fills it again. Her decision on the item stays. A
+ * field the AI did not fill is left as it is. Null when nothing changes.
+ */
+function settledAiFields(part: PlanPartId, item: StoredItem, fields: readonly string[], decision: "accepted" | "rejected" | "proposed"): StoredItem | null {
+  const filled = Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : [];
+  const chosen = fields.filter((field) => filled.includes(field));
+  if (chosen.length === 0 || decision === "proposed") return null;
+  const rest = filled.filter((field) => !chosen.includes(field));
+  const declined = Array.isArray(item.aiDeclined) ? (item.aiDeclined as string[]) : [];
+  if (decision === "accepted") return withAiLists(item, rest, declined);
+  const blank = blankItem(part, String(item.id));
+  const cleared: StoredItem = { ...item };
+  for (const field of chosen) cleared[field] = structuredClone(blank[field]);
+  return withAiLists(cleared, rest, [...declined, ...chosen]);
 }
 
 /** Records fields copied for ABA Matrix (D23): when, a fingerprint of what was copied, and the plan parts' versions then. */
@@ -1541,43 +1598,29 @@ export interface PlanAnswerPart {
   owns?: (item: StoredItem) => boolean;
   overwrite?: ReadonlySet<string>;
   matchUndecided?: boolean;
-  /** Her programs named but not developed (`namedProgramWaiting`): an incoming item under one of these ids fills only its empty fields. */
+  /**
+   * Her items with empty fields (`emptyFieldsOf`; item 157), as they still are when the answer saves: an incoming item under one
+   * of these ids, or named as one of them, fills only that item's empty fields.
+   */
   fill?: ReadonlySet<string>;
   /** A "Cambio" on an item she owns (added, edited or accepted): it keeps her title word for word, and stays hers (`by`, `editedAt`). */
   keepOwner?: boolean;
 }
 
-/** A program's fields the AI develops for one she named; a replacement's function and outcome too. Never its title or kind. */
-const FILLED_PROGRAM_FIELDS = ["area", "answers", "definition", "procedure", "targets", "measure", "parameters", "baseline", "mastery"] as const;
-
-/** Whether a program's field is empty: nothing written, or still the blank program's own value (measure, mastery, baseline). */
-function emptyProgramField(field: string, value: unknown): boolean {
-  if (value === null || value === undefined || value === "") return true;
-  if (Array.isArray(value)) return value.every((entry) => emptyProgramField("", entry));
-  if (typeof value !== "object") return field === "measure" && value === "percent-opportunities";
-  const record = value as Record<string, unknown>;
-  // A parameter or a baseline session is something written; a claim is empty when its text is.
-  if ("label" in record || "date" in record) return false;
-  if ("value" in record) return typeof record.value !== "string" || record.value.trim() === "";
-  if (field === "mastery") return record.category === "general" && emptyProgramField("", record.override);
-  if (field === "baseline") return ["sessions", "caregiverReport", "caregiverPercent", "override"].every((key) => emptyProgramField("", record[key]));
-  return false;
-}
-
 /**
- * Her named program developed by the AI (the owner's decision of 2026-12-04): only its empty fields take the AI's values, which
- * come back proposed for her to accept, correct or reject; her title and every field she filled stay word for word, and the item
- * stays hers (`by` and `editedAt` kept). Null when the answer fills nothing.
+ * Her item, finished by the AI (item 157, the generalization of 2026-12-04's named programs): only its empty fields
+ * (`emptyFieldsOf`) take the AI's values; every field she filled stays byte for byte, and so do her decision, `by` and
+ * `editedAt` (D1). Each field filled is recorded in `aiFilled`, a proposal of its own she accepts, edits or removes. Null when
+ * the answer fills nothing.
  */
-function filledNamedProgram(original: StoredItem, incoming: Record<string, unknown>): StoredItem | null {
-  const fields: string[] = [...FILLED_PROGRAM_FIELDS, ...(original.kind === "replacement" ? ["function", "outcome"] : [])];
+function filledItem(part: FillPart, original: StoredItem, incoming: Record<string, unknown>): StoredItem | null {
   const filled: Record<string, unknown> = {};
-  for (const field of fields) {
-    if (emptyProgramField(field, original[field]) && !emptyProgramField(field, incoming[field])) filled[field] = incoming[field];
+  for (const field of emptyFieldsOf(part, original as Record<string, unknown>)) {
+    if (!emptyPlanField(field, incoming[field])) filled[field] = incoming[field];
   }
   if (Object.keys(filled).length === 0) return null;
-  // What the AI filled is recorded, so the screen shows those fields as the AI's (a measure or mastery it changed is visible).
-  return { ...original, ...filled, aiFilled: Object.keys(filled), decision: "proposed", decidedAt: null } as StoredItem;
+  const before = Array.isArray(original.aiFilled) ? (original.aiFilled as string[]) : [];
+  return { ...original, ...filled, aiFilled: [...new Set([...before, ...Object.keys(filled)])] } as StoredItem;
 }
 
 /**
@@ -1666,11 +1709,15 @@ export function applyPlanAnswer<D extends WithCaseMap>(
       if (target !== key) undecidedNames.delete(incomingName);
       const at = items.findIndex((candidate) => candidate.id === target);
       const original = content.items.find((candidate) => candidate.id === target);
-      if (original && answer.fill?.has(target) && at >= 0) {
-        // Her named program, developed: its empty fields only, never her title or what she wrote.
-        const developed = filledNamedProgram(original, item);
-        if (developed) items[at] = developed;
-        ids.set(part + ":" + key, target);
+      // Her item with empty fields, under its id or named as it (an entry for her unit, a program under her title): filled.
+      const fillTarget = original ? target : incomingName !== "" ? keptNames.get(incomingName) : undefined;
+      const fillAt = fillTarget !== undefined && answer.fill?.has(fillTarget) && isFillPart(part) ? items.findIndex((candidate) => candidate.id === fillTarget) : -1;
+      if (fillAt >= 0) {
+        // Its empty fields only, never her name or title or what she wrote.
+        // Read against her item as stored, so a later item under the same key in the answer replaces an earlier one's fill.
+        const developed = filledItem(part as FillPart, content.items.find((candidate) => candidate.id === fillTarget) ?? items[fillAt], item);
+        if (developed) items[fillAt] = developed;
+        ids.set(part + ":" + key, fillTarget!);
         continue;
       }
       if (original && (isUndecidedAi(original) || overwrite.has(target))) {
@@ -1812,8 +1859,9 @@ export function mapForPlanPrompt(data: WithCaseMap): string {
 /** Plan items as a prompt sends them: values only, with their ids, and whether she accepted each. */
 export function planItemsForPrompt(items: readonly Record<string, unknown>[]): unknown[] {
   return items.map((item) => {
-    const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, aiFilled: _aiFilled, ...rest } = item;
+    const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, aiFilled: _aiFilled, aiDeclined: _aiDeclined, ...rest } = item;
     void _aiFilled;
+    void _aiDeclined;
     void _decidedAt;
     void _editedAt;
     void _writtenFrom;

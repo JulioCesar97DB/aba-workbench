@@ -1,5 +1,5 @@
 import type { DraftingProvider, GenerationUpdateEvent, MapSaveResult, PlanStep } from "../../../shared/api.ts";
-import { namedProgramWaiting, type PlanPartId, type PlanView } from "../../../shared/plan.ts";
+import { FILL_PARTS, namedProgramWaiting, waitingItem, type FillPart, type PlanPartId, type PlanView } from "../../../shared/plan.ts";
 
 /*
  * Where one of the plan's AI runs is (the Plan step, PR 2): the proposal (three requests,
@@ -115,18 +115,45 @@ export function reducePlanRun(run: PlanAiRun, event: GenerationUpdateEvent, now:
 /** The request "Actualizar la entrada" sends (D14), as a "Cambio" on the entry: the AI's requests are in English. */
 export const UPDATE_ENTRY_REQUEST = "Bring this entry in line with its strategy's current name and parameters, and keep the rest as it is.";
 
+/** The AI's replacement stubs still waiting: proposed, untouched, with no definition and no procedure. */
+function aiStubs(plan: Pick<PlanView, "parts">): number {
+  return plan.parts.programs.items.filter((item) => item.kind === "replacement" && item.decision === "proposed" && item.by !== "her" && typeof item.editedAt !== "string" && item.definition === null && item.procedure.length === 0).length;
+}
+
+/** Her items with an empty required field, by part (item 157): `waitingItem`. */
+export function herWaitingByPart(plan: Pick<PlanView, "parts">): Record<FillPart, number> {
+  const out = {} as Record<FillPart, number>;
+  for (const part of FILL_PARTS) out[part] = ((plan.parts[part]?.items ?? []) as unknown as Array<Record<string, unknown>>).filter((item) => waitingItem(part, item)).length;
+  return out;
+}
+
+/** Her items with empty required fields, in every part (item 157): the AI fills only what she left empty. */
+export function herWaiting(plan: Pick<PlanView, "parts">): number {
+  return Object.values(herWaitingByPart(plan)).reduce((sum, count) => sum + count, 0);
+}
+
 /**
- * The programs still waiting for the AI: the AI's replacement stubs (proposed, untouched, with no
- * definition and no procedure) and the programs she named but did not develop (`namedWaiting`).
- * Read from the plan, not from a run, so "Proponer los programas" stays offered after
- * "Entendido", a restart, a failed retry or a block "Cambio" (review of PR 2, finding 6).
+ * The items still waiting for the AI (item 157): the AI's replacement stubs and every item with empty required fields, hers
+ * included (a management entry with no text, a program with only its title, a caregiver goal with no procedure, a glossary
+ * entry or an ABC example with a part missing). Read from the plan, not from a run, so the offer stays after "Entendido", a
+ * restart, a failed retry or a block "Cambio" (review of PR 2, finding 6).
  */
 export function stubsWaiting(plan: Pick<PlanView, "parts">): number {
-  return plan.parts.programs.items.filter(
-    (item) =>
-      (item.kind === "replacement" && item.decision === "proposed" && item.by !== "her" && typeof item.editedAt !== "string" && item.definition === null && item.procedure.length === 0) ||
-      namedProgramWaiting(item as unknown as Record<string, unknown>),
-  ).length;
+  return aiStubs(plan) + herWaiting(plan);
+}
+
+/**
+ * Where the offer starts the AI so it reaches every waiting item: the whole proposal when a management entry waits, the
+ * programs request (and the glossary after it) for programs and caregiver goals, the glossary alone, or the ABC request.
+ * Null when nothing waits.
+ */
+export function fillFrom(plan: Pick<PlanView, "parts">): "all" | "programs" | "glossary" | "abc" | null {
+  const waiting = herWaitingByPart(plan);
+  if (waiting.interventions + waiting.strategies > 0) return "all";
+  if (aiStubs(plan) + waiting.programs + waiting.caregiverGoals > 0) return "programs";
+  if (waiting.glossary > 0) return "glossary";
+  if (waiting.abcExamples > 0) return "abc";
+  return null;
 }
 
 /** Her programs named but not developed yet: the AI develops them, and fills only their empty fields (2026-12-04). */
@@ -134,7 +161,7 @@ export function namedWaiting(plan: Pick<PlanView, "parts">): number {
   return plan.parts.programs.items.filter((item) => namedProgramWaiting(item as unknown as Record<string, unknown>)).length;
 }
 
-/** Whether "Proponer los programas" is offered: stubs wait, and no run of the plan's AI is running. */
+/** Whether the offer shows ("Proponer los programas", or "Fill what you left empty"): items wait, and no run of the plan's AI is running. */
 export function programsMissing(run: Pick<PlanAiRun, "phase"> | null, plan: Pick<PlanView, "parts">): boolean {
   return (run === null || run.phase === "done") && stubsWaiting(plan) > 0;
 }

@@ -239,6 +239,8 @@ export interface PlanDecisionInput {
   part: DecidedPart;
   itemId: string;
   decision: "accepted" | "rejected" | "proposed";
+  /** A decision on fields the AI filled in her item (item 157): "accepted" keeps them, "rejected" removes them. */
+  fields?: string[];
 }
 
 /**
@@ -788,7 +790,7 @@ export interface AbaApi {
    * programas", after it failed). Progress arrives as "plan-progress", each request's saved
    * parts as "plan-saved", the review as "plan-review-saved"; Stop is cancelGeneration.
    */
-  startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs" | "abc"): Promise<StartSectionResult>;
+  startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs" | "glossary" | "abc"): Promise<StartSectionResult>;
   /** "Cambio" (D18): one small request for one item, or one for a function's block, in her words; it comes back as a new proposed version. */
   startPlanChange(caseId: string, generationId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string): Promise<StartSectionResult>;
   /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */

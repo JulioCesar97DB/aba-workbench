@@ -134,6 +134,59 @@ function focusWhenShown(selector: string, frames = 30): void {
   else if (frames > 0) requestAnimationFrame(() => focusWhenShown(selector, frames - 1));
 }
 
+/** A field's label on screen, for the AI-filled panel (item 157): the form's own label for that field. */
+function aiFieldLabel(t: TFunction, part: DecidedPart, field: string): string {
+  const key = part === "interventions" && field === "text" ? "management" : part === "glossary" && field === "definition" ? "definitionSentence" : part === "programs" && field === "baseline" ? "baselinePercent" : part === "programs" && field === "mastery" ? "masteryCategory" : field;
+  return t(`planStep.field.${key}` as "planStep.field.definition");
+}
+
+/**
+ * What the AI filled in an item of hers because she left it empty (item 157, D1): each field a proposal of its own, to keep or
+ * remove one by one or all at once, or to edit in the form (an edited field is hers). Her decision on the item stays.
+ */
+function AiFilledPanel({ part, item, data, disabled }: { part: DecidedPart; item: PlanDecisionFields & { id: string }; data: PlanData; disabled: boolean }) {
+  const { t } = useTranslation();
+  const fields = item.aiFilled ?? [];
+  if (fields.length === 0 || decisionOf(item) === "rejected") return null;
+  const settle = (decision: "accepted" | "rejected", chosen: string[]) => void data.decide([{ part, itemId: item.id, decision, fields: chosen }]);
+  return (
+    <section data-testid="plan-ai-filled" className="flex flex-col gap-1.5 rounded-md border border-accent bg-mark px-2.5 py-2 text-xs">
+      <p className="flex items-center gap-1.5">
+        <Icon name="sparkle" />
+        {t("planStep.aiFilled")}
+      </p>
+      <ul className="flex flex-col gap-1">
+        {fields.map((field) => {
+          const label = aiFieldLabel(t, part, field);
+          return (
+            <li key={field} data-field={field} className="flex flex-wrap items-center gap-1.5">
+              <span className="min-w-0 flex-1 font-semibold">{label}</span>
+              <Button size="sm" aria-label={t("planStep.aiFilledKeepField", { field: label })} disabled={disabled} onClick={() => settle("accepted", [field])}>
+                <Icon name="check" />
+                {t("planStep.aiFilledKeep")}
+              </Button>
+              <Button size="sm" aria-label={t("planStep.aiFilledRemoveField", { field: label })} disabled={disabled} onClick={() => settle("rejected", [field])}>
+                {t("planStep.aiFilledRemove")}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {fields.length > 1 ? (
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" disabled={disabled} onClick={() => settle("accepted", fields)}>
+            <Icon name="check" />
+            {t("planStep.aiFilledKeepAll")}
+          </Button>
+          <Button size="sm" disabled={disabled} onClick={() => settle("rejected", fields)}>
+            {t("planStep.aiFilledRemoveAll")}
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** One item: its card, and its form in place while she edits it. */
 export function ItemCard<P extends DecidedPart>({
   caseId,
@@ -204,6 +257,7 @@ export function ItemCard<P extends DecidedPart>({
         </h3>
         <DecisionChip item={item} />
       </div>
+      {editing ? null : <AiFilledPanel part={part} item={item} data={data} disabled={changing} />}
       {children}
       {/* What the AI wrote because the documents lack it (item 157): listed on the card; in the form, each field has its own "Reviewed". */}
       {editing ? null : <ReviewList notes={reviewNotesOf(item)} />}

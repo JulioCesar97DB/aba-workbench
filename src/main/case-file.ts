@@ -52,7 +52,7 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 12;
+export const CASE_SCHEMA_VERSION = 13;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
@@ -344,7 +344,8 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * file as version 11 with no weekly baselines or STO#1 of hers (T7: the migration adds nothing; the plan inputs' new fields are
  * optional, and an older app refuses a version 11 file), and a version 11 file as version 12 with no Word documents (task 6 of the
  * stable 1.0: the migration adds nothing; the next opening lists the folder's .docx files, and an older app refuses a version 12
- * file); it is
+ * file), and a version 12 file as version 13 with no field of a plan item filled by the AI in an item of hers (item 157, D1: the
+ * migration adds nothing; an older app would show those fields as hers, so it refuses a version 13 file); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -370,6 +371,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   10: (data) => data,
   // Nothing to add: a case has no Word document until she adds one; opening the case lists the folder's .docx files (task 6).
   11: (data) => data,
+  // Nothing to add: a plan item's AI-filled and declined fields are optional (item 157, D1).
+  12: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";

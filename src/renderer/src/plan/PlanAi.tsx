@@ -13,7 +13,7 @@ import { formatDateTime } from "../format.ts";
 import { useLanguage } from "../language.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
 import { dismissPlanRun, isRunning, startAbcDraft, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
-import { namedWaiting, programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
+import { fillFrom, herWaiting, namedWaiting, programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
 import { failedLine } from "../ai-errors-line.ts";
 
 /*
@@ -140,29 +140,39 @@ export function PlanAiPanel({ caseId, plan }: { caseId: string; plan: PlanView }
   );
 }
 
-/** "Proponer los programas": the programs request on its own, offered while the AI's replacement stubs or her named programs wait (from the plan, D8). */
-export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: PlanView }) {
+/**
+ * The offer, from the plan (D8; item 157): "Proponer los programas" while only the AI's replacement stubs or her named programs
+ * wait, and "Fill what you left empty" while other items she started have empty required fields. It starts the AI where it
+ * reaches every waiting item (`fillFrom`).
+ */
+export function ProposeProgramsOffer({ caseId, plan, fillOnly = false }: { caseId: string; plan: PlanView; fillOnly?: boolean }) {
   const { t } = useTranslation();
   const providers = useProviders();
   const run = usePlanRun(caseId);
   const [refused, setRefused] = useState<string | null>(null);
   if (!programsMissing(run, plan) || providers.provider === null) return null;
+  const from = fillFrom(plan) ?? "programs";
+  // Only programs wait (her named ones, or the AI's stubs): the programs offer as before; anything else of hers: the fill offer.
+  const fill = herWaiting(plan) - namedWaiting(plan) > 0;
+  // The views other than the programs show the offer only when something of hers waits there too.
+  if (fillOnly && !fill) return null;
   return (
     <div className="flex flex-col items-start gap-1" data-testid="plan-ai-programs-offer">
-      <p className="text-sm">{t(namedWaiting(plan) > 0 ? "planStep.ai.programsNamed" : "planStep.ai.programsMissing")}</p>
+      <p className="text-sm">{fill ? t("planStep.ai.fillWaiting", { count: herWaiting(plan) }) : t(namedWaiting(plan) > 0 ? "planStep.ai.programsNamed" : "planStep.ai.programsMissing")}</p>
       <Button
         size="sm"
         variant="ai"
+        data-from={from}
         onClick={async () => {
           if (!providers.provider) return;
           setRefused(null);
           dismissPlanRun(caseId);
-          const outcome = await startPlanDraft(caseId, providers.provider, "programs");
+          const outcome = from === "abc" ? await startAbcDraft(caseId, providers.provider) : await startPlanDraft(caseId, providers.provider, fill ? from : "programs");
           if (outcome !== "started") setRefused(outcome);
         }}
       >
         <Icon name="sparkle" />
-        {t("planStep.ai.proposePrograms")}
+        {fill ? t("planStep.ai.fillEmpty") : t("planStep.ai.proposePrograms")}
       </Button>
       {refused ? (
         <p role="alert" className="text-xs font-medium text-danger">

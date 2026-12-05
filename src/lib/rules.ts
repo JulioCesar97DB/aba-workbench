@@ -459,22 +459,24 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
     '- its Positive paragraph (kind positive, unit "") and one Maladaptive entry for each of its units, by the unit\'s key; the safety step first (safetyFirst true) for a unit marked dangerous;',
     "- at least one replacement stub for its function (title, function, outcome), with an outcome functionally equivalent to what the behaviors get.",
     "A unit marked hers, a block marked positiveHers or replacementHers already has her own entry, Positive or replacement in <plan-so-far>: return nothing new for it.",
+    "A unit with fill, or a block with positiveFill, has her entry with no text yet: return that entry with the id given as its key, for that unit (or the Positive), with its text and the strategies it names. A strategy of <plan-so-far> with emptyFields: return it with its id as its key and its name word for word, giving only those fields. The app keeps everything she wrote and takes only what was empty.",
   ].join("\n"),
   "plan-programs": [
     "Plan request: programs and caregiver goals. Return:",
     "- programs: first one program for each replacement stub of <plan-so-far> that has no definition yet, with the stub's id as its key, and one for each program of <plan-so-far> marked develop (named by her: its id as its key, her title word for word, developed for that title and, for a replacement, its function), then the skills acquisition programs, toward the count in <plan-target> (the replacements and the skills together). Never pad: when the sources do not support that many, propose fewer and say why in shortfall;",
     "- procedures: each teaching procedure the programs use (discrete trial teaching, prompting and prompt fading, chaining…), once, with its parameters; one of <plan-so-far> is named by its id and not returned again;",
     "- caregiverGoals: one set for all the caregivers, the three standard goals and a fourth when the case needs one;",
+    "An item of <plan-so-far> with emptyFields (a program, a teaching procedure or a caregiver goal she started) is hers: return it with its id as its key and its title or name word for word, and give those fields; the app keeps everything she wrote and takes only what was empty. A caregiver goal of hers counts toward the set.",
     '- shortfall: why there are fewer programs than the target, or "".',
     "Each baseline session gives its date, correct responses and opportunities, each quoted from where the sources state it; the app computes the percent. A mastery is a category; the app sets the percent.",
   ].join("\n"),
   "plan-glossary": [
-    "Plan request: glossary. Return one entry for each strategy of <plan-so-far> that has no entry there, by its id in strategy: a definition sentence, then how it is carried out with this child, with its parameters as the strategy gives them.",
+    "Plan request: glossary. Return one entry for each strategy of <plan-so-far> that has no entry there, by its id in strategy: a definition sentence, then how it is carried out with this child, with its parameters as the strategy gives them. Also one for each entry of <plan-so-far> with emptyFields (she started it): by its strategy's id, with both parts; the app takes only the parts she left empty.",
     "The app sets each entry's name (the strategy's) and the alphabetical order: do not write them.",
   ].join("\n"),
   "plan-abc": [
     "ABC request: examples for Assessments Conducted. For each behavior of the behaviors part of <case-map>, by its id in behavior, return at least one example of what happened just before it (antecedent), what the child did (response) and what happened just after it (consequence), each taken from what the sources, her sections or her notes record of one episode, with the quotes it rests on. Prefer episodes from direct observation, then the caregivers' reports, then the FBA questionnaire; at most three examples per behavior, covering its different antecedents and functions when the records do.",
-    "An example already in <plan-so-far> is not returned again. A behavior the records give no episode for gets no example: put its id in missing. Never build an example from a behavior's definition or its general antecedents alone, and never invent one.",
+    "An example of <plan-so-far> with emptyFields is one she started: return it with its id as its key and its behavior, with those parts taken from the records of the same episode (the app keeps what she wrote); when the records do not give them, leave it out. Any other example already in <plan-so-far> is not returned again. A behavior the records give no episode for gets no example: put its id in missing. Never build an example from a behavior's definition or its general antecedents alone, and never invent one.",
   ].join("\n"),
 };
 

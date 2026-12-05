@@ -67,11 +67,11 @@ function library(folder: string, extra: Partial<ConstructorParameters<typeof Cas
 
 /* The data file */
 
-test("case file: a new case's data file has the version 12 shape (no case map, no plan, nothing copied yet, an empty client sheet), and reads back the same", () => {
+test("case file: a new case's data file has the version 13 shape (no case map, no plan, nothing copied yet, an empty client sheet), and reads back the same", () => {
   const data = sample();
   const text = serializeCaseFile(data);
   assert.deepEqual(JSON.parse(text), {
-    schemaVersion: 12,
+    schemaVersion: 13,
     id: ID,
     label: "M.F. initial assessment",
     clientAge: { years: 4, months: 2 },
@@ -159,27 +159,31 @@ test("case file: an older version is migrated one step at a time; a missing step
     assert.equal(migrateCaseData(bad, 3, migrations).ok, false, JSON.stringify(bad));
   }
   // The real chain: version 4 is current; a version 1 file gains an empty list of sources, a version 2 file an empty set of sections, and a version 3 file nothing (no case map until she makes one, D7).
-  assert.equal(CASE_SCHEMA_VERSION, 12);
+  assert.equal(CASE_SCHEMA_VERSION, 13);
   const sheet = { sheet: { client: {} }, history: [] };
-  assert.deepEqual(migrateCaseData({ schemaVersion: 1 }), { ok: true, data: { schemaVersion: 12, sources: [], sections: {}, clientSheet: sheet }, migratedFrom: 1 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 2 }), { ok: true, data: { schemaVersion: 12, sections: {}, clientSheet: sheet }, migratedFrom: 2 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 3 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 3 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 1 }), { ok: true, data: { schemaVersion: 13, sources: [], sections: {}, clientSheet: sheet }, migratedFrom: 1 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 2 }), { ok: true, data: { schemaVersion: 13, sections: {}, clientSheet: sheet }, migratedFrom: 2 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 3 }), { ok: true, data: { schemaVersion: 13, clientSheet: sheet }, migratedFrom: 3 });
   // Version 4 to 5 adds nothing (T8): an old file reads as nothing copied.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 4 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 4 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 4 }), { ok: true, data: { schemaVersion: 13, clientSheet: sheet }, migratedFrom: 4 });
   // Version 5 to 6 adds nothing either (the Plan step's D5): an old file reads as no plan.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 5 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 5 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 5 }), { ok: true, data: { schemaVersion: 13, clientSheet: sheet }, migratedFrom: 5 });
   // Version 6 to 7 adds an empty client sheet (T9, PR 2).
-  assert.deepEqual(migrateCaseData({ schemaVersion: 6 }), { ok: true, data: { schemaVersion: 12, clientSheet: sheet }, migratedFrom: 6 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 6 }), { ok: true, data: { schemaVersion: 13, clientSheet: sheet }, migratedFrom: 6 });
   // Version 7 to 8 adds nothing (T9, PR 3): a PDF of an older file has no text yet, and is read again when the case is used.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 7 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 7 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 7 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: 7 });
   // Version 8 to 9 adds nothing (T9, PR 5): a case never confirmed shows the screen before sending in full at its next send.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 8 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 8 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 8 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: 8 });
   // Version 9 to 10 adds nothing (T6): the ABC examples are an optional plan part.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 9 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 9 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 10 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 10 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 9 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: 9 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 10 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: 10 });
   // Version 11 to 12 adds nothing (task 6 of the stable 1.0): a case has no Word document until she adds one.
-  assert.deepEqual(migrateCaseData({ schemaVersion: 11 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: 11 });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 12 }), { ok: true, data: { schemaVersion: 12 }, migratedFrom: null });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 11 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: 11 });
+  // Version 12 to 13 adds nothing (item 157, D1): a plan item's AI-filled and declined fields are optional.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 12 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: 12 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 13 }), { ok: true, data: { schemaVersion: 13 }, migratedFrom: null });
+  // An older app (version 12) refuses a version 13 file: it would show the AI's fields as hers.
+  assert.deepEqual(migrateCaseData({ schemaVersion: 13 }, 12), { ok: false, problem: "newer-version" });
 });
 
 test("case file: the updated time always moves forward", () => {

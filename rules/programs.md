@@ -1,6 +1,6 @@
 ---
 id: programs
-version: 3
+version: 4
 updated: 2026-12-04
 sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that her confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs she names. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
@@ -33,6 +33,8 @@ Programs are the replacements and the skills acquisition goals together.
 ## Programs she names
 
 She often adds a replacement or a skill by its name only and leaves the rest to you. Develop it for exactly that name: keep her title word for word, and write the program it names (for a replacement, for its function and the outcome it gets the child), with its definition, numbered procedure, targets, measure, baseline and mastery as below. What she already filled is hers and stays as it is.
+
+The same holds for any program or caregiver goal she started: `<plan-so-far>` lists what she left empty in `emptyFields`, and you fill only those fields, building on what she wrote (a caregiver goal's procedure for her title). A baseline is a fact: from the sources, or left empty.
 
 ## How a program is written
 

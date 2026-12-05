@@ -1,8 +1,8 @@
 ---
 id: interventions
-version: 3
-updated: 2026-11-28
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words) and the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words). No text from any real assessment.
+version: 4
+updated: 2026-12-04
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words) and the owner's decision of 2026-12-04 that the AI fills only what she leaves empty in an item she started. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -34,3 +34,7 @@ One block per function, in the order Tangibles, Attention, Escape, Sensory, Auto
 - One sentence that defines the procedure, then how it will be carried out with this child, with its parameters.
 - No "Implementation:" label. Vary how the second part opens so the entries do not read alike: "For Nadia, ...", "With Nadia, the RBT will ...", "During homework, ...".
 - Entries in alphabetical order, every strategy named in section 14 and every teaching procedure the programs use, by the same exact names.
+
+## What she started
+
+She often names a strategy and leaves its parameters, writes the first words of a management entry, or writes one part of a glossary entry. `<plan-so-far>` lists what she left empty in `emptyFields` (and `<plan-blocks>` names her entry with no text yet in `fill` or `positiveFill`). Fill only those fields, for exactly the strategy, unit or entry she named: a strategy's parameters as her standing instructions and these rules give them, an entry's text naming the strategies it uses, a glossary entry's missing part with the strategy's parameters as given. Never change her name of a strategy, and never write a second entry for her unit.
