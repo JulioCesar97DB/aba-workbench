@@ -312,7 +312,8 @@ function renderPlanCopy(input: PlanCopyInput): CopyGroup[] {
       fields: [
         field(`${goal.id}:title`, "Title", or(value(goal.title), "title")),
         field(`${goal.id}:procedure`, "Procedure", or(value(goal.procedure), "procedure")),
-        field(`${goal.id}:baseline`, "Baseline", baseline === null ? "[MISSING: baseline]" : `A baseline of ${baseline.percent}%.${baseline.check ? " [CHECK: the caregivers were trained before]" : ""}`),
+        // Above 0: earlier training, marked; a 0 the AI gave with no evidence keeps its own [CHECK] (D5; review of item 157, M1).
+        field(`${goal.id}:baseline`, "Baseline", baseline === null ? "[MISSING: baseline]" : `A baseline of ${baseline.percent}%.${baseline.check ? " [CHECK: the caregivers were trained before]" : goal.baselinePercent?.check ? " [CHECK: no earlier training was found in the sources]" : ""}`),
       ],
       values: [{ label: "Mastery criterion", value: `${mastery.percent}%` }],
       whole: null,
@@ -329,6 +330,18 @@ export function caseCopyGroups(plan: PlanView, map: Pick<CaseMapView, "parts">, 
 /** Whether a field is copied as it is now: its mark's fingerprint is the text's. */
 export function isCopied(plan: PlanView, item: CopyField): boolean {
   return plan.copied[item.id]?.fingerprint === fingerprint(item.text);
+}
+
+/**
+ * Fields the AI filled in items she accepted that she has not kept yet (item 157, D1 and D6): they are copied, since her
+ * decision stands, so the copy view counts them and warns, never blocking (review of item 157, S1).
+ */
+export function aiFilledCount(plan: PlanView): number {
+  let count = 0;
+  for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {
+    for (const item of plan.parts[part].items) if (isAccepted(item)) count += item.aiFilled?.length ?? 0;
+  }
+  return count;
 }
 
 /** Items she has not decided yet: they are not copied, and the copy view says how many. */

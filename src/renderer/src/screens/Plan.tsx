@@ -6,7 +6,7 @@ import { FUNCTION_NAMES, type ClientItem, type FunctionName } from "../../../sha
 import { planOutOfDate } from "../../../shared/plan-marks.ts";
 import { FINDING_GROUPS, findingItems, groupOf, planChecks, reviewFindings, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
 import { ageInYears, byName, caregiverBaseline, caregiverMastery, masteryPercent, programTarget, skillBaseline } from "../../../shared/plan-compute.ts";
-import { baselineSentence, caseCopyGroups, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
+import { aiFilledCount, baselineSentence, caseCopyGroups, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
 import {
   DECIDED_PARTS,
   HBI_INTRO_DRAFT,
@@ -199,7 +199,7 @@ export function PlanScreen() {
       {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail instructions={instructions} onSaved={data.setInstructions} /> : null}
       {view === "start" || view.startsWith("fn:") ? <PlanInstructionsRail caseId={caseId} text={instructions.text} onSaved={(text) => data.setInstructions({ ...instructions, text })} /> : null}
       {view === "checks" ? <ChecksRail /> : null}
-      {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} /> : null}
+      {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} aiFilled={aiFilledCount(plan)} /> : null}
       <NextStepCard name={next.name} nameLang={next.nameLang} body={next.body} to={next.to ? (next.to === "/report" ? casePath(caseId, "report") : `${casePath(caseId, "interventions")}?view=${next.to}`) : undefined} action={next.action} primary={next.primary} />
     </>
   );
@@ -1212,7 +1212,7 @@ function ChecksRail() {
   );
 }
 
-function CopyRail({ undecided, findings, markers, reviews }: { undecided: number; findings: number; markers: number; reviews: number }) {
+function CopyRail({ undecided, findings, markers, reviews, aiFilled }: { undecided: number; findings: number; markers: number; reviews: number; aiFilled: number }) {
   const { t } = useTranslation();
   return (
     <>
@@ -1222,6 +1222,12 @@ function CopyRail({ undecided, findings, markers, reviews }: { undecided: number
           <li>{findings > 0 ? t("planStep.copy.findings", { count: findings }) : t("planStep.copy.noFindings")}</li>
           <li>{markers > 0 ? t("planStep.copy.markersLeft", { count: markers }) : t("planStep.copy.noMarkers")}</li>
           {reviews > 0 ? <li data-testid="copy-reviews">{t("reviewMark.fieldsMarked", { count: reviews })}</li> : null}
+          {/* What the AI filled in an item you accepted is copied, as your decision stands: counted until you keep or remove it (item 157). */}
+          {aiFilled > 0 ? (
+            <li data-testid="copy-ai-filled" className="font-medium text-warning">
+              {t("planStep.copy.aiFilled", { count: aiFilled })}
+            </li>
+          ) : null}
         </ul>
       </RailSection>
       <RailSection title={t("planStep.copy.notHereHeading")}>

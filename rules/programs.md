@@ -34,7 +34,7 @@ Programs are the replacements and the skills acquisition goals together.
 
 She often adds a replacement or a skill by its name only and leaves the rest to you. Develop it for exactly that name: keep her title word for word, and write the program it names (for a replacement, for its function and the outcome it gets the child), with its definition, numbered procedure, targets, measure, baseline and mastery as below. What she already filled is hers and stays as it is.
 
-The same holds for any program or caregiver goal she started: `<plan-so-far>` lists what she left empty in `emptyFields`, and you fill only those fields, building on what she wrote (a caregiver goal's procedure for her title). A baseline is a fact: from the sources, or left empty.
+The same holds for any program or caregiver goal she started: `<plan-so-far>` lists what she left empty in `emptyFields`, and you fill only those fields, building on what she wrote (a caregiver goal's procedure for her title). A baseline is a fact: a program's from the sources, or left empty; a caregiver goal's is 0 unless the sources show earlier training, and the app marks that 0 for her to check.
 
 ## How a program is written
 

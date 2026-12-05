@@ -1716,14 +1716,18 @@ export function applyPlanAnswer<D extends WithCaseMap>(
         // Its empty fields only, never her name or title or what she wrote.
         // Read against her item as stored, so a later item under the same key in the answer replaces an earlier one's fill.
         const developed = filledItem(part as FillPart, content.items.find((candidate) => candidate.id === fillTarget) ?? items[fillAt], item);
-        if (developed) items[fillAt] = developed;
+        // A fill that breaks the part's limits is left out alone: her item stays as it was, and the rest of the part is saved (review of item 157, S4).
+        if (developed && !ITEM_SCHEMAS[part].safeParse(developed).success) problems.push(part + ": what the AI filled in " + fillTarget + " does not fit the plan's limits, so that item was left as it was.");
+        else if (developed) items[fillAt] = developed;
         ids.set(part + ":" + key, fillTarget!);
         continue;
       }
       if (original && (isUndecidedAi(original) || overwrite.has(target))) {
         // The item it replaces, in place (a stub filled, a change she asked for). A Cambio on hers keeps her title and stays hers.
         const owner = answer.keepOwner && !isUndecidedAi(original) ? { ...(original.title !== undefined ? { title: original.title } : {}), by: original.by, ...(typeof original.editedAt === "string" ? { editedAt: original.editedAt } : {}) } : {};
-        const replaced = { id: target, ...item, ...owner } as StoredItem;
+        // A field she removed stays removed after a Cambio: no later proposal fills it again (review of item 157, S5).
+        const declined = Array.isArray(original.aiDeclined) && original.aiDeclined.length > 0 ? { aiDeclined: [...(original.aiDeclined as string[])] } : {};
+        const replaced = { id: target, ...item, ...owner, ...declined } as StoredItem;
         if (at >= 0) items[at] = replaced;
         else items.push(replaced);
         ids.set(part + ":" + key, target);

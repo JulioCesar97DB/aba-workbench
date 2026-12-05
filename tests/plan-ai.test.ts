@@ -9,9 +9,10 @@ import { CHATGPT_PLAN_REVIEW_TASK_PREAMBLE, CHATGPT_PLAN_TASK_PREAMBLE, response
 import { ProviderError, type GenerateEvent, type GenerateOptions, type Provider } from "../src/lib/providers/types.ts";
 import { buildPlanPrompt, buildSectionPrompt, quoteForPlanPrompt, quoteForPrompt } from "../src/lib/rules.ts";
 import { CASE_FILE_NAME, type CaseData } from "../src/main/case-file.ts";
-import { addMapItem, approveMapPart, caseMapView, decidePlanItems, planView, saveMapItem } from "../src/main/case-map.ts";
+import { addMapItem, applyPlanAnswer, approveMapPart, caseMapView, decidePlanItems, planView, saveMapItem } from "../src/main/case-map.ts";
+import { aiFilledCount, caseCopyGroups } from "../src/shared/plan-copy.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
-import { resetPlanFormats, resetPlanReviewFormats } from "../src/main/plan-draft.ts";
+import { resetPlanFormats, resetPlanReviewFormats, ZERO_BASELINE_CHECK } from "../src/main/plan-draft.ts";
 import { PLAN_JUDGE_SCHEMA_NAME } from "../src/lib/plan-judge.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
@@ -1097,7 +1098,7 @@ test("item 157: every item she started is filled only where she left it empty, h
     const between = (text: string, tag: string) => text.slice(text.indexOf("<" + tag + ">\n"), text.indexOf("\n</" + tag + ">"));
     const interventions = task("interventions");
     assert.match(between(interventions, "plan-so-far"), new RegExp('"id":"' + ids.strategy + '"[^}]*"emptyFields":\\["parameters","tracesTo"\\]'), "her strategy says which of its fields are empty");
-    assert.match(between(interventions, "plan-blocks"), new RegExp('"key":"beh-1"[^}]*"hers":true,"fill":"' + ids.entry + '"'), "her entry with no text is named on its unit");
+    assert.match(between(interventions, "plan-blocks"), new RegExp('"key":"beh-1"[^}]*"fill":"' + ids.entry + '"'), "her entry with no text is named on its unit");
     assert.match(between(task("glossary"), "plan-so-far"), new RegExp('"id":"' + ids.glossary + '"[^}]*"emptyFields":\\["implementation"\\]'));
     assert.match(between(task("programs"), "plan-so-far"), new RegExp('"id":"' + ids.goal + '"[^}]*"emptyFields":\\["procedure","baselinePercent"\\]'));
     for (const options of model.sent) assert.doesNotMatch(options.prompt.system + JSON.stringify(options.prompt), /Ficticio|Tomás/, "the client's name in her field is hidden before sending");
@@ -1202,6 +1203,98 @@ test("item 157: which fields are empty, which items wait, and what an older answ
   assert.equal(emptyFieldsOf("programs", { ...hers, kind: "skill", title: claim("Saying his name") }).includes("function"), false, "a skill has no function");
   assert.equal(waitingItem("caregiverGoals", { ...hers, title: claim("Using the timer"), procedure: null }), true);
   assert.equal(waitingItem("caregiverGoals", { ...hers, title: claim("Using the timer"), procedure: claim("Hers."), baselinePercent: null }), false, "a goal with its procedure is complete; its baseline may still be filled");
+});
+
+test("item 157 review: a partial fill costs no repair (her goal's baseline, her ABC example's missing part), and a 0 baseline the AI gives carries [CHECK] into the copy (D5)", async () => {
+  const ids = { goal: "", abc: "" };
+  const { service, caseId, cases, model, read } = await setup((found) => ({
+    ...full(found),
+    programs: every((plan) => {
+      const answer = programsFor(found, plan) as Answer & { caregiverGoals: Answer[] };
+      // Only what she left empty, as the rules ask: no title, no procedure.
+      return { ...answer, caregiverGoals: [...answer.caregiverGoals, { key: ids.goal, kind: "extra", title: "", procedure: "", baselinePercent: "0", evidence: none() }] };
+    }),
+    abc: [{ get answer() { return { examples: [{ key: ids.abc, behavior: "beh-1", antecedent: none(), response: quoted("He answered 1 of 10 trials correctly.", [ref(found.obs, "Tomás answered 1 of 10 trials correctly")]), consequence: none() }], missing: [] }; } }],
+  }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const goal = addMapItem(data, "caregiverGoals", "items", { kind: "extra", title: claim("Using the timer at home"), procedure: claim("Her own procedure.") }, null, now);
+    const abc = addMapItem(goal.data, "abcExamples", "items", { behaviorId: "beh-1", antecedent: claim("His mother asked him to say his address."), consequence: claim("She praised him.") }, null, now);
+    ids.goal = goal.itemId;
+    ids.abc = abc.itemId;
+    return { save: abc.data, value: null };
+  });
+  model.sent.length = 0;
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "programs"));
+  assert.equal(model.sent.filter((options) => options.prompt.task.includes("Plan request: programs")).length, 1, "no repair for the fields she filled herself");
+  let plan = await read();
+  const goal = plan.parts.caregiverGoals.items.find((item) => item.id === ids.goal)!;
+  assert.equal(goal.procedure?.value, "Her own procedure.");
+  assert.equal(goal.title?.value, "Using the timer at home");
+  assert.equal(goal.baselinePercent?.value, "0");
+  assert.equal(goal.baselinePercent?.check, ZERO_BASELINE_CHECK, "0 plus [CHECK] (D5)");
+  assert.deepEqual(goal.aiFilled, ["baselinePercent"]);
+  const copied = await cases.changeCase(caseId, (data) => ({ save: null, value: caseCopyGroups(planView(data), caseMapView(data), null) }));
+  assert.ok(copied.kind === "unchanged" || copied.kind === "saved");
+  const field = (copied.value as ReturnType<typeof caseCopyGroups>).flatMap((group) => group.fields).find((candidate) => candidate.id === ids.goal + ":baseline")!;
+  assert.match(field.text, /A baseline of 0%\. \[CHECK: /, "it stays marked in the ABA Matrix copy");
+  assert.ok(field.markers >= 1);
+  assert.equal(aiFilledCount(plan), 1, "the copy rail counts the field the AI filled that she has not kept");
+
+  model.sent.length = 0;
+  const events = await drain(await service.preparePlanDraft(caseId, "anthropic", "abc"));
+  assert.deepEqual(events.filter((event) => event.type === "error"), []);
+  assert.equal(model.sent.length, 1, "no repair for the parts she wrote");
+  plan = await read();
+  const example = plan.parts.abcExamples.items.find((item) => item.id === ids.abc)!;
+  assert.equal(example.antecedent?.value, "His mother asked him to say his address.");
+  assert.equal(example.consequence?.value, "She praised him.");
+  assert.equal(example.response?.value, "He answered 1 of 10 trials correctly.", "the part she left empty is filled, with its quote");
+  assert.deepEqual(example.aiFilled, ["response"]);
+});
+
+const proposedText = (value: string) => ({ value, refs: [], origin: "proposed", check: null });
+
+test("item 157 review: a fill that breaks the part's limits leaves her item alone and saves the rest (S4); a Cambio keeps what she removed (S5)", async () => {
+  const { cases, caseId, read } = await setup({});
+  let goalId = "";
+  const record = { id: "rec-1", kind: "plan-programs", at: T1, run: "run-1", generation: {}, format: "json-schema", repaired: false, problems: [] };
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const goal = addMapItem(data, "caregiverGoals", "items", { kind: "extra", title: claim("Using the timer"), procedure: claim("Hers.") }, null, now);
+    goalId = goal.itemId;
+    const applied = applyPlanAnswer(
+      goal.data,
+      {
+        caregiverGoals: { items: [{ key: goalId, kind: "extra", title: null, procedure: null, baselinePercent: { value: "0".repeat(5000), refs: [], origin: "proposed", check: null }, masteryOverride: null }, { key: "new-1", kind: "interventions", title: proposedText("Carrying out the interventions"), procedure: proposedText("The caregivers carry it out."), baselinePercent: proposedText("0"), masteryOverride: null }], fill: new Set([goalId]) },
+      },
+      record as never,
+      now,
+    );
+    assert.match(applied.problems.join("\n"), new RegExp("what the AI filled in " + goalId + " does not fit"), JSON.stringify([applied.problems, applied.written]));
+    assert.deepEqual(applied.written, ["caregiverGoals"], JSON.stringify(applied.problems));
+    return { save: applied.data, value: null };
+  });
+  let plan = await read();
+  const goal = plan.parts.caregiverGoals.items.find((item) => item.id === goalId)!;
+  assert.equal(goal.baselinePercent, null, "her item as it was");
+  assert.equal(goal.aiFilled, undefined);
+  assert.ok(plan.parts.caregiverGoals.items.some((item) => item.title?.value === "Carrying out the interventions"), "the rest of the part is saved");
+
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    // As "Remove" leaves it: the baseline declined.
+    const content = data as unknown as { caseMap: { parts: Record<string, { versions: Array<{ content: { items: Array<Record<string, unknown>> } }>; currentVersion: number }> } };
+    const part = content.caseMap.parts.caregiverGoals;
+    const items = part.versions.find((version) => (version as unknown as { number: number }).number === part.currentVersion)!.content.items;
+    const at = items.findIndex((item) => item.id === goalId);
+    items[at] = { ...items[at], aiDeclined: ["baselinePercent"] };
+    const changed = applyPlanAnswer(data, { caregiverGoals: { items: [{ key: goalId, kind: "extra", title: proposedText("x"), procedure: proposedText("Changed by a Cambio."), baselinePercent: null, masteryOverride: null }], overwrite: new Set([goalId]), keepOwner: true } }, record as never, now);
+    return { save: changed.data, value: null };
+  });
+  plan = await read();
+  const changed = plan.parts.caregiverGoals.items.find((item) => item.id === goalId)!;
+  assert.equal(changed.procedure?.value, "Changed by a Cambio.");
+  assert.equal(changed.title?.value, "Using the timer", "a Cambio keeps her title");
+  assert.deepEqual(changed.aiDeclined, ["baselinePercent"], "and what she removed stays removed");
 });
 
 test("the checks treat her named program like a stub: the programs answer must develop it under its id, or the whole answer is asked again", () => {

@@ -86,7 +86,7 @@ She works three ways: she leaves a part to you, she writes it all, or she starts
 - Return it under its id as its key, in the list its request returns, with what names it exactly as she wrote it (its name, its title, its block and unit, its strategy, its behavior).
 - Give the fields `emptyFields` lists, written as these rules say for that kind of item. Do not write over a field she filled, and do not contradict it: what you add builds on what she wrote (her title, her parameters, the first part of her entry).
 - The app takes only the fields that were empty and keeps everything else of hers byte for byte; she reviews each field you filled.
-- Where the documents lack what a clinical field needs (a procedure, a definition, a strategy's wording), write it and mark it `[REVIEW: what you assumed]`, as the assessment rules say. A fact or a number (a baseline, a count, a date, what someone said) is never invented: leave it empty or write `[MISSING: …]`. For an ABC example, a part the records do not give means you leave the example out.
+- Where the documents lack what a clinical field needs (a procedure, a definition, a strategy's wording), write it and mark it `[REVIEW: what you assumed]`, as the assessment rules say. Facts and numbers are never invented: a strategy's parameters, periods, thresholds, counts, hours, every percent, a baseline, a date, what someone said. When her standing instructions, her plan so far and these rules do not give one, leave it empty or write `[MISSING: what she needs to give]`. For an ABC example, a part the records do not give means you leave the example out.
 - A field you cannot fill from these rules, leave empty: an empty field is better than a guess.
 
 ## Ids and keys

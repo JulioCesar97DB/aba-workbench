@@ -336,6 +336,13 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
       behaviors: new Map(behaviors.map((behavior) => [behavior.id, { name: behavior.name?.value ?? behavior.id, antecedents: (behavior.antecedents ?? []).map((claim) => claim.value) }])),
       strategyIds: new Set(live(plan.parts.strategies.items).map((item) => item.id)),
       stubIds: new Set((plan.parts.programs.items as unknown as Item[]).filter((item) => isUndecidedAi(item) && isStub(item)).map((item) => String(item.id))),
+      // Her items this request may finish (item 157), by the key their answer carries, with what she left empty.
+      fillFields: new Map(
+        [...fill].map(([id, part]) => {
+          const item = (plan.parts[part].items as unknown as Item[]).find((candidate) => candidate.id === id)!;
+          return [part === "glossary" ? String(item.strategyId) : id, emptyFieldsOf(part, item).map((field) => ANSWER_FIELD[field] ?? field)] as const;
+        }),
+      ),
       // Her programs named but not developed (2026-12-04): the programs request develops them like stubs.
       namedIds: new Map((plan.parts.programs.items as unknown as Item[]).filter((item) => namedProgramWaiting(item)).map((item) => [String(item.id), String(item.kind)])),
       // A whole request is complete; a "Cambio" returns only what it changes.
@@ -353,10 +360,10 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
             name: unit.name,
             behaviorIds: unit.behaviorIds,
             dangerous: unit.dangerous,
-            ...(covered.has(block.function + ":" + unit.key) ? { hers: true } : {}),
-            ...(toFill.has(block.function + ":" + unit.key) ? { fill: toFill.get(block.function + ":" + unit.key) } : {}),
+            // Her entry with no text yet is named to fill, not marked hers: "hers" means "return nothing for it" (review of item 157, N1).
+            ...(toFill.has(block.function + ":" + unit.key) ? { fill: toFill.get(block.function + ":" + unit.key) } : covered.has(block.function + ":" + unit.key) ? { hers: true } : {}),
           })),
-          ...(covered.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          ...(covered.has(block.function + ":positive") && !toFill.has(block.function + ":positive") ? { positiveHers: true } : {}),
           ...(toFill.has(block.function + ":positive") ? { positiveFill: toFill.get(block.function + ":positive") } : {}),
           ...(covered.has(block.function + ":replacement") ? { replacementHers: true } : {}),
         })),
@@ -614,6 +621,8 @@ function previewOf(kind: PlanRequestKind, list: string, index: number | null, te
 /* From an answer to the plan's stored shape */
 
 const CUT_CHECK = "This text was longer than the plan allows, so it was cut: check it.";
+/** A caregiver goal's baseline of 0 the sources give no evidence for (D5): kept, marked for her. */
+export const ZERO_BASELINE_CHECK = "No earlier training of the caregivers was found in the sources: check the baseline.";
 const UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
 const NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
 const TRACE_CHECK = "This antecedent was not found among the behavior's antecedents in the map: check it.";
@@ -753,7 +762,13 @@ export function programsParts(answer: ProgramsAnswer, checks: PlanCheckResult, c
     title: proposedClaim(goal.title, T.name),
     procedure: proposedClaim(goal.procedure, T.definition),
     // 0%, or 10% or 20% with what shows the earlier training, marked for her (programs.md).
-    baselinePercent: { value: goal.baselinePercent, refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [], origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted", check: goal.baselinePercent === "0" ? null : "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." },
+    // A 0 with no evidence is still a number the sources did not give: 0 plus [CHECK] (D5; review of item 157, M1).
+    baselinePercent: {
+      value: goal.baselinePercent,
+      refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [],
+      origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted",
+      check: goal.baselinePercent !== "0" ? "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." : goal.evidence?.value ? null : ZERO_BASELINE_CHECK,
+    },
     masteryOverride: null,
   }));
   return { programs, strategies: procedures, caregiverGoals: goals };
@@ -779,7 +794,8 @@ export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, f
 export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
   const claims = storedClaims(converterOf(checks, context));
   const examples = answer.examples
-    .filter((example) => context.check.behaviors.has(example.behavior) && example.antecedent && example.response && example.consequence)
+    // An example of hers to finish keeps only the parts it was asked for: the parts she wrote are hers (review of item 157, S2).
+    .filter((example) => context.check.behaviors.has(example.behavior) && ((example.antecedent && example.response && example.consequence) || context.fill.get(example.key) === "abcExamples"))
     .map((example) => ({
       key: example.key,
       behaviorId: example.behavior,
