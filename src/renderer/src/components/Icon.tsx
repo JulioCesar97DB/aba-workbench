@@ -32,6 +32,8 @@ const PATHS = {
   clock: <path d="M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z M8 5v3.2l2.2 1.4" />,
   // "No aplica".
   close: <path d="M4 4l8 8 M12 4l-8 8" />,
+  // "Try again" (a part of the map's AI run that failed).
+  retry: <path d="M12.8 6.2A5 5 0 1 0 13 9.5 M13 2.8v3.6H9.4" />,
   // "Agregar": a new row (a person, an address).
   plus: <path d="M8 3v10 M3 8h10" />,
   // "Paste or import your table" (item 153): a table, and the clipboard she pastes it from.

@@ -109,6 +109,11 @@ test("round trip, JSON: a map as sent, echoed back as JSON and restored string b
   for (const value of VALUES) assert.ok(!sent.includes(value), value + " was sent");
   assert.ok(sent.includes("6f1c2a3e-0b1d-4c55-9a1e-222222222222"), "the app's ids are sent as they are");
   assert.deepEqual(privacy.restoreInPlace(JSON.parse(sent)), herMap);
+  // A part request's map so far (item 153, PR 2): de-identified the same way.
+  const part = await prepareMapRequest({ kind: "map-facts", sources: sources(), herSections: [], herMap: null, instructions: null, notes: null, mapFacts: null, format: "plain-json", repair: null, rulesDir: RULES, privacy, unit: "caregivers", mapSoFar: JSON.stringify(herMap) });
+  const soFar = /<map-so-far>\n([\s\S]*?)\n<\/map-so-far>/u.exec(part.prompt.task)![1];
+  for (const value of VALUES) assert.ok(!soFar.includes(value), value + " was sent in the map so far");
+  assert.deepEqual(privacy.restoreInPlace(JSON.parse(soFar)), herMap);
 });
 
 test("streamed prose: a placeholder split anywhere across two pieces restores as the whole text does", async () => {

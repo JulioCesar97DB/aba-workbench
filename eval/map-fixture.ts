@@ -258,8 +258,11 @@ export async function approveMapFromFixture(page: Page, caseId: string, saveKey:
     const error = draft.events.find((event) => event.type === "error") as { code: string; message: string } | undefined;
     if (error) throw new Error(`the map draft failed (${error.code}: ${error.message}).`);
     const saved = draft.events.filter((event) => event.type === "map-saved") as Array<Extract<GenerationUpdateEvent, { type: "map-saved" }>>;
-    const steps = saved.map((event) => event.step).sort().join(",");
-    if (steps !== "map-behaviors,map-facts") throw new Error(`the map draft saved ${steps || "nothing"}, not both requests.`);
+    // One request per part (item 153, PR 2): every part the map's two answers fill is saved.
+    const failed = draft.events.find((event) => event.type === "map-unit-failed") as { step: string; code: string; message: string } | undefined;
+    if (failed) throw new Error(`the map draft's ${failed.step} failed (${failed.code}: ${failed.message}).`);
+    const steps = new Set(saved.map((event) => event.step));
+    if (!steps.has("behaviors") || saved.length < 2) throw new Error(`the map draft saved ${[...steps].join(",") || "nothing"}, not its parts.`);
     const problems = saved.reduce((sum, event) => sum + event.problems, 0);
     if (problems > 0) throw new Error(`the app's checks left ${problems} problem(s) in the map fixture's answers: fix the fixture.`);
   } finally {

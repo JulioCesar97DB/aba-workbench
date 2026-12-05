@@ -41,6 +41,8 @@ export async function* runSectionGeneration<Saved>(options: {
   restore?: "stream" | "none";
   /** Writes the version; null when it wrote nothing because Stop came first. */
   save: (finished: FinishedText) => Promise<Saved | null>;
+  /** Called once the request has passed the screen before sending (the map's other part requests wait for the first). */
+  onCleared?: () => void;
 }): AsyncGenerator<SectionGenerationEvent<Saved>> {
   // The type system already asks for one; this also refuses anything built elsewhere.
   if (!isPreparedRequest(options.prepared)) throw new Error("A section request must be prepared by prepareOutgoingRequest.");
@@ -53,6 +55,7 @@ export async function* runSectionGeneration<Saved>(options: {
     yield { type: "error", code: error.code, message: error.message, status: null };
     return;
   }
+  options.onCleared?.();
   const restorer = new StreamRestorer(options.restore === "none" ? (text) => text : (text) => prepared.restore(text));
   let text = "";
   let refused = false;

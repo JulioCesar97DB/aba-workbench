@@ -11,7 +11,13 @@ import { CHATGPT_MAP_TASK_PREAMBLE, CHATGPT_TASK_PREAMBLE, responsesRequest } fr
 import { ProviderError, type GenerateEvent, type GenerateOptions, type Provider } from "../src/lib/providers/types.ts";
 import { buildSectionPrompt } from "../src/lib/rules.ts";
 import { CASE_FILE_NAME } from "../src/main/case-file.ts";
-import { applyMapAnswer, approveMapPart, definitionReviewView, saveMapItem } from "../src/main/case-map.ts";
+import { addMapRunUnits, setRateLimitWait } from "../src/main/case-map-draft.ts";
+import { installSendReviews, SendReviews, type ChangeSheet } from "../src/main/send-review.ts";
+import { MemoryConfirmations } from "../src/main/send-review-store.ts";
+import type { SendReviewUpdate } from "../src/shared/send-review.ts";
+import { removeMapItem } from "../src/main/case-map.ts";
+
+import { addMapItem, applyMapAnswer, approveMapPart, definitionReviewView, saveMapItem } from "../src/main/case-map.ts";
 import { refusedFormat, resetMapFormats, toAnswerParts } from "../src/main/case-map-draft.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
 import { resetReviewFormats } from "../src/main/definition-review.ts";
@@ -21,7 +27,7 @@ import { setClientSheet } from "../src/main/client-sheet.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
 import { countingEngine, failingEngine, inProcessEngine, withEngine } from "./privacy-helpers.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
-import { minutesOfLength } from "../src/shared/case-map.ts";
+import { minutesOfLength, type MapUnitId } from "../src/shared/case-map.ts";
 
 /*
  * "Draft the map" with a fake provider (step 1, pull request 2): the two requests and
@@ -136,8 +142,11 @@ interface Turn {
 }
 
 /** A provider that answers each request from a script, by kind, and records what it was sent. */
-function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }, limits: { claudeUnions?: boolean } = {}) {
+function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }, limits: { claudeUnions?: boolean; workMs?: number } = {}) {
   const sent: GenerateOptions[] = [];
+  const queues = new Map<string, Turn[]>();
+  /** The map requests at work at once, and the most there ever were (item 153, PR 2: at most three). */
+  const flight = { now: 0, most: 0 };
   /** The definitions reviews (T3), kept apart from the map's requests; each answers with no findings unless scripted. */
   const reviews: GenerateOptions[] = [];
   const provider: Provider = {
@@ -157,20 +166,49 @@ function scriptedModel(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn
       if (limits.claudeUnions && options.outputFormat && unionCount(options.outputFormat.schema) > 16) {
         throw new ProviderError("bad_request", "Anthropic refused the request: output_config.format: schema has too many parameters with union types", 400);
       }
-      const turn = (options.prompt.task.includes("Map request: case facts") ? script.facts : script.behaviors).shift();
+      // Each part request gets its own copy of its kind's turns (item 153, PR 2): its first answer, then its repair.
+      const unit = unitOf(options);
+      const kind = options.prompt.task.includes("Map request: case facts") ? "facts" : "behaviors";
+      if (!queues.has(unit)) queues.set(unit, [...(kind === "facts" ? script.facts : script.behaviors)]);
+      const turn = queues.get(unit)!.shift();
       if (!turn) throw new ProviderError("internal_error", "no scripted turn");
       if (turn.error) throw turn.error;
       const answer = typeof turn.answer === "function" ? turn.answer(options) : turn.answer;
       const text = typeof answer === "string" ? answer : JSON.stringify(answer);
+      flight.now++;
+      flight.most = Math.max(flight.most, flight.now);
+      try {
+        // A moment of work, so the requests a run sends together overlap.
+        await new Promise((resolve) => setTimeout(resolve, limits.workMs ?? 15));
+      } finally {
+        flight.now--;
+      }
       yield { type: "status", phase: "writing" };
       for (const piece of text.match(/.{1,400}/gsu) ?? []) yield { type: "text", delta: piece };
       yield { type: "done", complete: true, stopReason: "end_turn", servedModel: options.model, usage: { uncachedInputTokens: 100, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 50, reasoningTokens: null }, attempts: null };
     },
   };
-  return { provider, sent, reviews };
+  /** The requests of one part, in order: its first answer, then its repair or its plain-JSON resend. */
+  const of = (unit: string) => sent.filter((options) => unitOf(options) === unit);
+  return { provider, sent, reviews, of, flight };
 }
 
-async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string; names: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean; sheet?: ClientSheet; namesSource?: string } = {}) {
+/** The part a map request asks for (item 153, PR 2): its request line names it, "one part of the map (caregivers)". */
+function unitOf(options: GenerateOptions): string {
+  return /one part of the map \(([a-zA-Z]+)\)/u.exec(options.prompt.task)?.[1] ?? "?";
+}
+
+/** The record of one part request in the case's map (item 153, PR 2). */
+function recordOf(map: ReturnType<typeof stored>, unit: string): ReturnType<typeof stored> {
+  const record = (map.extractions as Array<{ unit?: string }>).find((entry) => entry.unit === unit);
+  assert.ok(record, "a record for " + unit);
+  return record;
+}
+
+/** The part requests of a whole-map run on the test case (no sections of hers): the facts' six, then the behaviors with their risks. */
+const FACT_UNITS = ["settings", "deficits", "caregivers", "client", "strengths", "facts"] as const;
+
+async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[] } | ((ids: { obs: string; interview: string; pdf: string; names: string }) => { facts: Turn[]; behaviors: Turn[]; review?: Turn[] }), options: { instructions?: string; herSection?: string; claudeUnions?: boolean; sheet?: ClientSheet; namesSource?: string; workMs?: number } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), "aba-map-draft-test-"));
   folders.push(folder);
   let n = 0;
@@ -193,7 +231,7 @@ async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[]
   if (options.sheet) await cases.changeCase(caseId, (data, _folder, now) => ({ save: setClientSheet(data, options.sheet!, now), value: null }));
   const names = options.namesSource ? await cases.addTextSource(caseId, { type: "parent-interview", text: options.namesSource }) : null;
   const ids = { obs: obs.sourceId, interview: interview.sourceId, pdf: pdfId, names: names?.outcome === "saved" ? names.sourceId : "" };
-  const model = scriptedModel(typeof script === "function" ? script(ids) : script, { claudeUnions: options.claudeUnions });
+  const model = scriptedModel(typeof script === "function" ? script(ids) : script, { claudeUnions: options.claudeUnions, workMs: options.workMs });
   const service = new CaseMapService({
     cases,
     ai: {
@@ -209,8 +247,8 @@ async function setup(script: { facts: Turn[]; behaviors: Turn[]; review?: Turn[]
   return { cases, caseId, service, ids, model, caseFile: path.join(caseFolder, CASE_FILE_NAME) };
 }
 
-async function draft(service: CaseMapService, caseId: string): Promise<Array<Exclude<GenerationUpdateEvent, { type: "finished" }>>> {
-  const ready = await service.prepareDraft(caseId, "anthropic");
+async function draft(service: CaseMapService, caseId: string, units: MapUnitId[] | null = null, onlySourceId: string | null = null): Promise<Array<Exclude<GenerationUpdateEvent, { type: "finished" }>>> {
+  const ready = await service.prepareDraft(caseId, "anthropic", units ? { units, onlySourceId } : null);
   assert.ok(ready.outcome === "ready");
   const events: Array<Exclude<GenerationUpdateEvent, { type: "finished" }>> = [];
   for await (const event of ready.run(new AbortController().signal)) events.push(event);
@@ -234,7 +272,7 @@ const parsedBehaviors = (answer: Answer) => {
   return parsed.answer as BehaviorsAnswer;
 };
 
-test("a draft: two requests on the sections' cached prefix, then each request's parts saved as AI versions with code ids and checked quotes", async () => {
+test("a draft by parts: one request per part on the sections' cached prefix, each part saved as an AI version as soon as it passes, with code ids and checked quotes", async () => {
   let settingIds: string[] = [];
   const { service, caseId, caseFile, model, ids } = await setup((found) => ({
     facts: [{ answer: factsAnswer(found) }],
@@ -244,8 +282,11 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   settingIds = ["set-1"];
   const events = await draft(service, caseId);
 
-  assert.equal(model.sent.length, 2, "two requests");
-  const [facts, behaviors] = model.sent;
+  // One request per part (item 153, PR 2): the six of the facts, the report (she has a section), the behaviors with their risks.
+  assert.deepEqual(model.sent.map(unitOf).sort(), [...FACT_UNITS, "report", "behaviors"].sort(), "one request per part");
+  const [facts] = model.of("caregivers");
+  const [behaviors] = model.of("behaviors");
+  assert.ok(model.sent.indexOf(behaviors) > model.sent.indexOf(model.of("settings")[0]), "the behaviors wait for the settings they name");
   // The system prefix and the sources are the sections' own, so the cache is shared.
   const section = await buildSectionPrompt({ section: "medical-necessity", request: { kind: "draft" }, sources: facts.prompt.sources, herSections: [], instructions: null, notes: null });
   // Both as sent: a prepared request's system text ends with the placeholder instructions (T9 PR 6); this case has no client sheet.
@@ -260,8 +301,14 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   assert.ok(facts.prompt.task.indexOf("<her-sections>") < facts.prompt.task.indexOf("Map request"), "her sections come before the request");
   assert.match(facts.prompt.task, /<section id="medical-necessity"/);
   assert.match(behaviors.prompt.task, /<map-facts>[\s\S]*"id":"set-1"/);
-  assert.equal(facts.outputFormat?.name, "case_map_facts");
-  assert.equal(behaviors.outputFormat?.name, "case_map_behaviors");
+  assert.equal(facts.outputFormat?.name, "case_map_facts_caregivers");
+  assert.equal(behaviors.outputFormat?.name, "case_map_behaviors_behaviors");
+  // Each part's schema holds its own lists and the open items only.
+  assert.deepEqual(Object.keys((facts.outputFormat?.schema as { properties: object }).properties), ["caregivers", "openItems"]);
+  assert.deepEqual(Object.keys((behaviors.outputFormat?.schema as { properties: object }).properties), ["behaviors", "groups", "risks", "openItems"]);
+  // Every part reads the case's documents, the cached prefix all its requests share.
+  assert.ok(model.sent.every((options) => options.prompt.system === facts.prompt.system && JSON.stringify(options.prompt.sources) === JSON.stringify(facts.prompt.sources)), "one cached prefix");
+  assert.match(facts.prompt.task, /Return the caregivers only/);
   assert.equal(facts.maxOutputTokens, 64_000);
   assert.doesNotMatch(behaviors.prompt.task, /\n<standing-instructions>\n/, "no thresholds until she confirms them");
 
@@ -295,30 +342,21 @@ test("a draft: two requests on the sections' cached prefix, then each request's 
   assert.equal(score.refs[0].checked, "found", "a PDF's quote is checked against its text (T9, PR 3)");
   assert.equal(score.check, null);
   assert.equal(map.parts.openItems.versions.at(-1).content.items.length, 1);
-  // The draft's two requests, then its one review of the definitions (T3), all of one run.
-  assert.equal(map.extractions.length, 3);
-  assert.deepEqual(
-    map.extractions.map((record: { kind: string; format: string; repaired: boolean }) => [record.kind, record.format, record.repaired]),
-    [
-      ["map-facts", "json-schema", false],
-      ["map-behaviors", "json-schema", false],
-      ["map-review", "json-schema", false],
-    ],
-  );
+  // One record per part, then the one review of the definitions (T3), all of one run.
+  assert.equal(map.extractions.length, 9);
+  assert.deepEqual(map.extractions.filter((record: { kind: string }) => record.kind !== "map-review").map((record: { unit: string }) => record.unit).sort(), [...FACT_UNITS, "report", "behaviors"].sort());
+  assert.ok(map.extractions.every((record: { format: string; repaired: boolean }) => record.format === "json-schema" && !record.repaired));
+  assert.equal(map.extractions.filter((record: { kind: string }) => record.kind === "map-review").length, 1);
   assert.equal(new Set(map.extractions.map((record: { run: string }) => record.run)).size, 1, "one run");
   assert.equal(model.reviews.length, 1, "one review per draft");
   assert.equal(map.extractions[0].problemsBeforeRepair, undefined, "no repair, no first-attempt problems");
-  assert.equal(map.extractions[0].run, map.extractions[1].run, "one run");
   assert.equal(map.extractions[0].generation.provider, "anthropic");
-  // What the screen hears: progress, then each request's saved parts.
+  // What the screen hears: the plan of the run, progress, then each part saved as soon as it passes.
+  const plan = events.find((event) => event.type === "map-plan");
+  assert.ok(plan?.type === "map-plan" && plan.concurrency === 3);
   const saved = events.filter((event) => event.type === "map-saved");
-  assert.deepEqual(
-    saved.map((event) => event.type === "map-saved" && [event.step, event.result.outcome, event.problems]),
-    [
-      ["map-facts", "saved", 0],
-      ["map-behaviors", "saved", 0],
-    ],
-  );
+  assert.deepEqual(saved.map((event) => event.type === "map-saved" && event.step).sort(), [...FACT_UNITS, "report", "behaviors"].sort());
+  assert.ok(saved.every((event) => event.type === "map-saved" && event.result.outcome === "saved" && event.problems === 0));
   assert.ok(events.some((event) => event.type === "map-progress"));
 });
 
@@ -328,9 +366,9 @@ test("B3: the schemas hold no union, so Claude takes them as they are and never 
   // A fake Claude that enforces the limit: the draft runs on the schema, with no refusal to fall back from.
   const { service, caseId, caseFile, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { claudeUnions: true });
   await draft(service, caseId);
-  assert.equal(model.sent.length, 2);
+  assert.equal(model.sent.length, 7);
   assert.ok(model.sent.every((options) => options.outputFormat !== null));
-  assert.deepEqual(stored(caseFile).extractions.map((record: { format: string }) => record.format), ["json-schema", "json-schema", "json-schema"]);
+  assert.ok(stored(caseFile).extractions.every((record: { format: string }) => record.format === "json-schema"));
   assert.equal(unionCount(model.reviews[0].outputFormat?.schema), 0, "the review's schema has no union either");
 });
 
@@ -342,9 +380,10 @@ test("a quote not found word for word gets one repair request about that item on
     const fixed = factsAnswer(found, { caregivers: [(factsAnswer(found).caregivers as unknown[])[0]], settings: [], deficits: [], openItems: [] });
     return { facts: [{ answer: bad }, { answer: fixed }], behaviors: [{ answer: behaviorsAnswer(found, []) }] };
   });
-  await draft(service, caseId);
-  assert.equal(model.sent.length, 3);
-  const repairTask = model.sent[1].prompt.task;
+  await draft(service, caseId, ["caregivers", "settings"]);
+  assert.equal(model.of("caregivers").length, 2, "the caregivers and their repair");
+  assert.equal(model.of("settings").length, 1, "the settings passed");
+  const repairTask = model.of("caregivers")[1].prompt.task;
   assert.match(repairTask, /<previous-answer>/);
   assert.match(repairTask, /caregivers\[0\]\.role\.refs\[0\]: the quote “ the mother said she works nights” is not found word for word/);
   const previous = repairTask.slice(repairTask.indexOf("<previous-answer>"), repairTask.indexOf("</previous-answer>"));
@@ -352,10 +391,10 @@ test("a quote not found word for word gets one repair request about that item on
   assert.doesNotMatch(previous, /Grandmother|Laundromat/, "only the item that failed is quoted");
   assert.match(repairTask, /holding only these items/);
   const map = stored(caseFile);
-  assert.equal(map.extractions[0].repaired, true);
-  assert.equal(map.extractions[0].repairUsed, true);
-  assert.equal(map.extractions[0].problemsBeforeRepair.length, 1, "why the repair was needed is recorded");
-  assert.deepEqual(map.extractions[0].problems, []);
+  assert.equal(recordOf(map, "caregivers").repaired, true);
+  assert.equal(recordOf(map, "caregivers").repairUsed, true);
+  assert.equal(recordOf(map, "caregivers").problemsBeforeRepair.length, 1, "why the repair was needed is recorded");
+  assert.deepEqual(recordOf(map, "caregivers").problems, []);
   const items = map.parts.caregivers.versions[0].content.items;
   assert.equal(items.length, 2, "the item the repair did not return is kept from the first answer");
   assert.equal(items[0].role.refs[0].checked, "found");
@@ -368,12 +407,12 @@ test("what still fails after the repair is saved and flagged, never dropped", as
     (bad.caregivers as Array<Record<string, unknown>>)[0].role = claim("Mother", [ref(found.interview, "words nobody ever wrote")]);
     return { facts: [{ answer: bad }, { answer: bad }], behaviors: [{ answer: behaviorsAnswer(found, []) }] };
   });
-  const events = await draft(service, caseId);
+  const events = await draft(service, caseId, ["caregivers"]);
   const role = stored(caseFile).parts.caregivers.versions[0].content.items[0].role;
   assert.equal(role.refs[0].checked, "not-found");
   assert.match(role.check, /not found word for word/);
-  assert.equal(stored(caseFile).extractions[0].problems.length, 1);
-  const facts = events.find((event) => event.type === "map-saved" && event.step === "map-facts");
+  assert.equal(recordOf(stored(caseFile), "caregivers").problems.length, 1);
+  const facts = events.find((event) => event.type === "map-saved" && event.step === "caregivers");
   assert.ok(facts?.type === "map-saved" && facts.problems === 1);
 });
 
@@ -385,16 +424,16 @@ test("B1: a repair that is unreadable, cut short or failed leaves the first answ
       (bad.caregivers as Array<Record<string, unknown>>)[0].role = claim("Mother", [ref(found.interview, "words nobody ever wrote")]);
       return { facts: [{ answer: bad }, repairTurn], behaviors: [{ answer: behaviorsAnswer(found, []) }] };
     });
-    const events = await draft(service, caseId);
-    assert.equal(events.filter((event) => event.type === "error").length, 0, JSON.stringify(repairTurn).slice(0, 60));
+    const events = await draft(service, caseId, ["caregivers", "settings", "behaviors"]);
+    assert.equal(events.filter((event) => event.type === "error" || event.type === "map-unit-failed").length, 0, JSON.stringify(repairTurn).slice(0, 60));
     const map = stored(caseFile);
     const caregivers = map.parts.caregivers.versions[0].content.items;
     assert.equal(caregivers.length, 2, "the whole first answer is saved");
     assert.match(caregivers[0].role.check, /not found word for word/);
     assert.equal(map.parts.settings.versions[0].content.items.length, 2);
-    assert.equal(map.extractions[0].repaired, true);
-    assert.equal(map.extractions[0].repairUsed, false);
-    assert.equal(map.extractions[0].problems.length, 1);
+    assert.equal(recordOf(map, "caregivers").repaired, true);
+    assert.equal(recordOf(map, "caregivers").repairUsed, false);
+    assert.equal(recordOf(map, "caregivers").problems.length, 1);
     assert.ok(map.parts.behaviors, "the draft goes on to the behaviors");
   }
 });
@@ -442,7 +481,7 @@ test("S1: a value with no ref, a quote too short to prove anything, a number in 
   first.offset = claim("The child has not spat for 15 seconds.", [ref("o", "spat toward his mother's forearm")], "ai-drafted");
   const result = checkMapAnswer("map-behaviors", parsedBehaviors(answer), checkContext());
   const has = (pattern: RegExp) => assert.ok(result.problems.some((problem) => pattern.test(problem)), `${pattern} in ${result.problems.join(" | ")}`);
-  has(/behaviors\[0\]\.name: a value a source or her text states needs a ref/);
+  has(/behaviors\[0\]\.name: a value a source states needs a ref/);
   has(/behaviors\[0\]\.antecedents\[0\]: the number 6, 8 in/);
   has(/observations\[0\]\.value\.refs\[0\]: the quote “ 3” is too short/);
   has(/behaviors\[0\]\.offset: .*gives a threshold that no quote gives and that is not her default or her own for this place/);
@@ -524,32 +563,57 @@ test("review of T2, finding 1: a default's number is never a count: invented cou
   assert.ok(problemsWith((b) => (b.offset = claim("The child has not spat for 10 seconds in a row.", cited, "extracted"))).some((p) => /offset/.test(p)));
 });
 
-test("S2 and S3: 'her' needs a found quote of her section or notes; a mitigation no source states is a proposal", () => {
+test("S2 and S3, decision 2 of 2026-12-04: 'her' names a section of hers or her notes that was sent, with no quote needed; a mitigation no source states is a proposal", () => {
   const facts = factsAnswer({ obs: "o", interview: "i", pdf: "p" });
   const parsed = parseMapAnswer("map-facts", JSON.stringify(facts));
   assert.ok(parsed.ok);
   const answer = parsed.answer as unknown as { caregivers: Array<Record<string, unknown>> };
-  answer.caregivers[0].role = { value: "Mother", refs: [{ kind: "section", id: "medical-necessity", quote: "his mother works nights" }], origin: "her", check: null };
+  // Her own text needs no quote: the ref names her section, the quote is empty (or, given, never checked).
+  answer.caregivers[0].role = { value: "Mother, works nights 3 days", refs: [{ kind: "section", id: "medical-necessity", quote: "" }], origin: "her", check: null };
+  answer.caregivers[0].language = { value: "Spanish", refs: [{ kind: "section", id: "medical-necessity", quote: "words she never wrote" }], origin: "her", check: null };
+  // A section that was not sent, and a value marked hers that cites only a source, are not hers.
+  answer.caregivers[0].availability = { value: "Weekends", refs: [{ kind: "section", id: "background", quote: "" }], origin: "her", check: null };
+  answer.caregivers[0].participation = { value: "Attends", refs: [{ kind: "source", id: "i", quote: "Mother interview, invented" }], origin: "her", check: null };
   answer.caregivers[0].mitigation = { value: "Train on weekends", refs: [], origin: "extracted", check: null };
-  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "Her section says nothing about work." }] }));
-  const parts = toAnswerParts("map-facts", parsed.answer, checks, { notesSession: null, sectionVersions: new Map(), settingIds: new Set(), behaviorIds: new Set() });
-  const mother = parts.caregivers!.items[0] as Record<string, { origin: string; check: string | null }>;
-  assert.equal(mother.role.origin, "extracted");
-  assert.ok(mother.role.check);
+  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "Her section says the mother works nights, 3 days a week." }] }));
+  assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.(role|language)/.test(problem)), checks.problems.join(" | "));
+  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.availability\.refs\[0\]: “ background” is not one of her sections/.test(problem)));
+  // Marked hers but citing a document only: its quote is checked as any document's, and it is stored as extracted, flagged.
+  assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.participation/.test(problem)), "its quote is found");
+  const parts = toAnswerParts("map-facts", parsed.answer, checks, { notesSession: null, sectionVersions: new Map([["medical-necessity", 2]]), settingIds: new Set(), behaviorIds: new Set() });
+  const mother = parts.caregivers!.items[0] as Record<string, { origin: string; check: string | null; refs: Array<Record<string, unknown>> }>;
+  assert.equal(mother.role.origin, "her");
+  assert.equal(mother.role.check, null);
+  assert.deepEqual(mother.role.refs, [{ kind: "section", sectionId: "medical-necessity", version: 2 }], "stored with no quote and no check of one");
+  assert.equal(mother.language.origin, "her");
+  assert.equal(mother.availability.origin, "extracted");
+  assert.ok(mother.availability.check);
+  assert.equal(mother.participation.origin, "extracted");
+  assert.ok(mother.participation.check);
   assert.equal(mother.mitigation.origin, "proposed");
 });
 
 test("S4: an update keeps the risks' links to the behaviors she approved", async () => {
-  const { service, caseId, caseFile, cases } = await setup((found) => ({
+  const { service, caseId, caseFile, cases, model } = await setup((found) => ({
     facts: [{ answer: factsAnswer(found) }, { answer: factsAnswer(found) }],
-    behaviors: [{ answer: behaviorsAnswer(found, []) }, { answer: behaviorsAnswer(found, [], { behaviors: [], groups: [], risks: [{ key: "new-9", behaviorKeys: ["beh-1", "beh-2"], what: claim("Spitting toward adults", [ref(found.obs, "spat toward his mother's forearm")]), evidence: [], level: none() }] }) }],
+    // With the behaviors approved, the whole map asks for the risks alone (item 153, PR 2), naming her behaviors by id.
+    behaviors: [
+      {
+        answer: (options: GenerateOptions) =>
+          unitOf(options) === "risks"
+            ? behaviorsAnswer(found, [], { behaviors: [], groups: [], risks: [{ key: "new-9", behaviorKeys: ["beh-1", "beh-2"], what: claim("Spitting toward adults", [ref(found.obs, "spat toward his mother's forearm")]), evidence: [], level: none() }] })
+            : behaviorsAnswer(found, []),
+      },
+    ],
   }));
   await draft(service, caseId);
   await cases.changeCase(caseId, (data, _folder, now) => ({ save: approveMapPart(data, "behaviors", 1, now), value: null }));
-  await draft(service, caseId);
+  const events = await draft(service, caseId);
+  assert.ok(events.some((event) => event.type === "map-plan" && event.units.includes("risks") && !event.units.includes("behaviors")), "the risks alone");
   const map = stored(caseFile);
   assert.equal(map.parts.behaviors.versions.length, 1, "her approved behaviors are not changed");
-  assert.deepEqual(map.parts.risks.versions.at(-1).content.items[0].behaviorIds, ["beh-1", "beh-2"]);
+  assert.deepEqual(map.parts.risks.versions.at(-1).content.items.at(-1).behaviorIds, ["beh-1", "beh-2"]);
+  assert.match(model.of("risks")[0].prompt.task, /<map-so-far>[\s\S]*"id":"beh-1"/, "the risks see the behaviors they may name");
 });
 
 test("S8: the measure is a fixed list in the schema, and a group's function and measure must be every member's", () => {
@@ -624,47 +688,71 @@ test("M4: on ChatGPT, a map request has its own preamble and a section request k
 });
 
 test("a route that refuses the JSON schema is asked again for plain JSON, checked the same way", async () => {
-  const { service, caseId, caseFile, model } = await setup((found) => ({
-    facts: [{ error: new ProviderError("bad_request", "json_schema is not supported here", 400) }, { answer: `Here it is:\n${JSON.stringify(factsAnswer(found))}` }],
-    behaviors: [{ answer: behaviorsAnswer(found, []) }],
-  }));
-  await draft(service, caseId);
-  assert.equal(model.sent.length, 3);
-  assert.ok(model.sent[0].outputFormat);
-  assert.equal(model.sent[1].outputFormat, null);
-  assert.match(model.sent[1].prompt.task, /Answer with one JSON object and nothing else/);
-  assert.equal(model.sent[2].outputFormat, null, "the route's refusal is remembered");
-  assert.equal(stored(caseFile).extractions[0].format, "plain-json");
+  const { service, caseId, caseFile, model } = await setup((found) => {
+    // A route that refuses any schema, and answers plain JSON (with more than the part asked for: only its own list is read).
+    const turn: Turn = {
+      answer: (options) => {
+        if (options.outputFormat) throw new ProviderError("bad_request", "json_schema is not supported here", 400);
+        return `Here it is:\n${JSON.stringify(factsAnswer(found))}` as unknown as Answer;
+      },
+    };
+    return { facts: [turn, turn], behaviors: [{ answer: behaviorsAnswer(found, []) }] };
+  });
+  await draft(service, caseId, ["caregivers"]);
+  const [first, again] = model.of("caregivers");
+  assert.ok(first.outputFormat);
+  assert.equal(again.outputFormat, null);
+  assert.match(again.prompt.task, /Answer with one JSON object and nothing else/);
+  assert.match(again.prompt.task, /"caregivers"/);
+  // The settings list is not in the schema ("settings" is still one of the parts an open item's target may name: item 155).
+  assert.doesNotMatch(again.prompt.task.slice(again.prompt.task.indexOf("following this JSON schema")), /"settings":\{/, "the part's own schema");
+  await draft(service, caseId, ["settings"]);
+  assert.equal(model.of("settings")[0].outputFormat, null, "the route's refusal is remembered");
+  assert.equal(recordOf(stored(caseFile), "caregivers").format, "plain-json");
+  assert.equal(stored(caseFile).parts.caregivers.versions[0].content.items.length, 2);
+  assert.equal(stored(caseFile).parts.deficits, undefined, "only the part asked for is saved");
 });
 
-test("an update keeps her items and her approved parts, reuses ids by key, and sends her map", async () => {
+test("a part request fills only what is missing (item 153, PR 2): her items stay as she wrote them, her empty fields are filled, a new item is added once, her approved part is not asked for", async () => {
   const { service, caseId, caseFile, cases, model } = await setup((found) => ({
-    facts: [{ answer: factsAnswer(found) }, { answer: factsAnswer(found) }],
+    facts: [{ answer: factsAnswer(found) }],
     behaviors: [
       { answer: behaviorsAnswer(found, []) },
       {
-        answer: (() => {
+        answer: () => {
           const next = behaviorsAnswer(found, []) as { behaviors: Array<Record<string, unknown>>; groups: Array<Record<string, unknown>>; risks: Array<Record<string, unknown>> };
-          next.behaviors[0].key = "beh-1";
-          next.behaviors[0].name = claim("Spitting at people", [ref(found.obs, "spat toward his mother's forearm")]);
-          next.behaviors[1].key = "new-7";
-          next.groups[0].behaviorKeys = ["beh-1", "new-7"];
-          next.risks[0].behaviorKeys = ["beh-1"];
-          return next;
-        })(),
+          const [spitting, floor] = next.behaviors;
+          // Her behavior again under its id, with another name: hers wins.
+          spitting.key = "beh-1";
+          spitting.name = claim("Spitting at people", [ref(found.obs, "spat toward his mother's forearm")]);
+          // The floor behavior again under a new key: the same name, so the same item, never a second one.
+          floor.key = "new-8";
+          // Her own behavior, typed with only a name: the AI proposes its function and definition.
+          const hitting = { ...floor, key: "beh-3", name: claim("Hitting", [ref(found.obs, "spat toward his mother's forearm")]), function: { ...(floor.function as object), primary: ["attention"] } };
+          // A behavior the map does not have yet.
+          const screaming = { ...floor, key: "new-9", name: claim("Screaming", [ref(found.obs, "he spat once on the floor")]) };
+          return { behaviors: [spitting, floor, hitting, screaming], groups: [], risks: [], openItems: [] };
+        },
       },
     ],
   }));
   await draft(service, caseId);
-  // She corrects beh-1's name by hand and approves the caregivers.
+  // She corrects beh-1's name by hand, types a behavior of her own with only its name, and approves the caregivers.
+  let hers = "";
   await cases.changeCase(caseId, (data, _folder, now) => {
     const typed = saveMapItem(data, "behaviors", "items", "beh-1", { name: { value: "Spitting (her name)", check: null } }, null, now);
     assert.ok(typed && typed !== "item-not-found");
-    return { save: approveMapPart(typed.data, "caregivers", 1, now), value: null };
+    const added = addMapItem(typed.data, "behaviors", "items", { name: { value: "Hitting", check: null } }, null, now);
+    hers = added.itemId;
+    return { save: approveMapPart(added.data, "caregivers", 1, now), value: null };
   });
+  assert.equal(hers, "beh-3");
   await draft(service, caseId);
-  assert.match(model.sent[3].prompt.task, /<her-map>[\s\S]*"id":"beh-1"[\s\S]*Spitting \(her name\)/);
-  assert.match(model.sent[2].prompt.task, /<her-map>[\s\S]*"approved":true/, "her approved caregivers go to the facts request");
+  assert.equal(model.of("caregivers").length, 1, "her approved part is not asked for again");
+  const [, again] = model.of("behaviors");
+  assert.match(again.prompt.task, /<map-so-far>[\s\S]*"id":"beh-1"[\s\S]*Spitting \(her name\)[\s\S]*"hers":true/, "the map so far, her items marked hers");
+  assert.match(again.prompt.task, /Only what is missing/);
+  assert.doesNotMatch(again.prompt.task, /\n<her-map>\n/);
   const map = stored(caseFile);
   const latest = map.parts.behaviors.versions.at(-1);
   assert.equal(latest.kind, "update");
@@ -672,11 +760,18 @@ test("an update keeps her items and her approved parts, reuses ids by key, and s
     latest.content.items.map((item: { id: string; name: { value: string } }) => [item.id, item.name.value]),
     [
       ["beh-1", "Spitting (her name)"],
-      ["beh-3", "Spitting on the floor"],
+      ["beh-2", "Spitting on the floor"],
+      ["beh-3", "Hitting"],
+      ["beh-4", "Screaming"],
     ],
-    "her item is kept as hers; a new key gets a new id, never one used before",
+    "her text wins, nothing is added twice, and the new behavior gets a new id",
   );
-  assert.deepEqual(latest.content.groups[0].behaviorIds, ["beh-1", "beh-3"]);
+  const hitting = latest.content.items[2];
+  assert.ok(hitting.editedAt, "still hers");
+  assert.deepEqual(hitting.function.primary, ["attention"], "her empty function is filled");
+  assert.equal(hitting.function.origin, "hypothesis", "as the AI's hypothesis");
+  assert.equal(hitting.definition.origin, "ai-drafted");
+  assert.deepEqual(latest.content.groups.map((group: { behaviorIds: string[] }) => group.behaviorIds), [["beh-1", "beh-2"]], "the group she has stays");
   assert.equal(map.parts.caregivers.versions.length, 1, "her approved part is never changed by the AI");
   assert.equal(map.parts.caregivers.approvedVersion, 1);
 });
@@ -686,15 +781,15 @@ test("her confirmed thresholds go with the behaviors request as her standing ins
     instructions: "End of an episode: the behavior has stopped for 10 seconds in a row.",
   });
   await draft(service, caseId);
-  assert.doesNotMatch(model.sent[0].prompt.task, /\n<standing-instructions>\n/);
-  assert.match(model.sent[1].prompt.task, /\n<standing-instructions>\nEnd of an episode: the behavior has stopped for 10 seconds/);
+  assert.doesNotMatch(model.of("caregivers")[0].prompt.task, /\n<standing-instructions>\n/);
+  assert.match(model.of("behaviors")[0].prompt.task, /\n<standing-instructions>\nEnd of an episode: the behavior has stopped for 10 seconds/);
 });
 
 test("an answer that is not JSON, even after the repair, saves nothing and says so", async () => {
   const { service, caseId, caseFile } = await setup(() => ({ facts: [{ answer: "not json" }, { answer: "still not json" }], behaviors: [] }));
-  const events = await draft(service, caseId);
-  const error = events.find((event) => event.type === "error");
-  assert.ok(error?.type === "error" && error.code === "unreadable_answer");
+  const events = await draft(service, caseId, ["caregivers"]);
+  const error = events.find((event) => event.type === "map-unit-failed");
+  assert.ok(error?.type === "map-unit-failed" && error.code === "unreadable_answer" && error.step === "caregivers");
   assert.equal(stored(caseFile), undefined, "no map written");
 });
 
@@ -968,9 +1063,9 @@ test("speed: a repair quotes only the values that failed, under their item's key
     const repair = { behaviors: [emptyBehavior("new-1", { examples: [claim("He spat once on the floor next to his grandmother", [ref(found.obs, "he spat once on the floor next to his grandmother")])] })], groups: [], risks: [], openItems: [] };
     return { facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: first }, { answer: repair }] };
   });
-  const events = await draft(service, caseId);
-  assert.equal(model.sent.length, 3);
-  const task = model.sent[2].prompt.task;
+  const events = await draft(service, caseId, ["caregivers", "behaviors"]);
+  assert.equal(model.of("behaviors").length, 2);
+  const task = model.of("behaviors")[1].prompt.task;
   const previous = JSON.parse(task.slice(task.indexOf("<previous-answer>") + "<previous-answer>".length, task.indexOf("</previous-answer>")).trim()) as { behaviors: Array<Record<string, unknown>> };
   assert.deepEqual(Object.keys(previous), ["behaviors"], "lists with nothing to fix are left out");
   assert.deepEqual(previous.behaviors.length, 1, "only the item that failed");
@@ -989,16 +1084,16 @@ test("speed: a repair quotes only the values that failed, under their item's key
   assert.equal(spitting.name.value, "Spitting");
   assert.equal(spitting.baseline.observations.length, 1);
   assert.equal(map.parts.behaviors.versions[0].content.items.length, 2);
-  const record = map.extractions[1];
+  const record = recordOf(map, "behaviors");
   assert.equal(record.repairScope, "values");
   assert.deepEqual(record.repairCauses, { "quote-not-found": 1 }, "why the repair happened");
   assert.equal(record.repairValues, 1);
   assert.deepEqual(record.problems, []);
   assert.equal(typeof record.seconds.answer, "number");
   assert.equal(typeof record.seconds.repair, "number");
-  assert.equal(map.extractions[0].seconds.repair, undefined, "no repair, no repair time");
+  assert.equal(recordOf(map, "caregivers").seconds.repair, undefined, "no repair, no repair time");
   // The screen hears how many values the repair fixes.
-  assert.ok(events.some((event) => event.type === "map-progress" && event.step === "map-behaviors" && event.phase === "repairing" && event.values === 1));
+  assert.ok(events.some((event) => event.type === "map-progress" && event.step === "behaviors" && event.phase === "repairing" && event.values === 1));
   // And what the repair asks for again, so the line says "those values only" only then (review round 1 of case map speed, S5).
   assert.ok(events.filter((event) => event.type === "map-progress" && event.phase === "repairing").every((event) => event.type === "map-progress" && event.scope === "values"));
 });
@@ -1011,14 +1106,14 @@ test("speed: an item with a problem of its own (a link, a function twice) is quo
     behaviors[1].function = { primary: ["escape"], secondary: ["escape"], evidence: [], reasoning: "", check: "" };
     return { facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: first }, { answer: { behaviors: [], groups: [], risks: [], openItems: [] } }] };
   });
-  const events = await draft(service, caseId);
+  const events = await draft(service, caseId, ["behaviors"]);
   assert.ok(events.some((event) => event.type === "map-progress" && event.phase === "repairing" && event.scope === "items" && event.values === 2), "the screen hears that items are rewritten");
-  const task = model.sent[2].prompt.task;
+  const task = model.of("behaviors")[1].prompt.task;
   const previous = JSON.parse(task.slice(task.indexOf("<previous-answer>") + "<previous-answer>".length, task.indexOf("</previous-answer>")).trim()) as { behaviors: Array<Record<string, unknown>> };
   assert.deepEqual(Object.keys(previous.behaviors[0]), ["key", "examples"], "new-1: only its failed value");
   assert.equal(previous.behaviors[1].key, "new-2");
   assert.ok("definition" in previous.behaviors[1] && "baseline" in previous.behaviors[1], "new-2: whole, as the AI wrote it");
-  const record = stored(caseFile).extractions[1];
+  const record = recordOf(stored(caseFile), "behaviors");
   assert.equal(record.repairScope, "items");
   assert.deepEqual(record.repairCauses, { "quote-not-found": 1, "function-both": 1 });
   assert.equal(record.repairValues, 2);
@@ -1034,28 +1129,26 @@ test("speed: each item that passes its own checks is shown as it arrives, before
     const fixed = factsAnswer(found, { caregivers: [(factsAnswer(found).caregivers as unknown[])[0]], settings: [], deficits: [], openItems: [] });
     return { facts: [{ answer: facts }, { answer: fixed }], behaviors: [{ answer: behaviorsAnswer(found, []) }] };
   });
-  const events = await draft(service, caseId);
+  const events = await draft(service, caseId, ["caregivers", "settings", "behaviors"]);
   const previews = events.filter((event) => event.type === "map-preview");
-  const factsSaved = events.findIndex((event) => event.type === "map-saved" && event.step === "map-facts");
-  const factsPreviews = previews.filter((event) => event.type === "map-preview" && event.step === "map-facts");
-  assert.deepEqual(
-    factsPreviews.map((event) => event.type === "map-preview" && event.id),
-    ["preview:map-facts:caregivers:1", "preview:map-facts:settings:0", "preview:map-facts:settings:1", "preview:map-facts:deficits:0", "preview:map-facts:openItems:0"],
-    "the caregiver whose quote fails is not shown; the empty client is nothing to show",
-  );
-  assert.ok(factsPreviews.every((event) => events.indexOf(event) < factsSaved), "shown before the request saves");
-  const setting = factsPreviews[1];
-  assert.ok(setting.type === "map-preview" && setting.part === "settings");
+  const shownOf = (unit: string) => previews.filter((event) => event.type === "map-preview" && event.step === unit).map((event) => event.type === "map-preview" && event.id);
+  const savedAt = (unit: string) => events.findIndex((event) => event.type === "map-saved" && event.step === unit);
+  // Each part shows only its own lists (and its open items), each item under its part's id.
+  assert.deepEqual(shownOf("caregivers"), ["preview:caregivers:caregivers:1", "preview:caregivers:openItems:0"], "the caregiver whose quote fails is not shown");
+  assert.deepEqual(shownOf("settings"), ["preview:settings:settings:0", "preview:settings:settings:1", "preview:settings:openItems:0"]);
+  for (const unit of ["caregivers", "settings"]) assert.ok(previews.filter((event) => event.type === "map-preview" && event.step === unit).every((event) => events.indexOf(event) < savedAt(unit)), unit + ": shown before it saves");
+  const setting = previews.find((event) => event.type === "map-preview" && event.id === "preview:settings:settings:0");
+  assert.ok(setting?.type === "map-preview" && setting.part === "settings");
   const item = setting.item as { key: string; name: { value: string; refs: Array<{ checked: string }> } };
   assert.equal(item.name.value, "Home");
   assert.equal(item.name.refs[0].checked, "found", "in the map's stored shape, with its checks");
   // The progress counts what arrived and what was shown, for the writing answer only.
-  const writing = events.filter((event) => event.type === "map-progress" && event.step === "map-facts" && event.phase === "writing");
+  const writing = events.filter((event) => event.type === "map-progress" && event.step === "caregivers" && event.phase === "writing");
   const last = writing.at(-1);
   assert.ok(last?.type === "map-progress");
-  assert.deepEqual([last.arrived, last.shown], [7, 5]);
+  assert.equal(last.shown, 2);
   // The behaviors: a risk that names a behavior that arrived before it is shown too; groups wait for the save.
-  const behaviorsPreviews = previews.filter((event) => event.type === "map-preview" && event.step === "map-behaviors").map((event) => event.type === "map-preview" && event.part);
+  const behaviorsPreviews = previews.filter((event) => event.type === "map-preview" && event.step === "behaviors").map((event) => event.type === "map-preview" && event.part);
   assert.deepEqual(behaviorsPreviews, ["behaviors", "behaviors", "risks"]);
   // Nothing is saved by a preview: the saved map is the request's, after its checks and repair.
   assert.equal(stored(caseFile).parts.caregivers.versions[0].content.items[0].role.refs[0].checked, "found");
@@ -1117,31 +1210,35 @@ test("limits: a draft whose values are too long is repaired value by value; what
         : first;
       return { facts: [{ answer: first }, { answer: repair }], behaviors: [{ answer: behaviorsAnswer(found, []) }] };
     });
-    const events = await draft(service, caseId);
-    assert.equal(model.sent.length, 3, "one repair, then the behaviors");
-    const previous = model.sent[1].prompt.task.slice(model.sent[1].prompt.task.indexOf("<previous-answer>"), model.sent[1].prompt.task.indexOf("</previous-answer>"));
-    assert.doesNotMatch(previous, /Grandmother|Laundromat|Vineland/, "never the whole answer");
+    const events = await draft(service, caseId, ["client", "facts", "caregivers"]);
+    assert.deepEqual([model.of("client").length, model.of("facts").length, model.of("caregivers").length], [2, 2, 1], "one repair for each part with a value too long");
+    for (const unit of ["client", "facts"]) {
+      const task = model.of(unit)[1].prompt.task;
+      assert.doesNotMatch(task.slice(task.indexOf("<previous-answer>"), task.indexOf("</previous-answer>")), /Grandmother|Laundromat|Vineland/, "never the whole answer");
+    }
     const map = stored(caseFile);
-    const record = map.extractions[0];
+    const record = recordOf(map, "client");
     assert.equal(record.repairScope, "values");
-    assert.deepEqual(record.repairCauses, { "too-long": 2 });
-    assert.equal(record.repairValues, 2);
-    assert.ok(events.some((event) => event.type === "map-saved" && event.step === "map-facts" && event.result.outcome === "saved"), "saved");
+    assert.deepEqual(record.repairCauses, { "too-long": 1 });
+    assert.equal(record.repairValues, 1);
+    assert.deepEqual(recordOf(map, "facts").repairCauses, { "too-long": 1 });
+    assert.ok(events.some((event) => event.type === "map-saved" && event.step === "client" && event.result.outcome === "saved"), "saved");
     const client = map.parts.client.versions[0].content.items[0];
     const fact = map.parts.facts.versions[0].content.items[0];
-    assert.equal(map.parts.caregivers.versions[0].content.items.length, 2, "the rest of the first answer is kept");
+    assert.equal(map.parts.caregivers.versions[0].content.items.length, 2, "the other parts are their own");
     if (fixes) {
       assert.equal(client.evaluationDate.value, "11/04/2026");
       assert.equal(fact.text.refs[0].quote, "11/04/2026, home, 2 hours");
       assert.equal(fact.homeSection, 3, "what the repair left empty stays as it was");
       assert.deepEqual(record.problems, []);
+      assert.deepEqual(recordOf(map, "facts").problems, []);
     } else {
       assert.ok(client.evaluationDate.value.length <= 40 && client.evaluationDate.value.endsWith("…"), client.evaluationDate.value);
       assert.match(client.evaluationDate.check, /longer than the map allows/);
       const quote = fact.text.refs[0].quote as string;
       assert.ok(quote.length <= 300 && LONG_QUOTE.startsWith(quote), "the first words that fit, still word for word");
       assert.equal(fact.text.refs[0].checked, "found");
-      assert.equal(record.problems.length, 2);
+      assert.equal(record.problems.length + recordOf(map, "facts").problems.length, 2);
     }
   }
 });
@@ -1360,9 +1457,10 @@ test("review S4: an update shows nothing of a part she approved or of an item sh
   );
   assert.ok(previews.filter((event) => event.part === "settings").every((event) => event.replaces === null), "a new key is a new item");
   // The progress counts only what is shown.
-  const writing = events.filter((event) => event.type === "map-progress" && event.step === "map-behaviors" && event.phase === "writing").at(-1);
+  // With the behaviors approved, the risks are asked for alone; the progress counts only what is shown.
+  const writing = events.filter((event) => event.type === "map-progress" && event.step === "risks" && event.phase === "writing").at(-1);
   assert.ok(writing?.type === "map-progress");
-  assert.equal(writing.shown, previews.filter((event) => event.step === "map-behaviors").length);
+  assert.equal(writing.shown, previews.filter((event) => event.step === "risks").length);
   assert.equal(stored(caseFile).parts.behaviors.versions.length, 1, "the approved part is left as it is");
 });
 
@@ -1381,7 +1479,7 @@ test("T3: each draft ends with one review of the definitions, stored as a map-re
       },
     ],
   }));
-  const events = await draft(service, caseId);
+  const events = await draft(service, caseId, ["behaviors"]);
   assert.equal(model.reviews.length, 1);
   const review = model.reviews[0];
   assert.equal(review.prompt.kind, "definition-review");
@@ -1413,8 +1511,8 @@ test("T3: each draft ends with one review of the definitions, stored as a map-re
 test("T3: a review that cannot run is recorded as failed; the draft's parts stay saved and the draft does not fail", async () => {
   for (const turn of [{ error: new ProviderError("rate_limited", "Too many requests", 429) }, { answer: "not JSON at all" }, { answer: { deadMan: [{ behavior: "beh-1" }], overlaps: [] } }]) {
     const { service, caseId, caseFile } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }], review: [turn] }));
-    const events = await draft(service, caseId);
-    assert.ok(!events.some((event) => event.type === "error"), "no error for the draft");
+    const events = await draft(service, caseId, ["settings", "behaviors"]);
+    assert.ok(!events.some((event) => event.type === "error" || event.type === "map-unit-failed"), "no error for the draft");
     assert.equal(events.filter((event) => event.type === "map-saved").length, 2);
     const saved = events.find((event) => event.type === "map-review-saved");
     assert.ok(saved?.type === "map-review-saved" && saved.status === "failed");
@@ -1432,7 +1530,7 @@ test("T3: a route that refuses the review's schema is asked once more for plain 
     behaviors: [{ answer: behaviorsAnswer(found, []) }],
     review: [{ error: new ProviderError("bad_request", "output_config.format: this schema is not supported", 400) }, { answer: { deadMan: [], overlaps: [] } }],
   }));
-  await draft(service, caseId);
+  await draft(service, caseId, ["behaviors"]);
   assert.equal(model.reviews.length, 2);
   assert.equal(model.reviews[1].outputFormat, null);
   assert.match(model.reviews[1].prompt.task, /following this JSON schema exactly/);
@@ -1455,11 +1553,12 @@ test("T3 (2A): Review the definitions again runs the review on its own, one requ
     return { save: changed.data, value: null };
   });
   const before = definitionReviewView({ caseMap: stored(caseFile) } as never);
+  const mapRequests = model.sent.length;
   const ready = await service.prepareReview(caseId, "anthropic");
   assert.ok(ready.outcome === "ready");
   const events = [];
   for await (const event of ready.run(new AbortController().signal)) events.push(event);
-  assert.equal(model.sent.length, 2, "no map request");
+  assert.equal(model.sent.length, mapRequests, "no map request");
   assert.equal(model.reviews.length, 2);
   assert.match(model.reviews[1].prompt.task, /does not stop when told/);
   const after = definitionReviewView({ caseMap: stored(caseFile) } as never);
@@ -1543,15 +1642,16 @@ test("de-identified map draft: nothing of the sheet is sent, quotes are checked 
     }),
     { sheet, namesSource },
   );
-  await draft(service, caseId);
-  assert.equal(model.sent.length, 3, "the facts, their repair, the behaviors");
+  await draft(service, caseId, ["caregivers", "behaviors"]);
+  assert.equal(model.of("caregivers").length, 2, "the caregivers and their repair");
+  assert.equal(model.sent.length, 3, "and the behaviors");
   for (const options of [...model.sent, ...model.reviews]) {
     const body = JSON.stringify(options.prompt);
     for (const value of ["Mateo", "Ficticio", "Lucía", "Lucia", "4471", "33135", "9876543210", "Terrace"]) assert.doesNotMatch(body, new RegExp(value, "u"), value + " was sent");
   }
   // The repair quoted the invented placeholder as the engine sends any bracketed text it did not issue ([OTHER n]).
-  assert.match(model.sent[1].prompt.task, /\[OTHER \d+\]/u);
-  assert.doesNotMatch(model.sent[1].prompt.task, /\[CLIENT NAME\]/u);
+  assert.match(model.of("caregivers")[1].prompt.task, /\[OTHER \d+\]/u);
+  assert.doesNotMatch(model.of("caregivers")[1].prompt.task, /\[CLIENT NAME\]/u);
   const map = stored(caseFile);
   const [mother, grandmother] = map.parts.caregivers.versions[0].content.items;
   assert.equal(mother.role.value, sentence, "restored byte for byte");
@@ -1574,9 +1674,12 @@ test("fail closed, the whole draft: when de-identification fails, or a text is r
   ] as const) {
     const { service, caseId, model } = await setup({ facts: [{ answer: { client: null } }], behaviors: [] }, { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } }, namesSource });
     const events = await withEngine(() => draft(service, caseId), engine ?? inProcessEngine);
-    assert.equal(model.sent.length, 0, label + ": nothing was sent");
-    const error = events.find((event) => event.type === "error");
-    assert.ok(error && error.type === "error" && error.code === code, label + ": " + JSON.stringify(error));
+    // A part that does not read the raw document may go (the deficits read no interview); nothing of it is ever sent.
+    if (label === "engine failure") assert.equal(model.sent.length, 0, label + ": nothing was sent");
+    assert.ok(model.sent.every((options) => !/Mateo|Ficticio|class=/u.test(JSON.stringify(options.prompt))), label + ": nothing of the raw text");
+    // Each part fails on its own, with the reason.
+    const failed = events.filter((event) => event.type === "error" || event.type === "map-unit-failed");
+    assert.ok(failed.length > 0 && failed.every((event) => (event.type === "error" || event.type === "map-unit-failed") && event.code === code), label + ": " + JSON.stringify(failed[0]));
   }
 });
 
@@ -1599,4 +1702,274 @@ test("the definitions review closes its de-identification however it ends: stopp
       assert.equal(counting.closed, counting.opened, ending);
     }, counting.factory);
   }
+});
+
+/* The map by parts (item 153, PR 2; owner's decisions of 2026-12-04) */
+
+test("by parts: at most three part requests at a time, each saved on its own; the behaviors wait for the settings", async () => {
+  // Each request works long enough that the parts started after the first clears its screen overlap it, even on a slow CI runner
+  // (the first part goes alone until it clears: review of item 153 PR 2, M1).
+  const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, ["set-1"]) }] }), { workMs: 400 });
+  const events = await draft(service, caseId);
+  assert.ok(model.flight.most >= 2, "parts go together");
+  assert.ok(model.flight.most <= 3, "never more than three: " + model.flight.most);
+  const savedAt = (unit: string) => events.findIndex((event) => event.type === "map-saved" && event.step === unit);
+  const startedAt = (unit: string) => events.findIndex((event) => event.type === "map-progress" && event.step === unit);
+  assert.ok(savedAt("settings") >= 0 && startedAt("behaviors") > savedAt("settings"), "the behaviors start once the settings are saved");
+});
+
+test("by parts: a rate limit makes the part wait and try again with fewer at a time; one that stays limited fails alone, with its retry", async () => {
+  setRateLimitWait(() => 0);
+  try {
+    const limited = (): Turn => ({ error: new ProviderError("rate_limited", "Too many requests", 429) });
+    const { service, caseId, caseFile, model } = await setup((found) => ({
+      facts: [limited(), { answer: factsAnswer(found) }],
+      behaviors: [limited(), limited(), limited(), limited()],
+    }));
+    const events = await draft(service, caseId, ["caregivers", "settings", "behaviors"]);
+    const waits = events.filter((event) => event.type === "map-progress" && event.phase === "waiting");
+    assert.ok(waits.some((event) => event.type === "map-progress" && event.step === "caregivers"), "the caregivers wait out the limit");
+    assert.equal(model.of("caregivers").length, 2, "and are asked again");
+    assert.ok(stored(caseFile).parts.caregivers, "then saved");
+    assert.equal(model.of("behaviors").length, 4, "three tries after the first");
+    const failed = events.filter((event) => event.type === "map-unit-failed");
+    assert.deepEqual(failed.map((event) => event.type === "map-unit-failed" && [event.step, event.code]), [["behaviors", "rate_limited"]]);
+    assert.ok(!events.some((event) => event.type === "error"), "the run does not fail");
+  } finally {
+    setRateLimitWait(null);
+  }
+});
+
+test("by parts: Use only this document sends that document alone, no sections or notes of hers, and records it", async () => {
+  const { service, caseId, caseFile, model, ids } = await setup((found) => ({ facts: [{ answer: factsAnswer(found, { caregivers: [(factsAnswer(found).caregivers as unknown[])[1]] }) }], behaviors: [] }), { herSection: "Medical Necessity, hers: the child spits at adults during homework." });
+  await draft(service, caseId, ["caregivers"], ids.interview);
+  const [sent] = model.of("caregivers");
+  assert.deepEqual(sent.prompt.sources.map((source) => source.id), [ids.interview]);
+  assert.doesNotMatch(sent.prompt.task, /<her-sections>\n/);
+  assert.equal(recordOf(stored(caseFile), "caregivers").onlySourceId, ids.interview);
+});
+
+test("by parts: a part asked for while the run works joins it; once the run ended it starts its own", async () => {
+  const { service, caseId, caseFile } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [] }));
+  const runId = "run-joined";
+  const ready = await service.prepareDraft(caseId, "anthropic", { units: ["settings"], onlySourceId: null }, runId);
+  assert.ok(ready.outcome === "ready");
+  let joined = false;
+  const plans: string[][] = [];
+  for await (const event of ready.run(new AbortController().signal)) {
+    if (event.type === "map-plan") plans.push([...event.units]);
+    if (!joined) joined = addMapRunUnits(runId, { units: ["caregivers"], onlySourceId: null });
+  }
+  assert.ok(joined);
+  assert.deepEqual(plans.at(-1), ["settings", "caregivers"]);
+  assert.ok(stored(caseFile).parts.caregivers && stored(caseFile).parts.settings);
+  assert.equal(addMapRunUnits(runId, { units: ["strengths"], onlySourceId: null }), false, "the run is over");
+});
+
+/* Review of item 153, PR 2 */
+
+/** The screen before sending, as the app has it, for one window; "change the sheet" saves nothing here (the run is prepared again). */
+function sendGate() {
+  const changeSheet: ChangeSheet = async () => "saved";
+  const reviews = new SendReviews({ store: new MemoryConfirmations(), changeSheet, now: () => "2026-12-04T12:00:00.000Z" });
+  const updates: SendReviewUpdate[] = [];
+  const screens = () => updates.filter((u): u is Extract<SendReviewUpdate, { type: "review" }> => u.type === "review").map((u) => u.screen);
+  return { reviews, updates, screens };
+}
+
+async function until(check: () => boolean, info: () => unknown = () => ""): Promise<void> {
+  for (let i = 0; i < 1000 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(check(), "timed out " + JSON.stringify(info()));
+}
+
+/** A whole-map run through the screen before sending, as a window starts it (src/main/ipc.ts). */
+async function gatedDraft(service: CaseMapService, caseId: string, gate: ReturnType<typeof sendGate>, units: MapUnitId[] | null = null, runId?: string, onEvent?: (event: GenerationUpdateEvent) => void) {
+  const signal = new AbortController().signal;
+  const prepare = () => service.prepareDraft(caseId, "anthropic", units ? { units, onlySourceId: null } : null, runId);
+  const ready = await prepare();
+  assert.ok(ready.outcome === "ready");
+  const events: Array<Exclude<GenerationUpdateEvent, { type: "finished" }>> = [];
+  const done = (async () => {
+    for await (const event of gate.reviews.run({
+      owner: 1,
+      signal,
+      notify: (update) => gate.updates.push(update),
+      start: ready.run,
+      again: async () => {
+        const next = await prepare();
+        return next.outcome === "ready" ? next.run : null;
+      },
+    }))
+    {
+      events.push(event as Exclude<GenerationUpdateEvent, { type: "finished" }>);
+      onEvent?.(event as GenerationUpdateEvent);
+    }
+  })();
+  return { events, done };
+}
+
+test("M1: Cancel on the first screen before sending stops the whole run: no other screen opens and nothing is sent", async () => {
+  const gate = sendGate();
+  const undo = installSendReviews(gate.reviews);
+  try {
+    const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+    const { events, done } = await gatedDraft(service, caseId, gate);
+    await until(() => gate.screens().length === 1);
+    // Only the first part's request waits; the others are not prepared until a send clears.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(gate.reviews.waiting, 1);
+    await gate.reviews.answer(1, gate.screens()[0].reviewId, { kind: "cancel" });
+    await done;
+    assert.equal(gate.screens().length, 1, "no other screen");
+    assert.equal(model.sent.length, 0, "nothing sent");
+    assert.equal(gate.reviews.waiting, 0);
+    const failed = events.filter((event) => event.type === "map-unit-failed");
+    assert.deepEqual(failed.map((event) => event.type === "map-unit-failed" && event.code), ["send_cancelled"]);
+    assert.equal(events.filter((event) => event.type === "map-progress").length <= 1, true, "no other part started");
+  } finally {
+    undo();
+  }
+});
+
+test("M1: changing the sheet on the first screen prepares the run again; the old run leaves nothing behind, and each part is sent once", async () => {
+  // The same parts with no screen: what each sends, its repairs included.
+  const plain = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+  await draft(plain.service, plain.caseId, ["caregivers", "settings", "deficits", "strengths"]);
+  const once = plain.model.sent.map(unitOf).sort();
+  assert.ok(once.length >= 4);
+  const gate = sendGate();
+  const undo = installSendReviews(gate.reviews);
+  try {
+    const { service, caseId, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+    const { events, done } = await gatedDraft(service, caseId, gate, ["caregivers", "settings", "deficits", "strengths"]);
+    await until(() => gate.screens().length === 1);
+    await gate.reviews.answer(1, gate.screens()[0].reviewId, { kind: "hide", text: "Ficticio", target: { to: "other" } });
+    const first = gate.screens()[0].reviewId;
+    const next = () => gate.screens().find((screen) => screen.reviewId !== first);
+    await until(() => next() !== undefined, () => gate.updates.map((u) => u.type));
+    assert.equal(gate.reviews.waiting, 1, "only the new run's first screen");
+    await gate.reviews.answer(1, next()!.reviewId, { kind: "send", asIs: next()!.listed.map((value: { text: string }) => value.text) });
+    await done;
+    assert.equal(gate.reviews.waiting, 0);
+    assert.deepEqual(model.sent.map(unitOf).sort(), once, "each part sent as often as with no screen: the first run left nothing behind");
+    assert.ok(!events.some((event) => event.type === "map-unit-failed"));
+  } finally {
+    undo();
+  }
+});
+
+test("S1: a usage limit that waiting does not lift fails the part and the parts not started, with no more requests", async () => {
+  setRateLimitWait(() => 0);
+  try {
+    const limit = (): Turn => ({ error: new ProviderError("chatgpt_usage_limit", "A ChatGPT usage limit was reached.", 429) });
+    const { service, caseId, model } = await setup(() => ({ facts: [limit()], behaviors: [] }));
+    const events = await draft(service, caseId, ["caregivers", "settings", "deficits", "strengths"]);
+    const failed = events.filter((event) => event.type === "map-unit-failed").map((event) => event.type === "map-unit-failed" && [event.step, event.code]);
+    assert.deepEqual(failed.map((entry) => entry && entry[0]).sort(), ["caregivers", "deficits", "settings", "strengths"]);
+    assert.ok(failed.every((entry) => entry && entry[1] === "chatgpt_usage_limit"));
+    assert.equal(model.of("strengths").length, 0, "the part not started is not sent");
+    assert.ok(!events.some((event) => event.type === "map-progress" && event.phase === "waiting"), "no wait for a limit waiting does not lift");
+  } finally {
+    setRateLimitWait(null);
+  }
+});
+
+test("M2, S3, S4: an AI group of behaviors a group holds is not added; a deleted item does not come back; one name is one item", async () => {
+  const { service, caseId, caseFile, cases } = await setup((found) => ({
+    facts: [{ answer: factsAnswer(found) }],
+    behaviors: [
+      { answer: behaviorsAnswer(found, []) },
+      {
+        answer: () => {
+          const next = behaviorsAnswer(found, []) as { behaviors: Array<Record<string, unknown>>; groups: Array<Record<string, unknown>> };
+          const [spitting, floor] = next.behaviors;
+          spitting.key = "beh-1";
+          // beh-2, which she deleted meanwhile, under its id.
+          floor.key = "beh-2";
+          const biting = { ...floor, key: "new-5", name: claim("Biting", [ref(found.obs, "he spat once on the floor")]) };
+          const biting2 = { ...floor, key: "new-6", name: claim("biting", [ref(found.obs, "he spat once on the floor")]) };
+          // The group she has, echoed under a new key.
+          return { behaviors: [spitting, floor, biting, biting2], groups: [{ ...next.groups[0], key: "new-g1", behaviorKeys: ["beh-1", "beh-2"] }], risks: [], openItems: [] };
+        },
+      },
+    ],
+  }));
+  await draft(service, caseId, ["behaviors"]);
+  const before = stored(caseFile).parts.behaviors.versions.at(-1).content;
+  assert.deepEqual(before.groups.map((group: { behaviorIds: string[] }) => group.behaviorIds), [["beh-1", "beh-2"]]);
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const removed = removeMapItem(data, "behaviors", "items", "beh-2", null, now);
+    assert.ok(removed !== "item-not-found");
+    return { save: removed.data, value: null };
+  });
+  await draft(service, caseId, ["behaviors"]);
+  const after = stored(caseFile).parts.behaviors.versions.at(-1).content;
+  assert.deepEqual(after.items.map((item: { id: string; name: { value: string } }) => [item.id, item.name.value]), [["beh-1", "Spitting"], ["beh-3", "Biting"]], "beh-2 stays deleted, Biting once");
+  assert.equal(after.groups.length, 1, "no empty group");
+  assert.ok(after.groups.every((group: { editedAt?: string }) => group.editedAt === undefined || before.groups.some((old: { id: string }) => old.id === (group as { id: string }).id)), "no AI group marked hers");
+});
+
+test("S2: a number in a value marked hers must be in the text of hers it names", () => {
+  const facts = factsAnswer({ obs: "o", interview: "i", pdf: "p" });
+  const parsed = parseMapAnswer("map-facts", JSON.stringify(facts));
+  assert.ok(parsed.ok);
+  const answer = parsed.answer as unknown as { caregivers: Array<Record<string, unknown>> };
+  answer.caregivers[0].availability = { value: "Works nights 3 days a week", refs: [{ kind: "section", id: "medical-necessity", quote: "" }], origin: "her", check: null };
+  answer.caregivers[0].limits = { value: "Baseline 14 a day", refs: [{ kind: "note", id: "notes", quote: "" }], origin: "her", check: null };
+  const checks = checkMapAnswer("map-facts", parsed.answer, checkContext({ sections: [{ id: "medical-necessity", text: "The mother works nights, 3 days a week." }], notes: "Spits at adults about 6 times a day." }));
+  assert.ok(!checks.problems.some((problem) => /caregivers\[0\]\.availability/.test(problem)), "3 is in her section");
+  assert.ok(checks.problems.some((problem) => /caregivers\[0\]\.limits: the number 14 .* is not written in the text of hers it names/.test(problem)), checks.problems.join(" | "));
+});
+
+test("S6, S8: with settings in the map the behaviors do not wait for the settings' request; the risks alone do not join a run that writes them", async () => {
+  const turns = (found: Parameters<typeof factsAnswer>[0]) => Array.from({ length: 6 }, () => ({ answer: factsAnswer(found) }));
+  const { service, caseId, model } = await setup((found) => ({ facts: turns(found), behaviors: [{ answer: behaviorsAnswer(found, []) }, { answer: behaviorsAnswer(found, []) }] }));
+  await draft(service, caseId, ["settings"]);
+  const second = await draft(service, caseId, ["settings", "behaviors"]);
+  const behaviorsStart = second.findIndex((event) => event.type === "map-progress" && event.step === "behaviors");
+  const settingsSaved = second.findIndex((event) => event.type === "map-saved" && event.step === "settings");
+  assert.ok(behaviorsStart >= 0 && behaviorsStart < settingsSaved, "the behaviors start before the settings are saved");
+  const runId = "run-risks";
+  const ready = await service.prepareDraft(caseId, "anthropic", { units: ["behaviors"], onlySourceId: null }, runId);
+  assert.ok(ready.outcome === "ready");
+  const plans: string[][] = [];
+  let tried = false;
+  for await (const event of ready.run(new AbortController().signal)) {
+    if (event.type === "map-plan") plans.push([...event.units]);
+    if (!tried) tried = addMapRunUnits(runId, { units: ["risks"], onlySourceId: null });
+  }
+  assert.ok(tried);
+  assert.deepEqual(plans.at(-1), ["behaviors"], "no risks request beside the behaviors");
+  assert.equal(model.of("risks").length, 0);
+});
+
+test("short check: a run halted by Cancel adds no part, so Try again and Propose this part start a new run", async () => {
+  const gate = sendGate();
+  const undo = installSendReviews(gate.reviews);
+  try {
+    const { service, caseId } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: behaviorsAnswer(found, []) }] }), { sheet: { client: { firstName: "Mateo", lastName: "Ficticio" } } });
+    const runId = "run-halted";
+    const added: boolean[] = [];
+    const { done } = await gatedDraft(service, caseId, gate, ["caregivers", "settings"], runId, (event) => {
+      // While the halted run still yields (it has not ended), adding to it is refused.
+      if (event.type === "map-unit-failed") added.push(addMapRunUnits(runId, { units: ["settings"], onlySourceId: null }));
+    });
+    await until(() => gate.screens().length === 1);
+    await gate.reviews.answer(1, gate.screens()[0].reviewId, { kind: "cancel" });
+    await done;
+    assert.deepEqual(added, [false]);
+  } finally {
+    undo();
+  }
+});
+
+test("short check: a run halted by a limit waiting does not lift refuses new parts while its parts at work finish", async () => {
+  const limit = (): Turn => ({ error: new ProviderError("chatgpt_usage_limit", "A ChatGPT usage limit was reached.", 429) });
+  const { service, caseId } = await setup(() => ({ facts: [limit()], behaviors: [] }));
+  const runId = "run-limit";
+  const ready = await service.prepareDraft(caseId, "anthropic", { units: ["caregivers", "settings", "deficits"], onlySourceId: null }, runId);
+  assert.ok(ready.outcome === "ready");
+  const added: boolean[] = [];
+  for await (const event of ready.run(new AbortController().signal)) if (event.type === "map-unit-failed" && added.length === 0) added.push(addMapRunUnits(runId, { units: ["strengths"], onlySourceId: null }));
+  assert.deepEqual(added, [false]);
 });

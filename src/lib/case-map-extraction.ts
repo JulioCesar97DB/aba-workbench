@@ -144,9 +144,22 @@ const behaviorsSchema = object({
   openItems: list(openItemSchema),
 });
 
-export function mapAnswerSchema(kind: MapRequestKind): Schema {
-  return kind === "map-facts" ? factsSchema : behaviorsSchema;
+/**
+ * The schema of a request; of a part request (item 153, PR 2), only the lists of its part and the open items, so the AI writes
+ * nothing else.
+ */
+export function mapAnswerSchema(kind: MapRequestKind, lists: readonly string[] | null = null): Schema {
+  const whole = kind === "map-facts" ? factsSchema : behaviorsSchema;
+  if (!lists) return whole;
+  const properties = whole.properties as Record<string, Schema>;
+  return object(Object.fromEntries(Object.keys(properties).filter((key) => key === "openItems" || lists.includes(key)).map((key) => [key, properties[key]])));
 }
+
+/** The empty form of each list of an answer: what a part request leaves out reads as nothing. */
+const EMPTY_LISTS: Record<MapRequestKind, Record<string, unknown>> = {
+  "map-facts": { client: null, caregivers: [], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] },
+  "map-behaviors": { behaviors: [], groups: [], risks: [], openItems: [] },
+};
 
 /*
  * The same shape, checked with Zod, with the map's limits (D6). Absent forms become null;
@@ -389,12 +402,18 @@ function jsonText(answer: string): string {
  * are what the repair request says. `raw` is the JSON as the AI wrote it, for the repair
  * to quote the items that failed.
  */
-export function parseMapAnswer(kind: MapRequestKind, text: string): { ok: true; answer: MapAnswer; raw: Record<string, unknown> } | { ok: false; problems: string[] } {
+export function parseMapAnswer(kind: MapRequestKind, text: string, lists: readonly string[] | null = null): { ok: true; answer: MapAnswer; raw: Record<string, unknown> } | { ok: false; problems: string[] } {
   let value: unknown;
   try {
     value = JSON.parse(jsonText(text));
   } catch {
     return { ok: false, problems: ["The answer is not valid JSON."] };
+  }
+  // A part request reads only its own lists and the open items; the others are empty, whatever the answer holds (a plain-JSON
+  // answer may hold more than it was asked for).
+  if (lists && isPlain(value)) {
+    const own = value;
+    value = Object.fromEntries(Object.entries(EMPTY_LISTS[kind]).map(([key, empty]) => [key, key === "openItems" || lists.includes(key) ? (own[key] ?? empty) : empty]));
   }
   const parsed = (kind === "map-facts" ? FactsAnswerSchema : BehaviorsAnswerSchema).safeParse(value);
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.slice(0, 20).map((issue) => `${issue.path.join(".") || "(answer)"}: ${issue.message}`) };
@@ -475,8 +494,11 @@ export function placeholderMessage(found: readonly string[]): string {
   return `${found.map((text) => `“ ${text.slice(0, 60)}”`).join(", ")} reads as a placeholder the sources do not have: write it exactly as the place it comes from writes it, with a placeholder only as the sources write it, never one of your own.`;
 }
 
-/** How a ref's quote was checked. */
-export type QuoteCheck = "found" | "not-found" | "not-checked";
+/**
+ * How a ref's quote was checked. "hers": a ref to her own text (a section of hers, her notes) on a value marked as hers, which
+ * needs no quote (owner's decision 2, 2026-12-04): only that the place was sent is checked.
+ */
+export type QuoteCheck = "found" | "not-found" | "not-checked" | "hers";
 
 /**
  * Text as compared for quotes, the same on both sides: one kind of quote mark, of dash and
@@ -764,8 +786,26 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     inClaim = false;
     if (problems.length > before) failedClaims.add(claim);
   };
+  /**
+   * A ref to her own text on a value marked as hers (owner's decision 2, 2026-12-04): no quote is needed, and none is checked;
+   * the place must be one that was sent.
+   */
+  const checkHerRef = (ref: AnswerRef, where: string) => {
+    if (ref.kind === "section" && !sectionTexts.has(ref.id)) {
+      problem(where, `“ ${ref.id}” is not one of her sections that were sent.`, "unknown-ref");
+      quotes.set(ref, "not-found");
+      return;
+    }
+    if (ref.kind === "note" && notes === "") {
+      problem(where, "her session notes were not sent.", "unknown-ref");
+      quotes.set(ref, "not-found");
+      return;
+    }
+    quotes.set(ref, "hers");
+  };
   const checkOneClaim = (claim: AnswerClaim, where: string, options: ThresholdOptions) => {
-    claim.refs.forEach((ref, index) => checkRef(ref, `${where}.refs[${index}]`));
+    const hers = claim.origin === "her";
+    claim.refs.forEach((ref, index) => (hers && ref.kind !== "source" ? checkHerRef(ref, `${where}.refs[${index}]`) : checkRef(ref, `${where}.refs[${index}]`)));
     // A placeholder the model invented or garbled, in the value or its check: the value's own problem (T9, PR 4).
     const texts = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]) : [claim.value];
     const garbled = [...texts, claim.check].flatMap((text) => placeholdersOf(text));
@@ -778,7 +818,27 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       }
     } else if (claim.value.length > limitOf(claim)) problem(`${where}.value`, longMessage(claim.value.length, limitOf(claim)), "too-long");
     if (claim.check !== null && claim.check.length > TEXT_LIMITS.check) problem(`${where}.check`, longMessage(claim.check.length, TEXT_LIMITS.check), "too-long");
-    if ((claim.origin === "extracted" || claim.origin === "her") && claim.refs.length === 0) problem(where, "a value a source or her text states needs a ref with its quote.", "no-ref");
+    // Quotes only for what other people's documents state (owner's decision 2, 2026-12-04): a value of hers names her section or
+    // her notes, with no quote; its numbers are hers, not checked against a quote.
+    if (claim.origin === "extracted" && claim.refs.length === 0) problem(where, "a value a source states needs a ref with its quote.", "no-ref");
+    if (hers) {
+      if (claim.refs.length === 0) problem(where, "a value from her text needs a ref naming her section (its id) or her notes (id notes); no quote is needed.", "no-ref");
+      if (claim.refs.length === 0) return;
+      // Named in her own text: no quote, but its numbers must be in the text it names (her section, her notes) or in a found quote
+      // of a document it also cites (review of item 153 PR 2, S2), or the AI could slip in a number nobody wrote. A value marked
+      // hers that cites only documents is checked as theirs, below.
+      if (claim.refs.some((ref) => ref.kind !== "source")) {
+        const herNumbers = claim.refs.flatMap((ref) => (ref.kind === "section" ? numbersIn(sectionTexts.get(ref.id) ?? "") : ref.kind === "note" ? numbersIn(notes) : quotes.get(ref) === "found" ? numbersIn(ref.quote) : []));
+        const values = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]).filter((text): text is string => text !== null) : [claim.value];
+        const notHers = [...new Set(values.flatMap((text) => numbersIn(text)).filter((number) => !herNumbers.some((written) => sameNumber(number, written))))];
+        if (notHers.length > 0) {
+          numbers.add(claim);
+          unquotedNumbers.set(claim, notHers);
+          problem(where, `the number ${notHers.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in the text of hers it names.`, "number-not-quoted");
+        }
+        return;
+      }
+    }
     // Only sources with no text cited: nothing can be checked (D32 before PR 3; every source has text since).
     if (claim.refs.length > 0 && claim.refs.every((ref) => quotes.get(ref) === "not-checked")) return;
     const quotedIn = (state: QuoteCheck, strip: (quote: string) => string = (quote) => quote) => claim.refs.filter((ref) => quotes.get(ref) === state).flatMap((ref) => numbersIn(strip(ref.quote)));

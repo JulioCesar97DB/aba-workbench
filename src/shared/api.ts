@@ -1,6 +1,6 @@
 import type { GenerationEvent } from "../lib/generation-events.ts";
 import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResult } from "./client-sheet.ts";
-import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRequestKind } from "./case-map.ts";
+import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRunRequest, MapUnitId } from "./case-map.ts";
 import type { DecidedPart, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
 import type { ReportSectionId } from "./report-sections.ts";
 import type { SendReviewAnswer, SendReviewAnswerResult, SendReviewUpdate, SentSourceResult } from "./send-review.ts";
@@ -381,9 +381,12 @@ export type GenerationUpdateEvent =
    */
   | {
       type: "map-progress";
-      step: MapRequestKind;
-      phase: "writing" | "repairing" | "plain-json";
+      /** The part request at work (item 153, PR 2). */
+      step: MapUnitId;
+      /** "waiting": the provider's rate limit; the part tries again in retryInSeconds. */
+      phase: "writing" | "repairing" | "plain-json" | "waiting";
       characters: number;
+      retryInSeconds?: number;
       /** While it writes: how many items of the answer have arrived, and how many of them passed their checks (case map speed). */
       arrived?: number;
       shown?: number;
@@ -400,9 +403,14 @@ export type GenerationUpdateEvent =
    * `replaces` is the id of the saved item it is a new version of (an update), or null.
    * Nothing is sent for a part she approved or for an item she changed by hand.
    */
-  | { type: "map-preview"; step: MapRequestKind; part: MapPartId; id: string; item: Record<string, unknown>; replaces: string | null }
-  /** One request's parts saved: the whole map as saved, the parts written, and how many problems the checks still found. */
-  | { type: "map-saved"; step: MapRequestKind; result: MapSaveResult; written: MapPartId[]; kept: MapPartId[]; problems: number }
+  | { type: "map-preview"; step: MapUnitId; part: MapPartId; id: string; item: Record<string, unknown>; replaces: string | null }
+  /** One part request's parts saved: the whole map as saved, the parts written, and how many problems the checks still found. */
+  | { type: "map-saved"; step: MapUnitId; result: MapSaveResult; written: MapPartId[]; kept: MapPartId[]; problems: number }
+  /** The part requests of a map run (item 153, PR 2), sent when it starts and each time a part is added to it, and how many go at a time. */
+  /** The run's parts, how many go at a time, and the one document a part reads alone ("Only this document"), kept for Try again. */
+  | { type: "map-plan"; units: MapUnitId[]; concurrency: number; onlySources?: Partial<Record<MapUnitId, string>> }
+  /** A part request that failed: the run goes on with the others; the screen offers to try that part again. */
+  | { type: "map-unit-failed"; step: MapUnitId; code: string; message: string; status: number | null }
   /** The review of the behaviors' definitions at work (T3): after a draft's behaviors, or on its own; asked again as plain JSON when a route refuses its schema. */
   | { type: "map-review"; phase: "reviewing" | "plain-json" }
   /** The review's record saved (done, or failed: it could not run): the whole map, and how many findings it has. */
@@ -775,7 +783,12 @@ export interface AbaApi {
    * after the other. Progress arrives as "map-progress" updates, each request's saved parts
    * as "map-saved"; Stop is cancelGeneration.
    */
-  startMapDraft(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+  startMapDraft(caseId: string, generationId: string, provider: DraftingProvider, request?: MapRunRequest): Promise<StartSectionResult>;
+  /**
+   * "Propose this part with the AI" (or "Try again" on a part) while a run of the map works: the parts join that run. False when
+   * the run has ended: the screen then starts a new one.
+   */
+  addMapDraftParts(generationId: string, request: MapRunRequest): Promise<boolean>;
   /**
    * "Review the definitions again" (T3): the AI's review of the behaviors' definitions on its
    * own, one request. Progress arrives as "map-review", its saved record as "map-review-saved";
@@ -883,6 +896,7 @@ export const IPC_CHANNELS = {
   copyPlanFields: "plan:copy",
   confirmHbiIntro: "plan:confirm-intro",
   startMapDraft: "case-map:draft",
+  addMapDraftParts: "case-map:draft-add",
   startMapReview: "case-map:review",
   startPlanDraft: "plan:draft",
   startPlanChange: "plan:change",

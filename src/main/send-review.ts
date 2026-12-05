@@ -341,6 +341,8 @@ interface RunState {
   sends: number;
   /** A screen left "preparing" (she changed the sheet): closed when the run ends without a new one. */
   preparing: string | null;
+  /** She pressed Cancel on one of its screens (the map's run, by parts): no request of the run goes after it (M1). */
+  cancelled?: boolean;
 }
 
 interface Waiting {
@@ -351,6 +353,8 @@ interface Waiting {
   /** What "Ocultar" on a listed value needs: the request's sheet, restore map, texts as written, date and listed values. */
   privacy: OutgoingPrivacy;
   sheet: ClientSheet;
+  /** The run it belongs to: Cancel on one screen of the map's run closes the run's other screens (review of item 153 PR 2, M1). */
+  signal: AbortSignal;
   resolve: (answer: Answer) => void;
 }
 
@@ -432,6 +436,7 @@ export class SendReviews {
     // Fail closed (review round 1 of PR 5, S3): with the screen in the app, a request about a case goes only through it. One whose run
     // no window attached, or with no case to review, is a path that skipped the screen: nothing is sent.
     if (!run || !review) throw new SendHeld("not_reviewed");
+    if (run.cancelled) throw new SendHeld("send_cancelled");
     const startedBy: SendStarter = run.sends === 0 ? "her" : "app";
     const found = privacy.foundValues;
     const listed = privacy.listedFindings;
@@ -471,6 +476,7 @@ export class SendReviews {
         pending: [...pending],
         privacy,
         sheet: review.sheet,
+        signal,
         resolve: (value) => {
           signal.removeEventListener("abort", stop);
           resolve(value);
@@ -550,6 +556,13 @@ export class SendReviews {
     return source ? { outcome: "read", title: source.title, text: source.text } : { outcome: "not-found" };
   }
 
+  /** Closes every screen of a run that waits for her answer, as Cancel does, and refuses the run's later requests: none is sent. */
+  cancelRun(signal: AbortSignal): void {
+    const run = this.#runs.get(signal);
+    if (run) run.cancelled = true;
+    for (const waiting of [...this.#waiting.values()]) if (waiting.signal === signal) waiting.resolve({ kind: "cancel" });
+  }
+
   /** How many requests wait for her answer (tests). */
   get waiting(): number {
     return this.#waiting.size;
@@ -572,6 +585,11 @@ export function installSendReviews(reviews: SendReviews | null): () => void {
   return () => {
     installed = before;
   };
+}
+
+/** Cancel on one screen of a run stops the whole run: its other waiting screens close and send nothing (SendReviews.cancelRun). */
+export function cancelSends(signal: AbortSignal): void {
+  installed?.cancelRun(signal);
 }
 
 /** Before a prepared request is sent (runSectionGeneration): see SendReviews.clear. */
