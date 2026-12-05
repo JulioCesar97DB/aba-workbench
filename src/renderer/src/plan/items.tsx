@@ -15,6 +15,7 @@ import type { PlanData } from "./data.ts";
 import { PlanItemForm, type PlanFormContext } from "./forms.tsx";
 import { PlanChangeButton } from "./PlanAi.tsx";
 import { usePlanRun } from "./ai.ts";
+import { writingExcerpt, writingLine } from "../writing-text.ts";
 
 /*
  * A plan item on screen (the Plan step's D2 to D4): its state in words ("Propuesta",
@@ -61,6 +62,10 @@ export function findingText(t: TFunction, finding: PlanFinding): { title: string
     // The AI's reason stays in English (as T3's); the title is the app's, in her language.
     const sub = finding.review === "not-equivalent" ? "notEquivalent" : finding.review === "safety-missing" ? "safetyMissing" : finding.review;
     return { title: t(`planStep.finding.aiReview.${sub}.title`, { behavior: finding.behaviorName ?? "", function: fn, procedure: finding.procedure ?? "" }), body: finding.why };
+  }
+  if (finding.kind === "writing") {
+    // What the check says is the app's, in her language; the words it is about stay as written.
+    return { title: t("planStep.finding.writing.title", { item: finding.itemName }), body: `${writingLine(t, finding)} (${writingExcerpt(finding.excerpt)})` };
   }
   switch (finding.kind) {
     case "prompt-before-latency":

@@ -29,7 +29,9 @@ test("the case map by hand: add a behavior, type it, approve the part, correct i
   await expect(aiCard.getByRole("link", { name: "Connect the AI" })).toHaveAttribute("href", "#/settings");
   // Said once: no line of the panel, and no greyed-out header button (review round 1 of case map speed, M4).
   await expect(page.getByText("Connect ChatGPT or Claude to have the AI draft the map.")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Draft the map with the AI" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Draft the whole map with the AI" })).toHaveCount(0);
+  // No AI connected: no "Propose this part with the AI" either (item 153, PR 2).
+  await expect(page.getByTestId("part-ai-bar")).toHaveCount(0);
 
   // A behavior, typed by hand: saved as she types, hers.
   await page.getByRole("button", { name: "Add a behavior" }).click();
@@ -49,7 +51,7 @@ test("the case map by hand: add a behavior, type it, approve the part, correct i
   await expect(page.getByRole("navigation", { name: "Steps of the case" }).getByRole("link", { name: /Case map/ })).toContainText("1/1");
   // With content, the AI's action is in the header, waiting for an AI, and the panel says to connect one.
   // It ships as a beta, before the map's evaluation (owner's decision, 2026-11-23).
-  await expect(page.getByRole("button", { name: "Update the map with the AI" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Fill in the whole map with the AI" })).toBeDisabled();
   await expect(page.getByText("Connect ChatGPT or Claude to have the AI draft the map.")).toBeVisible();
   await expect(page.getByText("Beta", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Its evaluation is in progress: check each value against your documents.").first()).toBeVisible();

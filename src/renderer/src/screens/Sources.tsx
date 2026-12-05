@@ -471,6 +471,9 @@ const CHECKLIST_KEYS = {
   "basc-3": "basc3",
   iep: "iep",
   "ablls-r": "abllsR",
+  prescription: "prescription",
+  "medication-list": "medicationList",
+  "prior-aba": "priorAba",
   other: "other",
 } as const satisfies Record<SourceType, string>;
 

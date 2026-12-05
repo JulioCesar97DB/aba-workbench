@@ -113,6 +113,8 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
     prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), caseMap: acceptedPlan, rulesDir: RULES_DIR, privacy });
   const claim = (value: string) => ({ value, check: null });
   const herMap = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: claim(t("her-map")), availability: t("her-map") }] }, facts: { approved: true, items: [{ id: ID.item, text: t("her-map") }] } });
+  // A part request's map so far (item 153, PR 2): her items marked hers.
+  const mapSoFar = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: t("map-so-far"), availability: t("map-so-far"), hers: true }] } });
   const mapFacts = JSON.stringify({ settings: [{ id: ID.setting, name: t("map-facts"), kind: "home", evidence: "observed" }], caregivers: [{ id: ID.item, role: t("map-facts") }] });
   const caseMap = JSON.stringify({
     client: { approved: true, items: [{ id: ID.item, age: "6 years", diagnosis: t("case-map"), school: t("case-map") }] },
@@ -147,7 +149,7 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
   };
   const behaviors = [{ id: ID.behavior, name: t("behaviors"), topographies: [t("behaviors")], definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), examples: [t("behaviors")], nonExamples: [t("behaviors")] }];
   const map = (kind: "map-facts" | "map-behaviors", withRepair: boolean) =>
-    prepareMapRequest({ kind, sources, herSections, herMap, instructions: t("instructions"), notes: t("notes"), mapFacts: kind === "map-behaviors" ? mapFacts : null, format: "plain-json", repair: withRepair ? repair : null, rulesDir: RULES_DIR, privacy });
+    prepareMapRequest({ kind, sources, herSections, herMap, instructions: t("instructions"), notes: t("notes"), mapFacts: kind === "map-behaviors" ? mapFacts : null, format: "plain-json", repair: withRepair ? repair : null, rulesDir: RULES_DIR, privacy, unit: kind === "map-facts" ? "caregivers" : "behaviors", mapSoFar });
   switch (kind) {
     case "draft":
     case "prewarm":

@@ -1295,6 +1295,9 @@ export function markPlanCopied<D extends WithCaseMap>(data: D, marks: ReadonlyAr
 export interface MapExtractionRecord {
   id: string;
   kind: string;
+  /** The part request it was (item 153, PR 2), and the only document it read when she chose one. */
+  unit?: string;
+  onlySourceId?: string;
   at: string;
   /** The run it belongs to: the two requests of one "Draft the map". */
   run: string;
@@ -1330,8 +1333,45 @@ export type AnswerItem = Record<string, unknown> & { key: string };
 export interface AnswerPart {
   items: AnswerItem[];
   groups?: AnswerItem[];
-  /** "join": the items are added to what the version shown holds (the open items of the second request). */
-  mode?: "replace" | "join";
+  /**
+   * "join": the items are added to what the version shown holds (open items; one already there with the same text is not added
+   * again). "fill" (a part request, item 153, PR 2): every item the part holds stays; an item of the answer under an item's id,
+   * or with its name, only fills that item's empty fields (her text wins); any other is added.
+   */
+  mode?: "replace" | "join" | "fill";
+}
+
+/** What names an item of each part, to know an item of the answer the part already holds under another key. */
+const NAME_FIELD: Partial<Record<MapPartId, string>> = { caregivers: "role", settings: "name", deficits: "area", strengths: "text", behaviors: "name", risks: "what", facts: "text" };
+const plainName = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function nameOfItem(part: MapPartId, item: Record<string, unknown>): string {
+  const field = NAME_FIELD[part];
+  const value = field ? item[field] : undefined;
+  const text = typeof value === "object" && value !== null && typeof (value as { value?: unknown }).value === "string" ? (value as { value: string }).value : "";
+  return plainName(text);
+}
+
+/** Fields that say what a value is, not what it holds: a function with only its origin is still empty. */
+const NOT_CONTENT = new Set(["origin", "check", "refs", "editedAt", "id"]);
+/** Whether a stored field holds nothing: no value, an empty list, a claim with an empty value, or an object whose fields all hold nothing. */
+export function isEmptyField(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value !== "object") return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if ("value" in (value as Record<string, unknown>)) return isEmptyField((value as { value: unknown }).value);
+  return entries.every(([key, entry]) => NOT_CONTENT.has(key) || isEmptyField(entry));
+}
+
+/** An item with the empty fields the answer fills: every field that holds something stays as it is (her text wins). */
+function fillEmpty(stored: StoredItem, incoming: Record<string, unknown>): StoredItem {
+  const out: StoredItem = { ...stored };
+  for (const [field, value] of Object.entries(incoming)) {
+    if (NOT_CONTENT.has(field) || field === "key") continue;
+    if (isEmptyField(stored[field]) && !isEmptyField(value)) out[field] = value;
+  }
+  return out;
 }
 
 const MAX_EXTRACTIONS = 10_000;
@@ -1373,6 +1413,8 @@ export function applyMapAnswer<D extends WithCaseMap>(
   };
   const mapIds = (keys: unknown) => (Array.isArray(keys) ? [...new Set(keys.map((key) => behaviorIds.get(String(key))).filter((id): id is string => id !== undefined))] : []);
   const problems = [...record.problems];
+  // A part request with no behaviors (the risks alone) names the behaviors the map holds, by their ids.
+  if (!parts.behaviors) for (const item of currentContent(storedPart(next, "behaviors")).items) behaviorIds.set(item.id, item.id);
 
   for (const part of order) {
     const answer = parts[part]!;
@@ -1418,18 +1460,88 @@ export function applyMapAnswer<D extends WithCaseMap>(
       return out;
     };
 
-    const items = answer.mode === "join" ? [...content.items, ...settle(answer.items, [], nextItemId, false)] : settle(answer.items, content.items, nextItemId, false);
+    /**
+     * A part request (item 153, PR 2): every item the part holds stays. An item of the answer under an id the part holds now, or
+     * with the name of one, fills only that item's empty fields; a group the part holds stays as it is; any other item is added
+     * under a new id.
+     */
+    const fill = (incoming: AnswerItem[], current: StoredItem[], newId: () => string, isGroup: boolean): StoredItem[] => {
+      const out = [...current];
+      const used = new Set<string>();
+      /** The behaviors the groups hold: an AI group gets only behaviors no group holds yet (review of item 153 PR 2, M2). */
+      const grouped = new Set(isGroup ? out.flatMap((group) => (group.behaviorIds as string[] | undefined) ?? []) : []);
+      for (const raw of incoming) {
+        const { key, behaviorKeys, ...rest } = raw;
+        // An id the part held once and no longer holds: she deleted that item while the request ran; it does not come back (S3).
+        if (part !== "client" && everIds.has(key) && !out.some((item) => item.id === key)) continue;
+        if (isGroup) {
+          const free = mapIds(behaviorKeys).filter((id) => !grouped.has(id));
+          if (free.length === 0) continue;
+          for (const id of free) grouped.add(id);
+          out.push({ ...rest, behaviorIds: free, id: newId() } as StoredItem);
+          continue;
+        }
+        const name = nameOfItem(part, rest);
+        // By id, then by name: an item of this part, or one this answer just added ("Biting" and "biting" are one item: S4).
+        const byName = (item: StoredItem) => name !== "" && nameOfItem(part, item) === name;
+        const existing = part === "client" ? out[0] : (out.find((item) => item.id === key && !used.has(item.id)) ?? out.find((item) => !used.has(item.id) && byName(item)) ?? out.find(byName));
+        const linked = part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : {};
+        if (existing) {
+          used.add(existing.id);
+          if (part === "behaviors") behaviorIds.set(key, existing.id);
+          out[out.indexOf(existing)] = fillEmpty(existing, { ...rest, ...linked });
+          continue;
+        }
+        const id = part === "client" ? "client" : newId();
+        used.add(id);
+        if (part === "behaviors") behaviorIds.set(key, id);
+        out.push({ ...rest, ...linked, id } as StoredItem);
+      }
+      return out;
+    };
+    /** Open items joined to the part's: one with the same text as one it holds is not added again. */
+    const join = (incoming: AnswerItem[]) => {
+      const held = new Set(content.items.map((item) => plainName(String(item.text ?? ""))));
+      return settle(
+        incoming.filter((item) => {
+          const text = plainName(String(item.text ?? ""));
+          if (held.has(text)) return false;
+          held.add(text);
+          return true;
+        }),
+        [],
+        nextItemId,
+        false,
+      );
+    };
+    const items = answer.mode === "join" ? [...content.items, ...join(answer.items)] : answer.mode === "fill" ? fill(answer.items, content.items, nextItemId, false) : settle(answer.items, content.items, nextItemId, false);
     let nextContent: Content = { ...content, items };
     if (part === "behaviors") {
       // Her behaviors kept by id: a group of the AI names them by the key the answer gave.
       for (const item of items) if (!behaviorIds.has(item.id)) behaviorIds.set(item.id, item.id);
-      nextContent = settleGroups({ ...nextContent, groups: settle(answer.groups ?? [], content.groups ?? [], nextGroupId, true) }, null, now);
+      const groups = answer.mode === "fill" ? fill(answer.groups ?? [], content.groups ?? [], nextGroupId, true) : settle(answer.groups ?? [], content.groups ?? [], nextGroupId, true);
+      nextContent = settleGroups({ ...nextContent, groups }, null, now);
+      // A group the AI adds is never marked as hers (M2).
+      if (answer.mode === "fill") {
+        const held = new Set((content.groups ?? []).map((group) => group.id));
+        nextContent = {
+          ...nextContent,
+          groups: (nextContent.groups ?? []).map((group) => {
+            if (held.has(group.id)) return group;
+            const unmarked = { ...group };
+            delete unmarked.editedAt;
+            return unmarked;
+          }),
+        };
+      }
     }
     // The AI's content never stops the save (review round 1, B2): a link to an id the map
     // does not have is left out, an item over the limits is left out, and each is recorded.
     nextContent = { ...nextContent, items: nextContent.items.map((item) => withKnownLinks(item, settingIdsOf(next), problems, part)) };
     if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) nextContent = fitting(part, nextContent, problems);
     if (JSON.stringify(nextContent) === JSON.stringify(content)) continue;
+    // Nothing for a part that has nothing yet: no empty version (a part request that found nothing missing).
+    if (stored.versions.length === 0 && nextContent.items.length === 0 && (nextContent.groups ?? []).length === 0) continue;
     if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {
       problems.push(`${part}: the AI's content does not fit the case map's limits, so this part was left as it was.`);
       continue;
@@ -1561,6 +1673,27 @@ export function herMapForPrompt(data: WithCaseMap, parts: readonly MapPartId[]):
     const groups = part === "behaviors" ? (view.status === "approved" ? (stored.content.groups ?? []) : (stored.content.groups ?? []).filter((group) => typeof group.editedAt === "string")) : [];
     if (items.length === 0 && groups.length === 0) continue;
     out[part] = { ...(view.status === "approved" ? { approved: true } : {}), items: valuesOnly(items), ...(groups.length > 0 ? { groups: valuesOnly(groups) } : {}) };
+  }
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
+/**
+ * What the map holds of a part request's parts (item 153, PR 2), for "<map-so-far>": every item with its id, marked hers when
+ * she typed or changed it, each part marked approved when she approved it; and of the risks' request, the behaviors it may name,
+ * by id and name. Null when the map holds nothing of them.
+ */
+export function mapSoFarForPrompt(data: WithCaseMap, parts: readonly MapPartId[]): string | null {
+  const out: Record<string, unknown> = {};
+  const mark = (items: StoredItem[]) => items.map((item) => ({ ...(valuesOnly(item) as Record<string, unknown>), ...(typeof item.editedAt === "string" ? { hers: true } : {}) }));
+  for (const part of parts) {
+    const content = currentContent(storedPart(data, part));
+    const groups = part === "behaviors" ? (content.groups ?? []) : [];
+    if (content.items.length === 0 && groups.length === 0) continue;
+    out[part] = { ...(mapPartView(data, part).status === "approved" ? { approved: true } : {}), items: mark(content.items), ...(groups.length > 0 ? { groups: mark(groups) } : {}) };
+  }
+  if (parts.includes("risks") && !parts.includes("behaviors")) {
+    const behaviors = currentContent(storedPart(data, "behaviors")).items;
+    if (behaviors.length > 0) out.behaviors = { items: behaviors.map((item) => valuesOnly({ id: item.id, name: item.name })) };
   }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
 }

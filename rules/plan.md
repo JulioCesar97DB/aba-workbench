@@ -1,7 +1,7 @@
 ---
 id: plan
-version: 7
-updated: 2026-12-04
+version: 8
+updated: 2026-12-05
 sources: The owner's decisions D1 to D32 on the Plan step (2026-11-28), the BCBA's questionnaire answers of 2026-11-27 (parts 7, 9 and 10, in our own words) and the owner's notes on her patterns (2026-11-23; patterns only, in our own words). The examples are invented. No text from any real assessment.
 confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (what she uses and never uses, replacements, counts, baselines, mastery, caregiver goals, the glossary's format); how the requests are laid out is the owner's decision of 2026-11-28
 ---
@@ -39,7 +39,7 @@ For each block of `<plan-blocks>`, in its order:
 
 - **Preventive strategies**: antecedent strategies, chosen from what precedes this block's behaviors in the map. Each names the antecedents it answers in `tracesTo`, copied word for word from the behavior's antecedents in `<case-map>`. A strategy used in several blocks is one strategy that names each block in `functions`.
 - **Replacement skills**: at least one stub per block, a functionally equivalent replacement: its title, the function it serves and what it gets the child (`outcome`, from the closed list). Escape: a break or help. Tangibles: the item, or waiting for it. Attention: attention. Sensory and automatic reinforcement: a competing activity. `other` only when none fits, and it will be checked.
-- **Management**: a `positive` paragraph (unit `""`), then one `maladaptive` entry for each unit of the block, by its key: never one per member of a group, never two for one unit. For a unit marked `dangerous`, the entry opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt) and `safetyFirst` is true.
+- **Management**: a `positive` paragraph (unit `""`), then one `maladaptive` entry for each unit of the block, by its key: never one per member of a group, never two for one unit. For a unit marked `dangerous`, the entry opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt), says what the adult does when the situation cannot be made safe (follow the Crisis Plan, or call emergency services), and `safetyFirst` is true.
 - Name in `strategyKeys` every strategy an entry uses, so the glossary can define it.
 - **Name them in the text too, by their exact names.** Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses (functional communication training, differential reinforcement of alternative behavior, redirection…). Use the strategy's name with its exact words as in `strategies`, the name its glossary entry will carry (its capitals follow the sentence), never an abbreviation (not "FCT" or "DRA") and never only a description of what the adult does. Section 14 is pasted from these texts, and the glossary defines the strategies section 14 names (the interventions rules).
 

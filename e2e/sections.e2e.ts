@@ -475,6 +475,17 @@ test("M3 and M6: lines pasted with single line breaks can become paragraphs; the
   await expectInMenu(page, /^v2 ·.*approved/);
 });
 
+test("her style in the checks (questionnaire of 2026-11-27): a long dash and an acronym not written in full are listed", async ({ launch, home }) => {
+  const { page } = await openSection(launch, home, "environmental-changes");
+  await pasteOrType(page).click();
+  await page.getByTestId("section-text").fill("Leo moved to a new classroom in the fall—his teacher reports more crying at drop-off.\n\nHis IEP lists a visual schedule for transitions.");
+  const checks = page.getByTestId("section-checks");
+  await expect(checks).toContainText("Your style");
+  const writing = page.getByTestId("section-writing");
+  await expect(writing).toContainText("A long dash (—) inside a sentence: you use a comma, a colon or a new sentence.");
+  await expect(writing).toContainText("IEP is not written in full the first time in this section.");
+});
+
 /*
  * M6 on a slow disk (the Windows runner, dev run 45149934208): she approves version 2,
  * then picks version 1 and copies it before the answers are back. The main process does

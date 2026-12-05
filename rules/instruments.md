@@ -1,7 +1,7 @@
 ---
 id: instruments
-version: 4
-updated: 2026-11-27
+version: 5
+updated: 2026-12-04
 sources: General descriptions of the Vineland-3 and the BASC-3 Parenting Relationship Questionnaire (score metrics and scale names as the instruments define them), and general descriptions of the FAST, the MAS, ABC and scatterplot recording, the ABLLS-R and preference assessments as behavior analysts use them. Not from the payer documents. Where each result is reported, which instruments she uses and how a function is written: the BCBA's questionnaire answers of 2026-11-27.
 confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (where each result goes, the instruments she uses, the preference assessment, how a function is written); the scale descriptions are general and not reviewed by her
 ---
@@ -15,7 +15,7 @@ How to read the two instruments the payers require, and the tools used to find e
 - The Adaptive Behavior Composite and the domain standard scores (Communication, Daily Living Skills, Socialization, and Motor Skills for younger children) have a mean of 100 and a standard deviation of 15. Subdomain v-scale scores have a mean of 15 and a standard deviation of 3.
 - Lower adaptive scores mean more impairment.
 - On the Maladaptive Behavior domain the direction reverses: higher v-scale scores (Internalizing, Externalizing, Maladaptive Behavior Index) mean more problem behavior. The critical items are individual maladaptive behaviors the respondent endorsed; report the ones the score report lists, by its wording.
-- In Medical Necessity she reports the composite, the domain standard scores and percentiles, the subdomain v-scale scores, the descriptive levels (Low, Moderately Low, Adequate), the Maladaptive Behavior Index with Internalizing and Externalizing, the critical items, and a plain explanation of what they mean ("about 1 in 100 children her age ...", only from a printed percentile).
+- In Medical Necessity she reports the composite, the domain standard scores and percentiles, the subdomain v-scale scores, the descriptive levels (Low, Moderately Low, Adequate), the Maladaptive Behavior Index with Internalizing and Externalizing, the critical items, and a plain explanation of what they mean ("about 1 in 100 children her age ...", only from a printed percentile). Both are required: when the score report lists critical items, name each one; when it prints a percentile, give at least one plain comparison with same-age peers (for the composite or the lowest domain).
 
 ## BASC-3 Parenting Relationship Questionnaire (PRQ)
 

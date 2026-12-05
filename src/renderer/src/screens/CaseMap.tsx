@@ -9,7 +9,8 @@ import type { FailedSave } from "../../../shared/sources.ts";
 import { useAutosave, useKeptText } from "../autosave.tsx";
 import { onRetried, retry, useMapFailures } from "../case-saves.tsx";
 import { MapFields, type MapFormContext } from "../case-map/CaseMapFields.tsx";
-import { MapAiButton, MapDraftPanel, MapWays, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { MapAiButton, MapDraftPanel, MapWays, PartAiBar, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { activeParts } from "../case-map/draft-state.ts";
 import { ImportTableDialog } from "../case-map/ImportTable.tsx";
 import { isImportPart, type ImportPart } from "../case-map/table-fields.ts";
 import { Icon, type IconName } from "../components/Icon.tsx";
@@ -17,7 +18,7 @@ import { OpenItemsBoard } from "../case-map/OpenItems.tsx";
 import { isDrafting, useMapDraft, useOnMapSaved, type MapPreview } from "../case-map/draft.ts";
 import { checksOf, countChecks, fieldsOf, itemInput, itemTitle } from "../case-map/specs.ts";
 import { BehaviorWarnings, LineParts, ReviewStatus } from "../case-map/definition-warnings.tsx";
-import { warningLines, type WarningLine, type WarningPart } from "../case-map/warnings.ts";
+import { behaviorCountLine, warningLines, type WarningLine, type WarningPart } from "../case-map/warnings.ts";
 import { MAP_TERMS } from "../i18n/terms.ts";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
@@ -111,17 +112,23 @@ export function CaseMapScreen() {
     [caseId, patch, setState],
   );
 
-  // A draft of the AI saved its parts: new versions, so every editing pass ends and the open form shows what is saved now.
+  // A part of the AI's run saved: new versions of the parts it wrote, so their editing passes end and, when she is on one of them,
+  // the open form shows what is saved now. A part it did not write is left alone: she keeps typing there (item 153, PR 2).
   const draft = useMapDraft(caseId);
   const drafting = isDrafting(draft);
+  const busyParts = activeParts(draft);
+  const shownPart = useRef(part);
+  useEffect(() => {
+    shownPart.current = part;
+  }, [part]);
   useOnMapSaved(
     useCallback(
-      (savedCase: string, result: Extract<MapSaveResult, { outcome: "saved" }>) => {
+      (savedCase: string, result: Extract<MapSaveResult, { outcome: "saved" }>, written: readonly MapPartId[]) => {
         if (savedCase !== caseId) return;
         setState((previous) => (previous.status === "ready" ? { ...previous, map: result.map } : { status: "ready", map: result.map, instructions: "" }));
         patch(caseId, { caseMap: result.summary });
-        editing.current = {};
-        setEpoch((value) => value + 1);
+        for (const writtenPart of written) delete editing.current[writtenPart];
+        if (written.includes(shownPart.current)) setEpoch((value) => value + 1);
       },
       [caseId, patch, setState, setEpoch],
     ),
@@ -215,11 +222,11 @@ export function CaseMapScreen() {
           <>
             {view && view.currentVersion !== null ? (
               view.status === "approved" ? (
-                <Button disabled={drafting} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, null))}>
+                <Button disabled={busyParts.has(part)} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, null))}>
                   {t("caseMap.unapprove")}
                 </Button>
               ) : (
-                <Button disabled={drafting} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, view.currentVersion))}>
+                <Button disabled={busyParts.has(part)} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, view.currentVersion))}>
                   {t("caseMap.approve")}
                 </Button>
               )
@@ -251,6 +258,8 @@ export function CaseMapScreen() {
   }
 
   const map = state.map;
+  // The documents she may point a part at ("Use only this document"), named as the Sources step names them.
+  const documents = opened.sources.sources.filter((source) => !source.removedAt).map((source) => ({ id: source.id, name: sourceName(t, source) }));
   // The checks before QA, on the behaviors only (T3): the code's and the AI review's.
   const warnings: ReadonlyMap<string, WarningLine[]> = part === "behaviors" ? warningLines(t, map) : new Map();
   const context: MapFormContext = {
@@ -322,6 +331,8 @@ export function CaseMapScreen() {
       <div className="flex flex-col gap-4">
         <PartBar map={map} part={part} />
         <MapDraftPanel caseId={caseId} quiet={showWays} />
+        {/* "Propose this part with the AI": this tab's part only, asking only for what it is missing (item 153, PR 2). */}
+        <PartAiBar caseId={caseId} part={part} approved={view.status === "approved"} documents={documents} />
         {showWays ? (
           <MapWays
             caseId={caseId}
@@ -851,6 +862,8 @@ function PartRail({
       ...(list === "groups" ? [] : (warnings.get(item.id) ?? [])).map((line) => ({ key: `${item.id}-${line.key}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: line.stale ? [...line.parts, { text: t("caseMap.qa.stale"), lang: undefined }] : line.parts })),
     ],
   );
+  // Her 8 to 14 behaviors (p6q11), on the behaviors' part only.
+  const countLine = part === "behaviors" ? behaviorCountLine(t, view.items.length) : null;
   return (
     <>
       <section className="flex flex-col gap-2">
@@ -859,8 +872,13 @@ function PartRail({
         <p className="text-sm text-fg-muted">{t("caseMap.chipsNote")}</p>
       </section>
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-fg-muted">{t("caseMap.toCheckHeading", { count: toCheck.length })}</Eyebrow>
-        {toCheck.length === 0 ? (
+        <Eyebrow className="text-fg-muted">{t("caseMap.toCheckHeading", { count: toCheck.length + (countLine ? 1 : 0) })}</Eyebrow>
+        {countLine ? (
+          <p data-testid="map-behavior-count" className="text-sm text-warning">
+            {countLine}
+          </p>
+        ) : null}
+        {toCheck.length === 0 && !countLine ? (
           <p className="text-sm text-fg-muted">{t("caseMap.toCheckEmpty")}</p>
         ) : (
           <ul className="flex flex-col gap-1.5">

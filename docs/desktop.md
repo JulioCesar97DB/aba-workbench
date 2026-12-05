@@ -150,7 +150,7 @@ Schema version 2 (`CASE_SCHEMA_VERSION`) adds `sources`. Each entry:
 | --- | --- |
 | `id` | A version 4 UUID, made when the source is added. |
 | `kind` | `"text"` (pasted) or `"pdf"`. |
-| `type` | One of `SOURCE_TYPES` in `src/shared/sources.ts`, one list for pasted texts and PDFs (owner's decision, 2026-11-22): `cde`, `parent-interview`, `direct-observation`, `fba-questionnaire`, `iep`, `vineland-3`, `basc-3`, `ablls-r`, `other`. A type this version does not know (lowercase letters, digits and `-`, from a newer app) is kept as written and shown as "Other". |
+| `type` | One of `SOURCE_TYPES` in `src/shared/sources.ts`, one list for pasted texts and PDFs (owner's decision, 2026-11-22): `cde`, `parent-interview`, `direct-observation`, `fba-questionnaire`, `iep`, `vineland-3`, `basc-3`, `ablls-r`, `prescription`, `medication-list`, `prior-aba` (her answer p2q9: the prescription or physician order, the medication list, an earlier ABA assessment), `other`. A type this version does not know (lowercase letters, digits and `-`, from a newer app) is kept as written and shown as "Other". |
 | `title`, `date` | Optional, left out when not given. The title is checked like a case's label (NFC, trimmed, 1 to 120 characters, no control or text-direction characters); the date is a calendar day, `"2026-10-02"`. |
 | `addedAt`, `updatedAt` | ISO 8601 in UTC. |
 | `removedAt` | Present when the clinician removed the source from the case. Nothing is deleted (owner's decision, 2026-11-22): the text stays here, the PDF in the folder, and restoring the source takes the key away. |

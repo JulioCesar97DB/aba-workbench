@@ -21,6 +21,7 @@ export interface ChecklistRow {
 
 /**
  * The rows, in order. ABLLS-R has a row of its own after BASC-3 (owner's answer on UX-4),
+ * then the prescription, the medication list and a prior ABA assessment (her answer p2q9), all
  * optional: a dashed row only in the empty checklist. "Other" is never expected.
  */
 export const CHECKLIST: readonly ChecklistRow[] = [
@@ -32,6 +33,10 @@ export const CHECKLIST: readonly ChecklistRow[] = [
   { type: "basc-3", expected: true, form: "pdf" },
   { type: "iep", expected: true, form: "text-or-pdf" },
   { type: "ablls-r", expected: false, form: "pdf" },
+  // Her answer p2q9: documents she often has besides the CDE, optional like the ABLLS-R.
+  { type: "prescription", expected: false, form: "text-or-pdf" },
+  { type: "medication-list", expected: false, form: "text-or-pdf" },
+  { type: "prior-aba", expected: false, form: "text-or-pdf" },
   { type: "other", expected: false, form: "text-or-pdf" },
 ];
 

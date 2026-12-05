@@ -33,6 +33,7 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   // A usage limit (the plan's, or a key's rate or quota): wait a while, check the usage, or use the other AI.
   rate_limited: "limit",
   chatgpt_usage_limit: "limit",
+  quota_exceeded: "limit",
   // The case's documents are too large to send together.
   request_too_large: "tooLarge",
   too_many_pdf_pages: "tooLarge",
@@ -44,6 +45,10 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   // The case's documents could not be read before sending (a section, or the case map's draft).
   prepare_failed: "caseFiles",
   case_unavailable: "caseFiles",
+  // "Use only this document" on a document that was removed from the case meanwhile (item 153, PR 2).
+  source_unavailable: "caseFiles",
+  // A part of the case map the AI refused to write (item 153, PR 2): as any refusal.
+  refused: "refused",
   // Nothing was sent because the client's details could not be hidden first (T9, PR 4; fail closed, item 62 decision 7):
   // a text that looks raw or encoded, which she pastes again as normal text; de-identification failing or timing out;
   // a PDF that has not been read.

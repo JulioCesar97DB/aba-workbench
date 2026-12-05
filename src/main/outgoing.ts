@@ -524,8 +524,9 @@ export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> &
   const instructions = await privacy.optional(input.instructions, "Your standing instructions for the map");
   const notes = await privacy.optional(input.notes, "Your session notes");
   const mapFacts = await privacy.optionalJson(input.mapFacts, "The case map's facts");
+  const mapSoFar = await privacy.optionalJson(input.mapSoFar ?? null, "The case map so far");
   const repair = await repairSent(privacy, input.repair);
-  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, format: input.format, repair }, input.rulesDir);
+  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, unit: input.unit ?? null, mapSoFar, format: input.format, repair }, input.rulesDir);
   return preparedOf(privacy, {
     prompt,
     rulesVersions,

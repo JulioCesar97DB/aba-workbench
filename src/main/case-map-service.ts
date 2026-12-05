@@ -6,7 +6,7 @@ import { caseCopyGroups } from "../shared/plan-copy.ts";
 import { withoutCopyNotes } from "../shared/copy-text.ts";
 import { reviewNotes } from "../shared/section-text.ts";
 import { defaultModel } from "../shared/models.ts";
-import { runMapDraft } from "./case-map-draft.ts";
+import { addMapRunUnits, runMapDraft } from "./case-map-draft.ts";
 import { runDefinitionReview } from "./definition-review.ts";
 import { behaviorsApproved, runPlanChange, runPlanDraft, runPlanReview } from "./plan-draft.ts";
 import { PLAN_JUDGE_SCHEMA_NAME, PlanJudgeInputSchema, planJudgeAnswerSchema } from "../lib/plan-judge.ts";
@@ -16,7 +16,7 @@ import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./out
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { FUNCTION_NAMES, isMapPartId, MAP_ITEM_ID, MAP_PARTS, type ClientItem, type MapCollection } from "../shared/case-map.ts";
+import { FUNCTION_NAMES, isMapPartId, isMapUnitId, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, type ClientItem, type MapCollection, type MapRunRequest } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
@@ -201,10 +201,13 @@ export class CaseMapService {
   async prepareDraft(
     caseId: unknown,
     providerId: unknown,
+    request: unknown = null,
+    runId: unknown = null,
   ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
     const ai = this.ai;
     if (!ai) refuse("the AI is not set up.");
     if (providerId !== "anthropic" && providerId !== "openai") refuse("unknown provider.");
+    const asked = runRequestOf(request);
     const credential = await ai.credential(providerId);
     if (!credential) return { outcome: "not-connected" };
     const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
@@ -216,8 +219,15 @@ export class CaseMapService {
     const log = ai.log ?? ((message: string) => console.warn(message));
     return {
       outcome: "ready",
-      run: (signal) => runMapDraft({ cases: this.cases, caseId: caseId as string, rulesDir: ai.rulesDir, providerId, provider, credential, model, instructions, signal, log }),
+      run: (signal) =>
+        runMapDraft({ cases: this.cases, caseId: caseId as string, rulesDir: ai.rulesDir, providerId, provider, credential, model, instructions, signal, log, request: asked, ...(typeof runId === "string" ? { runId } : {}) }),
     };
+  }
+
+  /** "Propose this part" while a run of the map works: the parts join it (false when no run of that id works). */
+  addDraftParts(runId: unknown, request: unknown): boolean {
+    if (typeof runId !== "string") refuse("the run id is not valid.");
+    return addMapRunUnits(runId, runRequestOf(request));
   }
 
   /**
@@ -449,4 +459,14 @@ export class CaseMapService {
       return next === data ? null : { data: next, version: number };
     });
   }
+}
+
+/** What the interface asks a map run for (item 153, PR 2), checked: known part requests, each once, and a source id or none. Nothing asked: the whole map. */
+function runRequestOf(value: unknown): MapRunRequest {
+  if (value === null || value === undefined) return { units: [], onlySourceId: null };
+  if (typeof value !== "object" || Array.isArray(value)) refuse("the request is not valid.");
+  const { units, onlySourceId } = value as { units?: unknown; onlySourceId?: unknown };
+  if (!Array.isArray(units) || units.length > MAP_UNITS.length || !units.every(isMapUnitId)) refuse("the parts asked for are not valid.");
+  if (onlySourceId !== null && onlySourceId !== undefined && (typeof onlySourceId !== "string" || onlySourceId.length > 64)) refuse("the document is not valid.");
+  return { units: [...new Set(units)], onlySourceId: typeof onlySourceId === "string" ? onlySourceId : null };
 }

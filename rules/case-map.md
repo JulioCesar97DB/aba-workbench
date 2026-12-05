@@ -16,23 +16,24 @@ You return the map as structured data in the format the request gives. Nothing o
 
 ## Whose word comes first
 
-1. **Her sections** (in `<her-sections>`). What she wrote is final. When a source says something else, you keep her value in the map, quote her section as its ref, set the claim's `origin` to `her`, and write the disagreement as the claim's `check` ("the observation notes count 4 on 11/04; her Medical Necessity says 3"). Never change, round or correct a value of hers.
-2. **Her map** (in `<her-map>`, on an update): the items she corrected or typed herself. Keep them as they are, with their ids. If the sources now say something else, put it in the item's `check`; do not change the item.
-3. **Her notes for the session** (in `<session-notes>`): facts she already has, almost always from the parent interview or her direct observation. A claim from them names the source her note gives, or the case document that gives the same fact, or else states the fact plainly (never a guessed source); never "the BCBA obtained", "confirmed" or "said" it. She is the BCBA who writes the report, not a source.
+1. **Her sections** (in `<her-sections>`). What she wrote is final. When a source says something else, you keep her value in the map, name her section as its ref, set the claim's `origin` to `her`, and write the disagreement as the claim's `check` ("the observation notes count 4 on 11/04; her Medical Necessity says 3"). Never change, round or correct a value of hers.
+2. **Her map** (in `<her-map>`, or in `<map-so-far>` marked `hers`): the items she corrected, typed or imported herself. Keep them as they are, with their ids. If the sources now say something else, put it in the item's `check`; do not change the item.
+3. **Her notes for the session** (in `<session-notes>`): facts she already has, almost always from the parent interview or her direct observation. A claim from them has her notes as its ref (id `notes`, origin `her`), or the case document that gives the same fact (quoted); its value states the fact plainly, or with the source her note gives (never a guessed source); never "the BCBA obtained", "confirmed" or "said" it. She is the BCBA who writes the report, not a source.
 4. **The sources**: everything else.
 
 ## Every claim says where it came from
 
 Each value is a claim: its `value`, its `refs`, its `origin` and its `check`. A value nobody gives is an empty claim: `value` "", no refs, `check` "".
 
-- **refs**: one or more places it came from. A ref to a source gives the source's `id` from its `<source>` tag; a ref to one of her sections gives the section's id; a ref to her notes gives the id `notes`. Each ref carries a **quote copied word for word** from that place, at least three words and at most about 40: the words that show the value, with enough around it to be found only there ("3 on 11/04", not "3"). Do not paraphrase a quote, do not join two passages into one, and do not fix spelling inside it. The app checks every quote against the text it came from.
+- **refs**: one or more places it came from. A ref to a source gives the source's `id` from its `<source>` tag; a ref to one of her sections gives the section's id; a ref to her notes gives the id `notes`.
+- **Quotes only for other people's documents** (the BCBA's decision of 2026-12-04): a ref to a source (a score report, a school record, a questionnaire, an interview someone else wrote) carries a **quote copied word for word** from that place, at least three words and at most about 40: the words that show the value, with enough around it to be found only there ("3 on 11/04", not "3"). Do not paraphrase a quote, do not join two passages into one, and do not fix spelling inside it. The app checks every such quote against the text it came from. A value from her own text (her sections or her notes) has `origin` `her` and a ref that only names her section's id or `notes`, with the quote `""`: never add a quote for her own text.
 - **origin**: one of
   - `extracted`: a source states it;
   - `her`: her section or her notes state it;
   - `ai-drafted`: you wrote it from cited facts (a definition, an onset sentence); its refs are the facts you used;
   - `hypothesis`: a function or a group;
   - `proposed`: a clinical choice that is hers to make (a barrier tag, a caregiver mitigation the sources do not give).
-- **Numbers**: every number in a value (a count, a score, a date, a dose, a number of minutes) is written in one of its quotes. A value you draft (`ai-drafted`) may also take a number from her defaults in the behaviors rules (her thresholds) or from `<standing-instructions>`, and from nowhere else.
+- **Numbers**: every number in a value a source gives (a count, a score, a date, a dose, a number of minutes) is written in one of its quotes; a value of hers keeps her numbers as she wrote them. A value you draft (`ai-drafted`) may also take a number from her defaults in the behaviors rules (her thresholds) or from `<standing-instructions>`, and from nowhere else.
 - **check**: the text of a [CHECK] on this value, without brackets, or "" when there is none. Use it when sources disagree, when her text and a source differ, or when a value needs her eye.
 
 ## Nothing invented
@@ -78,9 +79,18 @@ The BCBA answers each open item in the app, one by one. **This request returns a
 - **`target`**: the value the answer settles, only when her answer, as she would type or pick it, *is* the new value itself (a date, an age, a school, a medication, a caregiver's availability). The part, the item's key (its id from `<her-map>`, or the key you gave it in this answer; "client" for the client) and the field ("evaluationDate", "medications", "availability"). When the item is about the client's name, the part is `client-name`, the field `firstName`, `lastName` or `preferredName`, and **the choices are only the names the documents use (2 or more), never Yes/No**. A yes/no question, a decision, a question about a behavior and a narrative (a fact, a strength, an impact) have the part `none`, with an empty key and field.
 - An item of `<her-map>` that holds an `answer` is answered: do not ask it again, and use her answer as hers.
 
+## One part at a time, only what is missing
+
+A request may ask for one part of the map only (the caregivers, the deficits, the behaviors and their risks…). Then `<map-so-far>` gives what the map already holds of that part, each item with its id, and the items she typed or imported marked `hers`. The map is built step by step, by her, from her documents or with you, and you fill only what is missing:
+
+- an item already there is never written again and never added twice under a new key;
+- an item there with an empty field the sources give (a behavior she typed with no function or no definition) is returned under its id with only those fields filled, every other field left empty; the app keeps every value it already has;
+- what the map does not hold yet is returned as new items;
+- when nothing is missing, the lists are empty.
+
 ## Ids
 
-On an update, `<her-map>` gives each existing item with its `id` ("beh-2", "cg-1"). An item you return that is the same item keeps its id as its `key`. A new item gets a new key of your own: "new-1", "new-2", and so on, unique within the answer. Links between items (a group's behaviors, a risk's behaviors) use these keys. The app turns them into its own ids.
+On an update, `<her-map>` or `<map-so-far>` gives each existing item with its `id` ("beh-2", "cg-1"). An item you return that is the same item keeps its id as its `key`. A new item gets a new key of your own: "new-1", "new-2", and so on, unique within the answer. Links between items (a group's behaviors, a risk's behaviors) use these keys. The app turns them into its own ids.
 
 ## Her session notes become facts
 
