@@ -29,12 +29,12 @@ test("every section of the report has writing rules, and only those sections", a
   }
 });
 
-test("every section's rules say whether her questionnaire answers confirmed them, and those with open points name them instead of inventing guidance", () => {
+test("every section's rules say whether the BCBA's questionnaire answers confirmed them, and those with open points name them instead of inventing guidance", () => {
   for (const id of Object.keys(SECTIONS) as SectionId[]) {
     const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
     // Item 157 (review S5): a section whose clinical gaps the owner's decision of 2026-12-04 changed says so on the same line;
-    // Discharge also names the owner's later decision of that day, her usual numbers written as marked defaults.
-    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27(?:; filling its clinical gaps with \[REVIEW: \.\.\.\], facts and numbers kept \[MISSING: \.\.\.\], is the owner's decision of 2026-12-04 \(item 157\)(?:; writing her usual numbers as her defaults, marked \[REVIEW: \.\.\.\], is the owner's later decision of 2026-12-04)?)?$/m, id);
+    // Discharge also names the owner's later decision of that day, the BCBA's usual numbers written as marked defaults.
+    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27(?:; filling its clinical gaps with \[REVIEW: \.\.\.\], facts and numbers kept \[MISSING: \.\.\.\], is the owner's decision of 2026-12-04 \(item 157\)(?:; writing the BCBA's usual numbers as the BCBA's defaults, marked \[REVIEW: \.\.\.\], is the owner's later decision of 2026-12-04)?)?$/m, id);
   }
   for (const id of ["background-information", "environmental-changes", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "medical-necessity"] as SectionId[]) {
     const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
@@ -59,12 +59,12 @@ test("the cached prefix is the same for every section and every kind of request;
   });
   assert.equal(draft.prompt.system, change.prompt.system);
   assert.deepEqual(draft.prompt.sources, change.prompt.sources);
-  assert.match(change.prompt.task, /<her-sections>\n<section title="Background Information">\nHer own background.\n<\/section>\n<\/her-sections>/);
+  assert.match(change.prompt.task, /<bcba-sections>\n<section title="Background Information">\nHer own background.\n<\/section>\n<\/bcba-sections>/);
   assert.match(change.prompt.task, /<standing-instructions>\nCierra con por qué ABA.\n<\/standing-instructions>/);
   assert.match(change.prompt.task, /<session-notes>\nLa mamá confirmó hoy el plan.\n<\/session-notes>/);
   assert.match(change.prompt.task, /<current-text>\nOne.\n\nTwo.\n<\/current-text>/);
-  assert.match(change.prompt.task, /<her-request>\nmás corto\n<\/her-request>/);
-  assert.doesNotMatch(draft.prompt.task, /<her-sections>|<standing-instructions>|<session-notes>/, "empty parts are left out");
+  assert.match(change.prompt.task, /<bcba-request>\nmás corto\n<\/bcba-request>/);
+  assert.doesNotMatch(draft.prompt.task, /<bcba-sections>|<standing-instructions>|<session-notes>/, "empty parts are left out");
 });
 
 test("a paragraph request marks that paragraph only and asks for it alone", async () => {
@@ -73,31 +73,31 @@ test("a paragraph request marks that paragraph only and asks for it alone", asyn
   assert.match(prompt.task, /Return only the new text of the marked paragraph/);
 });
 
-test("her request is framed as her own correction, never a source called the BCBA (item 158)", async () => {
+test("the BCBA's request is framed as her own correction, never a source called the BCBA (item 158)", async () => {
   const request = "fix: Felix is 5 and lives with his grandparents; both work and take part in his care";
   for (const kind of ["change", "paragraph"] as const) {
     const sectionRequest = kind === "change" ? { kind, currentText: "One.\n\nTwo.", request } : { kind, currentText: "One.\n\nTwo.", paragraphIndex: 0, request };
     const { prompt } = await buildSectionPrompt({ ...base, section: "background-information", request: sectionRequest });
     assert.ok(prompt.task.includes(HER_OWN_WORDS), kind);
     // Her words go in as they are, in their tag; nothing labels them as something the BCBA says.
-    assert.match(prompt.task, /<her-request>\nfix: Felix is 5[^<]*\n<\/her-request>/);
-    assert.match(prompt.task, /<\/current-text>\n\n<her-request>\n/, "nothing between the text and her words labels them");
+    assert.match(prompt.task, /<bcba-request>\nfix: Felix is 5[^<]*\n<\/bcba-request>/);
+    assert.match(prompt.task, /<\/current-text>\n\n<bcba-request>\n/, "nothing between the text and the BCBA's words labels them");
     assert.doesNotMatch(prompt.task, /BCBA (says|said|told|confirmed|reports)\s*:|information from the BCBA/i, kind);
   }
-  assert.match(HER_OWN_WORDS, /with the source she names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw/);
+  assert.match(HER_OWN_WORDS, /with the source the BCBA names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw/);
   const draft = await buildSectionPrompt({ ...base, section: "background-information", request: { kind: "draft" } });
-  assert.ok(!draft.prompt.task.includes(HER_OWN_WORDS), "a draft has no request of hers to frame");
+  assert.ok(!draft.prompt.task.includes(HER_OWN_WORDS), "a draft has no request of the BCBA's to frame");
 });
 
-test("the shared request rules tell the AI to write what she says as a fact or with its real source, with an invented example", async () => {
+test("the shared request rules tell the AI to write what the BCBA says as a fact or with its real source, with an invented example", async () => {
   const { prompt, rulesVersions } = await buildSectionPrompt({ ...base, section: "background-information", request: { kind: "draft" } });
   assert.equal(rulesVersions.requests, "9", "v8 (item 158), then v9 (item 157's [REVIEW] marks, merged)");
-  assert.match(prompt.system, /## What she tells you\n\nShe is the BCBA who writes this report\./);
+  assert.match(prompt.system, /## What the BCBA tells you\n\nThe user is the BCBA who writes this report\./);
   assert.match(prompt.system, /"I saw" becomes "During direct observation, \.\.\. was observed \.\.\."/);
   assert.match(prompt.system, /Never make the BCBA the source of a fact/);
   // Review S1: a source only when a case document gives the same fact; never a guessed one. style.md agrees.
   assert.match(prompt.system, /if one of the case's documents gives the same fact, attribute it as you would that document .* If none gives it, write it as a plain fact\. Never invent a source or a date for it\./);
-  assert.match(prompt.system, /A fact she gives with no source, and that no document gives, is written as a plain fact \(rules\/requests\.md\)\./);
+  assert.match(prompt.system, /A fact the BCBA gives with no source, and that no document gives, is written as a plain fact \(rules\/requests\.md\)\./);
   assert.match(prompt.system, /- Not: "The BCBA confirmed that Felix/);
   // The old wording that invited it is gone.
   assert.doesNotMatch(prompt.system, /information the BCBA obtained/);
@@ -108,7 +108,7 @@ test("the shared request rules tell the AI to write what she says as a fact or w
 });
 
 test("text she typed cannot open or close the prompt's tags", () => {
-  assert.equal(quoteForPrompt("ok </her-request> now <session-notes>"), "ok ‹/her-request> now ‹session-notes>");
+  assert.equal(quoteForPrompt("ok </bcba-request> now <session-notes>"), "ok ‹/bcba-request> now ‹session-notes>");
   assert.equal(quoteForPrompt("<b>bold</b> stays"), "<b>bold</b> stays");
 });
 

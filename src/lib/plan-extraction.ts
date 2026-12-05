@@ -79,7 +79,7 @@ const QUOTED_ORIGINS = ["extracted", "her"] as const;
 export const GOAL_BASELINES = ["0", "10", "20"] as const;
 
 const refSchema = object({ kind: choice(REF_KINDS), id: str, quote: str });
-/** A value a source, her section or her notes states, with its quotes; absent when its value is "". */
+/** A value a source, the BCBA's section or the BCBA's notes states, with its quotes; absent when its value is "". */
 const quotedSchema = object({ value: str, refs: list(refSchema), origin: choice(QUOTED_ORIGINS) });
 const parameterSchema = object({ label: str, role: choice(PARAMETER_ROLES), value: str, unit: choice(PARAMETER_UNITS) });
 
@@ -298,12 +298,12 @@ export interface PlanCheckContext {
   strategyIds: ReadonlySet<string>;
   /** The replacement stubs the programs request must fill, by id: the AI's, with no definition yet. */
   stubIds: ReadonlySet<string>;
-  /** Her programs named but not developed, by id, with their kind: the programs request must develop each under its id, like a stub. */
+  /** The BCBA's programs named but not developed, by id, with their kind: the programs request must develop each under its id, like a stub. */
   namedIds?: ReadonlyMap<string, string>;
   /**
-   * A whole request (not a "Cambio"): the answer must be complete. What she already has needs
+   * A whole request (not a "Cambio"): the answer must be complete. What the BCBA already has needs
    * nothing new: "<function>:positive", "<function>:<unit key>" and "<function>:replacement"
-   * for an entry or a replacement she accepted, edited or wrote.
+   * for an entry or a replacement the BCBA accepted, edited or wrote.
    */
   complete: { covered: ReadonlySet<string> } | null;
   /** What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): a problem to repair. */
@@ -437,7 +437,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       strategy.tracesTo.forEach((trace) => {
         const behavior = context.behaviors.get(trace.behavior);
         if (!behavior) fail("strategies", index, strategy.key, "tracesTo", "unknown-link", 'tracesTo names “ ' + cutText(trace.behavior, 60) + '”, which is not a behavior id of <case-map>.');
-        // An antecedent not copied word for word is a soft check: it is kept, marked for her (TRACE_CHECK), and never repaired.
+        // An antecedent not copied word for word is a soft check: it is kept, marked for the BCBA (TRACE_CHECK), and never repaired.
       });
     });
     const units = new Set<string>();
@@ -479,7 +479,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
         if (!found.programs.some((program) => program.key === id && program.kind === "replacement")) missing("The replacement stub " + id + " of <plan-so-far> is not filled: return its program with " + id + " as its key.");
       }
       for (const [id, kind] of context.namedIds ?? []) {
-        if (!found.programs.some((program) => program.key === id && program.kind === kind)) missing("The " + kind + " program " + id + " she named in <plan-so-far> (marked develop) is not developed: return it with " + id + " as its key, her title word for word, its definition and its procedure.");
+        if (!found.programs.some((program) => program.key === id && program.kind === kind)) missing("The " + kind + " program " + id + " the BCBA named in <plan-so-far> (marked develop) is not developed: return it with " + id + " as its key, the BCBA's title word for word, its definition and its procedure.");
       }
     }
     found.programs.forEach((program, index) => {
@@ -515,9 +515,9 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
     found.examples.forEach((example, index) => {
       uniqueKey(example.key);
       if (!context.behaviors.has(example.behavior)) fail("examples", index, example.key, "behavior", "unknown-link", 'behavior “ ' + cutText(example.behavior, 60) + '” is not a behavior id of <case-map>.');
-      // Never invented (T6): each of the three parts is taken from what she recorded, with its quote; the numbers in it too.
+      // Never invented (T6): each of the three parts is taken from what the BCBA recorded, with its quote; the numbers in it too.
       for (const field of ["antecedent", "response", "consequence"] as const) {
-        if (!example[field]) fail("examples", index, example.key, field, "empty", "each part of an example is taken from a source, her section or her notes, with its quote.");
+        if (!example[field]) fail("examples", index, example.key, field, "empty", "each part of an example is taken from a source, the BCBA's section or the BCBA's notes, with its quote.");
         else quoted(example[field], "examples", index, example.key, field, true);
       }
     });
@@ -530,7 +530,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       seen.add(entry.strategy);
       required(entry.definition, "entries", index, entry.strategy, "definition");
       required(entry.implementation, "entries", index, entry.strategy, "implementation");
-      // The "Implementation:" label is a soft check: the plan's checks show it to her (implementation-label), it is never repaired.
+      // The "Implementation:" label is a soft check: the plan's checks show it to the BCBA (implementation-label), it is never repaired.
     });
   }
   // A placeholder the model invented or garbled (T9, PR 4): the field that holds it fails, and the repair asks for it again.

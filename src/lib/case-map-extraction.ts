@@ -249,7 +249,7 @@ const rowValue = (row: Record<(typeof SCORE_FIELDS)[number], string | null>) =>
     .filter((text): text is string => text !== null)
     .join(" · ");
 /**
- * An open item is never repaired (it is the AI's note to her, not a sourced value): one over the limit is cut to fit. Its
+ * An open item is never repaired (it is the AI's note to the BCBA, not a sourced value): one over the limit is cut to fit. Its
  * question, choices, group, weight and target (item 155) are optional, so an answer without them (plain JSON, an older
  * route) still reads; a target the answer cannot write (an unknown part or field) is dropped.
  */
@@ -420,7 +420,7 @@ export function parseMapAnswer(kind: MapRequestKind, text: string, lists: readon
   // An empty value is left out, but its note is not lost: it becomes an open item (review round 2, M3).
   const answer = parsed.data;
   // One note stays an item of its own; several are one item, "Other details to confirm", so they do not swell the count of
-  // questions she answers (review of item 155, S6).
+  // questions the BCBA answers (review of item 155, S6).
   const notes = notesOfEmptyValues(value as Record<string, unknown>).filter((note) => !answer.openItems.some((item) => item.text === note));
   if (notes.length > 0 && answer.openItems.length < MAP_PART_LIMITS.openItems) {
     answer.openItems.push(
@@ -467,19 +467,19 @@ function notesOfEmptyValues(answer: Record<string, unknown>): string[] {
 /* The code checks (D4) */
 
 /**
- * What the quotes are checked against: every source's text, a PDF's included (T9, PR 3 lifts D32: a PDF's text is read on her
+ * What the quotes are checked against: every source's text, a PDF's included (T9, PR 3 lifts D32: a PDF's text is read on the BCBA
  * computer, so its quotes are checked like any other). A source with no text (null) still gives "not checked".
  */
 export interface CheckContext {
   sources: ReadonlyArray<{ id: string; title: string; text: string | null }>;
-  /** Her sections sent, by id. */
+  /** The BCBA's sections sent, by id. */
   sections: ReadonlyArray<{ id: string; text: string }>;
   notes: string;
   /** Setting ids a behavior may name (the settings part as saved). */
   settingIds: ReadonlySet<string>;
   /** Behaviors already in the map (on an update): a group or a risk may name them by id. */
   behaviorIds?: ReadonlySet<string>;
-  /** Her own thresholds, as sent (behaviors only): each line takes the place of the default it changes (D16; review of T2, finding 3). */
+  /** The BCBA's own thresholds, as sent (behaviors only): each line takes the place of the default it changes (D16; review of T2, finding 3). */
   instructions?: string;
   /**
    * What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): the model invented or
@@ -495,7 +495,7 @@ export function placeholderMessage(found: readonly string[]): string {
 }
 
 /**
- * How a ref's quote was checked. "hers": a ref to her own text (a section of hers, her notes) on a value marked as hers, which
+ * How a ref's quote was checked. "hers": a ref to the BCBA's own text (a section of hers, the BCBA's notes) on a value marked as hers, which
  * needs no quote (owner's decision 2, 2026-12-04): only that the place was sent is checked.
  */
 export type QuoteCheck = "found" | "not-found" | "not-checked" | "hers";
@@ -592,7 +592,7 @@ export function sameNumber(wanted: string, quoted: string): boolean {
 
 const THRESHOLD = /\d+(?:\.\d+)?\s*(?:-\s*)?(?:seconds?|secs?|s\b|feet|foot|ft\b|minutes?|mins?\b|meters?|m\b)/iu;
 
-/** A definition, onset or offset: the field, and whether the behavior is a tantrum (her 30 s offset). */
+/** A definition, onset or offset: the field, and whether the behavior is a tantrum (the BCBA's 30 s offset). */
 interface ThresholdOptions {
   threshold?: ThresholdField;
   tantrum?: boolean;
@@ -659,7 +659,7 @@ const LISTS = ["caregivers", "settings", "deficits", "strengths", "facts", "repo
  * The checks after Zod: every ref names a place that was sent and quotes it word for word
  * in at least three words (a PDF's quotes are not checked yet); every claim with a source's
  * value has a ref; every number of a claim is written in one of its quotes (an AI-drafted
- * definition, onset or offset may also state her default thresholds or her own, each as the
+ * definition, onset or offset may also state the BCBA's default thresholds or the BCBA's own, each as the
  * threshold it is, in its place); every link between items is
  * known; keys are unique; a group's members share its function and measure.
  */
@@ -709,8 +709,8 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   const sourceTexts = new Map(context.sources.filter((source) => source.text !== null).map((source) => [source.id, normalizeForQuote(source.text ?? "")]));
   const sectionTexts = new Map(context.sections.map((section) => [section.id, normalizeForQuote(section.text)]));
   const notes = normalizeForQuote(context.notes);
-  // An AI-drafted definition, onset or offset may state her default thresholds (owner's decision,
-  // 2026-11-28) or her own (D16), each only as the threshold it is: the number with its unit, in
+  // An AI-drafted definition, onset or offset may state the BCBA's default thresholds (owner's decision,
+  // 2026-11-28) or the BCBA's own (D16), each only as the threshold it is: the number with its unit, in
   // the field it belongs in, 30 s only for a tantrum (review of T2, finding 1). Nothing else is
   // allowed a number no quote gives.
   const instructions = kind === "map-behaviors" ? (context.instructions ?? "") : "";
@@ -764,11 +764,11 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       place = `the source “ ${source.title}”`;
     } else if (ref.kind === "section") {
       text = sectionTexts.get(ref.id);
-      if (text === undefined) return fail(`“ ${ref.id}” is not one of her sections that were sent.`, "unknown-ref");
-      place = `her section “ ${ref.id}”`;
+      if (text === undefined) return fail(`“ ${ref.id}” is not one of the BCBA's sections that were sent.`, "unknown-ref");
+      place = `the BCBA's section “ ${ref.id}”`;
     } else {
       text = notes;
-      place = "her session notes";
+      place = "the BCBA's session notes";
     }
     const words = quote.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word));
     if (words.length < MIN_QUOTE_WORDS || !words.some((word) => /\p{L}/u.test(word))) {
@@ -787,17 +787,17 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     if (problems.length > before) failedClaims.add(claim);
   };
   /**
-   * A ref to her own text on a value marked as hers (owner's decision 2, 2026-12-04): no quote is needed, and none is checked;
+   * A ref to the BCBA's own text on a value marked as hers (owner's decision 2, 2026-12-04): no quote is needed, and none is checked;
    * the place must be one that was sent.
    */
   const checkHerRef = (ref: AnswerRef, where: string) => {
     if (ref.kind === "section" && !sectionTexts.has(ref.id)) {
-      problem(where, `“ ${ref.id}” is not one of her sections that were sent.`, "unknown-ref");
+      problem(where, `“ ${ref.id}” is not one of the BCBA's sections that were sent.`, "unknown-ref");
       quotes.set(ref, "not-found");
       return;
     }
     if (ref.kind === "note" && notes === "") {
-      problem(where, "her session notes were not sent.", "unknown-ref");
+      problem(where, "the BCBA's session notes were not sent.", "unknown-ref");
       quotes.set(ref, "not-found");
       return;
     }
@@ -818,15 +818,15 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       }
     } else if (claim.value.length > limitOf(claim)) problem(`${where}.value`, longMessage(claim.value.length, limitOf(claim)), "too-long");
     if (claim.check !== null && claim.check.length > TEXT_LIMITS.check) problem(`${where}.check`, longMessage(claim.check.length, TEXT_LIMITS.check), "too-long");
-    // Quotes only for what other people's documents state (owner's decision 2, 2026-12-04): a value of hers names her section or
-    // her notes, with no quote; its numbers are hers, not checked against a quote.
+    // Quotes only for what other people's documents state (owner's decision 2, 2026-12-04): a value of the BCBA's names the BCBA's section or
+    // the BCBA's notes, with no quote; its numbers are the BCBA's, not checked against a quote.
     if (claim.origin === "extracted" && claim.refs.length === 0) problem(where, "a value a source states needs a ref with its quote.", "no-ref");
     if (hers) {
-      if (claim.refs.length === 0) problem(where, "a value from her text needs a ref naming her section (its id) or her notes (id notes); no quote is needed.", "no-ref");
+      if (claim.refs.length === 0) problem(where, "a value from the BCBA's text needs a ref naming the BCBA's section (its id) or the BCBA's notes (id notes); no quote is needed.", "no-ref");
       if (claim.refs.length === 0) return;
-      // Named in her own text: no quote, but its numbers must be in the text it names (her section, her notes) or in a found quote
+      // Named in the BCBA's own text: no quote, but its numbers must be in the text it names (the BCBA's section, the BCBA's notes) or in a found quote
       // of a document it also cites (review of item 153 PR 2, S2), or the AI could slip in a number nobody wrote. A value marked
-      // hers that cites only documents is checked as theirs, below.
+      // the BCBA's that cites only documents is checked as theirs, below.
       if (claim.refs.some((ref) => ref.kind !== "source")) {
         const herNumbers = claim.refs.flatMap((ref) => (ref.kind === "section" ? numbersIn(sectionTexts.get(ref.id) ?? "") : ref.kind === "note" ? numbersIn(notes) : quotes.get(ref) === "found" ? numbersIn(ref.quote) : []));
         const values = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]).filter((text): text is string => text !== null) : [claim.value];
@@ -834,7 +834,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
         if (notHers.length > 0) {
           numbers.add(claim);
           unquotedNumbers.set(claim, notHers);
-          problem(where, `the number ${notHers.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in the text of hers it names.`, "number-not-quoted");
+          problem(where, `the number ${notHers.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in the text of the BCBA's it names.`, "number-not-quoted");
         }
         return;
       }
@@ -877,7 +877,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     numbers.add(claim);
     unquotedNumbers.set(claim, missing);
     if (options.threshold && THRESHOLD.test(claim.value)) {
-      problem(where, `“ ${claim.value.slice(0, 80)}” gives a threshold that no quote gives and that is not her default or her own for this place: use her threshold for it, or write [MISSING: your threshold for …] in its place.`, "threshold");
+      problem(where, `“ ${claim.value.slice(0, 80)}” gives a threshold that no quote gives and that is not the BCBA's default or the BCBA's own for this place: use the BCBA's threshold for it, or write [MISSING: your threshold for …] in its place.`, "threshold");
     } else {
       problem(where, `the number ${missing.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in any of its quotes.`, "number-not-quoted");
     }
@@ -939,7 +939,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       if (item.text.length > TEXT_LIMITS.report) problem(`report[${index}].text`, longMessage(item.text.length, TEXT_LIMITS.report), "too-long");
       const garbled = placeholdersOf(item.text);
       if (garbled.length > 0) problem(`report[${index}].text`, placeholderMessage(garbled), "placeholder");
-      for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `“ ${id}” is not one of her sections that were sent.`, "unknown-ref");
+      for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `“ ${id}” is not one of the BCBA's sections that were sent.`, "unknown-ref");
     });
     uniqueKeys(facts.caregivers, "caregivers");
     uniqueKeys(facts.settings, "settings");
@@ -988,7 +988,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
         if (!named(key)) problem(where, `“ ${key}” is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
         if (grouped.has(key)) problem(where, `the behavior “ ${key}” is in two groups (${grouped.get(key)} and ${group.key}).`, "group-rule");
         grouped.set(key, group.key);
-        // Her rule: one function and one measure for the whole group (review round 1, S8).
+        // The BCBA's rule: one function and one measure for the whole group (review round 1, S8).
         const member = byKey.get(key);
         if (!member) continue;
         if (group.function && !member.function.primary.includes(group.function)) problem(where, `the group's function ${group.function} is not a primary function of “ ${key}”.`, "group-rule");

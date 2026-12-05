@@ -3,10 +3,10 @@ import type { CaseData } from "./case-file.ts";
 import type { CaseLibrary } from "./cases.ts";
 
 /*
- * Where her confirmation on the screen before sending is kept (T9, PR 5; owner's decision of
+ * Where the BCBA's confirmation on the screen before sending is kept (T9, PR 5; owner's decision of
  * 2026-12-01): in the case's data file, under "sendReview" (schema version 9). Only fingerprints
  * and hashes, never a value: the sheet's fingerprint, the sources', and a hash of each value found
- * and of each value listed for her review that she said may go as it is. Each hash is salted with
+ * and of each value listed for the BCBA's review that the BCBA said may go as it is. Each hash is salted with
  * the case's id, so the same value in two cases gives two hashes. src/main/send-review.ts decides
  * what the confirmation means; this file only reads and writes it.
  */
@@ -16,13 +16,13 @@ const Hash = z.string().regex(/^[0-9a-f]{64}$/u);
 export const MAX_CONFIRMED_HASHES = 20_000;
 
 export const StoredSendReviewSchema = z.looseObject({
-  /** The client sheet's fingerprint when she confirmed. */
+  /** The client sheet's fingerprint when the BCBA confirmed. */
   sheet: Hash,
-  /** The sources' fingerprint when she confirmed. */
+  /** The sources' fingerprint when the BCBA confirmed. */
   sources: Hash,
-  /** Each value found in what she confirmed (hashed), across every request since the sheet or the sources last changed. */
+  /** Each value found in what the BCBA confirmed (hashed), across every request since the sheet or the sources last changed. */
   found: z.array(Hash).max(MAX_CONFIRMED_HASHES),
-  /** Each value listed for her review that she said may go as it is (hashed). */
+  /** Each value listed for the BCBA's review that the BCBA said may go as it is (hashed). */
   asIs: z.array(Hash).max(MAX_CONFIRMED_HASHES),
   confirmedAt: z.iso.datetime(),
 });
@@ -36,7 +36,7 @@ export interface ConfirmationStore {
   set(caseId: string, confirmation: SendConfirmation): Promise<boolean>;
 }
 
-/** The case's confirmation, or null when she never confirmed a send in it. */
+/** The case's confirmation, or null when the BCBA never confirmed a send in it. */
 export function confirmationOf(data: CaseData): SendConfirmation | null {
   return data.sendReview ?? null;
 }

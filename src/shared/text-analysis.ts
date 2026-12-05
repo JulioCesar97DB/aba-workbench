@@ -207,7 +207,7 @@ export function lookupKey(number: StatedNumber): string {
 }
 
 /**
- * All the numbers of a set of texts (the sources and her inputs), by key. A date also
+ * All the numbers of a set of texts (the sources and the BCBA's inputs), by key. A date also
  * counts as its year. The parts of a date or a time do not count as numbers of their
  * own: "7" is not supported by "10/07/2026".
  */

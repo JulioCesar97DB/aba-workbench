@@ -1,6 +1,6 @@
 /*
  * The screen before each send (T9, PR 5; item 62, decision 6): the confirmation rule, the full screen again when something new
- * appears, "¿Algo más que ocultar?" adding to the sheet and preparing the request again, values listed for her review held until
+ * appears, "¿Algo más que ocultar?" adding to the sheet and preparing the request again, values listed for the BCBA's review held until
  * she decides, and the app's own requests waiting for her. Invented data only; no request leaves the test.
  */
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ const SHEET: ClientSheet = {
   client: { firstName: "Valeria", lastName: "Ficticia", dateOfBirth: "2020-03-14" },
   caregivers: [{ firstName: "Rosa", lastName: "Pérez", relation: "mother" }],
 };
-/** "rosa" in lowercase is listed for her review (a sheet name that is a common word), not hidden. */
+/** "rosa" in lowercase is listed for the BCBA's review (a sheet name that is a common word), not hidden. */
 const SOURCE = "Parent interview, invented. Valeria Ficticia, DOB 03/14/2020, lives with her mother Rosa Pérez. She likes the rosa color. The teacher, Ms. Inventada Lunares, says she plays well.";
 type RunEvent = Exclude<GenerationUpdateEvent, { type: "finished" }>;
 
@@ -197,7 +197,7 @@ test("adding to the sheet: to the other values, as another name of a person on i
 
 /* The gate */
 
-test("a value listed for her review is never sent until she confirms it; her confirmation is kept and the next send goes with the one-line summary", async () => {
+test("a value listed for the BCBA's review is never sent until she confirms it; her confirmation is kept and the next send goes with the one-line summary", async () => {
   const { reviews, store, updates, screens } = gate();
   const { provider, bodies } = capturing();
   const data = caseWith(SHEET);
@@ -337,7 +337,7 @@ test("the app's own requests: they go only when nothing is new since her confirm
   const { provider, bodies } = capturing();
   const undo = installSendReviews(reviews);
   try {
-    // Her request, confirmed; then, in the same run, the app's own request with the same case: it goes at once.
+    // The BCBA's request, confirmed; then, in the same run, the app's own request with the same case: it goes at once.
     const controller = new AbortController();
     reviews.attach(controller.signal, 1, (update) => updates.push(update));
     const data = caseWith(SHEET);

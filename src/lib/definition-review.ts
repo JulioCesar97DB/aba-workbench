@@ -7,7 +7,7 @@ import { quoteForPrompt } from "./rules.ts";
 
 /*
  * The AI review of the behaviors' definitions (T3, owner's decisions of 2026-11-28): one
- * request per map draft, after the behaviors are saved, and again when she asks for it.
+ * request per map draft, after the behaviors are saved, and again when the BCBA asks for it.
  * It reads every definition together, with its topographies, onset, offset, examples and
  * non-examples, and reports the ones that fail the dead-man test and the pairs that would
  * score the same response. It never rewrites a definition: its findings are shown beside

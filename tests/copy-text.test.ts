@@ -45,7 +45,7 @@ test("item 157 (privacy): a [REVIEW] mark is never in copied text; the AI's text
   assert.equal(withoutReviewNotes("A bare [REVIEW] mark, and [REVIEW: is [CLIENT]'s routine right?] one with brackets."), "A bare mark, and one with brackets.");
   assert.equal(withoutReviewNotes("One. [REVIEW: a]\n\nTwo [MISSING: minutes]. [REVIEW: b]"), "One.\n\nTwo [MISSING: minutes].");
   assert.equal(withoutCopyNotes("A [CHECK: x] B [REVIEW: y] C [MISSING: z]."), "A B C [MISSING: z].");
-  const copied = clipboardText("Practice (stg-6) daily. [REVIEW: proposed; not in her plan] [CHECK: how often?]", names);
+  const copied = clipboardText("Practice (stg-6) daily. [REVIEW: proposed; not in the BCBA's plan] [CHECK: how often?]", names);
   assert.equal(copied, "Practice (Functional communication training) daily.");
   for (const text of ["[REVIEW: x]", "a [REVIEW:x] b", "a [REVIEW : x] b", "[REVIEW]", "x [REVIEW: names [CAREGIVER 1] and [CLIENT]]"]) {
     assert.doesNotMatch(clipboardText(text, names), /REVIEW/u, text);

@@ -77,7 +77,7 @@ export interface Finding {
  *   a distinctive word of the school alone ("school-word", "Martí"); a distinctive word of an "other" value in lowercase
  *   ("other-word", "delfines" for Club Delfines); a word that could be
  *   a shortened sheet name ("possible-nickname", "Vale" for Valeria);
- * - hidden, but she should check who it is: a name two people on the sheet share
+ * - hidden, but the BCBA should check who it is: a name two people on the sheet share
  *   ("shared-name"), or a sheet name split by a space next to a short word that may be two
  *   ordinary words ("split-name", "mate o"), sent as [NAME n] and restored as written;
  * - left as it is, to check: a short sheet value (a date of birth with a two-digit year, a
@@ -89,7 +89,7 @@ export interface Possible {
   start: number;
   end: number;
   reason: "common-word-name" | "name-inside-word" | "school-word" | "other-word" | "possible-nickname" | "sound-alike" | "shared-name" | "split-name" | "possible-sheet-value";
-  /** The placeholder it has (hidden) or would get if she chooses to hide it. */
+  /** The placeholder it has (hidden) or would get if the BCBA chooses to hide it. */
   placeholder: string;
   kind: FoundKind;
   hidden: boolean;
@@ -496,7 +496,7 @@ const KNOWN_HYPHENATED = new Set(
 const UNIT_BEFORE = /(?:(?<![\p{L}])(?:apt|apartment|apto|apartamento|unit|suite|ste)\.?[ \t]*(?:#|no\.?|n[º°]\.?)?|(?:^|[\s(,;])#)[ \t]*$/iu;
 
 /**
- * Right before the sheet's unit, in folded text: a unit word ("Apt.", "unidad", "her apartment is"), a JSON key naming a unit
+ * Right before the sheet's unit, in folded text: a unit word ("Apt.", "unidad", "the BCBA's apartment is"), a JSON key naming a unit
  * ("unit":"12B", "apt_no": "12B"), or a lone "#", with an optional colon, "#" or "no." between.
  */
 function unitContext(homeOnly: boolean): string {
@@ -1265,7 +1265,7 @@ export class Deidentifier {
    */
   #serialColumnCandidates(text: string, candidates: Candidate[], possible: Possible[]): void {
     if (this.#dobSerials.length === 0 || !this.#dobSerials.some((s) => text.includes(s))) return;
-    // The serial as a whole number elsewhere ("44205", "| 44205 |"): listed for her review, not hidden, as "Total 44081" is as often a
+    // The serial as a whole number elsewhere ("44205", "| 44205 |"): listed for the BCBA's review, not hidden, as "Total 44081" is as often a
     // count (the fixed set, 2026-11-30). Hidden only under a birth-date header or after a birth label, below.
     for (const serial of this.#dobSerials) {
       for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}.,])${serial}(?![\\p{L}\\p{N}]|[.,]\\p{N})`, "gu"))) possible.push({ text: serial, start: m.index, end: m.index + serial.length, reason: "possible-sheet-value", placeholder: "[DOB]", kind: "dob", hidden: false });
@@ -1969,7 +1969,7 @@ export class Deidentifier {
 
   /**
    * The fixed set's safety net (review e, the owner's decision of 2026-11-30): short sheet values that a PDF's columns or page
-   * breaks can cut from their label or unit word are listed for her review wherever they stand: the sheet's unit with a letter
+   * breaks can cut from their label or unit word are listed for the BCBA's review wherever they stand: the sheet's unit with a letter
    * alone ("3C", "7-C"), the birth day beside a month word that is also an everyday word ("27 out"), a sheet name split by a
    * soft line break that a PDF's reflow left as "= " ("Jan= vier"), a piece of a sheet ID alone, and a sheet city word cut at a
    * line or cell end. Listed, never hidden: the text is sent as written.
@@ -2018,7 +2018,7 @@ export class Deidentifier {
       // table row that holds another piece of the same address: the house number, the city or the ZIP (review round 14, M7).
       // Alone, "Unit 3" stays: it is as often a curriculum unit.
       const placeAnchored = this.#addressAnchors.some((a) => !/^(?:unit|suite|apt|apartment|apto|unidad|apartamento)$/iu.test(a) && new RegExp(`(?<![\\p{L}\\p{N}])${escape(foldString(a))}(?![\\p{L}\\p{N}])`, "u").test(line));
-      // Elsewhere it stays as written, and is listed for her review (the fixed set, 2026-11-30).
+      // Elsewhere it stays as written, and is listed for the BCBA's review (the fixed set, 2026-11-30).
       if (this.#shortUnits.length && !placeAnchored) {
         for (const unit of this.#shortUnits) {
           for (const m of line.matchAll(new RegExp(`${unitContext(false)}${escape(unit)}(?![\\p{L}\\p{N}])`, "gu"))) {

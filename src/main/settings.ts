@@ -35,7 +35,7 @@ export interface StoredSettings {
   chatgptWelcomeShown?: true;
   /** The model chosen in Settings for each provider; missing: the default (src/shared/models.ts). Written only when chosen. */
   models?: Partial<Record<ModelProvider, string>>;
-  /** The provider she last drafted with, shown next to the generate button. Written once she has drafted. */
+  /** The provider the BCBA last drafted with, shown next to the generate button. Written once the BCBA has drafted. */
   lastProvider?: ModelProvider;
   /**
    * The cases folder the synced-folder notice was last shown on Home for (owner's decision 8
@@ -233,7 +233,7 @@ export class SettingsStore {
     return this.update({ models: { ...current.models, [provider]: model } });
   }
 
-  /** Remembers the provider she drafted with last. */
+  /** Remembers the provider the BCBA drafted with last. */
   async setLastProvider(provider: ModelProvider): Promise<StoredSettings> {
     const current = await this.get();
     if (current.lastProvider === provider) return current;

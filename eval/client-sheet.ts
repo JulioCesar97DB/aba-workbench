@@ -6,8 +6,8 @@ import type { AbaApi } from "../src/shared/api.ts";
 
 /*
  * The invented fixture cases' client sheets (T9, PR 4): each case.json holds one ("clientSheet", invented data only), and the
- * harnesses (pnpm eval, eval-plan, map-verify, plan-verify) give it to the case through window.aba, as she fills in the form, so
- * every request of a run is de-identified as hers are.
+ * harnesses (pnpm eval, eval-plan, map-verify, plan-verify) give it to the case through window.aba, as the BCBA fills in the form, so
+ * every request of a run is de-identified as the BCBA's are.
  */
 
 /** The fixture case's sheet, from its case.json; null when it has none. */

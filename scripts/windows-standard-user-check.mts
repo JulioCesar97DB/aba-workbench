@@ -74,7 +74,7 @@ if (!(await startOver.startOver())) fail("Start over did not set the damaged fil
 if (logged.slice(before).some((line) => line.includes("owner-only"))) fail("Start over could not make the file set aside owner-only");
 else console.log("ok: Start over set the damaged file aside, owner-only.");
 
-// 3. A credentials file an elevated run of 0.4.0 wrote (her workaround): owned by the
+// 3. A credentials file an elevated run of 0.4.0 wrote (the BCBA's workaround): owned by the
 //    Administrators group, one entry for this user. The ps1 made it, elevated, in the folder
 //    it passes here. A read, two saves over it and Start over must work as a standard user.
 const elevated = process.argv[2];

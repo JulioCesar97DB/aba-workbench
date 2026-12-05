@@ -2,7 +2,7 @@
  * The case map (step 1 of the AI knowledge plan, owner's decisions D1-D35 of 2026-11-23):
  * one structured record of the case, kept inside aba-case.json (schema version 4), made
  * of parts that each keep their own history like a section's versions. The AI drafts it
- * (from a later pull request on); she corrects and approves it part by part. Plain data
+ * (from a later pull request on); the BCBA corrects and approves it part by part. Plain data
  * and plain functions only, shared by the main process (which keeps it in the case's data
  * file, src/main/case-map.ts) and the interface.
  *
@@ -12,7 +12,7 @@
 
 import type { DefinitionReviewView } from "./definition-checks.ts";
 
-/** The AI's two requests of a draft (D12): the case facts (with the report on her sections), then the behaviors. */
+/** The AI's two requests of a draft (D12): the case facts (with the report on the BCBA's sections), then the behaviors. */
 export const MAP_REQUEST_KINDS = ["map-facts", "map-behaviors"] as const;
 export type MapRequestKind = (typeof MAP_REQUEST_KINDS)[number];
 
@@ -36,7 +36,7 @@ export const MAP_CONCURRENCY = 3;
 /**
  * What each part request is: its request kind (schema, rules and checks), the lists of the answer it returns (open items always
  * come too, joined to the saved ones), the parts it fills, and the part requests of the same run it waits for. Every
- * part reads all the case's documents (or the one she chose): on invented case B, cutting them by type lost a third of the
+ * part reads all the case's documents (or the one the BCBA chose): on invented case B, cutting them by type lost a third of the
  * deficits' evidence (the interview, the observations), the settings' CDE and the client's age from the Vineland; and the
  * documents are the cached prefix every request of the case shares, so each part reads them from the cache.
  */
@@ -57,7 +57,7 @@ export const MAP_UNIT_SPECS: Readonly<Record<MapUnitId, MapUnitSpec>> = {
   strengths: { kind: "map-facts", lists: ["strengths"], parts: ["strengths"], after: [], seconds: 80 },
   facts: { kind: "map-facts", lists: ["facts"], parts: ["facts"], after: [], seconds: 80 },
   report: { kind: "map-facts", lists: ["report"], parts: ["report"], after: [], seconds: 120 },
-  // The risks name behaviors, so a whole-map run asks for them with the behaviors, in one request; on her own, the risks tab asks for them alone.
+  // The risks name behaviors, so a whole-map run asks for them with the behaviors, in one request; on the BCBA's own, the risks tab asks for them alone.
   behaviors: { kind: "map-behaviors", lists: ["behaviors", "groups", "risks"], parts: ["behaviors", "risks"], after: ["settings"], seconds: 550 },
   risks: { kind: "map-behaviors", lists: ["risks"], parts: ["risks"], after: ["behaviors"], seconds: 120 },
 };
@@ -75,7 +75,7 @@ export const MAP_UNIT_OF_PART: Readonly<Partial<Record<MapPartId, MapUnitId>>> =
   report: "report",
 };
 
-/** What one run is asked to do: its part requests, and, when she chose one, the only document they read. */
+/** What one run is asked to do: its part requests, and, when the BCBA chose one, the only document they read. */
 export interface MapRunRequest {
   units: MapUnitId[];
   onlySourceId: string | null;
@@ -157,11 +157,11 @@ export const GROUP_ID_PREFIX = "grp";
 /** An item's id: "beh-1", "grp-3", "client", or "plan" (the plan's inputs). */
 export const MAP_ITEM_ID = /^(client|plan|[a-z]{1,8}-[1-9][0-9]{0,5})$/;
 
-/** Her five functions, in the order of her Hypothesis Based Interventions blocks (D17). */
+/** The BCBA's five functions, in the order of the BCBA's Hypothesis Based Interventions blocks (D17). */
 export const FUNCTION_NAMES = ["tangibles", "attention", "escape", "sensory", "automatic"] as const;
 export type FunctionName = (typeof FUNCTION_NAMES)[number];
 
-/** The barrier tags of her behavior blocks, a fixed list in ABA Matrix (D18). */
+/** The barrier tags of the BCBA's behavior blocks, a fixed list in ABA Matrix (D18). */
 export const BARRIER_TAGS = [
   "safety",
   "communication",
@@ -179,20 +179,20 @@ export const MEASURES = ["frequency", "duration", "latency", "intensity"] as con
 export const SETTING_KINDS = ["home", "school", "community", "clinic", "other"] as const;
 export const SETTING_EVIDENCE = ["observed", "reported"] as const;
 export const STRENGTH_KINDS = ["strength", "interest", "preference", "reinforcer"] as const;
-export const EVIDENCE_TOOLS = ["fast", "mas", "abc", "observation", "interview", "her-section"] as const;
+export const EVIDENCE_TOOLS = ["fast", "mas", "abc", "observation", "interview", "bcba-section"] as const;
 export const OPEN_ITEM_KINDS = ["check", "missing"] as const;
 export const REPORT_ITEM_KINDS = ["contradiction", "thread-gap", "payer-gap", "her-text-kept"] as const;
 export const ITEM_STATUSES = ["open", "resolved", "dismissed"] as const;
-/** Intensity, 1 to 3, hers only (D19); "" when not rated. */
+/** Intensity, 1 to 3, the BCBA's only (D19); "" when not rated. */
 export const INTENSITIES = ["1", "2", "3"] as const;
 
 /**
  * What kind of content a claim is (D3, and the four kinds of content of rules/assessment.md):
- * - "her": from her sections, her notes, or what she typed in the map: final;
+ * - "her": from the BCBA's sections, the BCBA's notes, or what she typed in the map: final;
  * - "extracted": a source states it;
- * - "ai-drafted": written by the AI from cited facts (a definition), for her to approve;
+ * - "ai-drafted": written by the AI from cited facts (a definition), for the BCBA to approve;
  * - "hypothesis": a function or a group, with its evidence;
- * - "proposed": a clinical choice that is hers to make (a barrier tag);
+ * - "proposed": a clinical choice that is the BCBA's to make (a barrier tag);
  * - "app": computed by the app from a quoted value (an observation's minutes from its length; review round 2, M5).
  * A kind a newer app writes is kept as it is and shown as "her" would not be: as unknown.
  */
@@ -202,8 +202,8 @@ export type Origin = (typeof ORIGINS)[number];
 /**
  * Where a claim came from:
  * - "source": a source of the case, with a verbatim quote;
- * - "section": one of her sections, at a version, with a quote;
- * - "note": her session notes (the session's start time), with a quote;
+ * - "section": one of the BCBA's sections, at a version, with a quote;
+ * - "note": the BCBA's session notes (the session's start time), with a quote;
  * - "her": she typed or changed it in the map;
  * - "app": computed by the app.
  * A kind a newer app writes is kept as it is.
@@ -292,7 +292,7 @@ export interface BaselineObservation {
   setting: TextClaim | null;
   /** How long the observation was, as the notes write it ("3:30 to 5:30 p.m.", "2 hours"), with its quote (review round 1, S7). */
   length?: TextClaim | null;
-  /** The minutes: hers, or the app's from the length (a ref of kind "app"). */
+  /** The minutes: the BCBA's, or the app's from the length (a ref of kind "app"). */
   minutes: TextClaim | null;
   value: TextClaim | null;
 }
@@ -372,7 +372,7 @@ export interface ReportItem {
   id: string;
   kind: string;
   text: string;
-  /** Her sections it is about, by id. */
+  /** The BCBA's sections it is about, by id. */
   sections: string[];
   refs: MapRef[];
   status: string;
@@ -392,19 +392,19 @@ export interface MapItemByPart {
 }
 export type MapItem = MapItemByPart[MapPartId];
 
-/** Every item as the interface gets it: its fields, and when she last changed it by hand. */
+/** Every item as the interface gets it: its fields, and when the BCBA last changed it by hand. */
 export type MapItemView<P extends MapPartId = MapPartId> = MapItemByPart[P] & { editedAt: string | null };
 
 /**
  * A part's status (D2):
  * - "empty": nothing yet;
  * - "draft": the version shown is the AI's, not approved;
- * - "corrected": the version shown is hers (typed or corrected by hand), not approved;
- * - "approved": she approved the version shown.
+ * - "corrected": the version shown is the BCBA's (typed or corrected by hand), not approved;
+ * - "approved": the BCBA approved the version shown.
  */
 export type MapPartStatus = "empty" | "draft" | "corrected" | "approved";
 
-/** How a part's version came to be: the AI's draft, her edit by hand, or the AI's update of a map that existed. */
+/** How a part's version came to be: the AI's draft, the BCBA's edit by hand, or the AI's update of a map that existed. */
 export type MapVersionKind = "ai" | "edited" | "update";
 
 export interface MapPartVersionInfo {
@@ -413,7 +413,7 @@ export interface MapPartVersionInfo {
   createdAt: string;
   updatedAt: string | null;
   basedOn: number | null;
-  /** For a version the AI made: whether the client's details were hidden before its request (T9); null for hers. */
+  /** For a version the AI made: whether the client's details were hidden before its request (T9); null for the BCBA's. */
   deidentified: boolean | null;
   /** Items in it, and groups for the behaviors part. */
   itemCount: number;
@@ -449,7 +449,7 @@ export interface CaseMapSummary {
   withContent: number;
 }
 
-/** A part's status from its versions (D2). An unknown kind of version (a newer app's) counts as hers to review. */
+/** A part's status from its versions (D2). An unknown kind of version (a newer app's) counts as the BCBA's to review. */
 export function mapPartStatus(versions: ReadonlyArray<{ number: number; kind: string }>, currentVersion: number | null, approvedVersion: number | null): MapPartStatus {
   if (versions.length === 0) return "empty";
   const current = versions.find((version) => version.number === currentVersion) ?? versions.at(-1);
@@ -492,7 +492,7 @@ export interface DurationMean {
  * session alike (or none of them say it). A value with no unit ("2 episodes"), a second number
  * ("1 min 30 s", "30 minutes total, about 10 per incident"), a range or rate word, both per
  * incident and total, a missing value, or mixed units gives no mean: the app never converts or
- * guesses (check 3); she fills it in herself.
+ * guesses (check 3); the BCBA fills it in.
  */
 export function baselineDurationMean(observations: ReadonlyArray<{ value: { value: string } | null }>): DurationMean | null {
   if (observations.length === 0) return null;
@@ -525,7 +525,7 @@ const PER_SESSION = new Set(["session", "sesión", "sesion"]);
 
 /**
  * Words that make the leading number a range, two numbers, an estimate or a rate rather than one
- * count (check 3), in English and in Spanish, since she types the counts on either screen.
+ * count (check 3), in English and in Spanish, since the BCBA types the counts on either screen.
  */
 const NOT_ONE_NUMBER = new RegExp(
   [
@@ -560,12 +560,12 @@ function leadingCount(value: string): number | null {
 }
 
 /**
- * The intensity the app suggests for section 8, by her rule (questionnaire answers of
+ * The intensity the app suggests for section 8, by the BCBA's rule (questionnaire answers of
  * 2026-11-27; owner's decision of 2026-11-28, design 2A): from the baseline mean per 2-hour
  * session, more than 10 is 3, 5 to 10 is 2, under 5 is 1. Only for a behavior measured by
  * frequency with a mean: a behavior measured by duration (or anything else), or with only a
- * caregiver's count and so no mean, gets none, and she rates it. A suggestion is never saved
- * by itself: she accepts it, and then it is hers.
+ * caregiver's count and so no mean, gets none, and the BCBA rates it. A suggestion is never saved
+ * by itself: the BCBA accepts it, and then it is the BCBA's.
  */
 export function suggestedIntensity(mean: number | null, measure: string | null | undefined): (typeof INTENSITIES)[number] | null {
   if (mean === null || !Number.isFinite(mean) || mean < 0 || measure !== "frequency") return null;
@@ -614,7 +614,7 @@ export function minutesOfLength(text: string): number | null {
 
 /* What the interface sends: values and [CHECK] texts only. Where each value came from is the main process's to record. */
 
-/** A value she typed or kept, with its [CHECK: ...] text. */
+/** A value the BCBA typed or kept, with its [CHECK: ...] text. */
 export interface ClaimInput<T = string> {
   value: T;
   check: string | null;

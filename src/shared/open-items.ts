@@ -1,14 +1,14 @@
 /*
- * Open items as questions she answers (item 155, owner's decisions of 2026-12-04). An open
+ * Open items as questions the BCBA answers (item 155, owner's decisions of 2026-12-04). An open
  * item may carry, besides its kind, text, home section and status:
  * - `question`: one short question (the text is then its details);
  * - `choices`: the answers the documents offer, when there are clear ones;
- * - `group`: "answer-now" (she can answer from what she knows), "missing-document" (a
+ * - `group`: "answer-now" (the BCBA can answer from what the BCBA knows), "missing-document" (a
  *   document is missing) or "check-outside" (to check outside the app);
  * - `weight`: "blocks" (blocks the report), "changes" (changes it) or "detail";
  * - `itemRef.field`: the map value it is about (a client field, a caregiver's...), or the
  *   client sheet's name (part "client-sheet");
- * - `answer`: her answer, `{ kind, value, at }`.
+ * - `answer`: the BCBA's answer, `{ kind, value, at }`.
  * All optional, in the open items part as stored (a loose object: no schema version change).
  * An item from before (no question, no group) reads with the fallbacks below; nothing is
  * rewritten on load. Plain data and plain functions, shared by the main process and the screen.
@@ -18,7 +18,7 @@ export const OPEN_ITEM_GROUPS = ["answer-now", "missing-document", "check-outsid
 export type OpenItemGroup = (typeof OPEN_ITEM_GROUPS)[number];
 export const OPEN_ITEM_WEIGHTS = ["blocks", "changes", "detail"] as const;
 export type OpenItemWeight = (typeof OPEN_ITEM_WEIGHTS)[number];
-/** "choice": one of the item's choices; "typed": her own words; "not-applicable": it does not apply; "later": she checks later (the item stays open). */
+/** "choice": one of the item's choices; "typed": the BCBA's own words; "not-applicable": it does not apply; "later": the BCBA checks later (the item stays open). */
 export const ANSWER_KINDS = ["choice", "typed", "not-applicable", "later"] as const;
 export type AnswerKind = (typeof ANSWER_KINDS)[number];
 
@@ -101,7 +101,7 @@ const bare = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").trim
 /**
  * The name an answer about the client's name writes to the sheet, or null (check of fa4f977): only one of the names the item
  * offered, picked or typed (ignoring case and accents), written as the item spells it. Any other answer, a new name included,
- * is kept on the item for her to add in the client details herself.
+ * is kept on the item for the BCBA to add in the client details.
  */
 export function offeredName(kind: AnswerKind, value: string, choices: readonly string[]): string | null {
   if (kind !== "choice" && kind !== "typed") return null;
@@ -150,7 +150,7 @@ export interface OpenItemDisplay {
   answer: OpenItemAnswer | null;
   /** Answered, or marked as not applying, by hand or before (status resolved or dismissed). */
   done: boolean;
-  /** She will check it later: still open, shown last in its group. */
+  /** The BCBA will check it later: still open, shown last in its group. */
   later: boolean;
 }
 

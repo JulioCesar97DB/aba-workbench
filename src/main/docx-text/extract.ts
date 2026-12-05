@@ -6,7 +6,7 @@
  *
  * Fails closed: an old Word document (.doc), a password-protected or damaged .docx, a document with no text, and text that
  * looks raw or encoded (looksRawOrEncoded, the input boundary of de-identification: HTML or RTF source, email encodings,
- * mojibake, odd glyphs) are "unreadable", with the reason, and nothing of them is ever sent; the Documents step asks her to
+ * mojibake, odd glyphs) are "unreadable", with the reason, and nothing of them is ever sent; the Documents step asks the BCBA to
  * paste the text instead.
  *
  * In the app this runs in a separate process (isolated.ts), which the main process kills at a hard time limit or above a

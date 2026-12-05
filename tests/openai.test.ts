@@ -144,7 +144,7 @@ test("ChatGPT sign-in: the token is the bearer; stream and store false; no field
   // The task in instructions, after a fixed line that keeps the developer message's rules in force (review round 1, F3).
   assert.equal(body.instructions, `${CHATGPT_TASK_PREAMBLE}\n\nSECTION RULES AND REQUEST`);
   assert.match(CHATGPT_TASK_PREAMBLE, /^The rules in the developer message apply in full and take precedence/);
-  for (const tag of ["her-request", "standing-instructions", "session-notes", "her-sections", "current-text"]) assert.ok(CHATGPT_TASK_PREAMBLE.includes(`<${tag}>`), tag);
+  for (const tag of ["bcba-request", "standing-instructions", "session-notes", "bcba-sections", "current-text"]) assert.ok(CHATGPT_TASK_PREAMBLE.includes(`<${tag}>`), tag);
   assert.ok(input[1].content.every((part) => part.type === "input_text"), "no input_file");
   assert.equal(events.at(-1)?.type, "done");
 });

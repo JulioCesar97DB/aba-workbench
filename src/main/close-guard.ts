@@ -5,14 +5,14 @@ import type { Language } from "../shared/api.ts";
  * Windows and Linux, closing the last window quits). The window's first "close" is held
  * back while the interface saves what is still waiting for a typing pause and every save
  * under way finishes (flush), then the main process's own case work (idle); both are
- * bounded. If a change could not be saved, or saving did not finish in time, she is asked
+ * bounded. If a change could not be saved, or saving did not finish in time, the BCBA is asked
  * whether to go back (the default) or close anyway. Nothing here imports Electron, so it
  * is unit-tested; src/main/index.ts wires it to the window, the app and the dialog.
  */
 
 /**
  * How long the interface's saves and then the main process's case work have, together,
- * before she is asked (one deadline for both, so the wait is never longer). A save takes
+ * before the BCBA is asked (one deadline for both, so the wait is never longer). A save takes
  * milliseconds; this leaves room for a slow network or cloud folder.
  */
 export const SAVE_WAIT_MS = 5_000;
@@ -27,14 +27,14 @@ export interface CloseGuardOptions {
   /** The one deadline for both waits (SAVE_WAIT_MS). */
   timeoutMs?: number;
   now?: () => number;
-  /** Asks her what to do about a change that could not be saved. */
+  /** Asks the BCBA what to do about a change that could not be saved. */
   ask: (problem: UnsavedProblem) => Promise<"stay" | "close">;
   /** Closes the window for real (the guard lets that close through). */
   close: () => void;
   /** Quits the app, when the close came from quitting. */
   quit: () => void;
   isQuitting: () => boolean;
-  /** She chose to stay: the quit that started this is over. */
+  /** The BCBA chose to stay: the quit that started this is over. */
   cancelQuit: () => void;
   isDestroyed: () => boolean;
 }

@@ -85,7 +85,7 @@ test("the Checks panel finds sentences that give the BCBA as the source of a fac
   for (const verb of ["reported", "verified", "said", "stated", "indicated", "saw", "observed", "learned"]) {
     assert.equal(findBcbaAttributions(`The BCBA ${verb} that he naps.`).length, 1, verb);
   }
-  // Her role where the template needs it, her practice in the present, and observation written from the observation: not flagged.
+  // Her role where the template needs it, the BCBA's practice in the present, and observation written from the observation: not flagged.
   for (const fine of [
     "The BCBA will observe sessions monthly and will train the caregivers.",
     "The BCBA reviews the data weekly and observes one session a month.",

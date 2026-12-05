@@ -97,7 +97,7 @@ test("round trip: what was sent, echoed back in pieces of every size and restore
   // The notes and her words, sent inside the task, come back the same.
   const sentNotes = /<session-notes>\n([\s\S]*?)\n<\/session-notes>/u.exec(prepared.prompt.task)![1];
   assert.equal(await streamBack(prepared, sentNotes, [3]), NOTES);
-  const sentRequest = /<her-request>\n([\s\S]*?)\n<\/her-request>/u.exec(prepared.prompt.task)![1];
+  const sentRequest = /<bcba-request>\n([\s\S]*?)\n<\/bcba-request>/u.exec(prepared.prompt.task)![1];
   assert.equal(await streamBack(prepared, sentRequest, [1, 4]), request);
 });
 
@@ -105,7 +105,7 @@ test("round trip, JSON: a map as sent, echoed back as JSON and restored string b
   const herMap = { caregivers: { items: [{ id: "6f1c2a3e-0b1d-4c55-9a1e-222222222222", role: { value: "Mother: Lucía Ficticio", check: null }, availability: "Mateo's mother works at 4471 SW 12th Terrace" }] }, dob: "03/14/2020", medicaid: "9876543210" };
   const privacy = testPrivacy(SHEET, TODAY);
   const prepared = await prepareMapRequest({ kind: "map-facts", sources: sources(), herSections: [], herMap: JSON.stringify(herMap), instructions: null, notes: null, mapFacts: null, format: "plain-json", repair: null, rulesDir: RULES, privacy });
-  const sent = /<her-map>\n([\s\S]*?)\n<\/her-map>/u.exec(prepared.prompt.task)![1];
+  const sent = /<bcba-map>\n([\s\S]*?)\n<\/bcba-map>/u.exec(prepared.prompt.task)![1];
   for (const value of VALUES) assert.ok(!sent.includes(value), value + " was sent");
   assert.ok(sent.includes("6f1c2a3e-0b1d-4c55-9a1e-222222222222"), "the app's ids are sent as they are");
   assert.deepEqual(privacy.restoreInPlace(JSON.parse(sent)), herMap);

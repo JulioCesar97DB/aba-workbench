@@ -6,15 +6,15 @@ import type { ListedSent, PdfSent, SentAsRecord } from "./sent-as-record.ts";
 
 /*
  * How a run's case went to the AI (T9, PR 6; item 62, decision 9): each PDF as the app read it (PDF text, T9 PR 3), and what the
- * screen before each send (PR 5) would have held for her.
+ * screen before each send (PR 5) would have held for the BCBA.
  *
  * The harnesses (pnpm eval, eval-plan, map-verify, plan-verify) start the app with --send-unreviewed: no one is there to answer
  * the screen, so nothing is held. That is the app's own request: the screen decides only whether a prepared (de-identified)
  * request goes, never what it holds (runSectionGeneration sends the prompt prepareOutgoingRequest built, after clearToSend), and
- * every choice she makes on it edits the client sheet, which the fixture sheet already is. The one place where the two could
- * part is a value listed for her review: the app waits for her decision, and a scripted run sends it as it is, which is her
+ * every choice the BCBA makes on it edits the client sheet, which the fixture sheet already is. The one place where the two could
+ * part is a value listed for the BCBA's review: the app waits for the BCBA's decision, and a scripted run sends it as it is, which is the BCBA
  * "Puede ir tal cual". So each run records those values (from the case's sources and notes, through the same engine), and its
- * summary says so; with none, every request went exactly as she would send it after confirming the screen.
+ * summary says so; with none, every request went exactly as the BCBA would send it after confirming the screen.
  */
 
 interface StoredCase {
@@ -34,7 +34,7 @@ function storedCase(home: string, caseId: string): StoredCase {
   throw new Error("the case " + caseId + " is not in the home folder.");
 }
 
-/** How the case in `home` goes to the AI: its PDFs' texts and the values the screen would list for her review. */
+/** How the case in `home` goes to the AI: its PDFs' texts and the values the screen would list for the BCBA's review. */
 export async function sentAsOf(home: string, caseId: string, sheet: ClientSheet | null, today = new Date()): Promise<SentAsRecord> {
   const data = storedCase(home, caseId);
   const sources = (data.sources ?? []).filter((source) => !source.removedAt);

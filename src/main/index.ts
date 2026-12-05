@@ -156,7 +156,7 @@ const connections = new ConnectionService({
   },
 });
 
-// The report's sections: her standing instructions per section live in the app's own
+// The report's sections: the BCBA's standing instructions per section live in the app's own
 // data folder (instructions.json), everything else in each case's data file.
 const instructionsStore = new InstructionsStore(path.join(app.getPath("userData"), INSTRUCTIONS_FILE_NAME));
 // Every "Copy for ABA Matrix", a section's or the plan's fields, puts plain text only on the
@@ -191,7 +191,7 @@ const caseMap = new CaseMapService({
 });
 
 /*
- * The screen before each send (T9, PR 5; src/main/send-review.ts): every request of a case waits for her when something is new.
+ * The screen before each send (T9, PR 5; src/main/send-review.ts): every request of a case waits for the BCBA when something is new.
  * A development build that a script drives hidden (pnpm eval) may start with --send-unreviewed: nothing is held, as no one is
  * there to answer. A packaged app ignores it.
  */
@@ -217,7 +217,7 @@ const updates = new UpdateService({
   quit: () => app.quit(),
   openExternal: (url) => shell.openExternal(url),
   onChange: (state) => {
-    // Once "Actualizar ahora" passed its checks, no new AI request starts until the app has restarted (or she chose "Volver").
+    // Once "Actualizar ahora" passed its checks, no new AI request starts until the app has restarted (or the BCBA chose "Volver").
     ipcHandles.refuseNewGenerations(state.restarting);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.updateStateChanged, state);
   },
@@ -265,7 +265,7 @@ const ipcHandles = registerIpc({
 /**
  * What stops "Actualizar ahora" now: an AI request running (its screen before sending
  * included), or what the close guard waits for, the interface's saves and the case work,
- * within the same SAVE_WAIT_MS. She is told and tries again; nothing quits.
+ * within the same SAVE_WAIT_MS. The BCBA is told and tries again; nothing quits.
  */
 async function updateBlocker(): Promise<UpdateBlocker | null> {
   if (ipcHandles.runningGenerations() > 0) return "ai-running";
@@ -365,7 +365,7 @@ function createWindow(): void {
       isQuitting: () => quitting,
       cancelQuit: () => {
         quitting = false;
-        // A restart for an update she asked for is off too; the update still installs when she closes the app.
+        // A restart for an update the BCBA asked for is off too; the update still installs when the BCBA closes the app.
         updates.quitCancelled();
       },
       isDestroyed: () => window.isDestroyed(),
@@ -458,7 +458,7 @@ app.on(
   ),
 );
 
-// The app is really quitting: the update's installer starts now if she chose "Actualizar ahora" (src/main/updates.ts).
+// The app is really quitting: the update's installer starts now if the BCBA chose "Actualizar ahora" (src/main/updates.ts).
 app.on("will-quit", () => updates.willQuit());
 
 // Platform convention: on macOS an app stays running with no windows; elsewhere it quits.

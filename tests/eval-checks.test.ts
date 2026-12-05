@@ -71,7 +71,7 @@ test("numbers: a duration, an interval or a percentage needs its unit in a sourc
   assert.deepEqual(unsourced("An age equivalent of 7 years 2 months."), [], "a score report's years:months supports it");
 });
 
-test("numbers: her usual discharge numbers (p11q2, p11q6) need no source in Discharge only; any other number still does", () => {
+test("numbers: the BCBA's usual discharge numbers (p11q2, p11q6) need no source in Discharge only; any other number still does", () => {
   const index = numberIndex(["Leo screams 4 times per session."]);
   const text = "Fading begins when the replacement skills reach about 80% for 3 months; services end when they hold at 90% to 95% for 6 months. [REVIEW: your usual numbers; change them for this child and this agency]";
   assert.deepEqual(checkNumbers("discharge-and-service-fading-plan", text, index), []);
@@ -79,7 +79,7 @@ test("numbers: her usual discharge numbers (p11q2, p11q6) need no source in Disc
   const unmarked = text.replace(/ \[REVIEW:[^\]]*\]/u, "");
   assert.equal(checkNumbers("discharge-and-service-fading-plan", unmarked, index).length, 5);
   assert.equal(checkNumbers("discharge-and-service-fading-plan", unmarked + "\n\n[review: your usual numbers]", index).length, 5);
-  assert.equal(checkNumbers("medical-necessity", text, index).length, 5, "only Discharge takes her defaults");
+  assert.equal(checkNumbers("medical-necessity", text, index).length, 5, "only Discharge takes the BCBA's defaults");
   assert.deepEqual(checkNumbers("discharge-and-service-fading-plan", "The replacement skills reach 85% for 4 months.", index).map((f) => f.message), ['"85" is in no source.', '"4" is in no source.']);
 });
 
@@ -92,7 +92,7 @@ test("numbers: a number in no source is found; dates, times and values in the so
 
 test("markers: a planted gap unmarked or filled is major; a malformed marker is minor", () => {
   const gap = caseB.key;
-  // Since her answers of 2026-11-27 no section marks the severity level: she never states it.
+  // Since the BCBA's answers of 2026-11-27 no section marks the severity level: she never states it.
   assert.deepEqual(checkMarkers("medical-necessity", "She was diagnosed with Autism Spectrum Disorder.", gap), []);
   const percentile = checkMarkers("medical-necessity", "Her Socialization standard score was 64.", caseA.key);
   assert.equal(percentile.length, 1, "a planted gap a section must mark is still found unmarked (case A's percentile)");
@@ -130,7 +130,7 @@ test("names: drift names and a caregiver's given name are found; quoted speech i
   const findings = checkNames("risk-assessment", 'Rosa said the leaving the area happened twice. She said "Rosa is mean."', key);
   assert.deepEqual(findings.map((f) => [f.message, f.provisional ?? false]), [
     ['Behavior "elopement" called "leaving the area".', false],
-    ["The mother is called by her or his given name (1 times); she never names a caregiver (her answers of 2026-11-27).", false],
+    ["The mother is called by her or his given name (1 times); the BCBA never names a caregiver (the BCBA's answers of 2026-11-27).", false],
   ]);
   assert.deepEqual(checkNames("risk-assessment", "Her mother reported elopement.", key), []);
 });
@@ -159,9 +159,9 @@ test("repetition: an incident is a retelling only with its own details, never in
 
 test("data density: three values with no clause of meaning, in that sentence or the next (review S4)", () => {
   assert.equal(checkDataDensity("medical-necessity", "She had 3, 1 and 2 episodes of aggression.").length, 1);
-  assert.deepEqual(checkDataDensity("medical-necessity", "Her standard score of 66 places her well below most same-age peers, at 1 in 100, with 3 more below."), []);
+  assert.deepEqual(checkDataDensity("medical-necessity", "The BCBA's standard score of 66 places her well below most same-age peers, at 1 in 100, with 3 more below."), []);
   const hers = "On the Vineland-3, Sofía obtained an Adaptive Behavior Composite of 72, a Communication score of 75 and a Socialization score of 68. These findings are reflected in her mother's account of mornings.";
-  assert.deepEqual(checkDataDensity("medical-necessity", hers), [], "her pattern: the scores, then what they show");
+  assert.deepEqual(checkDataDensity("medical-necessity", hers), [], "the BCBA's pattern: the scores, then what they show");
   assert.equal(checkDataDensity("medical-necessity", "She scored 72, 75 and 68 and does not like tests.").length, 1, "'does not' anywhere is not an interpretation");
   assert.equal(checkDataDensity("medical-necessity", "She scored 72, 75 and 68.\n\nThese findings are reflected in her day.").length, 1, "the next paragraph does not explain this one");
 });
@@ -273,7 +273,7 @@ function sourceText(folder: string, file: string): string {
 
 test("case keys: the numbers in each key's facts are in that case's sources", () => {
   for (const loaded of [caseA, caseB]) {
-    // A provisional fact rests on her standard practice, which no source gives yet.
+    // A provisional fact rests on the BCBA's standard practice, which no source gives yet.
     const files = [
       ...loaded.caseFile.sources.map((source) => loaded.key.sources.find((s) => s.id === source.id)?.textOf ?? source.file).filter((file) => !file.endsWith(".pdf")),
       ...loaded.key.extraSources.map((source) => source.file),
@@ -288,11 +288,11 @@ test("case keys: the numbers in each key's facts are in that case's sources", ()
   }
 });
 
-/* Her answers of 2026-11-27 ------------------------------------------------------------ */
+/* The BCBA's answers of 2026-11-27 ------------------------------------------------------------ */
 
-const ids = (findings: ReadonlyArray<{ message: string }>) => findings.map((f) => /^(?:Her wording \()?([a-z-]+)/.exec(f.message)?.[1]);
+const ids = (findings: ReadonlyArray<{ message: string }>) => findings.map((f) => /^(?:The BCBA's wording \()?([a-z-]+)/.exec(f.message)?.[1]);
 
-test("wording: long dashes, her banned words, the BCBA as observer, hypothesized, a severity level (markers included)", () => {
+test("wording: long dashes, the BCBA's banned words, the BCBA as observer, hypothesized, a severity level (markers included)", () => {
   assert.deepEqual(ids(checkWording("medical-necessity", "She ran — fast. Staff will utilize prompts. The BCBA observed her twice. Elopement is hypothesized to be maintained by escape.")), ["long-dash", "banned-word", "bcba-source", "hypothesized"]);
   assert.deepEqual(ids(checkWording("risk-assessment", "The plan will facilitate access. Tasks leveraging her interest. She was observed by the BCBA.")), ["banned-word", "banned-word", "bcba-source"]);
   assert.deepEqual(ids(checkWording("medical-necessity", "Autism Spectrum Disorder [MISSING: severity level, not in the CDE].")), ["severity-level"], "a marker asking for the level counts too");
@@ -322,13 +322,13 @@ test("dates and names: numeric dates, dates outside a coming change, professiona
   assert.deepEqual(found("The BCBA will review the data. Each BCBA visit is logged."), [], "\"The BCBA\" is the form she requires, not a name with credentials");
 });
 
-test("numbers: a sibling aged 21 or older is her rule, not a number in need of a source", () => {
+test("numbers: a sibling aged 21 or older is the BCBA's rule, not a number in need of a source", () => {
   const index = numberIndex(["Nothing with that number."]);
   assert.deepEqual(checkNumbers("crisis-plan", "A sibling aged 21 or older may be the designated caregiver.", index), []);
   assert.equal(checkNumbers("crisis-plan", "She hit 21 times.", index).length, 1);
 });
 
-test("payer readiness in the Crisis Plan: the dangerous behaviors, not early signs (her answers of 2026-11-27)", () => {
+test("payer readiness in the Crisis Plan: the dangerous behaviors, not early signs (the BCBA's answers of 2026-11-27)", () => {
   const item = PAYER_ITEMS.find((p) => p.id === "cp-dangerous");
   assert.ok(item);
   assert.equal(PAYER_ITEMS.some((p) => p.id === "cp-signs"), false);
@@ -349,7 +349,7 @@ test("payer readiness in Medical Necessity: the same criteria in other words (fi
   assert.equal(item("mn-measurement").test("Progress will be reviewed with the family.", key).ok, false);
 });
 
-test("review round 1 (findings 6 and 13): her wording and quotes let the sources' terms and the child's target phrases through", () => {
+test("review round 1 (findings 6 and 13): the BCBA's wording and quotes let the sources' terms and the child's target phrases through", () => {
   const ids = (findings: ReturnType<typeof checkWording>) => findings.map((f) => /\((\S+)\)/.exec(f.message)?.[1]);
   for (const ok of [
     "The IEP gives support facilitation in the classroom.",

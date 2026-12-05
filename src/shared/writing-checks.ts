@@ -1,5 +1,5 @@
 /*
- * Her writing answers (questionnaire of 2026-11-27) as deterministic checks: pure functions over
+ * The BCBA's writing answers (questionnaire of 2026-11-27) as deterministic checks: pure functions over
  * a text, no AI. The app shows them in a section's Checks panel and on the case map's and the
  * plan's texts; the evaluation scores the same patterns (eval/checks/checks.ts), so both read a
  * text the same way. Each function returns the sentences it found, with their paragraph.
@@ -94,7 +94,7 @@ const MEANING = new RegExp(
     "than (?:most|same-age|peers|other children|typical|expected)", "(?:well|far|just) below", "below (?:average|what|expected|same-age|most)", "above average",
     "same-age peers", "in a group of", "out of (?:every )?\\d+ children", "would be expected", "for (?:her|his|their) age",
     "these (?:findings|scores|results|ratings|numbers)", "limit(?:s|ed|ing)? (?:her|his|their)", "interfer(?:es|ed|ing) with", "prevent(?:s|ed|ing)? (?:her|him|them)",
-    "keep(?:s)? (?:her|him|them) from", "unable to", "puts? (?:her|him|them|others) at risk",
+    "keep(?:s)? (?:the BCBA|him|them) from", "unable to", "puts? (?:the BCBA|him|them|others) at risk",
   ].join("|"),
   "iu",
 );
@@ -104,7 +104,7 @@ export const DENSE_NUMBERS = 3;
 
 /**
  * Sentences with three or more values (not dates or times) and no clause saying what they
- * mean, in that sentence or the next one of the same paragraph (her pattern: the scores,
+ * mean, in that sentence or the next one of the same paragraph (the BCBA's pattern: the scores,
  * then "These findings are reflected in…"): a list, not an argument.
  */
 export function dataDensityHits(text: string): WritingHit[] {
@@ -123,9 +123,9 @@ export function dataDensityHits(text: string): WritingHit[] {
   return hits;
 }
 
-/* Sentences she would not write ------------------------------------------------------- */
+/* Sentences the BCBA would not write ------------------------------------------------------- */
 
-/** Patterns she would not write (rules/style.md on step 0, the quality runs' findings), checked outside markers and quotes. */
+/** Patterns the BCBA would not write (rules/style.md on step 0, the quality runs' findings), checked outside markers and quotes. */
 export const BANNED_PATTERNS: Array<{
   id: string;
   pattern: RegExp;
@@ -154,7 +154,7 @@ export const BANNED_PATTERNS: Array<{
     pattern: /(?<!\b(?:Phase|Tier|Level|Type|Part|Module|Class|Stage|Grade|Step) )\b(?:I|[Ww]e|[Oo]ur|us)\b(?!['’])/u,
     what: "the first person (the BCBA is written in the third person)",
   },
-  { id: "addressed", pattern: /\b(?:please|you (?:should|may|can|will)|the reader)\b/iu, what: "a sentence addressed to her or the reader" },
+  { id: "addressed", pattern: /\b(?:please|you (?:should|may|can|will)|the reader)\b/iu, what: "a sentence addressed to the BCBA or the reader" },
   { id: "ai-voice", pattern: /\bas an (?:AI|language model)\b|\bI (?:cannot|can't|don't have)\b/iu, what: "the model speaking as itself" },
   // "will ensure" is procedural ("the RBT will ensure the door is locked"), not a promise (review M9).
   { id: "promise", pattern: /\b(?:guarantee\w*|will (?:eliminate|cure|fix)|is certain to)\b/iu, what: "a promised outcome" },
@@ -169,7 +169,7 @@ export const BANNED_PATTERNS: Array<{
   {
     id: "scores-in-background",
     pattern: /\b(?:standard score|percentile|v-scale|T-score|comparison score|composite)\b/iu,
-    what: "test scores in Background Information (her Background gives none)",
+    what: "test scores in Background Information (the BCBA's Background gives none)",
     sections: ["background-information"],
   },
   {
@@ -198,28 +198,28 @@ export function bannedPatternHits(section: ReportSectionId | null, text: string)
   return hits;
 }
 
-/* Her wording (p1q12, p1q13, p3q4) ------------------------------------------------------ */
+/* The BCBA's wording (p1q12, p1q13, p3q4) ------------------------------------------------------ */
 
 /**
- * Wording she never uses, checked outside markers and quotes (the severity level inside markers
+ * Wording the BCBA never uses, checked outside markers and quotes (the severity level inside markers
  * too). "The BCBA observed" is the evaluation's own pattern (eval/checks/checks.ts): what makes
  * "the BCBA" the source of a fact is its own check in the app.
  */
 export const WORDING_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; inMarkers?: boolean }> = [
   { id: "long-dash", pattern: /—|\s–\s/u, what: "a long dash inside a sentence" },
   // "Support facilitation" is the name of a Florida ESE service, written as the sources write it (review round 1, finding 6).
-  { id: "banned-word", pattern: /\b(?:utiliz\w*|(?<!\bsupport\s)facilitat\w*|leverag\w*)\b/iu, what: "a word she does not use (utilize, facilitate, leverage)" },
-  { id: "hypothesized", pattern: /\bhypothes(?:i[sz]ed|is|es|i[sz]e)\b|\bhypothetical(?:ly)?\b/iu, what: "\"hypothesized\" (she writes \"is maintained by\")" },
+  { id: "banned-word", pattern: /\b(?:utiliz\w*|(?<!\bsupport\s)facilitat\w*|leverag\w*)\b/iu, what: "a word the BCBA does not use (utilize, facilitate, leverage)" },
+  { id: "hypothesized", pattern: /\bhypothes(?:i[sz]ed|is|es|i[sz]e)\b|\bhypothetical(?:ly)?\b/iu, what: "\"hypothesized\" (the BCBA writes \"is maintained by\")" },
   {
     id: "severity-level",
     // The DSM-5 forms only: a behavior's severity (the payer's discharge grounds) and a curriculum's Level 1 are not it (review round 1, finding 6).
     pattern: /\bseverity\s+levels?\b|\b(?:autism|ASD|spectrum disorder)\b[^.]{0,40}\blevel\s*[123]\b|\blevel\s*[123]\b[^.]{0,15}\b(?:autism|ASD|requiring|support)\b|\brequiring (?:very substantial |substantial )?support\b/iu,
-    what: "a DSM-5 severity level, or a mention of one (she never states it, in any section)",
+    what: "a DSM-5 severity level, or a mention of one (the BCBA never states it, in any section)",
     inMarkers: true,
   },
 ];
 
-/** Her wording: long dashes, her banned words, "hypothesized", a severity level. */
+/** The BCBA's wording: long dashes, the BCBA's banned words, "hypothesized", a severity level. */
 export function wordingHits(text: string, patterns: ReadonlyArray<{ id: string; pattern: RegExp; what: string; inMarkers?: boolean }> = WORDING_PATTERNS): WritingHit[] {
   const hits: WritingHit[] = [];
   const prose = sentences(withoutQuotes(withoutMarkers(text)));
@@ -240,7 +240,7 @@ export function wordingHits(text: string, patterns: ReadonlyArray<{ id: string; 
 const REPORTED = /\b(?:said|stated|reported|told|explained|described|added|shared|commented|asked|wrote|noted|according to|in (?:her|his|their) words)\b[^"“.]{0,30}$/iu;
 
 /**
- * Never quotes (her answers of 2026-11-27): every quoted span outside a marker, straight or
+ * Never quotes (the BCBA's answers of 2026-11-27): every quoted span outside a marker, straight or
  * curly. A short phrase the plan teaches the child to say ("to say", "to request") is not
  * quoted speech. With `reportedOnly` (the plan's and the map's texts, where a cue the adult
  * gives or a phrase the child is taught is written in quotes), only a quote right after a word
@@ -256,7 +256,7 @@ export function quoteHits(text: string, options: { reportedOnly?: boolean } = {}
       const before = paragraph.slice(Math.max(0, (match.index ?? 0) - 40), match.index ?? 0);
       if (/\bto (?:say|request)\s*$/iu.test(before) && quoted.trim().split(/\s+/u).length <= 4) continue;
       if (options.reportedOnly && !REPORTED.test(before)) continue;
-      hits.push({ id: "quote", what: "quoted speech (she always paraphrases)", sentence: match[0], paragraph: index });
+      hits.push({ id: "quote", what: "quoted speech (the BCBA always paraphrases)", sentence: match[0], paragraph: index });
     }
   });
   return hits;
@@ -268,7 +268,7 @@ const MONTHS = "January|February|March|April|May|June|July|August|September|Octo
 /**
  * A coming change may give the day it starts ("will start on December 15, 2026"): the date is let
  * through only when a future verb governs it ("will", "starts", "is scheduled", or "beginning" inside
- * the sentence, as in "accepted her beginning December 15, 2026"), with the end of its span ("to
+ * the sentence, as in "accepted the BCBA's beginning December 15, 2026"), with the end of its span ("to
  * January 20, 2027"). A bare "from", "until", "through" or "to" never does: "Prior to
  * October 10, 2026" is a past date (review round 1, finding 7; review round 2, finding 2).
  */
@@ -277,9 +277,9 @@ const CREDENTIALS = "Ph\\.?\\s?D|Psy\\.?\\s?D|M\\.?\\s?D|Ed\\.?\\s?D|D\\.?\\s?O|
 
 export const DATE_NAME_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; unless?: RegExp }> = [
   // Not a fraction of trials ("2/10 opportunities") or "24/7".
-  { id: "numeric-date", pattern: /\b(?!24\/7\b)\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b(?!\s+(?:of|opportunities|trials|items|attempts|probes|steps|sessions)\b)/u, what: "a numeric date (she gives the source, not the date; a needed date reads \"October 5, 2026\")" },
+  { id: "numeric-date", pattern: /\b(?!24\/7\b)\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b(?!\s+(?:of|opportunities|trials|items|attempts|probes|steps|sessions)\b)/u, what: "a numeric date (the BCBA gives the source, not the date; a needed date reads \"October 5, 2026\")" },
   { id: "full-date", pattern: new RegExp(`\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "u"), what: "a date in narrative (only a coming change may give its day)", unless: COMING_DATE },
-  { id: "doctor-name", pattern: /\bDr\.?\s+\p{Lu}/u, what: "a professional named by name (she names the role)" },
+  { id: "doctor-name", pattern: /\bDr\.?\s+\p{Lu}/u, what: "a professional named by name (the BCBA names the role)" },
   { id: "credentials", // A credential or role before another one ("the RBT, BCaBA, and BCBA levels") is not a name.
     pattern: new RegExp(`\\b(?!(?:The|A|An|This|That|Each|Every|Any|No|Her|His|Their|Our|Your|RBTs?|${CREDENTIALS})\\b)\\p{Lu}[\\p{L}'’-]+,?\\s+(?:${CREDENTIALS})\\b`, "u"), what: "a person named with credentials (she names the role)" },
   { id: "honorific-name", pattern: /\b(?:Mr|Mrs|Ms|Miss)\.?\s+\p{Lu}/u, what: "a person named by title and surname (caregivers by relation, professionals by role)" },
@@ -301,7 +301,7 @@ export function dateNameHits(text: string): WritingHit[] {
 
 /* Abbreviations (p1q7, p1q8) ------------------------------------------------------------ */
 
-/** Never spelled out, in any section (her answer p1q8). */
+/** Never spelled out, in any section (the BCBA's answer p1q8). */
 export const ALWAYS_ALLOWED_ABBREVIATIONS = ["BCBA", "FAST", "MAS", "STO", "LTO", "BASC-3", "ABLLS-R"] as const;
 
 /** Capitals that are no abbreviation to spell out: Roman numerals, times of day, a country. */
@@ -311,10 +311,10 @@ const NOT_ABBREVIATIONS = new Set(["II", "III", "IV", "VI", "VII", "VIII", "IX",
 const ABBREVIATION = /(?<![\p{L}\p{N}-])(\p{Lu}[\p{Lu}\p{N}]*\p{Lu}[\p{Lu}\p{N}]*(?:-[\p{Lu}\p{N}]+)?)(s)?(?![\p{L}\p{N}]|-[\p{L}\p{N}])/gu;
 
 /**
- * Abbreviations whose first use in the text is not in parentheses after the full name: her
+ * Abbreviations whose first use in the text is not in parentheses after the full name: the BCBA
  * rule (p1q7) is the full name the first time in each section, with the abbreviation in
  * parentheses ("functional communication training (FCT)"), then the abbreviation alone. Each
- * section starts again, so a text is one section. Her always-allowed list (p1q8) is never
+ * section starts again, so a text is one section. The BCBA's always-allowed list (p1q8) is never
  * spelled out; "ABA Matrix" is the program's name.
  */
 export function acronymHits(text: string): WritingHit[] {
@@ -340,10 +340,10 @@ export function acronymHits(text: string): WritingHit[] {
 
 /* Long sentences (p1q13) ---------------------------------------------------------------- */
 
-/** Her limit: one idea per sentence, about 30 words (rules/style.md). */
+/** The BCBA's limit: one idea per sentence, about 30 words (rules/style.md). */
 export const LONG_SENTENCE_WORDS = 30;
 
-/** Sentences of more than LONG_SENTENCE_WORDS words: a soft warning, she decides. */
+/** Sentences of more than LONG_SENTENCE_WORDS words: a soft warning, the BCBA decides. */
 export function longSentenceHits(text: string, limit = LONG_SENTENCE_WORDS): WritingHit[] {
   return writingSentences(withoutMarkers(text)).flatMap((sentence) => {
     const count = words(sentence.text).length;
@@ -400,9 +400,9 @@ export type WritingScope = { kind: "section"; section: ReportSectionId } | { kin
 /**
  * Every writing check on one text, in paragraph order. A report section gets them all. A field
  * of the case map or the plan (a definition, an example, a program, a glossary entry) gets the
- * ones that hold for any text she pastes: her wording, quotes of what someone said, dates,
- * names, and the sentences she would not write; abbreviations, data lists and sentence length
- * are read per section, where her rules put them.
+ * ones that hold for any text the BCBA pastes: the BCBA's wording, quotes of what someone said, dates,
+ * names, and the sentences the BCBA would not write; abbreviations, data lists and sentence length
+ * are read per section, where the BCBA's rules put them.
  */
 export function writingFindings(text: string, scope: WritingScope): WritingFinding[] {
   const section = scope.kind === "section" ? scope.section : null;

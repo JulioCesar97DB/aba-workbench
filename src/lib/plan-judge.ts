@@ -8,7 +8,7 @@ import { quoteForPrompt } from "./rules.ts";
  * Like the sections' judge (src/lib/judge.ts), its instructions are fixed with its version,
  * never taken from the rules under test, so a rules change cannot move the bar it is measured
  * against. It reads the approved case map and the whole plan, not the case's sources: every
- * item it scores compares the plan with the map she approved.
+ * item it scores compares the plan with the map the BCBA approved.
  *
  * The answer is structured: a JSON schema the provider enforces when it can, and the same
  * shape asked for as plain JSON otherwise, validated with Zod here and repaired once.
@@ -34,7 +34,7 @@ export const PlanJudgeInputSchema = z.strictObject({
   rubricVersion: z.string().min(1).max(20),
   part: z.enum(PLAN_JUDGE_PARTS),
   items: z.array(Item).min(1).max(10),
-  /** Her practice for this part, fixed with the rubric's version. */
+  /** The BCBA's practice for this part, fixed with the rubric's version. */
   expectations: z.array(z.string().min(1).max(2000)).max(12),
   /** What the case key says that the judge needs (the child's age, the functions and their replacements, the traps). */
   caseNotes: z.array(z.string().min(1).max(1000)).max(30),
@@ -57,19 +57,19 @@ const PART_TITLES: Record<PlanJudgePart, string> = {
 };
 
 const PLAN_JUDGE_SYSTEM = [
-  "You are the reviewer of an evaluation set for an app that proposes the plan of an ABA initial assessment (Florida Medicaid, Molina) for a BCBA, from the case map she approved. The case is invented.",
+  "You are the reviewer of an evaluation set for an app that proposes the plan of an ABA initial assessment (Florida Medicaid, Molina) for a BCBA, from the case map the BCBA approved. The case is invented.",
   "You score one part of a proposed plan against a rubric. You do not rewrite it, and you never suggest text.",
   "",
   "How to score:",
   "- Score each rubric item 0, 1 or 2 by its anchors, for the part under review only. The rest of the plan is there so you can see the names, links and blocks the part refers to; do not score it.",
   "- The approved case map (<case-map>) is the evidence the plan was built from: the behaviors with their definitions, functions, antecedents and consequences, the groups and risks, the client (age), the caregivers, the settings, the deficits and the strengths. Judge the plan against it, not against what a typical child would need.",
-  "- <her-practice> is how she writes this part, fixed with the rubric. <case-key> is what the evaluation knows about the case.",
+  "- <bcba-practice> is how the BCBA writes this part, fixed with the rubric. <case-key> is what the evaluation knows about the case.",
   "- reason: one or two sentences saying why, naming what is wrong when the score is below 2. evidence: up to three short quotes from the part under review (empty when there is nothing to quote).",
   "- Be strict and consistent: the same plan must get the same scores every time.",
 ].join("\n");
 
 /** The plan judge's own tags: text inside its prompt can open or close none of them. */
-const TAGS = /<(\/?)(rubric|her-practice|case-key|case-map|plan|part-under-review|previous-answer)\b/giu;
+const TAGS = /<(\/?)(rubric|bcba-practice|case-key|case-map|plan|part-under-review|previous-answer)\b/giu;
 function quote(text: string): string {
   return quoteForPrompt(text).replace(TAGS, (_whole, slash: string, name: string) => "‹" + slash + name);
 }
@@ -107,7 +107,7 @@ export function buildPlanJudgePrompt(input: PlanJudgeInput, judged: PlanJudgeCas
       "</rubric>",
     ].join("\n"),
   );
-  if (input.expectations.length > 0) parts.push(["<her-practice>", ...input.expectations.map((line) => "- " + quote(line)), "</her-practice>"].join("\n"));
+  if (input.expectations.length > 0) parts.push(["<bcba-practice>", ...input.expectations.map((line) => "- " + quote(line)), "</bcba-practice>"].join("\n"));
   if (input.caseNotes.length > 0) parts.push(["<case-key>", ...input.caseNotes.map((line) => "- " + quote(line)), "</case-key>"].join("\n"));
   parts.push("<case-map>\n" + quote(judged.map) + "\n</case-map>");
   parts.push("<plan>\n" + quote(judged.plan) + "\n</plan>");

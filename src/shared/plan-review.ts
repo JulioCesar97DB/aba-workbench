@@ -1,6 +1,6 @@
 /*
  * The AI review of the plan (the Plan step, PR 2; D19): one request after each proposal, and
- * again when she asks for it ("Revisar el plan otra vez"). It reads the plan as saved with the
+ * again when the BCBA asks for it ("Revisar el plan otra vez"). It reads the plan as saved with the
  * behaviors' definitions and reports, for the subtle cases the code checks cannot read:
  * - a clash between a definition's parameters and an intervention or a procedure;
  * - a function whose replacement does not really get the same outcome;

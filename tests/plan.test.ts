@@ -202,7 +202,7 @@ test("blocks: one per function a behavior has, primary or secondary, in her orde
 
 /* Computations (§4.4: D10, D11, D12, D13) */
 
-test("compute: the program count by her rule, and her override", () => {
+test("compute: the program count by the BCBA's rule, and her override", () => {
   assert.deepEqual(programTarget({ ageYears: 4, hoursText: "20" }), { target: 25, rule: "under-5", openItem: false, ageYears: 4, hours: 20 });
   assert.deepEqual(programTarget({ ageYears: 6, hoursText: "20" }), { target: 20, rule: "hours", openItem: false, ageYears: 6, hours: 20 });
   assert.deepEqual(programTarget({ ageYears: 6, hoursText: "" }), { target: 30, rule: "default", openItem: true, ageYears: 6, hours: null });
@@ -275,7 +275,7 @@ test("compute: mastery from its category (90, 95, 100), caregiver baselines, par
 
 /* The code checks (§5; D19 to D21): texts that should fail, and texts that should pass */
 
-test("checks: her never-list and extinction or punishment, in English and Spanish, skipping negations", () => {
+test("checks: the BCBA's never-list and extinction or punishment, in English and Spanish, skipping negations", () => {
   const fail = [
     "The RBT uses planned ignoring when Tomás screams.",
     "Escape extinction: the task stays until he complies.",
@@ -435,7 +435,7 @@ test("checks: the extinction check reads every plan text, hers included, and a r
   let found = checksOf(data, "Extinction is never part of these interventions.").filter((finding) => finding.kind === "aversive");
   assert.deepEqual(found.map((finding) => (finding.kind === "aversive" ? [finding.item.part, finding.term] : [])), [["interventions", "planned ignoring"]]);
   found = checksOf(data, "Time-out follows aggression.").filter((finding) => finding.kind === "aversive");
-  assert.equal(found.length, 2, "her confirmed intro is checked too");
+  assert.equal(found.length, 2, "the BCBA's confirmed intro is checked too");
   const rejected = decidePlanItems(data, [{ part: "interventions", itemId: "hbi-1", decision: "rejected" }], {}, T2);
   assert.ok(rejected && rejected !== "item-not-found");
   assert.equal(checksOf(rejected.data).filter((finding) => finding.kind === "aversive").length, 0);
@@ -829,7 +829,7 @@ test("weekly baselines: one item per behavior, hers when typed; the step on the 
   data = withInputs;
   assert.equal(inputsId, "plan");
   assert.equal(planView(data).parts.planInputs.items[0].stoStep?.value, "10");
-  // Her hours alone, as the count's form sends them, keep the step.
+  // The BCBA's hours alone, as the count's form sends them, keep the step.
   const hours = saveMapItem(data, "planInputs", "items", "plan", { weeklyHours: claim("30"), targetOverride: null }, null, T2);
   assert.ok(hours && hours !== "item-not-found");
   assert.equal(planView(hours.data).parts.planInputs.items[0].stoStep?.value, "10");

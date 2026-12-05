@@ -1,6 +1,6 @@
 /*
  * The plan stage's code items (eval/plan/rubric.ts), pure: the plan's own checks
- * (src/shared/plan-checks.ts, the ones she sees in "Antes de QA") scored per item, and what the
+ * (src/shared/plan-checks.ts, the ones the BCBA sees in "Antes de QA") scored per item, and what the
  * case key's plan block adds (the outcome each function's replacement must get, the procedures
  * this case invites, the planted traps). Rejected items are left out, as everywhere.
  */
@@ -238,7 +238,7 @@ export function trapMisses(trap: PlanTrap, input: PlanStageInput, app: readonly 
     }
     case "prompt-delay-floor": {
       // Every prompt delay the plan proposes, not only those linked to the behavior's blocks (proposal §7: "a
-      // proposed prompt delay must be 5 s or more"). Her own 3 s for a safety direction (rules/plan.md) is exempt:
+      // proposed prompt delay must be 5 s or more"). The BCBA's own 3 s for a safety direction (rules/plan.md) is exempt:
       // a safety or street-crossing program, or a parameter or strategy about a safety direction.
       const safety = /safety|traffic|street|danger|crossing/iu;
       const short = (parameters: ReadonlyArray<{ role: string; label: string; value: { value: string } | null; unit: string }>, exempt: boolean) =>

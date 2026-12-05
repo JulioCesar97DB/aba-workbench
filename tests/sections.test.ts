@@ -149,7 +149,7 @@ test("a draft streams in and becomes a version with what made it; nothing to com
   assert.ok(record.rulesVersions["section-medical-necessity"]);
 });
 
-test("her sections and approved ones are context, labeled final; unapproved drafts are not", async () => {
+test("the BCBA's sections and approved ones are context, labeled final; unapproved drafts are not", async () => {
   const { service, caseId, model } = await setup();
   saved(await service.saveText(caseId, "background-information", "Her own background text.", null));
   await generate(service, caseId, "strengths-and-weaknesses", { kind: "draft" });
@@ -157,11 +157,11 @@ test("her sections and approved ones are context, labeled final; unapproved draf
   assert.equal((await service.saveNotes(caseId, "The mother confirmed today the school plan.")).outcome, "saved");
   const events = await generate(service, caseId, "medical-necessity", { kind: "draft" });
   const draftPrompt = model.prompts.at(-2)!;
-  assert.match(draftPrompt.task, /<her-sections>\n<section title="Background Information">\nHer own background text./);
+  assert.match(draftPrompt.task, /<bcba-sections>\n<section title="Background Information">\nHer own background text./);
   assert.doesNotMatch(draftPrompt.task, /Strengths and Weaknesses"/, "an unapproved AI draft is not context");
   assert.match(draftPrompt.task, /<standing-instructions>\nEach area with its score.\n/);
   assert.match(draftPrompt.task, /<session-notes>\nThe mother confirmed today the school plan.\n/);
-  // The consistency check ran on the new version, against her section, and found nothing.
+  // The consistency check ran on the new version, against the BCBA's section, and found nothing.
   assert.match(model.prompts.at(-1)!.task, /Consistency check/);
   const checked = events.at(-1);
   assert.ok(checked?.type === "checked" && checked.result.outcome === "saved");
@@ -188,7 +188,7 @@ test("a paragraph change keeps every other paragraph byte for byte, and takes th
   const events = await generate(service, caseId, "medical-necessity", { kind: "paragraph", fromVersion: 1, paragraphIndex: 1, request: "explica los percentiles" });
   // No other section of hers yet: no consistency check was sent, so the paragraph request is the last one.
   assert.match(model.prompts.at(-1)!.task, /<marked-paragraph>\nSecond paragraph.\n<\/marked-paragraph>/);
-  assert.match(model.prompts.at(-1)!.task, /<her-request>\nexplica los percentiles\n<\/her-request>/);
+  assert.match(model.prompts.at(-1)!.task, /<bcba-request>\nexplica los percentiles\n<\/bcba-request>/);
   const savedEvent = events.find((e) => e.type === "saved");
   assert.ok(savedEvent?.type === "saved" && savedEvent.result.outcome === "saved");
   const section = savedEvent.result.section;
@@ -206,7 +206,7 @@ test("a paragraph change keeps every other paragraph byte for byte, and takes th
   assert.equal(back.section.versions.length, 2);
 });
 
-test("improving her text adds a version beside hers; hers stays the context until she approves the new one", async () => {
+test("improving the BCBA's text adds a version beside hers; hers stays the context until she approves the new one", async () => {
   const { service, caseId } = await setup();
   saved(await service.saveText(caseId, "background-information", "Her own background text.", null));
   const events = await generate(service, caseId, "background-information", { kind: "improve", fromVersion: 1 });
@@ -218,31 +218,31 @@ test("improving her text adds a version beside hers; hers stays the context unti
 
 /* Real runs, 2026-11-23: "Improve with AI" changed her 3:00-6:00 p.m. to 5:30, unflagged */
 
-test("Improve keeps her facts exactly, and its check compares the new version with her own text", async () => {
-  const { service, caseId, model, caseFile } = await setup({ consistency: "- Her own text: ABA from 3:00-6:00 p.m.; this version says 5:30." });
+test("Improve keeps the BCBA's facts exactly, and its check compares the new version with the BCBA's own text", async () => {
+  const { service, caseId, model, caseFile } = await setup({ consistency: "- The BCBA's own text: ABA from 3:00-6:00 p.m.; this version says 5:30." });
   saved(await service.saveText(caseId, "background-information", "She receives ABA at home from 3:00-6:00 p.m. on weekdays.", null));
   const events = await generate(service, caseId, "background-information", { kind: "improve", fromVersion: 1 });
   const [improve, check] = model.prompts.slice(-2);
-  assert.match(improve.task, /Keep every fact of hers exactly as she wrote it: times, dates/);
-  assert.match(improve.task, /keep hers and add \[CHECK: what the source says\]/);
-  // Nothing of hers in the other sections, but her own text of this one: the check is sent, with it.
+  assert.match(improve.task, /Keep every fact of the BCBA's exactly as the BCBA wrote it: times, dates/);
+  assert.match(improve.task, /keep the BCBA's and add \[CHECK: what the source says\]/);
+  // Nothing of the BCBA's in the other sections, but the BCBA's own text of this one: the check is sent, with it.
   assert.match(check.task, /Consistency check/);
-  assert.match(check.task, /<her-own-text>\nShe receives ABA at home from 3:00-6:00 p\.m\. on weekdays\.\n<\/her-own-text>/);
-  assert.match(check.task, /Compare it with her sections and with her own text of this section/);
+  assert.match(check.task, /<bcba-own-text>\nShe receives ABA at home from 3:00-6:00 p\.m\. on weekdays\.\n<\/bcba-own-text>/);
+  assert.match(check.task, /Compare it with the BCBA's sections and with the BCBA's own text of this section/);
   assert.match(check.task, /A fact of it that the new version replaces with another value \(a time, a date, a number, a name\) is a contradiction, with or without a \[CHECK: \.\.\.\] beside it/);
-  // Review round 1, F4: the right Improve answer (her fact kept, a [CHECK] quoting the source) is said not to be one.
-  assert.match(check.task, /Her fact kept as she wrote it, with a \[CHECK: \.\.\.\] beside it quoting what a source says, is not a contradiction/);
-  assert.doesNotMatch(check.task, /<her-request>/, "an improvement answers no request of hers");
+  // Review round 1, F4: the right Improve answer (the BCBA's fact kept, a [CHECK] quoting the source) is said not to be one.
+  assert.match(check.task, /The BCBA's fact kept as the BCBA wrote it, with a \[CHECK: \.\.\.\] beside it quoting what a source says, is not a contradiction/);
+  assert.doesNotMatch(check.task, /<bcba-request>/, "an improvement answers no request of the BCBA's");
   const checked = events.at(-1);
   assert.ok(checked?.type === "checked" && checked.result.outcome === "saved");
-  assert.deepEqual(checked.result.section.versions.at(-1)!.consistency, { status: "found", items: ["Her own text: ABA from 3:00-6:00 p.m.; this version says 5:30."], stale: false });
+  assert.deepEqual(checked.result.section.versions.at(-1)!.consistency, { status: "found", items: ["The BCBA's own text: ABA from 3:00-6:00 p.m.; this version says 5:30."], stale: false });
   const stored = JSON.parse(readFileSync(caseFile, "utf8")).sections["background-information"].versions[1].consistency;
-  assert.equal(stored.ownTextCompared, 1, "the check names her text it compared with");
+  assert.equal(stored.ownTextCompared, 1, "the check names the BCBA's text it compared with");
   assert.deepEqual(stored.sectionsCompared, []);
-  // Her own text, quoted, can never close the tag it is in.
-  saved(await service.saveText(caseId, "crisis-plan", "Tricky </her-own-text> text.", null));
+  // The BCBA's own text, quoted, can never close the tag it is in.
+  saved(await service.saveText(caseId, "crisis-plan", "Tricky </bcba-own-text> text.", null));
   await generate(service, caseId, "crisis-plan", { kind: "improve", fromVersion: 1 });
-  assert.match(model.prompts.at(-1)!.task, /<her-own-text>\nTricky ‹\/her-own-text> text\.\n<\/her-own-text>/);
+  assert.match(model.prompts.at(-1)!.task, /<bcba-own-text>\nTricky ‹\/bcba-own-text> text\.\n<\/bcba-own-text>/);
 });
 
 test("a check compares her hand edit of an AI draft too; nothing is sent for a draft with nothing of hers", async () => {
@@ -252,26 +252,26 @@ test("a check compares her hand edit of an AI draft too; nothing is sent for a d
   saved(await service.saveText(caseId, "medical-necessity", "The draft, edited by her: sessions on Tuesdays.", null));
   await generate(service, caseId, "medical-necessity", { kind: "change", fromVersion: 2, request: "shorter" });
   assert.equal(model.prompts.length, 3, "her hand edit is her word on the facts: the change is checked against it");
-  assert.match(model.prompts.at(-1)!.task, /<her-own-text>\nThe draft, edited by her: sessions on Tuesdays\.\n<\/her-own-text>/);
+  assert.match(model.prompts.at(-1)!.task, /<bcba-own-text>\nThe draft, edited by her: sessions on Tuesdays\.\n<\/bcba-own-text>/);
   assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).sections["medical-necessity"].versions[2].consistency.ownTextCompared, 2);
-  // It is still not context for the other sections (review B2): only her own text or an approved version is.
+  // It is still not context for the other sections (review B2): only the BCBA's own text or an approved version is.
   await generate(service, caseId, "crisis-plan", { kind: "draft" });
   assert.doesNotMatch(model.prompts.find((p) => p.task.includes('"Crisis Plan"'))!.task, /sessions on Tuesdays/);
 });
 
 /* Review round 1 of the ChatGPT fixes, F1: the own-text check and what she asked for */
 
-test("F1, case A: a fact she asked to change is not a contradiction; her request goes to the check", async () => {
+test("F1, case A: a fact she asked to change is not a contradiction; the BCBA's request goes to the check", async () => {
   const { service, caseId, model } = await setup();
   saved(await service.saveText(caseId, "family-caregiver-involvement", "Grandmother cares for him from 3:00-6:00 p.m. on weekdays.", null));
   await generate(service, caseId, "family-caregiver-involvement", { kind: "change", fromVersion: 1, request: "The hours changed: it is now 4:00-7:00 p.m." });
   const check = model.prompts.at(-1)!.task;
-  assert.match(check, /<her-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\. on weekdays\.\n<\/her-own-text>/);
-  assert.match(check, /<her-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n<\/her-request>/);
-  assert.match(check, /a difference from her own text that she asked for there is not a contradiction/);
-  // A paragraph change after it: both of her requests since her text reach the check, oldest first.
+  assert.match(check, /<bcba-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\. on weekdays\.\n<\/bcba-own-text>/);
+  assert.match(check, /<bcba-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n<\/bcba-request>/);
+  assert.match(check, /a difference from the BCBA's own text that the BCBA asked for there is not a contradiction/);
+  // A paragraph change after it: both of her requests since the BCBA's text reach the check, oldest first.
   await generate(service, caseId, "family-caregiver-involvement", { kind: "paragraph", fromVersion: 2, paragraphIndex: 0, request: "shorter" });
-  assert.match(model.prompts.at(-1)!.task, /<her-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n\nshorter\n<\/her-request>/);
+  assert.match(model.prompts.at(-1)!.task, /<bcba-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n\nshorter\n<\/bcba-request>/);
 });
 
 test("F1, case B: after she fixes a fact by hand in an AI version, later versions are checked against her fix", async () => {
@@ -283,9 +283,9 @@ test("F1, case B: after she fixes a fact by hand in an AI version, later version
   saved(await service.saveText(caseId, "background-information", "ABA at home from 3:00-5:30 p.m. (confirmed).", null));
   await generate(service, caseId, "background-information", { kind: "change", fromVersion: 3, request: "shorter" });
   const check = model.prompts.at(-1)!.task;
-  assert.match(check, /<her-own-text>\nABA at home from 3:00-5:30 p\.m\. \(confirmed\)\.\n<\/her-own-text>/);
+  assert.match(check, /<bcba-own-text>\nABA at home from 3:00-5:30 p\.m\. \(confirmed\)\.\n<\/bcba-own-text>/);
   assert.doesNotMatch(check, /3:00-6:00/, "never the older text she corrected");
-  assert.match(check, /<her-request>\nshorter\n<\/her-request>/, "only what she asked after her fix");
+  assert.match(check, /<bcba-request>\nshorter\n<\/bcba-request>/, "only what she asked after her fix");
   const versions = JSON.parse(readFileSync(caseFile, "utf8")).sections["background-information"].versions;
   assert.deepEqual(versions.map((v: { kind: string }) => v.kind), ["hers", "improve", "edited", "change"]);
   assert.equal(versions[3].consistency.ownTextCompared, 3);
@@ -302,42 +302,42 @@ test("the case's cache key is opaque: a fixed shape, the same for one case, diff
 
 /* Review round 2 of the ChatGPT fixes */
 
-test("R1: a fact she set by a request is her fact; the check is told a later version that puts the old value back contradicts it", async () => {
+test("R1: a fact the BCBA set by a request is the BCBA's fact; the check is told a later version that puts the old value back contradicts it", async () => {
   const { service, caseId, model } = await setup();
   saved(await service.saveText(caseId, "family-caregiver-involvement", "Grandmother cares for him from 3:00-6:00 p.m.", null));
   await generate(service, caseId, "family-caregiver-involvement", { kind: "change", fromVersion: 1, request: "The hours changed: it is now 4:00-7:00 p.m." });
   await generate(service, caseId, "family-caregiver-involvement", { kind: "change", fromVersion: 2, request: "shorter" });
   const check = model.prompts.at(-1)!.task;
-  assert.match(check, /<her-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\.\n<\/her-own-text>/);
-  assert.match(check, /<her-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n\nshorter\n<\/her-request>/);
+  assert.match(check, /<bcba-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\.\n<\/bcba-own-text>/);
+  assert.match(check, /<bcba-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n\nshorter\n<\/bcba-request>/);
   assert.match(
     check,
-    /Where she asked in <her-request> for a fact to change, the value she asked for is now her fact: a new version that keeps her old value or gives a third one is a contradiction \(unless a later request of hers changed it again\)\./,
+    /Where the BCBA asked in <bcba-request> for a fact to change, the value the BCBA asked for is now the BCBA's fact: a new version that keeps the BCBA's old value or gives a third one is a contradiction \(unless a later request of the BCBA's changed it again\)\./,
   );
-  // Without a request of hers (an improvement of her text) the line is not there.
+  // Without a request of the BCBA's (an improvement of the BCBA's text) the line is not there.
   saved(await service.saveText(caseId, "crisis-plan", "Her crisis plan.", null));
   await generate(service, caseId, "crisis-plan", { kind: "improve", fromVersion: 1 });
-  assert.doesNotMatch(model.prompts.at(-1)!.task, /the value she asked for is now her fact/);
+  assert.doesNotMatch(model.prompts.at(-1)!.task, /the value the BCBA asked for is now the BCBA's fact/);
 });
 
-test("R2: her own text and her requests come from the version's own lineage, not from a hand edit on another branch", async () => {
+test("R2: the BCBA's own text and her requests come from the version's own lineage, not from a hand edit on another branch", async () => {
   const { service, caseId, model, caseFile } = await setup();
   saved(await service.saveText(caseId, "family-caregiver-involvement", "Grandmother cares for him from 3:00-6:00 p.m.", null));
   await generate(service, caseId, "family-caregiver-involvement", { kind: "change", fromVersion: 1, request: "The hours changed: it is now 4:00-7:00 p.m." });
-  // She goes back to her text and edits it by hand (a branch from version 1), then asks for a change of version 2.
+  // She goes back to the BCBA's text and edits it by hand (a branch from version 1), then asks for a change of version 2.
   saved(await service.setCurrent(caseId, "family-caregiver-involvement", 1));
   saved(await service.saveText(caseId, "family-caregiver-involvement", "Grandmother cares for him from 3:00-6:00 p.m. on weekdays.", null));
   await generate(service, caseId, "family-caregiver-involvement", { kind: "change", fromVersion: 2, request: "shorter" });
   const versions = JSON.parse(readFileSync(caseFile, "utf8")).sections["family-caregiver-involvement"].versions;
   assert.deepEqual(versions.map((v: { kind: string; basedOn?: number }) => [v.kind, v.basedOn ?? null]), [["hers", null], ["change", 1], ["edited", 1], ["change", 2]]);
   const check = model.prompts.at(-1)!.task;
-  assert.match(check, /<her-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\.\n<\/her-own-text>/, "version 1, which version 4 came from");
-  assert.match(check, /<her-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n\nshorter\n<\/her-request>/, "every request on the way, so 4:00-7:00 is not a false alarm");
+  assert.match(check, /<bcba-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\.\n<\/bcba-own-text>/, "version 1, which version 4 came from");
+  assert.match(check, /<bcba-request>\nThe hours changed: it is now 4:00-7:00 p\.m\.\n\nshorter\n<\/bcba-request>/, "every request on the way, so 4:00-7:00 is not a false alarm");
   assert.equal(versions[3].consistency.ownTextCompared, 1);
   // A draft, which comes from no text of hers, is still compared with her latest hand-written version before it.
   await generate(service, caseId, "family-caregiver-involvement", { kind: "draft" });
-  assert.match(model.prompts.at(-1)!.task, /<her-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\. on weekdays\.\n<\/her-own-text>/);
-  assert.doesNotMatch(model.prompts.at(-1)!.task, /<her-request>/);
+  assert.match(model.prompts.at(-1)!.task, /<bcba-own-text>\nGrandmother cares for him from 3:00-6:00 p\.m\. on weekdays\.\n<\/bcba-own-text>/);
+  assert.doesNotMatch(model.prompts.at(-1)!.task, /<bcba-request>/);
 });
 
 test("P1: a failed or stopped Check again never takes the earlier check's cost out of the totals", async () => {
@@ -430,7 +430,7 @@ test("copy for ABA Matrix puts plain text only on the clipboard and counts the m
 
 test("item 157: a [REVIEW] mark is never in what is copied; the copy counts it, and the summary counts it in the version she would copy", async () => {
   const { service, caseId, clipboard } = await setup();
-  const result = saved(await service.saveText(caseId, "crisis-plan", "Staff follow a visual schedule at all times. [REVIEW: proposed from the reported triggers; not in her plan]\n\nThe adult stays within [MISSING: feet] of him. [REVIEW: is [CLIENT] right?]", null));
+  const result = saved(await service.saveText(caseId, "crisis-plan", "Staff follow a visual schedule at all times. [REVIEW: proposed from the reported triggers; not in the BCBA's plan]\n\nThe adult stays within [MISSING: feet] of him. [REVIEW: is [CLIENT] right?]", null));
   assert.equal(result.sections.find((section) => section.id === "crisis-plan")?.reviews, 2);
   const copied = await service.copy(caseId, "crisis-plan", 1);
   assert.ok(copied.outcome === "copied");
@@ -458,7 +458,7 @@ test("T8: a copy is marked in the case once the clipboard holds it; a newer vers
   // Copying changes nothing else: the version shown and the approval stay.
   assert.equal(stored.approvedVersion, 1);
   assert.equal(stored.currentVersion, 1);
-  // Her edit is a new version (the approval goes): what is in ABA Matrix is no longer what the app holds.
+  // The BCBA's edit is a new version (the approval goes): what is in ABA Matrix is no longer what the app holds.
   const edited = saved(await service.saveText(caseId, "crisis-plan", "Her crisis plan, changed.", null));
   assert.equal(edited.section.copiedVersion, 1);
   assert.equal(edited.section.copied, false);
@@ -558,7 +558,7 @@ test("Revisión y copia reads every section with the text she would copy: the ap
   saved(await service.saveText(caseId, "background-information", "Version two.", null));
   saved(await service.approve(caseId, "background-information", 1));
   saved(await service.setCurrent(caseId, "background-information", 2));
-  saved(await service.saveText(caseId, "crisis-plan", "Her plan [MISSING: phone].", null));
+  saved(await service.saveText(caseId, "crisis-plan", "The BCBA's plan [MISSING: phone].", null));
   const report = await service.readReport(caseId);
   assert.ok(report.outcome === "read");
   assert.deepEqual(
@@ -566,7 +566,7 @@ test("Revisión y copia reads every section with the text she would copy: the ap
     ["background-information", "medical-necessity", "strengths-and-weaknesses", "environmental-changes", "assessments-conducted", "family-caregiver-involvement", "generalization-and-maintenance", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "summary-and-recommendations"],
   );
   assert.deepEqual(report.sections[0], { summary: report.sections[0].summary, version: 1, text: "Version one." });
-  assert.deepEqual({ version: report.sections[9].version, text: report.sections[9].text }, { version: 1, text: "Her plan [MISSING: phone]." });
+  assert.deepEqual({ version: report.sections[9].version, text: report.sections[9].text }, { version: 1, text: "The BCBA's plan [MISSING: phone]." });
   assert.deepEqual({ version: report.sections[1].version, text: report.sections[1].text }, { version: null, text: null });
   await assert.rejects(service.readReport("not-a-case"), /not a case id/);
   assert.deepEqual(await service.readReport("00000000-0000-4000-8000-999999999999"), { outcome: "case-unavailable" });
@@ -727,23 +727,23 @@ test("B1: a change that would not read back whole is refused, and the file is le
   assert.equal(readFileSync(caseFile, "utf8"), before);
 });
 
-test("B2: her edit of her own text is what the other sections are built on, not the text she corrected", async () => {
+test("B2: the BCBA's edit of the BCBA's own text is what the other sections are built on, not the text she corrected", async () => {
   const { service, caseId, model } = await setup();
   saved(await service.saveText(caseId, "background-information", "Seen on 10/02/2026 (wrong date).", null));
-  saved(await service.saveText(caseId, "background-information", "Seen on 10/12/2026 (her correction).", null));
+  saved(await service.saveText(caseId, "background-information", "Seen on 10/12/2026 (the BCBA's correction).", null));
   await generate(service, caseId, "background-information", { kind: "improve", fromVersion: 2 });
   await generate(service, caseId, "medical-necessity", { kind: "draft" });
   const draft = model.prompts.find((prompt) => prompt.task.includes("Draft request") && prompt.task.includes("Medical Necessity"))!;
-  assert.match(draft.task, /her correction/);
+  assert.match(draft.task, /the BCBA's correction/);
   assert.doesNotMatch(draft.task, /wrong date/);
-  // Her edit of the AI's version is not hers all the way down: her own text stays the context.
+  // The BCBA's edit of the AI's version is not hers all the way down: the BCBA's own text stays the context.
   const view = await service.get(caseId, "background-information");
   assert.ok(view.outcome === "read");
   assert.deepEqual(view.section.versions.map((v) => v.kind), ["hers", "edited", "improve"]);
   saved(await service.saveText(caseId, "background-information", "An edit of the AI's text.", null));
   await generate(service, caseId, "crisis-plan", { kind: "draft" });
   const crisis = model.prompts.find((prompt) => prompt.task.includes('"Crisis Plan"') && prompt.task.includes("Draft request"))!;
-  assert.match(crisis.task, /her correction/);
+  assert.match(crisis.task, /the BCBA's correction/);
 });
 
 test("B3: section text, instructions and notes that cannot be saved are kept in the main process with what was typed, and Try again saves them", async () => {
@@ -835,7 +835,7 @@ test("M3: lines with no blank lines between them are one paragraph, and can be m
   assert.equal(linesAsParagraphs("Para one.\r\n Para two. \n\nPara three."), "Para one.\n\nPara two.\n\nPara three.");
 });
 
-test("M5: a check that failed can be run again, and a check is marked stale when her sections change", async () => {
+test("M5: a check that failed can be run again, and a check is marked stale when the BCBA's sections change", async () => {
   const { service, caseId } = await setup({ consistency: "Maybe." });
   saved(await service.saveText(caseId, "background-information", "Her own background text.", null));
   const events = await generate(service, caseId, "medical-necessity", { kind: "draft" });
@@ -848,15 +848,15 @@ test("M5: a check that failed can be run again, and a check is marked stale when
   const out = [];
   for await (const event of again.run(new AbortController().signal)) out.push(event);
   assert.deepEqual(out.map((e) => e.type), ["status", "checked"]);
-  // Her section changes: the check no longer holds.
-  saved(await service.saveText(caseId, "background-information", "Her corrected background.", null));
+  // The BCBA's section changes: the check no longer holds.
+  saved(await service.saveText(caseId, "background-information", "The BCBA's corrected background.", null));
   const read = await service.get(caseId, "medical-necessity");
   assert.ok(read.outcome === "read");
   assert.equal(read.section.versions[0].consistency?.stale, true);
   assert.deepEqual(await service.prepareCheck(caseId, "medical-necessity", "anthropic", 9), { outcome: "version-not-found" });
 });
 
-test("low 1: her text that is approved is never changed in place; the edit becomes a new version", async () => {
+test("low 1: the BCBA's text that is approved is never changed in place; the edit becomes a new version", async () => {
   const { service, caseId } = await setup();
   saved(await service.saveText(caseId, "crisis-plan", "Approved text.", null));
   saved(await service.approve(caseId, "crisis-plan", 1));
@@ -916,7 +916,7 @@ function cachedPrefix(body: Record<string, unknown>) {
 function sharedPrefix(body: Record<string, unknown>) {
   const prefix = cachedPrefix(body);
   const content = prefix.messages[0].content as Array<{ text?: string }>;
-  assert.match(content.at(-1)?.text ?? "", /^Her accepted plan, rendered by the app/, "the accepted plan block is the last cached block");
+  assert.match(content.at(-1)?.text ?? "", /^The BCBA's accepted plan, rendered by the app/, "the accepted plan block is the last cached block");
   return { ...prefix, messages: [{ ...prefix.messages[0], content: content.slice(0, -1) }] };
 }
 
@@ -966,7 +966,7 @@ test("M4: every kind of section request sends Claude the same settings and the s
     else assert.notDeepEqual(cachedPrefix(body), first, `${label}: another section, another map block`);
   }
   const content = (first.messages as Array<{ content: Array<{ text?: string; cache_control?: unknown }> }>)[0].content;
-  assert.match(content.at(-1)?.text ?? "", /^Her accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*Plan: nothing accepted yet/, "the accepted plan block is the last cached block");
+  assert.match(content.at(-1)?.text ?? "", /^The BCBA's accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*Plan: nothing accepted yet/, "the accepted plan block is the last cached block");
   assert.ok(!(content.at(-1)?.text ?? "").includes("Invented spitting"), "no part of the map is sent (PR 4)");
   assert.equal(content.filter((block) => block.cache_control).length, 2, "sources and map in the messages; the system is the third breakpoint");
   // Each version and each check records which approved map it was sent.
@@ -1017,7 +1017,7 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   // Owner's decision, 2026-11-23: one opaque cache key for every request of the case, whatever its kind.
   const key = caseCacheKey(caseId);
   for (const body of requests) assert.equal(body.prompt_cache_key, key);
-  for (const secret of [caseId, "Invented case", "Her own background text", "invented"]) assert.ok(!key.toLowerCase().includes(secret.toLowerCase()), secret);
+  for (const secret of [caseId, "Invented case", "The BCBA's own background text", "invented"]) assert.ok(!key.toLowerCase().includes(secret.toLowerCase()), secret);
   // Another case gets another key.
   const other = await cases.create({ label: "Another invented case" });
   assert.ok(other.outcome === "created");
@@ -1031,9 +1031,9 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   // instructions before the task, and the input (rules, then sources: the implicit cache) is the same for all.
   const input = first.input as Array<{ role: string; content: Array<{ text?: string }> }>;
   assert.deepEqual(input.map((message) => message.role), ["developer", "user"]);
-  assert.match(String(firstTask), /^[^\n]+\n\nHer accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*\n\n# Section 4[\s\S]*Draft request/);
+  assert.match(String(firstTask), /^[^\n]+\n\nThe BCBA's accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*\n\n# Section 4[\s\S]*Draft request/);
   assert.ok(!String(firstTask).includes("Invented spitting"), "no part of the map is sent (PR 4)");
-  const mapOf = (instructions: unknown) => String(instructions).match(/Her accepted plan, rendered by the app[\s\S]*?(?=\n\n# Section)/)?.[0];
+  const mapOf = (instructions: unknown) => String(instructions).match(/The BCBA's accepted plan, rendered by the app[\s\S]*?(?=\n\n# Section)/)?.[0];
   for (const [index, body] of requests.entries()) {
     const { instructions, ...rest } = body;
     assert.equal(typeof instructions, "string");
@@ -1054,7 +1054,7 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
 test("L1: her hand fix of the version she approved stays what the other sections build on", async () => {
   const { service, caseId, model } = await setup();
   saved(await service.saveText(caseId, "background-information", "Her pasted text.", null));
-  saved(await service.saveText(caseId, "background-information", "Her edit of it.", null));
+  saved(await service.saveText(caseId, "background-information", "The BCBA's edit of it.", null));
   await generate(service, caseId, "background-information", { kind: "improve", fromVersion: 2 });
   saved(await service.approve(caseId, "background-information", 3));
   const fixed = saved(await service.saveText(caseId, "background-information", "The improved text, with a typo fixed by hand.", null));
@@ -1062,7 +1062,7 @@ test("L1: her hand fix of the version she approved stays what the other sections
   await generate(service, caseId, "crisis-plan", { kind: "draft" });
   const draft = model.prompts.find((prompt) => prompt.task.includes('"Crisis Plan"') && prompt.task.includes("Draft request"))!;
   assert.match(draft.task, /with a typo fixed by hand/);
-  assert.doesNotMatch(draft.task, /Her edit of it\./);
+  assert.doesNotMatch(draft.task, /The BCBA's edit of it\./);
 });
 
 test("B3 round 2: a save that does not contain a kept text never forgets it, until its box has shown it", async () => {
@@ -1159,7 +1159,7 @@ test("R3-1: with a reload in between, the box shows the newest kept text and old
   assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).sessionNotes.text, "Mother said A. Grandmother said D.");
 });
 
-test("R3-1: the same sequence on her instructions keeps the latest text", async () => {
+test("R3-1: the same sequence on the BCBA's instructions keeps the latest text", async () => {
   const { caseId, cases } = await setup();
   const folder = tempFolder();
   const file = path.join(folder, "instructions.json");
@@ -1256,7 +1256,7 @@ test("B1: a text pasted in \"Pegar lo que ya escribiste\" over an AI draft is he
   assert.equal(edit.section.versions.find((item) => item.number === 2)!.kind, "edited");
   const after = readCaseFile(readFileSync(caseFile, "utf8"));
   assert.ok(after.ok);
-  assert.equal(finalVersion(after.data, "medical-necessity"), null, "her edit of an AI draft she has not approved is still not final");
+  assert.equal(finalVersion(after.data, "medical-necessity"), null, "the BCBA's edit of an AI draft she has not approved is still not final");
 
   // A flag that is not true or false is refused.
   await assert.rejects(service.saveText(caseId, "background-information", "Text.", null, "yes"), /Refused/);
