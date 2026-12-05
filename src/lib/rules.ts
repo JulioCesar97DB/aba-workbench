@@ -485,7 +485,7 @@ const PLAN_REQUESTS: Record<PlanRequestKind, string> = {
     "Plan request: interventions. For each block of <plan-blocks>, in its order, return:",
     "- its preventive strategies (kind antecedent, naming the block in functions), each tracing to the antecedents of the block's behaviors in <case-map>, copied word for word;",
     "- the consequence strategies (and any teaching procedure) its management entries name, each once for the whole plan; every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence (never an abbreviation, never only a description);",
-    '- its Positive paragraph (kind positive, unit "") and one Maladaptive entry for each of its units, by the unit\'s key; the safety step first (safetyFirst true) for a unit marked dangerous;',
+    '- its Positive paragraph (kind positive, unit "") and one Maladaptive entry for each of its units, by the unit\'s key; for a unit marked dangerous, the safety step first and what the adult does when the situation cannot be made safe (safetyFirst true);',
     "- at least one replacement stub for its function (title, function, outcome), with an outcome functionally equivalent to what the behaviors get.",
     "A unit marked hers, a block marked positiveHers or replacementHers already has her own entry, Positive or replacement in <plan-so-far>: return nothing new for it.",
   ].join("\n"),

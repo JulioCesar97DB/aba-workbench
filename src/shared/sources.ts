@@ -16,7 +16,7 @@
  * pasted texts and PDFs. Their names are clinical terms, English in both languages
  * (SOURCE_TYPE_NAMES); "other" is the one the screen translates.
  */
-export const SOURCE_TYPES = ["cde", "parent-interview", "direct-observation", "fba-questionnaire", "iep", "vineland-3", "basc-3", "ablls-r", "other"] as const;
+export const SOURCE_TYPES = ["cde", "parent-interview", "direct-observation", "fba-questionnaire", "iep", "vineland-3", "basc-3", "ablls-r", "prescription", "medication-list", "prior-aba", "other"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 /** How the clinician and her forms name each type. "other" is translated by the screen. */
@@ -29,6 +29,10 @@ export const SOURCE_TYPE_NAMES: Record<Exclude<SourceType, "other">, string> = {
   "vineland-3": "Vineland-3",
   "basc-3": "BASC-3",
   "ablls-r": "ABLLS-R",
+  // Her answer p2q9: documents she has in hand besides the CDE (the case schema stays 12: an older app shows them as "Other").
+  prescription: "Prescription / physician order",
+  "medication-list": "Medication list",
+  "prior-aba": "Prior ABA assessment",
 };
 
 export function isSourceType(value: unknown): value is SourceType {
@@ -49,6 +53,10 @@ export function guessPdfType(fileName: string): SourceType {
   if (/(^|[^a-z])(fba|qabf)([^a-z]|$)/.test(name)) return "fba-questionnaire";
   // FAST and MAS only as acronyms in capitals: "Fast track summary" is not a questionnaire.
   if (/(^|[^A-Za-z])(FAST|MAS)([^A-Za-z]|$)/.test(fileName)) return "fba-questionnaire";
+  // Her p2q9 documents, after every other type (review S3): "CDE with medication history" is a CDE.
+  if (/prescription|physician.?s?.?order|(^|[^a-z])rx([^a-z]|$)/.test(name)) return "prescription";
+  if (/medication|(^|[^a-z])meds([^a-z]|$)/.test(name)) return "medication-list";
+  if (/(^|[^a-z])(prior|previous|old)[^a-z]+aba([^a-z]|$)|(^|[^a-z])aba[^a-z]+(assessment|evaluation|reassessment|treatment.?plan)/.test(name)) return "prior-aba";
   return "other";
 }
 

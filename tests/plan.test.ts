@@ -441,6 +441,23 @@ test("checks: the extinction check reads every plan text, hers included, and a r
   assert.equal(checksOf(rejected.data).filter((finding) => finding.kind === "aversive").length, 0);
 });
 
+test("checks: her writing answers on every plan text she pastes (questionnaire of 2026-11-27), once per item and kind; a cue in quotes is not a quote", () => {
+  let data = withMap();
+  [data] = add(data, "interventions", { function: "escape", kind: "maladaptive", behaviorIds: ["beh-2"], groupId: null, text: claim('The RBT says "first work, then break" and waits — then praises the request.'), strategyIds: [], safetyFirst: false });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Washing hands"), procedure: [claim("Present the sink — wait 5 seconds."), claim("On March 3, 2026, his mother said \"he never washes alone\".")] });
+  const found = checksOf(data).filter((finding) => finding.kind === "writing");
+  assert.deepEqual(
+    found.map((finding) => (finding.kind === "writing" ? [finding.item.part, finding.group] : [])),
+    [
+      ["interventions", "long-dash"],
+      ["programs", "long-dash"],
+      ["programs", "quote"],
+      ["programs", "date"],
+    ],
+  );
+  assert.ok(found.every((finding) => finding.kind === "writing" && finding.excerpt.length > 0));
+});
+
 test("checks: the glossary covers every strategy by the same name, with its numbers, no Implementation: label, and varied openings", () => {
   let data = withMap();
   [data] = add(data, "strategies", { name: claim("Effective instruction delivery"), kind: "antecedent", functions: ["escape"], parameters: [param("Wait", "prompt-delay", "5", "s")] });

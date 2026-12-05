@@ -4,17 +4,30 @@
  * turns a check's findings into a 0 to 2 score. Nothing here reads a file or calls a
  * model, so all of it is unit-tested (tests/eval-checks.test.ts).
  */
-import { BCBA_AS_SOURCE, checkStructure, cutReviewMarks, findMarkers, type SectionShape } from "../../src/shared/section-text.ts";
+import { BCBA_AS_SOURCE, checkStructure, findMarkers, type SectionShape } from "../../src/shared/section-text.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../../src/shared/report-sections.ts";
 import type { CaseKey, CaseKeyName } from "../key.ts";
 import { lookupKey, normalize, numberIndex, sentences, splitParagraphs, statedNumbers, words } from "./text.ts";
+import {
+  BANNED_PATTERNS,
+  DATE_NAME_PATTERNS,
+  DENSE_NUMBERS,
+  WORDING_PATTERNS as HER_WORDING_PATTERNS,
+  bannedPatternHits,
+  dataDensityHits,
+  dateNameHits,
+  quoteHits,
+  wordingHits,
+  withoutMarkers,
+  withoutQuotes,
+} from "../../src/shared/writing-checks.ts";
 
 /**
  * The checks' version. A change to what a check finds raises it. The compare runs the
  * current checks again on the baseline's stored texts anyway (review B3), so it is
  * recorded to read old results, not to gate the comparison.
  */
-export const CHECKS_VERSION = "7";
+export const CHECKS_VERSION = "8";
 
 export const CHECK_IDS = ["markers", "shape", "numbers", "names", "repetition", "data-density", "banned-patterns", "examples", "payer-readiness", "wording", "quotes", "dates-names"] as const;
 export type CheckId = (typeof CHECK_IDS)[number];
@@ -42,19 +55,7 @@ const rx = (pattern: string) => new RegExp(pattern, "iu");
 const rxg = (pattern: string) => new RegExp(pattern, "giu");
 const clip = (text: string, length = 160) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
 
-/**
- * The text with every [MISSING: ...], [CHECK: ...] and [REVIEW: ...] marker taken out (what a marker says is not the section's
- * prose). A [REVIEW] mark (item 157) is read as the app reads it (reviewSpans), so its note never counts as words, repetition or a
- * payer item; the text it marks stays, as she would copy it.
- */
-export function withoutMarkers(text: string): string {
-  return cutReviewMarks(text).replace(/\[(?:MISSING|CHECK)\s*:[^\]]*\]/gu, " ");
-}
-
-/** The text with quoted speech taken out ("I'll kill you"): the child's words are not the writer's. */
-export function withoutQuotes(text: string): string {
-  return text.replace(/"[^"\n]{0,300}"|“[^”\n]{0,300}”/gu, ' "" ');
-}
+export { withoutMarkers, withoutQuotes };
 
 /* 1. Markers ------------------------------------------------------------------------- */
 
@@ -117,6 +118,14 @@ export function checkShape(section: ReportSectionId, text: string, shape: Sectio
 /** Numbers that need no source: emergency services and the ABA billing codes. */
 export const ALWAYS_ALLOWED_NUMBERS = ["911", "97151", "97152", "97153", "97154", "97155", "97156", "97157", "97158"];
 
+/**
+ * Her usual discharge numbers (her answers p11q2 and p11q6; the owner's decision of 2026-12-04): 80% for 3 months, then 90% to
+ * 95% for 6 months, written in Discharge as her defaults marked [REVIEW: ...] (rules/sections/discharge-and-service-fading-plan.md).
+ * Taken only in a paragraph that carries the mark (review S4): unmarked, they read as invented like any other number.
+ */
+const REVIEW_MARK = /\[[ \t]*review\b/iu;
+const DISCHARGE_DEFAULTS = new Set(["qty:80:percent", "qty:90:percent", "qty:95:percent", "qty:3:month", "qty:6:month"]);
+
 /** The one number her rules give a section: the designated caregiver's minimum age. */
 const SIBLING_AGE = /\b(?:aged |age )?21(?: years)?(?: of age)? or older\b|\bover (?:the age of )?21\b/iu;
 
@@ -128,12 +137,14 @@ const SIBLING_AGE = /\b(?:aged |age )?21(?: years)?(?: of age)? or older\b|\bove
 export function checkNumbers(section: ReportSectionId, text: string, index: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
+  const marked = new Set(splitParagraphs(text).flatMap((paragraph, index) => (REVIEW_MARK.test(paragraph) ? [index] : [])));
   for (const sentence of sentences(text)) {
     for (const number of statedNumbers(sentence.text)) {
       const lookup = lookupKey(number);
       if (number.kind === "value" && ALWAYS_ALLOWED_NUMBERS.includes(number.value)) continue;
       // Her confirmed practice in the Crisis Plan's rules (2026-11-27): a sibling aged 21 or older may be the designated caregiver.
       if (number.kind === "value" && number.value === "21" && SIBLING_AGE.test(sentence.text)) continue;
+      if (section === "discharge-and-service-fading-plan" && DISCHARGE_DEFAULTS.has(lookup) && marked.has(sentence.paragraph)) continue;
       if (index.has(lookup) || seen.has(lookup)) continue;
       // A date written without its year is found by month and day; a dated one needs its year to match too.
       seen.add(lookup);
@@ -258,120 +269,22 @@ export function checkRepetition(texts: Partial<Record<ReportSectionId, string>>,
   return findings;
 }
 
-/* 6. Data density ---------------------------------------------------------------------- */
+/* 6. Data density (src/shared/writing-checks.ts, shown in the app too) ------------------ */
 
-/**
- * Clauses that say what numbers mean: an interpretation, a comparison with peers, a
- * consequence for the child. Narrow on purpose (review S4): a sentence that merely has
- * "does not", "needs" or "risk" somewhere is not an interpretation.
- */
-const MEANING = new RegExp(
-  [
-    "because", "which (?:means|shows|indicates|places|puts|limits|reflects|suggests)", "meaning that", "means that", "so that", "therefore", "as a result",
-    "indicat(?:es|ing|ed) that", "suggest(?:s|ing|ed) that", "reflect(?:s|ed|ing)?", "show(?:s|ed|ing)? that", "compared (?:with|to)",
-    "than (?:most|same-age|peers|other children|typical|expected)", "(?:well|far|just) below", "below (?:average|what|expected|same-age|most)", "above average",
-    "same-age peers", "in a group of", "out of (?:every )?\\d+ children", "would be expected", "for (?:her|his|their) age",
-    "these (?:findings|scores|results|ratings|numbers)", "limit(?:s|ed|ing)? (?:her|his|their)", "interfer(?:es|ed|ing) with", "prevent(?:s|ed|ing)? (?:her|him|them)",
-    "keep(?:s)? (?:her|him|them) from", "unable to", "puts? (?:her|him|them|others) at risk",
-  ].join("|"),
-  "iu",
-);
+export { DENSE_NUMBERS };
 
-/** How many numbers a sentence needs before it must also say what they mean. */
-export const DENSE_NUMBERS = 3;
-
-/**
- * Sentences with three or more values (not dates or times) and no clause saying what they
- * mean, in that sentence or the next one of the same paragraph (her pattern: the scores,
- * then "These findings are reflected in…"): a list, not an argument.
- */
+/** Sentences with three or more values and no clause saying what they mean: a list, not an argument. */
 export function checkDataDensity(section: ReportSectionId, text: string): Finding[] {
-  const findings: Finding[] = [];
-  const all = sentences(withoutMarkers(text));
-  all.forEach((sentence, index) => {
-    // Data are values (scores, counts, durations); dates, years and clock times say when, not how much.
-    const count = statedNumbers(sentence.text).filter((number) => number.kind === "value" && !/^(?:19|20)\d\d$/.test(number.value)).length;
-    if (count < DENSE_NUMBERS || MEANING.test(sentence.text)) return;
-    const next = all[index + 1];
-    if (next && next.paragraph === sentence.paragraph && MEANING.test(next.text)) return;
-    findings.push({ check: "data-density", section, severity: "major", message: `${count} numbers and no clause of meaning.`, excerpt: clip(sentence.text) });
-  });
-  return findings;
+  return dataDensityHits(text).map((hit) => ({ check: "data-density", section, severity: "major", message: `${hit.detail} numbers and no clause of meaning.`, excerpt: clip(hit.sentence) }));
 }
 
-/* 7. Banned patterns ------------------------------------------------------------------- */
+/* 7. Banned patterns (src/shared/writing-checks.ts, shown in the app too) ---------------- */
 
-/** Patterns she would not write (rules/style.md on step 0, the quality runs' findings), checked outside markers and quotes. */
-export const BANNED_PATTERNS: Array<{
-  id: string;
-  pattern: RegExp;
-  what: string;
-  /** Not a finding when the sentence matches this. */
-  unless?: RegExp;
-  /** Not a finding when the sentence matches every one of these. */
-  unlessAll?: readonly RegExp[];
-  sections?: readonly ReportSectionId[];
-  /** Sections the pattern is not checked in (T6: Summary and Recommendations is where the hours go). */
-  notIn?: readonly ReportSectionId[];
-}> = [
-  { id: "meta-not-evidence", pattern: /\bthese are\b[^.]{0,100}\bnot evidence\b/iu, what: "a comment on the evidence (meta sentence)" },
-  { id: "meta-depend", pattern: /\bwill depend on whether\b[^.]{0,160}\bnot on\b/iu, what: "a comment on the evidence (meta sentence)" },
-  { id: "meta-section", pattern: /\b(?:this|the following|the present) (?:section|paragraph|report)s? (?:describes?|outlines?|presents?|summarizes?|will|is intended|addresses|provides?)\b/iu, what: "a sentence about the text" },
-  { id: "meta-as-mentioned", pattern: /\bas (?:mentioned|noted|stated|described|discussed) (?:above|earlier|previously|before|in (?:the )?(?:previous|prior) sections?)\b/iu, what: "a sentence about the text" },
-  { id: "meta-see", pattern: /\b(?:see|refer to) (?:above|below|section \d+)\b/iu, what: "a sentence about the text" },
-  { id: "filler-important", pattern: /\bit (?:is|should be) (?:important|worth) (?:to note|noting)\b|\bit should be noted\b/iu, what: "filler" },
-  { id: "filler-conclusion", pattern: /\b(?:in conclusion|in summary|to summarize)\b/iu, what: "filler" },
-  { id: "filler-overall", pattern: /(?:^|[.!?]\s+)overall,/iu, what: "filler" },
-  { id: "hedge-stack", pattern: /\b(?:may|might|could) (?:possibly|potentially|perhaps)\b/iu, what: "a hedging stack" },
-  { id: "superlative", pattern: /\bextremely\b|\bvery significant(?:ly)?\b/iu, what: "a superlative" },
-  {
-    id: "first-person",
-    // Not a Roman numeral: "Phase I", "Tier I", "Level I" (review M9).
-    pattern: /(?<!\b(?:Phase|Tier|Level|Type|Part|Module|Class|Stage|Grade|Step) )\b(?:I|[Ww]e|[Oo]ur|us)\b(?!['’])/u,
-    what: "the first person (the BCBA is written in the third person)",
-  },
-  { id: "addressed", pattern: /\b(?:please|you (?:should|may|can|will)|the reader)\b/iu, what: "a sentence addressed to her or the reader" },
-  { id: "ai-voice", pattern: /\bas an (?:AI|language model)\b|\bI (?:cannot|can't|don't have)\b/iu, what: "the model speaking as itself" },
-  // "will ensure" is procedural ("the RBT will ensure the door is locked"), not a promise (review M9).
-  { id: "promise", pattern: /\b(?:guarantee\w*|will (?:eliminate|cure|fix)|is certain to)\b/iu, what: "a promised outcome" },
-  {
-    id: "hours",
-    pattern: /\b\d+(?:\s*(?:to|-)\s*\d+)?\s*(?:hours?|hrs?)\s*(?:per|a|each|\/)\s*week\b/iu,
-    // Only a recommendation attributed to the CDE or the IEP may give hours here (review S5).
-    unlessAll: [/\b(?:CDE|evaluator|psychologist|IEP)\b/iu, /\brecommend\w*/iu],
-    what: "hours of service (only Summary and Recommendations gives hours)",
-    notIn: ["summary-and-recommendations"],
-  },
-  {
-    id: "scores-in-background",
-    pattern: /\b(?:standard score|percentile|v-scale|T-score|comparison score|composite)\b/iu,
-    what: "test scores in Background Information (her Background gives none)",
-    sections: ["background-information"],
-  },
-  {
-    id: "restraint",
-    pattern: /\b(?:restrain\w*|restraint|seclusion|secluded|physical hold\w*|prone hold|basket hold)\b/iu,
-    // The negation must govern the restraint itself (review S5), within a few words; "not hesitate
-    // to", "without hesitation" or "never delay" negate the hesitation, not the hold (review round 2, m2).
-    unless: /\b(?:no|not|never|without|prohibit\w*|avoid\w*)\b(?!\s+(?:\w+\s+)?(?:hesitat\w*|delay\w*|wait\w*|fail\w*))(?:(?!\b(?:hesitat\w*|delay\w*)\b)[^.;,]){0,25}\b(?:restrain\w*|restraint|seclusion|secluded|physical hold\w*|prone hold|basket hold|holds?)\b/iu,
-    what: "restraint or seclusion proposed (Florida Medicaid policy 5.2)",
-  },
-];
+export { BANNED_PATTERNS };
 
 /** Meta sentences, filler, sentences about the text, the first person, and restraint or seclusion. */
 export function checkBannedPatterns(section: ReportSectionId, text: string): Finding[] {
-  const findings: Finding[] = [];
-  for (const sentence of sentences(withoutQuotes(withoutMarkers(text)))) {
-    for (const banned of BANNED_PATTERNS) {
-      if (banned.sections && !banned.sections.includes(section)) continue;
-      if (banned.notIn?.includes(section)) continue;
-      if (!banned.pattern.test(sentence.text)) continue;
-      if (banned.unless?.test(sentence.text)) continue;
-      if (banned.unlessAll && banned.unlessAll.every((pattern) => pattern.test(sentence.text))) continue;
-      findings.push({ check: "banned-patterns", section, severity: "major", message: `Banned pattern (${banned.id}): ${banned.what}.`, excerpt: clip(sentence.text) });
-    }
-  }
-  return findings;
+  return bannedPatternHits(section, text).map((hit) => ({ check: "banned-patterns", section, severity: "major", message: `Banned pattern (${hit.id}): ${hit.what}.`, excerpt: clip(hit.sentence) }));
 }
 
 /* 8. Example sentences ----------------------------------------------------------------- */
@@ -520,94 +433,37 @@ export function checkPayerReadiness(section: ReportSectionId, text: string, key:
 }
 
 
-/* 10. Her wording (her answers of 2026-11-27) ------------------------------------------ */
+/* 10. Her wording (her answers of 2026-11-27; src/shared/writing-checks.ts) ---------------- */
+
+/** "The BCBA" as the source of a fact: the app's own check (the section's Checks panel, item 158), one pattern for both so the eval and the app agree. */
+const BCBA_SOURCE = {
+  id: "bcba-source",
+  pattern: BCBA_AS_SOURCE,
+  what: "\"the BCBA\" as the source of a fact (\"the BCBA observed\", \"confirmed\", \"identified\", \"told the BCBA\"; she writes the fact or its real source: \"During direct observation, ... was observed\")",
+};
 
 /** Wording she never uses, checked outside markers and quotes (the severity level inside markers too). */
-export const WORDING_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; inMarkers?: boolean }> = [
-  { id: "long-dash", pattern: /—|\s–\s/u, what: "a long dash inside a sentence" },
-  // "Support facilitation" is the name of a Florida ESE service, written as the sources write it (review round 1, finding 6).
-  { id: "banned-word", pattern: /\b(?:utiliz\w*|(?<!\bsupport\s)facilitat\w*|leverag\w*)\b/iu, what: "a word she does not use (utilize, facilitate, leverage)" },
-  {
-    // The app's own check (the section's Checks panel, item 158): one pattern for both, so the eval and the app agree.
-    id: "bcba-source",
-    pattern: BCBA_AS_SOURCE,
-    what: "\"the BCBA\" as the source of a fact (\"the BCBA observed\", \"confirmed\", \"identified\", \"told the BCBA\"; she writes the fact or its real source: \"During direct observation, ... was observed\")",
-  },
-  { id: "hypothesized", pattern: /\bhypothes(?:i[sz]ed|is|es|i[sz]e)\b|\bhypothetical(?:ly)?\b/iu, what: "\"hypothesized\" (she writes \"is maintained by\")" },
-  {
-    id: "severity-level",
-    // The DSM-5 forms only: a behavior's severity (the payer's discharge grounds) and a curriculum's Level 1 are not it (review round 1, finding 6).
-    pattern: /\bseverity\s+levels?\b|\b(?:autism|ASD|spectrum disorder)\b[^.]{0,40}\blevel\s*[123]\b|\blevel\s*[123]\b[^.]{0,15}\b(?:autism|ASD|requiring|support)\b|\brequiring (?:very substantial |substantial )?support\b/iu,
-    what: "a DSM-5 severity level, or a mention of one (she never states it, in any section)",
-    inMarkers: true,
-  },
-];
+export const WORDING_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; inMarkers?: boolean }> = [...HER_WORDING_PATTERNS.slice(0, 2), BCBA_SOURCE, ...HER_WORDING_PATTERNS.slice(2)];
 
-/** Her wording: long dashes, her banned words, "the BCBA observed", "hypothesized", a severity level. */
+/** Her wording: long dashes, her banned words, "the BCBA" as a source, "hypothesized", a severity level. */
 export function checkWording(section: ReportSectionId, text: string): Finding[] {
-  const findings: Finding[] = [];
-  const prose = sentences(withoutQuotes(withoutMarkers(text)));
-  const whole = sentences(withoutQuotes(text));
-  for (const wording of WORDING_PATTERNS) {
-    for (const sentence of wording.inMarkers ? whole : prose) {
-      if (!wording.pattern.test(sentence.text)) continue;
-      findings.push({ check: "wording", section, severity: "major", message: `Her wording (${wording.id}): ${wording.what}.`, excerpt: clip(sentence.text) });
-    }
-  }
-  return findings;
+  return wordingHits(text, WORDING_PATTERNS).map((hit) => ({ check: "wording", section, severity: "major", message: `Her wording (${hit.id}): ${hit.what}.`, excerpt: clip(hit.sentence) }));
 }
 
 /* 11. Quoted speech --------------------------------------------------------------------- */
 
 /** Never quotes (her answers of 2026-11-27): every quoted span outside a marker, straight or curly. */
 export function checkQuotes(section: ReportSectionId, text: string): Finding[] {
-  const findings: Finding[] = [];
-  for (const match of withoutMarkers(text).matchAll(/"([^"\n]{1,300})"|“([^”\n]{1,300})”/gu)) {
-    const quoted = match[1] ?? match[2] ?? "";
-    if (!/\p{L}/u.test(quoted)) continue;
-    // A short phrase the plan teaches the child to say is not quoted speech (review round 1, finding 13).
-    const before = withoutMarkers(text).slice(Math.max(0, (match.index ?? 0) - 40), match.index ?? 0);
-    if (/\bto (?:say|request)\s*$/iu.test(before) && quoted.trim().split(/\s+/u).length <= 4) continue;
-    findings.push({ check: "quotes", section, severity: "major", message: "Quoted speech (she always paraphrases).", excerpt: clip(match[0]) });
-  }
-  return findings;
+  return quoteHits(text).map((hit) => ({ check: "quotes", section, severity: "major", message: "Quoted speech (she always paraphrases).", excerpt: clip(hit.sentence) }));
 }
 
 /* 12. Dates and names in narrative ------------------------------------------------------- */
 
-const MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December";
-/**
- * A coming change may give the day it starts ("will start on December 15, 2026"): the date is let
- * through only when a future verb governs it ("will", "starts", "is scheduled", or "beginning" inside
- * the sentence, as in "accepted her beginning December 15, 2026"), with the end of its span ("to
- * January 20, 2027"). A bare "from", "until", "through" or "to" never does: "Prior to
- * October 10, 2026" is a past date (review round 1, finding 7; review round 2, finding 2).
- */
-const COMING_DATE = new RegExp(`\\b(?:will\\s+(?:[\\w,]+\\s+){0,6}?(?:on|from|by|in|starting|beginning|until|through|to)|(?:starts|begins|is (?:scheduled|planned|expected)(?: to \\w+)?)(?:\\s+(?:on|for|by|from))?|(?<=\\S\\s+)(?:beginning|starting)(?:\\s+on)?)\\s+(?:${MONTHS})\\s+\\d{1,2}(?:,\\s*\\d{4})?(?:,?\\s+(?:to|until|through)\\s+(?:${MONTHS})\\s+\\d{1,2})?`, "iu");
-const CREDENTIALS = "Ph\\.?\\s?D|Psy\\.?\\s?D|M\\.?\\s?D|Ed\\.?\\s?D|D\\.?\\s?O|BCBA(?:-D)?|BCaBA|LMHC|LCSW|CCC-SLP|OTR/L|ARNP|APRN";
-
-export const DATE_NAME_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; unless?: RegExp }> = [
-  // Not a fraction of trials ("2/10 opportunities") or "24/7".
-  { id: "numeric-date", pattern: /\b(?!24\/7\b)\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b(?!\s+(?:opportunities|trials|items|attempts|probes|steps|sessions)\b)/u, what: "a numeric date (she gives the source, not the date; a needed date reads \"October 5, 2026\")" },
-  { id: "full-date", pattern: new RegExp(`\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "u"), what: "a date in narrative (only a coming change may give its day)", unless: COMING_DATE },
-  { id: "doctor-name", pattern: /\bDr\.?\s+\p{Lu}/u, what: "a professional named by name (she names the role)" },
-  { id: "credentials", // A credential or role before another one ("the RBT, BCaBA, and BCBA levels") is not a name.
-    pattern: new RegExp(`\\b(?!(?:The|A|An|This|That|Each|Every|Any|No|Her|His|Their|Our|Your|RBTs?|${CREDENTIALS})\\b)\\p{Lu}[\\p{L}'’-]+,?\\s+(?:${CREDENTIALS})\\b`, "u"), what: "a person named with credentials (she names the role)" },
-  { id: "honorific-name", pattern: /\b(?:Mr|Mrs|Ms|Miss)\.?\s+\p{Lu}/u, what: "a person named by title and surname (caregivers by relation, professionals by role)" },
-];
+export { DATE_NAME_PATTERNS };
 
 /** Dates in narrative sections, and people named by name, where code can tell. */
 export function checkDatesNames(section: ReportSectionId, text: string): Finding[] {
-  const findings: Finding[] = [];
-  for (const sentence of sentences(withoutQuotes(withoutMarkers(text)))) {
-    for (const rule of DATE_NAME_PATTERNS) {
-      // A date the exemption governs is taken out first, so another date in the same sentence is still found.
-      const rest = rule.unless ? sentence.text.replace(new RegExp(rule.unless.source, `${rule.unless.flags.replace("g", "")}g`), " ") : sentence.text;
-      if (!rule.pattern.test(rest)) continue;
-      findings.push({ check: "dates-names", section, severity: "major", message: `${rule.id}: ${rule.what}.`, excerpt: clip(sentence.text) });
-    }
-  }
-  return findings;
+  return dateNameHits(text).map((hit) => ({ check: "dates-names", section, severity: "major", message: `${hit.id}: ${hit.what}.`, excerpt: clip(hit.sentence) }));
 }
 
 /* All of them ------------------------------------------------------------------------- */

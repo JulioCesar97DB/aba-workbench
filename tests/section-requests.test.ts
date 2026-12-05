@@ -32,8 +32,9 @@ test("every section of the report has writing rules, and only those sections", a
 test("every section's rules say whether her questionnaire answers confirmed them, and those with open points name them instead of inventing guidance", () => {
   for (const id of Object.keys(SECTIONS) as SectionId[]) {
     const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");
-    // Item 157 (review S5): a section whose clinical gaps the owner's decision of 2026-12-04 changed says so on the same line.
-    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27(?:; filling its clinical gaps with \[REVIEW: \.\.\.\], facts and numbers kept \[MISSING: \.\.\.\], is the owner's decision of 2026-12-04 \(item 157\))?$/m, id);
+    // Item 157 (review S5): a section whose clinical gaps the owner's decision of 2026-12-04 changed says so on the same line;
+    // Discharge also names the owner's later decision of that day, her usual numbers written as marked defaults.
+    assert.match(text, /^confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27(?:; filling its clinical gaps with \[REVIEW: \.\.\.\], facts and numbers kept \[MISSING: \.\.\.\], is the owner's decision of 2026-12-04 \(item 157\)(?:; writing her usual numbers as her defaults, marked \[REVIEW: \.\.\.\], is the owner's later decision of 2026-12-04)?)?$/m, id);
   }
   for (const id of ["background-information", "environmental-changes", "discharge-and-service-fading-plan", "risk-assessment", "crisis-plan", "medical-necessity"] as SectionId[]) {
     const text = readFileSync(path.join("rules", SECTIONS[id].file), "utf8");

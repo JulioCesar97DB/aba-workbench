@@ -17,17 +17,17 @@ function doc(type: SourceType, kind: "text" | "pdf" = "text"): SourceSummary {
     : { ...base, kind, fileName: `${type}-${next}.pdf`, bytes: 1000, present: true, text: { state: "reading" } as const };
 }
 
-test("checklist: every source type has its row, in the order of an initial assessment, ABLLS-R after BASC-3", () => {
+test("checklist: every source type has its row, in the order of an initial assessment, ABLLS-R after BASC-3, then her p2q9 documents", () => {
   assert.deepEqual(
     CHECKLIST.map((row) => row.type),
-    ["cde", "parent-interview", "direct-observation", "fba-questionnaire", "vineland-3", "basc-3", "iep", "ablls-r", "other"],
+    ["cde", "parent-interview", "direct-observation", "fba-questionnaire", "vineland-3", "basc-3", "iep", "ablls-r", "prescription", "medication-list", "prior-aba", "other"],
   );
   assert.deepEqual([...SOURCE_TYPES].sort(), CHECKLIST.map((row) => row.type).sort());
   for (const type of SOURCE_TYPES) assert.equal(checklistTypeOf(type), type);
-  // ABLLS-R and "other" are not part of every assessment; the rest are.
+  // ABLLS-R, her p2q9 documents and "other" are not part of every assessment; the rest are.
   assert.deepEqual(
     CHECKLIST.filter((row) => !row.expected).map((row) => row.type),
-    ["ablls-r", "other"],
+    ["ablls-r", "prescription", "medication-list", "prior-aba", "other"],
   );
 });
 

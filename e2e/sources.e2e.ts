@@ -105,7 +105,7 @@ test("paste a text: saved as it is typed, no Save button, and there after a rest
   await expect(aiCard).toContainText("Connect ChatGPT in Settings to use this way.");
   await expect(aiCard.getByRole("link", { name: "Connect the AI" })).toHaveAttribute("href", "#/settings");
   await expect(page.getByRole("heading", { name: "What an initial assessment usually has" })).toBeVisible();
-  await expect(page.getByTestId("checklist-row")).toHaveCount(9);
+  await expect(page.getByTestId("checklist-row")).toHaveCount(12);
   await expect(checklistRow(page, "Parent interview")).toContainText("Interview with the parents or caregivers · Your notes");
   await expect(checklistRow(page, "Parent interview").getByRole("heading", { name: "Parent interview" })).toHaveAttribute("lang", "en");
   // "Next step" waits for the first document.

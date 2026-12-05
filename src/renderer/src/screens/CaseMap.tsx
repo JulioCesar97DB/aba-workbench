@@ -18,7 +18,7 @@ import { OpenItemsBoard } from "../case-map/OpenItems.tsx";
 import { isDrafting, useMapDraft, useOnMapSaved, type MapPreview } from "../case-map/draft.ts";
 import { checksOf, countChecks, fieldsOf, itemInput, itemTitle } from "../case-map/specs.ts";
 import { BehaviorWarnings, LineParts, ReviewStatus } from "../case-map/definition-warnings.tsx";
-import { warningLines, type WarningLine, type WarningPart } from "../case-map/warnings.ts";
+import { behaviorCountLine, warningLines, type WarningLine, type WarningPart } from "../case-map/warnings.ts";
 import { MAP_TERMS } from "../i18n/terms.ts";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
@@ -862,6 +862,8 @@ function PartRail({
       ...(list === "groups" ? [] : (warnings.get(item.id) ?? [])).map((line) => ({ key: `${item.id}-${line.key}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: line.stale ? [...line.parts, { text: t("caseMap.qa.stale"), lang: undefined }] : line.parts })),
     ],
   );
+  // Her 8 to 14 behaviors (p6q11), on the behaviors' part only.
+  const countLine = part === "behaviors" ? behaviorCountLine(t, view.items.length) : null;
   return (
     <>
       <section className="flex flex-col gap-2">
@@ -870,8 +872,13 @@ function PartRail({
         <p className="text-sm text-fg-muted">{t("caseMap.chipsNote")}</p>
       </section>
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-fg-muted">{t("caseMap.toCheckHeading", { count: toCheck.length })}</Eyebrow>
-        {toCheck.length === 0 ? (
+        <Eyebrow className="text-fg-muted">{t("caseMap.toCheckHeading", { count: toCheck.length + (countLine ? 1 : 0) })}</Eyebrow>
+        {countLine ? (
+          <p data-testid="map-behavior-count" className="text-sm text-warning">
+            {countLine}
+          </p>
+        ) : null}
+        {toCheck.length === 0 && !countLine ? (
           <p className="text-sm text-fg-muted">{t("caseMap.toCheckEmpty")}</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
