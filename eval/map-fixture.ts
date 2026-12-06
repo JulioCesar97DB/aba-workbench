@@ -11,7 +11,7 @@ import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
  * whose requests are answered here, inside the app's main process (its fetch wrapped, as the
  * rehearsal does), with the fixture's two answers. The app's own code then reads them, checks
  * every quote against the case's sources and saves the parts; the harness approves each part
- * through window.aba, as she would. Nothing of it leaves the computer: only the case map's
+ * through window.aba, as the BCBA would. Nothing of it leaves the computer: only the case map's
  * requests and the definitions review (to api.anthropic.com, on a key only this fake accepts)
  * are answered here; every other request goes on as it would.
  *
@@ -23,7 +23,7 @@ import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
 /** A key only this fake accepts; saved for the map draft and removed right after it. */
 export const MAP_FIXTURE_CLAUDE_KEY = "sk-ant-api03-map-fixture-not-a-real-key";
 
-/** The parts the harness approves: every part of the map, as she would approve it before the plan (the plan's requests read them; section requests get only the behaviors' names, src/lib/plan-block.ts). */
+/** The parts the harness approves: every part of the map, as the BCBA would approve it before the plan (the plan's requests read them; section requests get only the behaviors' names, src/lib/plan-block.ts). */
 const APPROVED_PARTS = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"] as const;
 
 export interface MapFixture {
@@ -274,8 +274,8 @@ export async function approveMapFromFixture(page: Page, caseId: string, saveKey:
     if (read.outcome !== "read" || !read.map) throw new Error("the case map could not be read back.");
     return read.map;
   };
-  // The app marks what it could not check with a [CHECK] (before T9's PR 3, a number quoted from a PDF, D32). She
-  // resolves each before she approves: each item with one is saved again with its checks cleared.
+  // The app marks what it could not check with a [CHECK] (before T9's PR 3, a number quoted from a PDF, D32). The BCBA
+  // resolves each before the BCBA approves: each item with one is saved again with its checks cleared.
   let cleared = 0;
   for (const part of APPROVED_PARTS) {
     for (const item of (await readMap()).parts[part]?.items ?? []) {

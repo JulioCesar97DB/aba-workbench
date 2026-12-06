@@ -219,7 +219,7 @@ test("pick up a section she already wrote, improve it, and draft another that bu
   await screenshot(page, "section-7-draft-es");
   const log = await draftingStubLog(app);
   const bodies = log.requests.filter((r) => r.url.includes("/v1/messages")).map((r) => r.body ?? "");
-  expect(bodies[0]).toContain("<her-sections>");
+  expect(bodies[0]).toContain("<bcba-sections>");
   expect(bodies[0]).toContain("The child is a 4-year-old boy who lives at home with his parents.");
   expect(bodies[0]).toContain("Cada área con su puntaje");
   expect(bodies[0]).toContain("La mamá confirmó hoy");

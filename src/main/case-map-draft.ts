@@ -59,11 +59,11 @@ export interface MapDraftOptions {
   provider: Provider;
   credential: ProviderCredential;
   model: string;
-  /** Her standing instructions for the map (her thresholds); empty until she confirms them (D16). */
+  /** The BCBA's standing instructions for the map (the BCBA's thresholds); empty until the BCBA confirms them (D16). */
   instructions: string;
   signal: AbortSignal;
   log: (message: string) => void;
-  /** What she asked for: some part requests, and maybe one document only (item 153, PR 2); the whole map when absent. */
+  /** What the BCBA asked for: some part requests, and maybe one document only (item 153, PR 2); the whole map when absent. */
   request?: MapRunRequest;
   /** The generation's id, so "Propose this part" while the run works adds the part to it. */
   runId?: string;
@@ -71,7 +71,7 @@ export interface MapDraftOptions {
   onCleared?: () => void;
 }
 
-/** The sources a part request reads (item 153, PR 2): all the case's, or the one she chose ("Use only this document"). */
+/** The sources a part request reads (item 153, PR 2): all the case's, or the one the BCBA chose ("Use only this document"). */
 export function unitSources(sources: OutgoingSource[], onlySourceId: string | null): OutgoingSource[] {
   return onlySourceId === null ? sources : sources.filter((source) => source.id === onlySourceId);
 }
@@ -103,7 +103,7 @@ function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
   };
 }
 
-/** Her sections that are hers or approved, in the report's order, with their versions. Exported for the tests. */
+/** The BCBA's sections that are the BCBA's or approved, in the report's order, with their versions. Exported for the tests. */
 export function herSectionsOf(data: CaseData) {
   return REPORT_SECTIONS.flatMap((section) => {
     const version = finalVersion(data, section.id);
@@ -143,15 +143,15 @@ export function setRateLimitWait(wait: ((attempt: number) => number) | null): vo
 }
 
 /**
- * The part requests a run asks for when she asks for the whole map: every part that has no approval, the report only when she
- * has sections of her own, and the risks with the behaviors (one request), or alone when she approved the behaviors.
+ * The part requests a run asks for when the BCBA asks for the whole map: every part that has no approval, the report only when the BCBA
+ * has sections of the BCBA's own, and the risks with the behaviors (one request), or alone when the BCBA approved the behaviors.
  */
 export function wholeMapUnits(data: CaseData): MapUnitId[] {
   const approved = (part: MapPartId) => caseMapView(data).parts[part].status === "approved";
   return MAP_UNITS.filter((unit) => {
     if (unit === "report" && herSectionsOf(data).length === 0) return false;
     if (unit === "risks") return approved("behaviors") && !approved("risks");
-    // Her approved behaviors are not asked for again: their risks, if still open, go alone.
+    // The BCBA's approved behaviors are not asked for again: their risks, if still open, go alone.
     if (unit === "behaviors") return !approved("behaviors");
     return MAP_UNIT_SPECS[unit].parts.some((part) => !approved(part));
   });
@@ -167,7 +167,7 @@ interface UnitTask {
  * One run of the map's AI (item 153, PR 2; owner's decisions of 2026-12-04): its part requests, up to MAP_CONCURRENCY at a time,
  * each saved as soon as it passes, so each part shows when it is ready. A part waits for the parts of the same run it builds on
  * (the behaviors for the settings, the risks for the behaviors). The first request goes alone until it has passed the screen
- * before sending, so she is asked once. A rate limit makes that part wait and try again, and lowers the run's concurrency; any
+ * before sending, so the BCBA is asked once. A rate limit makes that part wait and try again, and lowers the run's concurrency; any
  * other failure fails that part only, and the others go on.
  */
 /** A usage limit that waiting does not lift (S1): the parts not started fail with it instead of each waiting and failing. */
@@ -189,7 +189,7 @@ class MapRun {
   /** Whether a request of this run has passed the screen before sending (the others wait for it). */
   #cleared = false;
   /**
-   * The run stopped starting parts: she pressed Cancel or changed the sheet on a screen before sending (review of item 153 PR 2,
+   * The run stopped starting parts: the BCBA pressed Cancel or changed the sheet on a screen before sending (review of item 153 PR 2,
    * M1), or a usage limit that waiting cannot lift was reached (S1). The parts not started end as stopped (or failed with it).
    */
   #halted = false;
@@ -233,8 +233,8 @@ class MapRun {
   readonly #onlySources: Partial<Record<MapUnitId, string>> = {};
 
   /**
-   * Stops starting parts (M1, S1): the queue is dropped. With `cancel` (she pressed Cancel, or the sheet changed, on a screen), the
-   * run's screens that wait for her close and its later requests are refused: nothing more is sent.
+   * Stops starting parts (M1, S1): the queue is dropped. With `cancel` (the BCBA pressed Cancel, or the sheet changed, on a screen), the
+   * run's screens that wait for the BCBA's close and its later requests are refused: nothing more is sent.
    */
   #halt(cancel: boolean): void {
     this.#halted = true;
@@ -265,7 +265,7 @@ class MapRun {
   /** Starts what may start: up to the concurrency, each part once the parts it builds on in this run are done. */
   #schedule(): void {
     if (this.#options.signal.aborted || this.#halted) return;
-    // Until a request has passed the screen before sending, one goes at a time: she answers one screen, and a Cancel stops the
+    // Until a request has passed the screen before sending, one goes at a time: the BCBA answers one screen, and a Cancel stops the
     // run before anything else is prepared (M1).
     while (this.#working.size < (this.#cleared ? this.#concurrency : 1) && this.#queue.length > 0) {
       const index = this.#queue.findIndex((task) => MAP_UNIT_SPECS[task.unit].after.every((dep) => !this.#planned.includes(dep) || this.#done.has(dep) || this.#waitsNotFor(task.unit, dep)));
@@ -274,7 +274,7 @@ class MapRun {
       const work = this.#work(task)
         .catch((error: unknown) => {
           this.#thrown ??= error;
-          // Prepared again (she changed the sheet on the first screen): no part of this run starts beside the new run (M1).
+          // Prepared again (the BCBA changed the sheet on the first screen): no part of this run starts beside the new run (M1).
           this.#halt(false);
         })
         .finally(() => {
@@ -424,7 +424,7 @@ async function* runUnit(options: MapDraftOptions & { onCleared: () => void }, un
   const sectionVersions = new Map(herSectionsOf(current.data).map((section) => [section.id, section.version]));
   const facts = kind === "map-behaviors" ? mapFactsForPrompt(current.data) : null;
   const all = toAnswerParts(kind, outcome.answer, outcome.checks, { notesSession, sectionVersions, settingIds: facts?.settingIds ?? new Set<string>(), behaviorIds: behaviorIdsOf(current.data) });
-  // Only this part's lists: every item the map holds stays, the answer fills what is missing (her text wins); open items join.
+  // Only this part's lists: every item the map holds stays, the answer fills what is missing (the BCBA's text wins); open items join.
   const parts: Partial<Record<MapPartId, AnswerPart>> = {};
   for (const part of spec.parts) if (all[part]) parts[part] = { ...all[part]!, mode: "fill" };
   if (all.openItems) parts.openItems = { ...all.openItems, mode: "join" };
@@ -595,7 +595,7 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
     }
     rulesVersions = prepared.rulesVersions;
     deidentified = prepared.deidentified;
-    // The checks read exactly what was sent: the sources, her sections, her notes and her instructions in placeholder form.
+    // The checks read exactly what was sent: the sources, the BCBA's sections, the BCBA's notes and the BCBA's instructions in placeholder form.
     const sent = prepared.sent;
     context.sources = sent.sources.map((source) => ({ id: source.id, title: source.title, text: source.text }));
     context.sections = sent.herSections;
@@ -725,7 +725,7 @@ const PREVIEW_PARTS: Partial<Record<string, MapPartId>> = {
   risks: "risks",
 };
 
-/** What the map holds before a request, for its previews: the parts she approved, and each part's items, hers (changed by hand) apart. */
+/** What the map holds before a request, for its previews: the parts the BCBA approved, and each part's items, the BCBA's (changed by hand) apart. */
 interface SavedItems {
   approved: ReadonlySet<MapPartId>;
   items: ReadonlyMap<MapPartId, ReadonlySet<string>>;
@@ -761,7 +761,7 @@ interface ShownItem {
  * answer, as does every save.
  *
  * Only what the save would write is shown (review round 1 of case map speed, S4): nothing
- * of a part she approved, nothing under the id of an item she changed by hand (hers is
+ * of a part the BCBA approved, nothing under the id of an item the BCBA changed by hand (the BCBA's is
  * kept), and no client when one is saved (the screen shows the saved one). An item under
  * the id of a saved item is that item's new version, and says which it replaces.
  */
@@ -914,8 +914,8 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
     const cut = cutQuote(item.quote, numbers);
     if (cut.lost && checked === "found") quoteLost = true;
     const quote = cut.quote;
-    // Her own text needs no quote (owner's decision 2, 2026-12-04): the ref names her section or her notes. A quote the AI added
-    // anyway is dropped, never stored unchecked under her text (review of item 153 PR 2, N2).
+    // The BCBA's own text needs no quote (owner's decision 2, 2026-12-04): the ref names the BCBA's section or the BCBA's notes. A quote the AI added
+    // anyway is dropped, never stored unchecked under the BCBA's text (review of item 153 PR 2, N2).
     if (checked === "hers") {
       const own = {};
       if (item.kind === "section") {
@@ -942,8 +942,8 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
   const baseOf = (value: AnswerClaim, options: { proposedUnlessSourced?: boolean } = {}) => {
     let check = value.check;
     let origin: string = value.origin;
-    // "her" only when it names a section of hers or her notes that was sent (review round 1, S2; owner's decision 2 of
-    // 2026-12-04: no quote is needed for her own text).
+    // "her" only when it names a section of hers or the BCBA's notes that was sent (review round 1, S2; owner's decision 2 of
+    // 2026-12-04: no quote is needed for the BCBA's own text).
     if (origin === "her" && !value.refs.some((item) => item.kind !== "source" && (checkOf(item) === "found" || checkOf(item) === "hers"))) {
       origin = "extracted";
       check ??= NOT_HERS_CHECK;
@@ -1136,13 +1136,13 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
         }),
         other: claims(item.baseline.other),
       },
-      // Intensity is hers only (D19).
+      // Intensity is the BCBA's only (D19).
       intensity: null,
       settingIds,
       antecedents: claims(item.antecedents),
       consequences: claims(item.consequences),
       function: functionOf(item.function),
-      // Barrier tags from her list, as proposals (D18).
+      // Barrier tags from the BCBA's list, as proposals (D18).
       barriers: item.barriers.length > 0 ? { value: item.barriers, refs: [], origin: "proposed", check: null } : null,
       risks: claims(item.risks),
     };

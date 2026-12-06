@@ -3,7 +3,7 @@
  * each with what the BCBA does there. A report section is copied whole (its own copied mark,
  * T8); the plan's and the behaviors' blocks are copied field by field (src/shared/plan-copy.ts,
  * marks per field, D23); what ABA Matrix has as boxes or template text shows what to tick or
- * that there is nothing to write (her answers p3q1, p6q3, p8q7, p8q8, p12q6, p13q10, p14q16).
+ * that there is nothing to write (the BCBA's answers p3q1, p6q3, p8q7, p8q8, p12q6, p13q10, p14q16).
  * Nothing here is invented: a box is named only when the case supports it.
  *
  * Plain data, no React: tests/matrix-order.test.ts checks it. The screen translates the notes'
@@ -15,7 +15,7 @@ import { FUNCTION_TITLES, type CopyGroup } from "./plan-copy.ts";
 import type { ReportSectionId } from "./report-sections.ts";
 import type { SourceType } from "./sources.ts";
 
-/** ABA Matrix's Documents Reviewed boxes, in its order (her exports). */
+/** ABA Matrix's Documents Reviewed boxes, in its order (the BCBA's exports). */
 export const DOCUMENT_BOXES = ["Medical records", "Diagnostic report", "Psychological evaluation", "IEP", "Caregiver reports", "Prescription", "FAI", "FAST", "MAS", "Vineland-3", "BASC-3"] as const;
 export type DocumentBox = (typeof DOCUMENT_BOXES)[number];
 
@@ -31,11 +31,11 @@ const BOX_OF: Partial<Record<SourceType, DocumentBox>> = {
   "fba-questionnaire": "FAI",
   "vineland-3": "Vineland-3",
   "basc-3": "BASC-3",
-  // Her answer p2q9: the prescription or physician order has a box of its own. The medication list and a prior ABA assessment have none.
+  // The BCBA's answer p2q9: the prescription or physician order has a box of its own. The medication list and a prior ABA assessment have none.
   prescription: "Prescription",
 };
 
-/** The score reports she uploads as an image or PDF in Assessments Conducted (p8q7). */
+/** The score reports the BCBA uploads as an image or PDF in Assessments Conducted (p8q7). */
 const SCORE_REPORTS: ReadonlyArray<{ type: SourceType; name: string }> = [
   { type: "vineland-3", name: "Vineland-3" },
   { type: "basc-3", name: "BASC-3" },

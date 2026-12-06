@@ -2,7 +2,7 @@
  * pnpm map-verify: one "Draft the map" through the real app, hidden, on an invented case
  * (step 1, pull request 2; the owner's decision D33). It starts the built app with
  * --hidden (no window shown, no Dock icon, never the focus; checked at launch, every few
- * seconds and at the end, as pnpm eval does), creates the case through window.aba as she
+ * seconds and at the end, as pnpm eval does), creates the case through window.aba as the BCBA
  * would, and asks for the draft. It writes what happened to eval-results/map-verify-<time>/:
  * the format the route took, the repairs, the problems the checks left, the tokens, and the
  * map itself (invented data only).
@@ -155,14 +155,14 @@ if (args.rehearse) {
   }
 }
 
-// The invented case, as she would make it; behaviors.md (ready-made definitions) is left out: raw behaviors only.
+// The invented case, as the BCBA would make it; behaviors.md (ready-made definitions) is left out: raw behaviors only.
 const created = await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), `Map verify, ${args.case} (invented)`);
 if ((created as { outcome: string }).outcome !== "created") fail(`could not create the case (${JSON.stringify(created)}).`);
 const caseId = (created as unknown as { case: { id: string } }).case.id;
-// Her client sheet, as she fills in the form (T9, PR 4): every request is de-identified with it.
+// The BCBA's client sheet, as the BCBA fills in the form (T9, PR 4): every request is de-identified with it.
 const sheet = fixtureSheet(caseFolder);
 if (sheet) await saveFixtureSheet(page, caseId, sheet);
-// --planted: the behaviors of the file, typed in by hand as hers, and no sources: only the review runs.
+// --planted: the behaviors of the file, typed in by hand as the BCBA's, and no sources: only the review runs.
 const planted = args.planted ? (JSON.parse(readFileSync(path.resolve(args.planted), "utf8")) as { behaviors: Array<Record<string, string | string[]>> }).behaviors : null;
 for (const behavior of planted ?? []) {
   const value = (text: unknown) => ({ value: typeof text === "string" ? text : "", check: null });

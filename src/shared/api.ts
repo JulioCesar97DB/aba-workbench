@@ -29,14 +29,14 @@ export interface AppInfo {
 
 /**
  * An update of the app (src/main/updates.ts). "ready": Windows has downloaded a newer stable
- * version, which installs when she closes the app or now ("Actualizar ahora"). "available":
- * the Mac found a newer stable release, which she downloads from its page.
+ * version, which installs when the BCBA closes the app or now ("Actualizar ahora"). "available":
+ * the Mac found a newer stable release, which the BCBA downloads from its page.
  */
 export type UpdateNotice = { kind: "none" } | { kind: "ready"; version: string } | { kind: "available"; version: string };
 
 export interface UpdateState {
   notice: UpdateNotice;
-  /** She chose "Más tarde": the notice is not shown again in this run (Settings still says it). */
+  /** The BCBA chose "Más tarde": the notice is not shown again in this run (Settings still says it). */
   dismissed: boolean;
   /** "Actualizar ahora" passed its checks and the app is closing to install it. */
   restarting: boolean;
@@ -193,7 +193,7 @@ export interface CaseDetail extends CaseSummary {
   sources: CaseSources;
   /** Its report's sections, in the report's order (src/shared/sections.ts). */
   sections: SectionSummary[];
-  /** Her notes for this session: the AI takes them into account in everything it drafts. */
+  /** The BCBA's notes for this session: the AI takes them into account in everything it drafts. */
   notes: string;
   /** Its case map (src/shared/case-map.ts): parts approved, out of parts with something in them. */
   caseMap: CaseMapSummary;
@@ -210,7 +210,7 @@ export type MapSaveFailure = { outcome: "case-unavailable" } | { outcome: "not-s
 
 /**
  * A change to the case map, saved: the whole map as saved, its summary for the sidebar,
- * the version of the part the change wrote (her editing pass, which her next change
+ * the version of the part the change wrote (the BCBA's editing pass, which the BCBA's next change
  * names), and the id of an item just added. version is null when nothing changed.
  */
 export type MapSaveResult =
@@ -231,7 +231,7 @@ export type MapSaveResult =
 /** A part of the case map or of the plan, as the interface names it. */
 export type AnyPartId = MapPartId | PlanPartId;
 
-/** The plan (step 3), the map it is built from, and her plan standing instructions and confirmed intro. */
+/** The plan (step 3), the map it is built from, and the BCBA's plan standing instructions and confirmed intro. */
 export type GetPlanResult = { outcome: "read"; plan: PlanView; map: CaseMapView; instructions: PlanInstructionsView } | { outcome: "case-unavailable" };
 
 /** One decision on a plan item: accept, reject, or bring back to undecided ("Recuperar"). */
@@ -239,22 +239,22 @@ export interface PlanDecisionInput {
   part: DecidedPart;
   itemId: string;
   decision: "accepted" | "rejected" | "proposed";
-  /** A decision on fields the AI filled in her item (item 157): "accepted" keeps them, "rejected" removes them. */
+  /** A decision on fields the AI filled in the BCBA's item (item 157): "accepted" keeps them, "rejected" removes them. */
   fields?: string[];
 }
 
 /**
  * Plan fields copied for ABA Matrix (plain text only), and marked: `markers` counts the
  * [MISSING] and [CHECK] in what was copied, `reviews` the [REVIEW] marks taken out of it (the
- * AI's text went without its mark: she is warned); `result` is the plan as saved with its marks
+ * AI's text went without its mark: the BCBA is warned); `result` is the plan as saved with its marks
  * (null when the mark could not be saved, though the clipboard holds the text).
  */
 export type PlanCopyResult = { outcome: "copied"; markers: number; reviews: number; result: MapSaveResult | null } | { outcome: "field-not-found" } | { outcome: "case-unavailable" };
 
-/** The HBI intro confirmed: her plan instructions as saved now. */
+/** The HBI intro confirmed: the BCBA's plan instructions as saved now. */
 export type HbiIntroResult = { outcome: "saved"; instructions: PlanInstructionsView } | { outcome: "not-saved" };
 
-/** The map, and her standing instructions for it (her thresholds, D16): empty until she confirms them. */
+/** The map, and the BCBA's standing instructions for it (the BCBA's thresholds, D16): empty until the BCBA confirms them. */
 export type GetCaseMapResult = { outcome: "read"; map: CaseMapView; instructions: string } | { outcome: "case-unavailable" };
 
 /* A case's report sections (src/shared/sections.ts). */
@@ -294,7 +294,7 @@ export type StartSectionResult =
   /** The plan's AI proposal needs the map's behaviors part approved (the Plan step's D6). */
   | { outcome: "map-not-approved" };
 
-/** The model used on each provider (chosen in Settings, or the default), and the provider she drafted with last. */
+/** The model used on each provider (chosen in Settings, or the default), and the provider the BCBA drafted with last. */
 export interface AiPreferences {
   models: { anthropic: string; openai: string };
   lastProvider: DraftingProvider | null;
@@ -304,7 +304,7 @@ export interface AiPreferences {
  * A copy for ABA Matrix. `markers` counts the [MISSING]/[CHECK] markers in what was put on
  * the clipboard, and `allMissing` says whether every one is [MISSING] (the copied line's
  * words, P2). `reviews` counts the [REVIEW] marks taken out of what was copied: the AI's text
- * went without its mark, so the copied line warns her (item 157). Once the clipboard holds it, the copy is marked in the case (owner's
+ * went without its mark, so the copied line warns the BCBA (item 157). Once the clipboard holds it, the copy is marked in the case (owner's
  * decision T8): `marked` is the section and the sections as saved, or null when the mark
  * could not be saved (the clipboard holds the text all the same).
  */
@@ -313,7 +313,7 @@ export type CopySectionResult =
   | { outcome: "version-not-found" }
   | { outcome: "case-unavailable" };
 
-/** A section as Revisión y copia shows it: its summary and the text of the version she would copy (versionToCopy), null when none. */
+/** A section as Revisión y copia shows it: its summary and the text of the version the BCBA would copy (versionToCopy), null when none. */
 export interface ReportSectionText {
   summary: SectionSummary;
   version: number | null;
@@ -403,7 +403,7 @@ export type GenerationUpdateEvent =
    * (then the saved map replaces it) or ends without saving (then it goes). Nothing is saved
    * by this event. `id` is the preview's own ("preview:…"), never an item id of the map.
    * `replaces` is the id of the saved item it is a new version of (an update), or null.
-   * Nothing is sent for a part she approved or for an item she changed by hand.
+   * Nothing is sent for a part the BCBA approved or for an item the BCBA changed by hand.
    */
   | { type: "map-preview"; step: MapUnitId; part: MapPartId; id: string; item: Record<string, unknown>; replaces: string | null }
   /** One part request's parts saved: the whole map as saved, the parts written, and how many problems the checks still found. */
@@ -681,24 +681,24 @@ export interface AbaApi {
   retryFailedSave(id: string): Promise<SourceSaveResult | SectionSaveResult | NotesSaveResult | InstructionsSaveResult | MapSaveResult | ClientSheetSaveResult>;
 
   /*
-   * The client sheet (src/shared/client-sheet.ts; T9, PR 2): what she types for the app to
-   * hide. Real client data, kept in the case's file on her disk only; every request of the case is de-identified with it (T9, PR 4).
+   * The client sheet (src/shared/client-sheet.ts; T9, PR 2): what the BCBA types for the app to
+   * hide. Real client data, kept in the case's file on the BCBA's disk only; every request of the case is de-identified with it (T9, PR 4).
    */
   /** The case's sheet. */
   readClientSheet(caseId: string): Promise<ClientSheetReadResult>;
   /** How many values the sheet holds, for the card on Documentos: no value is sent to the window. */
   countClientSheet(caseId: string): Promise<ClientSheetCountResult>;
-  /** Saves the whole sheet as she types (`sheet`: a ClientSheet as JSON text). */
+  /** Saves the whole sheet as the BCBA types (`sheet`: a ClientSheet as JSON text). */
   saveClientSheet(caseId: string, sheet: string): Promise<ClientSheetSaveResult>;
 
   /*
    * A case's report sections (src/shared/sections.ts). Nothing is ever deleted: every
-   * change by the AI or by her is a new version, and she can go back to any of them.
+   * change by the AI or by the BCBA is a new version, and the BCBA can go back to any of them.
    */
-  /** A section with all its versions and her standing instructions for it. */
+  /** A section with all its versions and the BCBA's standing instructions for it. */
   getSection(caseId: string, sectionId: ReportSectionId): Promise<GetSectionResult>;
   /**
-   * Saves the text she writes herself (pasted from ABA Matrix, or an edit). `editing` is
+   * Saves the text the BCBA writes (pasted from ABA Matrix, or an edit). `editing` is
    * the version this editing pass made and keeps updating; null starts a new version.
    * `pasted`: a box of "Pegar lo que ya escribiste", always saved as her own text ("hers"),
    * also over an AI draft (UX-6 review B1). Left out (false) for the section screen's saves.
@@ -713,25 +713,25 @@ export interface AbaApi {
    * streams in as generation updates; the new version arrives in the "saved" update.
    */
   startSectionGeneration(caseId: string, sectionId: ReportSectionId, generationId: string, provider: DraftingProvider, request: SectionRequestInput): Promise<StartSectionResult>;
-  /** Runs the consistency check again on one version (it failed, was stopped, or her sections changed since). Updates arrive like a request's; the result in "checked". */
+  /** Runs the consistency check again on one version (it failed, was stopped, or the BCBA's sections changed since). Updates arrive like a request's; the result in "checked". */
   checkSection(caseId: string, sectionId: ReportSectionId, generationId: string, provider: DraftingProvider, version: number): Promise<StartSectionResult>;
   /**
-   * Saves her standing instructions for a section, or for the case map ("case-map": her
-   * definition thresholds, D16), for all her cases. `caseId` is the case she typed them in:
+   * Saves the BCBA's standing instructions for a section, or for the case map ("case-map": the BCBA
+   * definition thresholds, D16), for all the BCBA's cases. `caseId` is the case the BCBA typed them in:
    * where a save that failed is shown again.
    */
   saveSectionInstructions(caseId: string, sectionId: ReportSectionId | "case-map" | "plan", text: string): Promise<InstructionsSaveResult>;
-  /** Saves her notes for this session, in the case. */
+  /** Saves the BCBA's notes for this session, in the case. */
   saveSessionNotes(caseId: string, text: string): Promise<NotesSaveResult>;
   /** "Start a new session": archives the notes (kept in the case, never sent again) and empties the box. */
   startNewSession(caseId: string): Promise<NotesSaveResult>;
-  /** The model used on each provider and the provider she drafted with last. */
+  /** The model used on each provider and the provider the BCBA drafted with last. */
   getAiPreferences(): Promise<AiPreferences>;
   /** Chooses the model for a provider among the ones offered (src/shared/models.ts). */
   setModel(provider: DraftingProvider, model: string): Promise<AiPreferences>;
   /** Puts a version on the clipboard the way ABA Matrix takes it; says how many markers are left. */
   copySection(caseId: string, sectionId: ReportSectionId, version: number): Promise<CopySectionResult>;
-  /** Every section's summary and the text of the version she would copy, in ABA Matrix's order (Revisión y copia). Read only. */
+  /** Every section's summary and the text of the version the BCBA would copy, in ABA Matrix's order (Revisión y copia). Read only. */
   readReport(caseId: string): Promise<ReadReportResult>;
   /**
    * Development only, for pnpm eval (docs/evaluation.md): the evaluation's judge scores one
@@ -749,36 +749,36 @@ export interface AbaApi {
 
   /*
    * The case map (src/shared/case-map.ts). Nothing is ever deleted: each part keeps every
-   * version, and she can go back to any of them. `editing` is the version of the part her
+   * version, and the BCBA can go back to any of them. `editing` is the version of the part the BCBA
    * editing pass made and keeps updating (the last answer's `version`); null starts a new one.
    */
   /** The whole map, every part with its versions and the items of the version shown. */
   getCaseMap(caseId: string): Promise<GetCaseMapResult>;
-  /** Saves her change to an item or a group as she types. `item` is the item's fields as JSON: values and [CHECK]s only. */
+  /** Saves the BCBA's change to an item or a group as the BCBA types. `item` is the item's fields as JSON: values and [CHECK]s only. */
   saveMapItem(caseId: string, part: AnyPartId, collection: MapCollection, itemId: string, item: string, editing: number | null): Promise<MapSaveResult>;
-  /** Adds an item or a group (her own), with what she typed so far (JSON); the answer names its id. */
+  /** Adds an item or a group (the BCBA's own), with what the BCBA typed so far (JSON); the answer names its id. */
   addMapItem(caseId: string, part: AnyPartId, collection: MapCollection, item: string, editing: number | null): Promise<MapSaveResult>;
   /**
-   * Answers an open item (item 155): `answer` is `{ kind, value }` (null opens it again). The answer is hers, closes the item
+   * Answers an open item (item 155): `answer` is `{ kind, value }` (null opens it again). The answer is the BCBA's, closes the item
    * (or keeps it for later), and is written into the map value, or the client sheet's name, the item is about.
    */
   answerOpenItem(caseId: string, itemId: string, answer: { kind: "choice" | "typed" | "not-applicable" | "later"; value: string } | null, editing: Partial<Record<MapPartId, number | null>>): Promise<MapSaveResult>;
-  /** Removes an item or a group from the version she works in; earlier versions keep it. */
+  /** Removes an item or a group from the version the BCBA works in; earlier versions keep it. */
   removeMapItem(caseId: string, part: MapPartId, collection: MapCollection, itemId: string, editing: number | null): Promise<MapSaveResult>;
   /** Shows another version of a part: nothing is lost, only which one is current changes. */
   setMapPartVersion(caseId: string, part: MapPartId, version: number): Promise<MapSaveResult>;
   /** Approves a version of a part (null takes the approval back). */
   approveMapPart(caseId: string, part: MapPartId, version: number | null): Promise<MapSaveResult>;
-  /** The plan (step 3), with the map it is built from and her plan instructions. */
+  /** The plan (step 3), with the map it is built from and the BCBA's plan instructions. */
   getPlan(caseId: string): Promise<GetPlanResult>;
   /**
-   * Her decisions on plan items (accept, reject, recover), each part in its editing pass.
-   * `onlyUndecided`: "Aceptar lo que queda", which never accepts an item she rejected.
+   * The BCBA's decisions on plan items (accept, reject, recover), each part in its editing pass.
+   * `onlyUndecided`: "Aceptar lo que queda", which never accepts an item the BCBA rejected.
    */
   decidePlanItems(caseId: string, changes: PlanDecisionInput[], editing: Partial<Record<PlanPartId, number | null>>, onlyUndecided: boolean): Promise<MapSaveResult>;
   /** Copies plan fields for ABA Matrix, by id (several: "the whole block"), as plain text, and marks them copied. */
   copyPlanFields(caseId: string, fieldIds: string[]): Promise<PlanCopyResult>;
-  /** Confirms (or replaces) the HBI intro, once for all her cases. */
+  /** Confirms (or replaces) the HBI intro, once for all the BCBA's cases. */
   confirmHbiIntro(text: string): Promise<HbiIntroResult>;
   /**
    * "Draft the map" / "Update the map" (step 1, pull request 2): the AI's two requests, one
@@ -804,18 +804,18 @@ export interface AbaApi {
    * parts as "plan-saved", the review as "plan-review-saved"; Stop is cancelGeneration.
    */
   startPlanDraft(caseId: string, generationId: string, provider: DraftingProvider, from: "all" | "programs" | "glossary" | "abc"): Promise<StartSectionResult>;
-  /** "Cambio" (D18): one small request for one item, or one for a function's block, in her words; it comes back as a new proposed version. */
+  /** "Cambio" (D18): one small request for one item, or one for a function's block, in the BCBA's words; it comes back as a new proposed version. */
   startPlanChange(caseId: string, generationId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string): Promise<StartSectionResult>;
   /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */
   startPlanReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
 
   /*
-   * The screen before each send (src/shared/send-review.ts; T9, PR 5). A request with something new waits for her answer;
+   * The screen before each send (src/shared/send-review.ts; T9, PR 5). A request with something new waits for the BCBA's answer;
    * one with nothing new goes, and the window is told so (the one-line summary).
    */
   /** What the main process says about the requests of the window's cases: a screen to show, a request prepared again, a screen closed, a request sent. Returns the function that stops listening. */
   onSendReview(listener: (update: SendReviewUpdate) => void): () => void;
-  /** Her answer on the screen of a request that waits: send (with the listed values she let go as they are), cancel, or hide a text. */
+  /** The BCBA's answer on the screen of a request that waits: send (with the listed values the BCBA let go as they are), cancel, or hide a text. */
   answerSendReview(reviewId: string, answer: SendReviewAnswer): Promise<SendReviewAnswerResult>;
   /** "Ver el texto tal como se envía": one source of a send, exactly as sent. */
   readSentSource(reviewId: string, sourceId: string): Promise<SentSourceResult>;

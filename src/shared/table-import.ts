@@ -1,5 +1,5 @@
 /*
- * Her own tables, read into rows and cells in the app (item 153, PR 1): what the clipboard gives when she copies a table from
+ * The BCBA's own tables, read into rows and cells in the app (item 153, PR 1): what the clipboard gives when the BCBA copies a table from
  * Word, Excel, Google Docs or Sheets, a PDF viewer or ABA Matrix in a browser, and the tables the app's readers already keep in a
  * Word document's or a PDF's text (one row per line, cells joined by " | ": src/main/docx-text/html-text.ts,
  * src/main/pdf-text/layout.ts). Deterministic, no AI: the same paste always gives the same table. Pure functions, no DOM, so
@@ -19,7 +19,7 @@ export type Grid = string[][];
 /** What a column holds, as far as grouping a PDF's lines goes: a short name, a number, a function, a measure, or any text. */
 export type CellKind = "name" | "number" | "function" | "measure" | "text";
 
-/** What the reader knows of the column names of the part she imports into. */
+/** What the reader knows of the column names of the part the BCBA imports into. */
 export interface HeaderVocabulary {
   /** The field a column name is for, or null when it is no known column name. */
   fieldOf: (name: string) => string | null;
@@ -510,7 +510,7 @@ export function looksLikeHeader(row: readonly string[], vocabulary: HeaderVocabu
 }
 
 /**
- * What she pasted, read into tables: the clipboard's HTML when it has a table, else its text, as tab-separated rows, " | "
+ * What the BCBA pasted, read into tables: the clipboard's HTML when it has a table, else its text, as tab-separated rows, " | "
  * rows, columns spaced apart, or a PDF viewer's lines (grouped in "columns" cells per row when given, else as many as the
  * column names found, else two).
  */
@@ -546,7 +546,7 @@ export function readPaste(paste: { html?: string | null; text: string }, vocabul
 
 /**
  * Rows with nothing in them dropped, and columns with nothing in them in any row. A row keeps its own length: one shorter
- * than the others (a document's row that lost a cell) is not padded here, so the preview can ask her to check it (rowIsShort).
+ * than the others (a document's row that lost a cell) is not padded here, so the preview can ask the BCBA to check it (rowIsShort).
  */
 function tidy(rows: Grid): Grid {
   const kept = rows.filter((row) => row.some((cell) => cell.trim() !== ""));

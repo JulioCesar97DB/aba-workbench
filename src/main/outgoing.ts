@@ -20,8 +20,8 @@ import { OutgoingPrivacy, PrivacyFailure } from "./outgoing-privacy.ts";
 /*
  * Everything the app sends to an AI provider about a case is prepared here, and only
  * here: prepareOutgoingRequest is the one function that turns the case's content (its
- * sources, her sections, her instructions, her session notes, the text being corrected
- * and her request) into the text a provider receives, and its `restore` is applied to
+ * sources, the BCBA's sections, the BCBA's instructions, the BCBA's session notes, the text being corrected
+ * and the BCBA's request) into the text a provider receives, and its `restore` is applied to
  * everything that comes back. De-identification is done here, at this one place (owner's
  * decision, 2026-11-22: real client data never reaches a provider identifiable; T9, PR 4):
  * each prepare function takes the request's OutgoingPrivacy (src/main/outgoing-privacy.ts),
@@ -46,11 +46,11 @@ export interface OutgoingInput {
   section: SectionId;
   request: SectionRequest;
   sources: OutgoingSource[];
-  /** Her other sections that are hers or approved, in the report's order. */
+  /** The BCBA's other sections that are the BCBA's or approved, in the report's order. */
   herSections: ContextSection[];
   instructions: string | null;
   notes: string | null;
-  /** Her accepted plan and the approved behaviors' names (planBlockInput in src/main/case-map.ts): exactly what the block reads, nothing else of the map; nothing accepted when left out. */
+  /** The BCBA's accepted plan and the approved behaviors' names (planBlockInput in src/main/case-map.ts): exactly what the block reads, nothing else of the map; nothing accepted when left out. */
   caseMap?: PlanBlockInput;
   rulesDir: string;
 }
@@ -204,7 +204,7 @@ export function outgoingSourcesOf(data: CaseData, extractor: string = PDF_TEXT_E
 async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSource[]): Promise<SourceDocument[]> {
   const out: SourceDocument[] = [];
   for (const [index, source] of input.entries()) {
-    // Named in a reason by its place and its type (the app's own words), never by her title or a file name, which can hold a
+    // Named in a reason by its place and its type (the app's own words), never by the BCBA's title or a file name, which can hold a
     // client's name (review round 1 of PR 4, S8).
     const where = `Document ${index + 1} (${source.title.split(/: | \(/u)[0]})`;
     const title = await privacy.text(source.title, `The title of document ${index + 1}`);
@@ -216,7 +216,7 @@ async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSou
   return out;
 }
 
-/** Her sections as sent: each text de-identified (titles and ids are the app's). */
+/** The BCBA's sections as sent: each text de-identified (titles and ids are the app's). */
 async function sectionsSent<S extends { text: string }>(privacy: OutgoingPrivacy, sections: readonly S[]): Promise<S[]> {
   const out: S[] = [];
   for (const section of sections) out.push({ ...section, text: await privacy.text(section.text, "One of your sections") });
@@ -242,8 +242,8 @@ export async function prepareDefinitionReviewRequest(input: { behaviors: ReturnT
 
 /**
  * Development only: the evaluation's judge request for one section (src/lib/judge.ts). It
- * goes through the same preparation as her requests: the case's sources, its drafted
- * sections, her notes and instructions, and the key's facts and notes about the case are
+ * goes through the same preparation as the BCBA's requests: the case's sources, its drafted
+ * sections, the BCBA's notes and instructions, and the key's facts and notes about the case are
  * de-identified like any request's. A repair's previous answer came back restored, and is
  * de-identified again like any other text.
  */
@@ -252,7 +252,7 @@ export async function prepareJudgeRequest(input: {
   judge: JudgeInput;
   sections: readonly JudgedSection[];
   sources: OutgoingSource[];
-  /** Her session notes and her standing instructions for the section, as the drafts got them (review B2). */
+  /** The BCBA's session notes and the BCBA's standing instructions for the section, as the drafts got them (review B2). */
   notes: string | null;
   instructions: string | null;
   privacy: OutgoingPrivacy;
@@ -330,7 +330,7 @@ async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequ
 
 /**
  * The text a paragraph change marks, de-identified whole. When that changes how its paragraphs split (a value of the sheet
- * hidden across a blank line, "Villa-⏎⏎lobos"), the paragraph she marked cannot be told apart in what would be sent, and
+ * hidden across a blank line, "Villa-⏎⏎lobos"), the paragraph the BCBA marked cannot be told apart in what would be sent, and
  * de-identifying each paragraph alone would send the halves: the request is not sent (fail closed; full payload sweep, T9 PR 4).
  */
 async function paragraphsSent(privacy: OutgoingPrivacy, text: string): Promise<string> {
@@ -341,8 +341,8 @@ async function paragraphsSent(privacy: OutgoingPrivacy, text: string): Promise<s
 
 /**
  * The one way a section request about a case is made ready to send: the sources first, then
- * her sections, her standing instructions (shared by all her cases, de-identified with this
- * case's sheet), her notes, the text being changed and her request, each de-identified with
+ * the BCBA's sections, the BCBA's standing instructions (shared by all the BCBA's cases, de-identified with this
+ * case's sheet), the BCBA's notes, the text being changed and the BCBA's request, each de-identified with
  * the request's one engine. What comes back is prose, restored as it streams.
  */
 export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: OutgoingPrivacy }): Promise<PreparedRequest> {
@@ -356,10 +356,10 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   // Only what this section's block renders is de-identified, shown on the screen before sending and kept in the request's
   // record (the recheck of PR 4, must-fix A): planBlockSent renders to the same bytes as the whole input.
   const caseMap = input.caseMap ? await caseMapSent(privacy, planBlockSent(input.caseMap, SECTIONS[input.section].templateNumber)) : undefined;
-  // The block carries her accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
+  // The block carries the BCBA's accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
   const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap }, input.rulesDir);
-  // What was used is recorded from her plan as she wrote it, not from the de-identified projection: planChangedSince compares
-  // it with her plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
+  // What was used is recorded from the BCBA's plan as the BCBA wrote it, not from the de-identified projection: planChangedSince compares
+  // it with the BCBA's plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
   // section right after drafting (the recheck of PR 4, must-fix B).
   const mapUsed = input.caseMap ? mapUsedOf(input.caseMap, SECTIONS[input.section].templateNumber) : fromSent;
   return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
@@ -367,7 +367,7 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
 
 
 /**
- * Keys of the block's input that hold only ids the app made, never her or the sources' text: sent as they are, so the block still
+ * Keys of the block's input that hold only ids the app made, never the BCBA or the sources' text: sent as they are, so the block still
  * finds its behaviors and strategies by id. Every other string is de-identified, whatever its key.
  */
 // "from" (section 13's ABC examples) is not here: its labels are de-identified like any text (review of T6, M1).
@@ -375,7 +375,7 @@ const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "g
 
 /**
  * The block's input with every text de-identified (T9): each string value, a key at a time, except the ids the app made
- * (BLOCK_ID_KEYS). The input holds only what the block sends (her accepted plan and the behaviors' names: planBlockInput),
+ * (BLOCK_ID_KEYS). The input holds only what the block sends (the BCBA's accepted plan and the behaviors' names: planBlockInput),
  * so the screen before each send lists only values that leave (review of PR 4, M1), and a name in a plan item never leaves unhidden.
  */
 async function caseMapSent(privacy: OutgoingPrivacy, input: PlanBlockInput): Promise<PlanBlockInput> {
@@ -511,8 +511,8 @@ export interface MapSent {
 }
 
 /**
- * A case map request (step 1, pull request 2): the sources first, then her sections, her map,
- * her instructions, her notes and the facts already saved, each de-identified. A repair's
+ * A case map request (step 1, pull request 2): the sources first, then the BCBA's sections, the BCBA's map,
+ * the BCBA's instructions, the BCBA's notes and the facts already saved, each de-identified. A repair's
  * previous answer and problems are already in placeholder form (the answer was never
  * restored before its checks passed): they are de-identified again around its placeholders.
  */
@@ -545,9 +545,9 @@ export interface PlanSent {
 }
 
 /**
- * A plan request (the Plan step, PR 2): the sources first, then her sections, the map, the
- * blocks, the plan so far, what she rejected, her plan instructions, her notes, the target and
- * her words for a change (with its item), each de-identified. A repair is already in
+ * A plan request (the Plan step, PR 2): the sources first, then the BCBA's sections, the map, the
+ * blocks, the plan so far, what the BCBA rejected, the BCBA's plan instructions, the BCBA's notes, the target and
+ * the BCBA's words for a change (with its item), each de-identified. A repair is already in
  * placeholder form: it is de-identified again around its placeholders.
  */
 export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {

@@ -64,7 +64,7 @@ test("app markers: [MISSING …] and [CHECK …] are sent as written, never beco
     "[MISSING: DOB]",
     "[MISSING: date of the last FBA]",
     "[CHECK: the teacher reports 3 outbursts a week and the father 1 a day; which should this section use?]",
-    "Hours requested: 25 per week of 97153 [CHECK: her usual hours for a child under 5?] and 2 of 97156 [MISSING: caregiver availability].",
+    "Hours requested: 25 per week of 97153 [CHECK: the BCBA's usual hours for a child under 5?] and 2 of 97156 [MISSING: caregiver availability].",
     "[MISSING: Tomasito's school] and [CHECK: is Marisela or Gerardo the respondent?]",
     "[CHECK: DOB 03/14/2020 on the CDE, Medicaid ID FL123456789 on the referral]",
     "Intensity [MISSING: your intensity for Tantrums (1 to 3)], baseline mean 4.3 per day.",
@@ -95,7 +95,7 @@ test("item 157: [REVIEW …] marks are sent as written, their names de-identifie
 
 test("app markers: a placeholder inside a marker keeps the marker's closing bracket, both ways", () => {
   const engine = new Deidentifier(SHEET, { today: TODAY });
-  // A placeholder left in her text (one the model invented and nothing restored) inside a marker.
+  // A placeholder left in the BCBA's text (one the model invented and nothing restored) inside a marker.
   const text = "[CHECK: is [CLIENT]] [MISSING: [DOB]] and [CHECK: [CAREGIVER 1]'s phone]";
   const sent = roundTrip(engine, text);
   assert.equal(sent.text.match(MARKER)?.length, 3, sent.text);

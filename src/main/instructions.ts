@@ -7,7 +7,7 @@ import { MAX_INSTRUCTIONS_LENGTH, normalizeLineEndings } from "../shared/section
 import { removeLeftoverAppDataTemporaryFiles, writeFileDurably } from "./durable-write.ts";
 
 /*
- * Her standing instructions for each section, remembered for all her cases (owner's
+ * The BCBA's standing instructions for each section, remembered for all the BCBA's cases (owner's
  * decision, 2026-11-22): instructions.json in the app's own data folder, next to
  * settings.json, written durably. Nothing is lost: each editing pass's earlier text goes
  * into the section's history, kept in the file. Nothing here imports Electron, so it is
@@ -20,9 +20,9 @@ import { removeLeftoverAppDataTemporaryFiles, writeFileDurably } from "./durable
 
 export const INSTRUCTIONS_FILE_NAME = "instructions.json";
 /**
- * Whose standing instructions: a report section's, the case map's (her definition thresholds,
- * D16), or the plan's (her usual parameters; the Plan step's D17). The plan's entry also
- * keeps the HBI intro she confirmed once (D16 of the Plan step), as "hbiIntro".
+ * Whose standing instructions: a report section's, the case map's (the BCBA's definition thresholds,
+ * D16), or the plan's (the BCBA's usual parameters; the Plan step's D17). The plan's entry also
+ * keeps the HBI intro the BCBA confirmed once (D16 of the Plan step), as "hbiIntro".
  */
 export type InstructionsId = ReportSectionId | "case-map" | "plan";
 export const INSTRUCTIONS_FILE_VERSION = 1;
@@ -71,19 +71,19 @@ export function serializeInstructionsFile(file: InstructionsFile): string {
   return `${JSON.stringify({ version, sections, ...rest }, null, 2)}\n`;
 }
 
-/** The file with the HBI intro she confirmed (or replaced), at the top of section 14's copy from now on. */
+/** The file with the HBI intro the BCBA confirmed (or replaced), at the top of section 14's copy from now on. */
 export function confirmHbiIntro(file: InstructionsFile, raw: string, now: Date): InstructionsFile {
   const text = normalizeLineEndings(raw).trim();
   if (text === "" || text.length > MAX_INSTRUCTIONS_LENGTH) throw new Error("Refused: the intro must be text, and not that long.");
   const current = file.sections.plan ?? { text: "", updatedAt: now.toISOString(), history: [] };
-  // The intro she confirmed before is kept, as every earlier text is (review of PR 1, finding 9).
+  // The intro the BCBA confirmed before is kept, as every earlier text is (review of PR 1, finding 9).
   const earlier: unknown = current.hbiIntro;
   const history: unknown[] = Array.isArray(current.hbiIntroHistory) ? current.hbiIntroHistory : [];
   const hbiIntroHistory = earlier && typeof earlier === "object" ? [...history, earlier].slice(-MAX_HISTORY) : history;
   return { ...file, sections: { ...file.sections, plan: { ...current, hbiIntro: { text, confirmedAt: now.toISOString() }, ...(hbiIntroHistory.length > 0 ? { hbiIntroHistory } : {}) } } };
 }
 
-/** The plan's standing instructions and the intro she confirmed, as the interface shows them. */
+/** The plan's standing instructions and the intro the BCBA confirmed, as the interface shows them. */
 export function planInstructionsOf(file: InstructionsFile): PlanInstructionsView {
   const entry = file.sections.plan;
   const intro = (entry as { hbiIntro?: unknown } | undefined)?.hbiIntro as { text?: unknown; confirmedAt?: unknown } | undefined;
@@ -145,7 +145,7 @@ export class InstructionsStore {
     return read.ok ? planInstructionsOf(read.file) : { text: "", hbiIntro: null };
   }
 
-  /** Saves the HBI intro she confirmed; false when the file could not be written or cannot be read whole. */
+  /** Saves the HBI intro the BCBA confirmed; false when the file could not be written or cannot be read whole. */
   saveHbiIntro(text: string): Promise<boolean> {
     return this.write((file) => confirmHbiIntro(file, text, this.now()));
   }

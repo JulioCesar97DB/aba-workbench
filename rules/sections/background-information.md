@@ -4,7 +4,7 @@ version: 10
 updated: 2026-12-02
 paragraphs: 5-7
 words: 600-900
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 3, read 2026-11-21), the BCBA's answers of 2026-11-21 on where other therapies go, the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: a background that retold the behaviors and the environmental changes later sections give); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by the BCBA's agency (section 3, read 2026-11-21), the BCBA's answers of 2026-11-21 on where other therapies go, the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: a background that retold the behaviors and the environmental changes later sections give); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -18,7 +18,7 @@ Weak versions read like a form filled in sentence by sentence, could describe an
 
 ## What it covers
 
-Her assessments give this section about 6 paragraphs, in this order, as far as the sources give each topic:
+The BCBA's assessments give this section about 6 paragraphs, in this order, as far as the sources give each topic:
 
 1. The household: who lives in the home, who cares for the child day to day, who works and supports the household (that they work, not their hours: the hours, the availability and how each caregiver takes part in treatment belong to Family/Caregiver Involvement), siblings, the family's culture and background (for example a Latino family, a Haitian family), the languages spoken at home and the child's own, a parent who lives elsewhere or has no regular contact, and the goals the family wants the child to reach (its priorities). When the family asks for therapy in another language, say so here, in this first paragraph; the rest of the assessment is in English. The priorities set here are the ones Medical Necessity, Strengths and Weaknesses and Family/Caregiver Involvement come back to.
 2. The diagnosis by its name as the CDE writes it, and that the CDE made it, never with a severity level; current medications as reported; pregnancy and birth when reported; medical history and the specialists who follow the child, each by role.
@@ -52,14 +52,14 @@ This section owns the child's history and circumstances. Other sections refer to
 ## Gaps in this section
 
 - Leave out a topic the sources say nothing about, unless the payer facts make it expected (the diagnosis, other services the child receives); then mark it [MISSING: ...]. When the sources themselves say something is unknown or was not available, say so plainly.
-- When two sources disagree on a name, a service or a description of the child, set the two accounts side by side in the sentence, each attributed. This is the only section that does; elsewhere a disagreement is a [CHECK: ...] question for her.
+- When two sources disagree on a name, a service or a description of the child, set the two accounts side by side in the sentence, each attributed. This is the only section that does; elsewhere a disagreement is a [CHECK: ...] question for the BCBA.
 
 ## Not yet settled with the BCBA
 
-How much developmental history she wants when the CDE gives a lot.
+How much developmental history the BCBA wants when the CDE gives a lot.
 
 ## From the accepted plan
 
-This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+This part says what the app sends this section from the BCBA's accepted plan (the accepted plan block); it is how the app works, not a rule of the BCBA's practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from the BCBA's sections, the BCBA's notes and the sources, as the rules above say.
 
 From the plan, nothing: this section names no procedure, program or goal, accepted or not.

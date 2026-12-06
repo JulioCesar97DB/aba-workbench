@@ -59,7 +59,7 @@ test("fixed set: a two-word sheet city's own-place word alone ('Hialeah' of 'Hia
   assert.equal(sent("Florida Medicaid covers 97153.", FLA).text, "Florida Medicaid covers 97153.");
 });
 
-test("fixed set: the sheet's short unit after a unit word alone, and the birth date's serial alone, are listed for her review, not hidden", () => {
+test("fixed set: the sheet's short unit after a unit word alone, and the birth date's serial alone, are listed for the BCBA's review, not hidden", () => {
   for (const text of ["Unit 12", "inite 12", "unidad 12"]) {
     const r = sent(text);
     assert.equal(r.text, text);
@@ -189,7 +189,7 @@ test("fixed set: a tag split by a line break inside a word is refused (fail clos
   assert.equal(sent("x < y\nand y > z").text, "x < y\nand y > z");
 });
 
-test("fixed set, review e: what a PDF's columns or page breaks cut from its unit word or its other half is listed for her review, never sent silently", (t) => {
+test("fixed set, review e: what a PDF's columns or page breaks cut from its unit word or its other half is listed for the BCBA's review, never sent silently", (t) => {
   const sheet: ClientSheet = { client: { firstName: "Abril", lastName: "Janvier Delmas", dateOfBirth: "2020-08-27" }, addresses: ["1045 NW 9th Avenue, Apt 3D, Florida City, FL 33034"] };
   const unlisted: string[] = [];
   const texts: Array<[string, (p: { text: string; kind: string; reason: string }) => boolean]> = [];

@@ -2,13 +2,13 @@
 id: programs
 version: 4
 updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that her confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs she names. No text from any real assessment.
+sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that the BCBA's confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs the BCBA names. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
 # Programs: replacements, skills and caregiver goals
 
-For the Plan step: the replacement behaviors and the skills acquisition programs (sections 9, 11 and 12) and the caregiver goals of Family/Caregiver Involvement (section 16). The Plan step's requests load this file in their task, with the plan rules and the interventions rules. These are her defaults: a standing instruction, or a note of hers for this case, overrides them. ABA Matrix builds the goal ladders (the STOs and the LTO) from what she enters, so never write the ladders.
+For the Plan step: the replacement behaviors and the skills acquisition programs (sections 9, 11 and 12) and the caregiver goals of Family/Caregiver Involvement (section 16). The Plan step's requests load this file in their task, with the plan rules and the interventions rules. These are the BCBA's defaults: a standing instruction, or a note of the BCBA's for this case, overrides them. ABA Matrix builds the goal ladders (the STOs and the LTO) from what the BCBA enters, so never write the ladders.
 
 ## Replacements
 
@@ -21,20 +21,20 @@ For the Plan step: the replacement behaviors and the skills acquisition programs
 Programs are the replacements and the skills acquisition goals together.
 
 - A child under 5: about 25 programs.
-- A child of 5 or older: about one program for each weekly hour of direct therapy; her usual plan is 30 hours a week, so about 30. The hours are hers to set: when she has not given them, plan for about 30 and add an open item that says so.
+- A child of 5 or older: about one program for each weekly hour of direct therapy; the BCBA's usual plan is 30 hours a week, so about 30. The hours are the BCBA's to set: when the BCBA has not given them, plan for about 30 and add an open item that says so.
 - Never pad the list: every program answers a need the sources show. When the sources do not support that many, propose fewer and say why.
 
 ## Which skills
 
 - Choose from the behavior cusps for the child's age, and from what the child needs to function as independently as children of that age do.
-- Draw on: low items of the Vineland-3, the ABLLS-R (only for a child under 5), the VB-MAPP, the family's priorities and her direct observation.
+- Draw on: low items of the Vineland-3, the ABLLS-R (only for a child under 5), the VB-MAPP, the family's priorities and the BCBA's direct observation.
 - Usual areas: communication (mands, tacts, intraverbals), daily living and self-care, toileting, safety, social and play skills, waiting and tolerance, community skills.
 
-## Programs she names
+## Programs the BCBA names
 
-She often adds a replacement or a skill by its name only and leaves the rest to you. Develop it for exactly that name: keep her title word for word, and write the program it names (for a replacement, for its function and the outcome it gets the child), with its definition, numbered procedure, targets, measure, baseline and mastery as below. What she already filled is hers and stays as it is.
+The BCBA often adds a replacement or a skill by its name only and leaves the rest to you. Develop it for exactly that name: keep the BCBA's title word for word, and write the program it names (for a replacement, for its function and the outcome it gets the child), with its definition, numbered procedure, targets, measure, baseline and mastery as below. What the BCBA already filled is the BCBA's and stays as it is.
 
-The same holds for any program or caregiver goal she started: `<plan-so-far>` lists what she left empty in `emptyFields`, and you fill only those fields, building on what she wrote (a caregiver goal's procedure for her title). A baseline is a fact: a program's from the sources, or left empty; a caregiver goal's is 0 unless the sources show earlier training, and the app marks that 0 for her to check.
+The same holds for any program or caregiver goal the BCBA started: `<plan-so-far>` lists what the BCBA left empty in `emptyFields`, and you fill only those fields, building on what the BCBA wrote (a caregiver goal's procedure for the BCBA's title). A baseline is a fact: a program's from the sources, or left empty; a caregiver goal's is 0 unless the sources show earlier training, and the app marks that 0 for the BCBA's to check.
 
 ## How a program is written
 
@@ -49,7 +49,7 @@ The same holds for any program or caregiver goal she started: `<plan-so-far>` li
 
 ## Mastery criteria
 
-- Most skills: 90%, as her goals usually end.
+- Most skills: 90%, as the BCBA's goals usually end.
 - Safety skills, such as personal information, safety in the community and recognizing dangerous situations: 95%.
 - Crossing the street: 100%.
 
@@ -58,5 +58,5 @@ The same holds for any program or caregiver goal she started: `<plan-so-far>` li
 - One set of goals for all the caregivers who take part, never one set per caregiver.
 - Three standard goals: carrying out the interventions and environmental manipulations, teaching the replacement and acquisition goals, and using reinforcement.
 - A fourth goal when the case needs it: a safety plan the caregivers carry out, or a skill that can only be taught at home or belongs to home, such as a toileting goal.
-- Baselines start at 0%, since the caregivers have not been trained yet. When the sources show that the caregivers already apply some of the strategies on their own, because the child received services before and they were trained then, the baseline is 10% or 20%, by how much of that goal's strategies they already use; mark the choice [CHECK: ...] for her.
+- Baselines start at 0%, since the caregivers have not been trained yet. When the sources show that the caregivers already apply some of the strategies on their own, because the child received services before and they were trained then, the baseline is 10% or 20%, by how much of that goal's strategies they already use; mark the choice [CHECK: ...] for the BCBA.
 - Caregiver training is never by telehealth.

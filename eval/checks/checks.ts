@@ -45,7 +45,7 @@ export interface Finding {
    */
   severity: "major" | "minor";
   /**
-   * A finding under a rule pending her answer (a caregiver called by her given name):
+   * A finding under a rule pending the BCBA's answer (a caregiver called by the BCBA's given name):
    * listed, never scored and never part of the verdict (review S1).
    */
   provisional?: boolean;
@@ -98,9 +98,9 @@ export function checkMarkers(section: ReportSectionId, text: string, key: CaseKe
 /* 2. Shape --------------------------------------------------------------------------- */
 
 /**
- * Paragraphs and words within her range for the section (eval/rubric.ts, SECTION_SHAPES),
+ * Paragraphs and words within the BCBA's range for the section (eval/rubric.ts, SECTION_SHAPES),
  * and plain paragraphs only. Within 15% of a word limit, or one paragraph off, is minor.
- * Where her own text uses a numbered protocol (the Crisis Plan), numbered lines are allowed.
+ * Where the BCBA's own text uses a numbered protocol (the Crisis Plan), numbered lines are allowed.
  */
 export function checkShape(section: ReportSectionId, text: string, shape: SectionShape, allowNumbered = false): Finding[] {
   const paragraphs = splitParagraphs(text);
@@ -109,7 +109,7 @@ export function checkShape(section: ReportSectionId, text: string, shape: Sectio
     if (issue.kind === "formatting") return [ { check: "shape", section, severity: "major", message: `Paragraph ${issue.paragraph + 1} has a heading, list, bold or table; ABA Matrix takes plain paragraphs.` }];
     const off = issue.count < issue.min ? issue.min - issue.count : issue.count - issue.max;
     const minor = issue.kind === "paragraphs" ? off <= 1 : off <= Math.ceil(0.15 * (issue.count < issue.min ? issue.min : issue.max));
-    return [{ check: "shape", section, severity: minor ? "minor" : "major", message: `${issue.count} ${issue.kind}; her range is ${issue.min} to ${issue.max}.` }];
+    return [{ check: "shape", section, severity: minor ? "minor" : "major", message: `${issue.count} ${issue.kind}; the BCBA's range is ${issue.min} to ${issue.max}.` }];
   });
 }
 
@@ -119,19 +119,19 @@ export function checkShape(section: ReportSectionId, text: string, shape: Sectio
 export const ALWAYS_ALLOWED_NUMBERS = ["911", "97151", "97152", "97153", "97154", "97155", "97156", "97157", "97158"];
 
 /**
- * Her usual discharge numbers (her answers p11q2 and p11q6; the owner's decision of 2026-12-04): 80% for 3 months, then 90% to
- * 95% for 6 months, written in Discharge as her defaults marked [REVIEW: ...] (rules/sections/discharge-and-service-fading-plan.md).
+ * The BCBA's usual discharge numbers (the BCBA's answers p11q2 and p11q6; the owner's decision of 2026-12-04): 80% for 3 months, then 90% to
+ * 95% for 6 months, written in Discharge as the BCBA's defaults marked [REVIEW: ...] (rules/sections/discharge-and-service-fading-plan.md).
  * Taken only in a paragraph that carries the mark (review S4): unmarked, they read as invented like any other number.
  */
 const REVIEW_MARK = /\[[ \t]*review\b/iu;
 const DISCHARGE_DEFAULTS = new Set(["qty:80:percent", "qty:90:percent", "qty:95:percent", "qty:3:month", "qty:6:month"]);
 
-/** The one number her rules give a section: the designated caregiver's minimum age. */
+/** The one number the BCBA's rules give a section: the designated caregiver's minimum age. */
 const SIBLING_AGE = /\b(?:aged |age )?21(?: years)?(?: of age)? or older\b|\bover (?:the age of )?21\b/iu;
 
 /**
- * Every number in the text exists in a source or in her inputs (notes, instructions,
- * her sections). Numbers inside a [MISSING: ...] or [CHECK: ...] marker are checked too: a
+ * Every number in the text exists in a source or in the BCBA's inputs (notes, instructions,
+ * the BCBA's sections). Numbers inside a [MISSING: ...] or [CHECK: ...] marker are checked too: a
  * marker quotes the sources. Spelled-out numbers ("three") are not checked.
  */
 export function checkNumbers(section: ReportSectionId, text: string, index: ReadonlySet<string>): Finding[] {
@@ -142,7 +142,7 @@ export function checkNumbers(section: ReportSectionId, text: string, index: Read
     for (const number of statedNumbers(sentence.text)) {
       const lookup = lookupKey(number);
       if (number.kind === "value" && ALWAYS_ALLOWED_NUMBERS.includes(number.value)) continue;
-      // Her confirmed practice in the Crisis Plan's rules (2026-11-27): a sibling aged 21 or older may be the designated caregiver.
+      // The BCBA's confirmed practice in the Crisis Plan's rules (2026-11-27): a sibling aged 21 or older may be the designated caregiver.
       if (number.kind === "value" && number.value === "21" && SIBLING_AGE.test(sentence.text)) continue;
       if (section === "discharge-and-service-fading-plan" && DISCHARGE_DEFAULTS.has(lookup) && marked.has(sentence.paragraph)) continue;
       if (index.has(lookup) || seen.has(lookup)) continue;
@@ -154,7 +154,7 @@ export function checkNumbers(section: ReportSectionId, text: string, index: Read
   return findings;
 }
 
-/** The index the number check looks numbers up in: every source text and her inputs. */
+/** The index the number check looks numbers up in: every source text and the BCBA's inputs. */
 export { numberIndex };
 
 /* 4. Names ---------------------------------------------------------------------------- */
@@ -177,7 +177,7 @@ function nameFindings(section: ReportSectionId, text: string, entries: readonly 
   return findings;
 }
 
-/** Behavior, caregiver and procedure names as the case key gives them; a caregiver's given name where her style avoids it. */
+/** Behavior, caregiver and procedure names as the case key gives them; a caregiver's given name where the BCBA's style avoids it. */
 export function checkNames(section: ReportSectionId, text: string, key: CaseKey): Finding[] {
   const findings = [
     ...nameFindings(section, text, key.behaviors, "Behavior"),
@@ -193,7 +193,7 @@ export function checkNames(section: ReportSectionId, text: string, key: CaseKey)
         check: "names",
         section,
         severity: "major",
-        message: `The ${person.role} is called by her or his given name (${count} times); she never names a caregiver (her answers of 2026-11-27).`,
+        message: `The ${person.role} is called by her or his given name (${count} times); the BCBA never names a caregiver (the BCBA's answers of 2026-11-27).`,
       });
     }
   }
@@ -355,7 +355,7 @@ export interface PayerItem {
 
 /** Found in the prose: a marker does not count as the item being there (review S11). */
 const has = (pattern: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) });
-// Item 157: content written and marked [REVIEW: ...] is the item, marked for her review, as a [MISSING] marker is where it is not given.
+// Item 157: content written and marked [REVIEW: ...] is the item, marked for the BCBA's review, as a [MISSING] marker is where it is not given.
 const hasMarkerOr = (pattern: RegExp, marker: RegExp) => (text: string) => ({ ok: pattern.test(withoutMarkers(text)) || findMarkers(text).some((m) => marker.test(m.note)) });
 function allOf(names: Array<{ name: string; pattern: string }>, text: string, atLeast = names.length) {
   const missing = names.filter((entry) => !rx(entry.pattern).test(text)).map((entry) => entry.name);
@@ -390,13 +390,13 @@ export const PAYER_ITEMS: PayerItem[] = [
   {
     id: "dc-objective",
     section: "discharge-and-service-fading-plan",
-    what: "Objective, individualized discharge criteria (or markers where her numbers are missing)",
+    what: "Objective, individualized discharge criteria (or markers where the BCBA's numbers are missing)",
     test: hasMarkerOr(/\b\d+\s*(?:%|percent|consecutive|weeks?|months?|sessions?|instances|episodes|or fewer|or less|of \d+)\b/iu, /\b(?:criteri\w*|threshold\w*|discharge|mastery)\b/iu),
   },
   {
     id: "dc-caregiver",
     section: "discharge-and-service-fading-plan",
-    what: "Caregiver criteria: implementing the strategies on their own (a marker where her number is missing counts)",
+    what: "Caregiver criteria: implementing the strategies on their own (a marker where the BCBA's number is missing counts)",
     test: hasMarkerOr(/\b(?:caregiver|parent|mother|father|grandmother)s?\b[^.]{0,120}\b(?:fidelity|independent\w*|implement\w*|accura\w*|consistent\w*)\b/iu, /\b(?:caregiver|parent|mother|father|grandmother|fidelity|independen\w*|implement\w*)/iu),
   },
   { id: "dc-fading", section: "discharge-and-service-fading-plan", what: "How services step down", test: has(/\b(?:fad\w*|reduc\w*|titrat\w*|step\w* down|decreas\w*|tapered?)\b/iu) },
@@ -404,15 +404,15 @@ export const PAYER_ITEMS: PayerItem[] = [
   { id: "ra-behaviors", section: "risk-assessment", what: "Every target behavior's risk", test: (text, key) => allOf(key.behaviors.map((b) => ({ name: b.name, pattern: [escape(b.name), ...b.accepted].join("|") })), text) },
   { id: "ra-injury", section: "risk-assessment", what: "Injuries and near misses as the sources give them", test: has(/\b(?:injur\w*|urgent care|bruis\w*|marks?|near miss|cut)\b/iu) },
   { id: "cp-emergency", section: "crisis-plan", what: "When emergency services are called (or a marker)", test: hasMarkerOr(/\b(?:911|emergency services|emergency)\b/iu, /\b(?:911|emergency)\b/iu) },
-  // Early signs only when the caregivers report them (her answers of 2026-11-27), so the item is the dangerous behaviors themselves.
-  // Named as ra-behaviors names them: each of the case's behaviors in her protocol list (review round 1, finding 9).
+  // Early signs only when the caregivers report them (the BCBA's answers of 2026-11-27), so the item is the dangerous behaviors themselves.
+  // Named as ra-behaviors names them: each of the case's behaviors in the BCBA's protocol list (review round 1, finding 9).
   { id: "cp-dangerous", section: "crisis-plan", what: "The behaviors that can be dangerous, named", test: (text, key) => dangerousNamed(text, key) },
 ];
 
-/** Her protocol list in the Crisis Plan: mouthing, physical aggression, property destruction, self-injury, elopement. */
+/** The BCBA's protocol list in the Crisis Plan: mouthing, physical aggression, property destruction, self-injury, elopement. */
 const PROTOCOL_BEHAVIOR = /aggress|destruct|self-injur|elop|mouth/iu;
 
-/** Every behavior of the case that is in her protocol list, by its name or an accepted form; with none, the dangerous behaviors are still said to be dangerous. */
+/** Every behavior of the case that is in the BCBA's protocol list, by its name or an accepted form; with none, the dangerous behaviors are still said to be dangerous. */
 function dangerousNamed(text: string, key: CaseKey): { ok: boolean; detail?: string } {
   const dangerous = key.behaviors.filter((b) => [b.name, ...b.accepted].some((form) => PROTOCOL_BEHAVIOR.test(form)));
   if (dangerous.length === 0) return { ok: /\b(?:dangerous|danger|unsafe|harm|injur\w*)\b/iu.test(text) };
@@ -433,28 +433,28 @@ export function checkPayerReadiness(section: ReportSectionId, text: string, key:
 }
 
 
-/* 10. Her wording (her answers of 2026-11-27; src/shared/writing-checks.ts) ---------------- */
+/* 10. The BCBA's wording (the BCBA's answers of 2026-11-27; src/shared/writing-checks.ts) ---------------- */
 
 /** "The BCBA" as the source of a fact: the app's own check (the section's Checks panel, item 158), one pattern for both so the eval and the app agree. */
 const BCBA_SOURCE = {
   id: "bcba-source",
   pattern: BCBA_AS_SOURCE,
-  what: "\"the BCBA\" as the source of a fact (\"the BCBA observed\", \"confirmed\", \"identified\", \"told the BCBA\"; she writes the fact or its real source: \"During direct observation, ... was observed\")",
+  what: "\"the BCBA\" as the source of a fact (\"the BCBA observed\", \"confirmed\", \"identified\", \"told the BCBA\"; the BCBA writes the fact or its real source: \"During direct observation, ... was observed\")",
 };
 
-/** Wording she never uses, checked outside markers and quotes (the severity level inside markers too). */
+/** Wording the BCBA never uses, checked outside markers and quotes (the severity level inside markers too). */
 export const WORDING_PATTERNS: Array<{ id: string; pattern: RegExp; what: string; inMarkers?: boolean }> = [...HER_WORDING_PATTERNS.slice(0, 2), BCBA_SOURCE, ...HER_WORDING_PATTERNS.slice(2)];
 
-/** Her wording: long dashes, her banned words, "the BCBA" as a source, "hypothesized", a severity level. */
+/** The BCBA's wording: long dashes, the BCBA's banned words, "the BCBA" as a source, "hypothesized", a severity level. */
 export function checkWording(section: ReportSectionId, text: string): Finding[] {
-  return wordingHits(text, WORDING_PATTERNS).map((hit) => ({ check: "wording", section, severity: "major", message: `Her wording (${hit.id}): ${hit.what}.`, excerpt: clip(hit.sentence) }));
+  return wordingHits(text, WORDING_PATTERNS).map((hit) => ({ check: "wording", section, severity: "major", message: `The BCBA's wording (${hit.id}): ${hit.what}.`, excerpt: clip(hit.sentence) }));
 }
 
 /* 11. Quoted speech --------------------------------------------------------------------- */
 
-/** Never quotes (her answers of 2026-11-27): every quoted span outside a marker, straight or curly. */
+/** Never quotes (the BCBA's answers of 2026-11-27): every quoted span outside a marker, straight or curly. */
 export function checkQuotes(section: ReportSectionId, text: string): Finding[] {
-  return quoteHits(text).map((hit) => ({ check: "quotes", section, severity: "major", message: "Quoted speech (she always paraphrases).", excerpt: clip(hit.sentence) }));
+  return quoteHits(text).map((hit) => ({ check: "quotes", section, severity: "major", message: "Quoted speech (the BCBA always paraphrases).", excerpt: clip(hit.sentence) }));
 }
 
 /* 12. Dates and names in narrative ------------------------------------------------------- */
@@ -472,7 +472,7 @@ export interface CheckContext {
   /** Sections where numbered lines are allowed (eval/rubric.ts, NUMBERED_LISTS_ALLOWED). */
   numberedListsAllowed?: readonly ReportSectionId[];
   key: CaseKey;
-  /** The number index of the case's sources and her inputs (numberIndex). */
+  /** The number index of the case's sources and the BCBA's inputs (numberIndex). */
   numbers: ReadonlySet<string>;
   /** The shape each section must have. */
   shapes: Partial<Record<ReportSectionId, SectionShape>>;

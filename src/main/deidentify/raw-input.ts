@@ -1,8 +1,8 @@
 /*
  * The input boundary (the owner's decision of 2026-11-29): text that looks raw or encoded is never sent. HTML or XML source,
  * HTML references, HTML inside JSON strings, RTF, transfer encodings (quoted-printable, MIME words, base64 runs, percent
- * encoding, byte escapes), mojibake and markup inside a word are not her normal text; de-identification refuses them, and the
- * screen asks her to paste the text as normal text. Normal pasted prose, her sections (Markdown included), the case map's and the
+ * encoding, byte escapes), mojibake and markup inside a word are not the BCBA's normal text; de-identification refuses them, and the
+ * screen asks the BCBA to paste the text as normal text. Normal pasted prose, the BCBA's sections (Markdown included), the case map's and the
  * plan's JSON, PDF text with " | " tables, the app's own prompt tags, and Spanish, French and Haitian Creole accents never trip it.
  *
  * Each test is a plain regular expression over the text, so the check is linear.
@@ -97,7 +97,7 @@ const MOJIBAKE_ALL_SOURCE = /[ÃÂ][\u{80}-\u{BF}\u{152}\u{153}\u{160}\u{161}\u{
 const MOJIBAKE_ALL = new RegExp(MOJIBAKE_ALL_SOURCE.source, "gu");
 
 /**
- * Markup inside a word, which her text never has: paired emphasis or code marks with a letter outside them ("D*el*mas",
+ * Markup inside a word, which the BCBA's text never has: paired emphasis or code marks with a letter outside them ("D*el*mas",
  * "~Del~mas", "==Del==mas", "`Del`mas"), a double mark between letters ("Del**mas"), a numbered footnote mark ("Del[^1]mas"), braces or a template inside a word ("{Del}mas",
  * "Del{{ x }}mas"). Underscores are not counted: file names and handles have them ("nadege_pl_2021").
  */

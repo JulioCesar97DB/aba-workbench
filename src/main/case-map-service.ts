@@ -24,14 +24,14 @@ import { ANSWER_KINDS, OPEN_ITEM_LIMITS } from "../shared/open-items.ts";
 import { answerOpenItem, type AnswerEditing, type OpenItemAnswerInput } from "./open-items.ts";
 
 /*
- * The case map, as the interface reaches it (src/main/ipc.ts): reading it, her changes to
- * an item or a group as she types, adding and removing them, going back to a version of a
+ * The case map, as the interface reaches it (src/main/ipc.ts): reading it, the BCBA's changes to
+ * an item or a group as the BCBA types, adding and removing them, going back to a version of a
  * part, and approving a part. No AI here (step 1, pull request 1). Every argument from the
  * interface is checked here; the changes themselves are pure functions in case-map.ts.
  * Nothing here imports Electron, so it is unit-tested.
  */
 
-/** What an item's text may weigh: the form she types in, as JSON. Far above any item the limits allow. */
+/** What an item's text may weigh: the form the BCBA types in, as JSON. Far above any item the limits allow. */
 export const MAX_MAP_ITEM_JSON = 400_000;
 
 const CollectionSchema = z.enum(["items", "groups"]);
@@ -39,7 +39,7 @@ const ItemIdSchema = z.string().regex(MAP_ITEM_ID);
 const EditingSchema = z.int().min(1).max(1_000_000).nullable();
 const VersionSchema = z.int().min(1).max(1_000_000);
 const ApproveSchema = VersionSchema.nullable();
-/** Her editing pass of each part an answer may write (the open items and the part it is about). */
+/** The BCBA's editing pass of each part an answer may write (the open items and the part it is about). */
 const AnswerEditingSchema = z.partialRecord(z.enum(MAP_PARTS), EditingSchema);
 const AnswerSchema = z.strictObject({ kind: z.enum(ANSWER_KINDS), value: z.string().max(OPEN_ITEM_LIMITS.answer) }).nullable();
 
@@ -70,7 +70,7 @@ const DecisionsSchema = z
       part: z.enum(DECIDED_PARTS),
       itemId: ItemIdSchema,
       decision: z.enum(["accepted", "rejected", "proposed"]),
-      // A decision on fields the AI filled in her item (item 157), never on the item itself.
+      // A decision on fields the AI filled in the BCBA's item (item 157), never on the item itself.
       fields: z.array(z.enum([...new Set(Object.values(FILLABLE_FIELDS).flat())] as [string, ...string[]])).min(1).max(12).optional(),
     }),
   )
@@ -79,11 +79,11 @@ const DecisionsSchema = z
 const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
 const FieldIdsSchema = z.array(z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/)).min(1).max(10);
 const IntroSchema = z.string().min(1).max(5_000);
-// An ABC example has no "Cambio": she edits it, or asks for the examples again (T6).
+// An ABC example has no "Cambio": the BCBA edits it, or asks for the examples again (T6).
 const ChangeTargetSchema = z.union([z.strictObject({ part: z.enum(DECIDED_PARTS).exclude(["abcExamples"]), itemId: ItemIdSchema }), z.strictObject({ function: z.enum(FUNCTION_NAMES) })]);
 const ChangeRequestSchema = z.string().min(1).max(4_000);
 
-/** An item's fields as she typed them: a JSON object (the failed-saves path keeps it as text). */
+/** An item's fields as the BCBA typed them: a JSON object (the failed-saves path keeps it as text). */
 function itemInput(text: unknown): unknown {
   if (typeof text !== "string" || text.length > MAX_MAP_ITEM_JSON) refuse("the item must be text, and not that long.");
   let value: unknown;
@@ -98,7 +98,7 @@ function itemInput(text: unknown): unknown {
 
 type Change = (data: CaseData, now: string) => { data: CaseData; version: number | null; itemId?: string; versions?: Partial<Record<PlanPartId, number>> } | null | "version-not-found" | "item-not-found";
 
-/** Her plan standing instructions and confirmed intro, and the store that keeps them (instructions.json). */
+/** The BCBA's plan standing instructions and confirmed intro, and the store that keeps them (instructions.json). */
 type PlanInstructionsStore = Pick<InstructionsStore, "plan" | "saveHbiIntro">;
 
 /** What the AI's drafts need; without it (the tests of typing by hand), "Draft the map" is refused. */
@@ -136,14 +136,14 @@ export class CaseMapService {
     return (await this.instructions?.plan()) ?? { text: "", hbiIntro: null };
   }
 
-  /** The plan (step 3), the map it is built from, and her plan instructions. */
+  /** The plan (step 3), the map it is built from, and the BCBA's plan instructions. */
   async getPlan(caseId: unknown): Promise<GetPlanResult> {
     const result = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (result.kind !== "saved" && result.kind !== "unchanged") return { outcome: "case-unavailable" };
     return { outcome: "read", plan: planView(result.data), map: caseMapView(result.data), instructions: await this.planInstructions() };
   }
 
-  /** Her decisions on plan items (D2, D4): accept, reject, recover; "Aceptar lo que queda" with `onlyUndecided`. */
+  /** The BCBA's decisions on plan items (D2, D4): accept, reject, recover; "Aceptar lo que queda" with `onlyUndecided`. */
   async decide(caseId: unknown, changes: unknown, editing: unknown, onlyUndecided: unknown): Promise<MapSaveResult> {
     const list = parse(DecisionsSchema, changes, "not decisions on plan items.");
     const passes = parse(PlanEditingSchema, editing, "not versions.");
@@ -179,7 +179,7 @@ export class CaseMapService {
     return { outcome: "copied", markers: text.match(/\[(?:MISSING|CHECK):/gu)?.length ?? 0, reviews: reviewNotes(shown).length, result: marked.outcome === "saved" ? marked : null };
   }
 
-  /** Confirms the HBI intro once, for all her cases (D16). */
+  /** Confirms the HBI intro once, for all the BCBA's cases (D16). */
   async confirmHbiIntro(text: unknown): Promise<HbiIntroResult> {
     const intro = parse(IntroSchema, typeof text === "string" ? text.trim() : text, "the intro must be text, and not that long.");
     if (!this.instructions) refuse("the instructions are not set up.");
@@ -195,8 +195,8 @@ export class CaseMapService {
 
   /**
    * "Draft the map" / "Update the map": the AI's two requests (src/main/case-map-draft.ts),
-   * run like any generation. Her map's standing instructions (her thresholds) go with the
-   * behaviors request once she has confirmed them.
+   * run like any generation. The BCBA's map's standing instructions (the BCBA's thresholds) go with the
+   * behaviors request once the BCBA has confirmed them.
    */
   async prepareDraft(
     caseId: unknown,
@@ -254,7 +254,7 @@ export class CaseMapService {
     };
   }
 
-  /** What every AI run of the plan needs: the provider, its credential and model, her plan instructions, and the case read. */
+  /** What every AI run of the plan needs: the provider, its credential and model, the BCBA's plan instructions, and the case read. */
   private async planAi(caseId: unknown, providerId: unknown, gate: boolean) {
     const ai = this.ai;
     if (!ai) refuse("the AI is not set up.");
@@ -285,7 +285,7 @@ export class CaseMapService {
     return { outcome: "ready", run: (signal) => runPlanDraft({ ...ready.base, signal, from }) };
   }
 
-  /** "Cambio" (D18): one item, or one function's block, in her words. */
+  /** "Cambio" (D18): one item, or one function's block, in the BCBA's words. */
   async preparePlanChange(
     caseId: unknown,
     providerId: unknown,
@@ -406,7 +406,7 @@ export class CaseMapService {
     };
   }
 
-  /** Her change to an item or a group, as she types (through the failed saves: what she typed is kept if it cannot be saved). */
+  /** The BCBA's change to an item or a group, as the BCBA types (through the failed saves: what the BCBA typed is kept if it cannot be saved). */
   async saveItem(caseId: unknown, part: unknown, collection: unknown, itemId: unknown, text: unknown, editing: unknown): Promise<MapSaveResult> {
     const id = partOf(part);
     const list = parse<MapCollection>(CollectionSchema, collection, "not a list of the part.");
@@ -424,7 +424,7 @@ export class CaseMapService {
     return this.change(caseId, (data, now) => addMapItem(data, id, list, input, pass, now));
   }
 
-  /** Her answer to an open item (item 155): recorded as hers, and written into the map value (or the client's name) it is about. */
+  /** The BCBA's answer to an open item (item 155): recorded as the BCBA's, and written into the map value (or the client's name) it is about. */
   async answerOpenItem(caseId: unknown, itemId: unknown, answer: unknown, editing: unknown): Promise<MapSaveResult> {
     const item = parse<string>(ItemIdSchema, itemId, "not an item.");
     const input = parse<OpenItemAnswerInput | null>(AnswerSchema, answer, "not an answer.");

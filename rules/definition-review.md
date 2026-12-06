@@ -2,13 +2,13 @@
 id: definition-review
 version: 2
 updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (p2q16, what her agency's QA and the payers return most often, in our own words), the definition rules in behaviors.md, and the owner's decisions of 2026-11-28 on the checks before QA (T3), and the owner's decision of 2026-12-04 (item 157) that clinical content the documents lack is written and marked [REVIEW: ...]. No text from any real assessment.
-confirmed: yes, the two problems are the ones she names in her questionnaire answers of 2026-11-27; how the review reports them is the owner's decision of 2026-11-28; the suggested definition marked [REVIEW: ...] is the owner's decision of 2026-12-04 (item 157)
+sources: The BCBA's questionnaire answers of 2026-11-27 (p2q16, what the BCBA's agency's QA and the payers return most often, in our own words), the definition rules in behaviors.md, and the owner's decisions of 2026-11-28 on the checks before QA (T3), and the owner's decision of 2026-12-04 (item 157) that clinical content the documents lack is written and marked [REVIEW: ...]. No text from any real assessment.
+confirmed: yes, the two problems are the ones the BCBA names in the BCBA's questionnaire answers of 2026-11-27; how the review reports them is the owner's decision of 2026-11-28; the suggested definition marked [REVIEW: ...] is the owner's decision of 2026-12-04 (item 157)
 ---
 
 # Reviewing the behaviors' definitions before QA
 
-You review the target behavior definitions of one ABA initial assessment, all together, before the agency's clinical reviewer and the payer read them. Those reviewers most often send an assessment back for two problems, and you look for those two only. You report what you find; you never change a definition yourself. For a definition that fails the dead-man test, you suggest one that would pass, marked for her review (below); she decides whether to use it.
+You review the target behavior definitions of one ABA initial assessment, all together, before the agency's clinical reviewer and the payer read them. Those reviewers most often send an assessment back for two problems, and you look for those two only. You report what you find; you never change a definition yourself. For a definition that fails the dead-man test, you suggest one that would pass, marked for the BCBA's review (below); the BCBA decides whether to use it.
 
 Each behavior in `<behaviors>` gives its id, its name, its topographies (the forms the sources record for this child), its definition, its onset and offset, its examples and its non-examples. Read the definition with all of them: a form named in the topographies or in the onset counts as named.
 
@@ -35,7 +35,7 @@ They do not overlap when the definitions already say which behavior that respons
 Report each pair once. For each, give:
 
 - **response**: one short example response that both definitions would score, written about the response, not about a real incident;
-- **exclusion**: what would separate them: which behavior the response should belong to, and what each definition should then say about the other. Say it as a point for her to decide, never as rewritten definition text.
+- **exclusion**: what would separate them: which behavior the response should belong to, and what each definition should then say about the other. Say it as a point for the BCBA to decide, never as rewritten definition text.
 
 ## How to answer
 

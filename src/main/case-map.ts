@@ -66,11 +66,11 @@ const SINGLE_ITEM: Partial<Record<PartId, string>> = { client: "client", planInp
  * what it is). Pure functions on the stored data: nothing here touches the disk, so it is
  * unit-tested (tests/case-map.test.ts).
  *
- * The same rules as the rest of the file keep her data safe:
+ * The same rules as the rest of the file keep the BCBA's data safe:
  * - every object is read loosely: a key this version does not know is kept as it is;
  * - a kind, origin, status or tag this version does not know is kept as written;
  * - nothing is ever deleted: each part keeps every version (D1), an AI version never
- *   changes, and her editing pass is the one version that changes while she types, as in
+ *   changes, and the BCBA's editing pass is the one version that changes while the BCBA types, as in
  *   a section. Removing an item makes a version without it; the earlier ones keep it.
  */
 
@@ -93,14 +93,14 @@ const RefSchema = z.looseObject({
 });
 
 /**
- * A claim as stored. Its refs: up to MAX_MAP_REFS where it came from, plus her own ref
- * when she changed it (the earlier refs are kept after hers, never cut: review round 1, minor 4).
+ * A claim as stored. Its refs: up to MAX_MAP_REFS where it came from, plus the BCBA's own ref
+ * when the BCBA changed it (the earlier refs are kept after the BCBA's, never cut: review round 1, minor 4).
  */
 function claimOf<T extends z.ZodType>(value: T) {
   return z.looseObject({
     value,
-    // At most MAX_MAP_REFS refs where it came from, and at most one of hers (review round 2, R2-3):
-    // her edit of any claim that reads back then fits too, so it is never refused.
+    // At most MAX_MAP_REFS refs where it came from, and at most one of the BCBA's (review round 2, R2-3):
+    // the BCBA's edit of any claim that reads back then fits too, so it is never refused.
     refs: z
       .array(RefSchema)
       .max(MAX_MAP_REFS + 1)
@@ -114,7 +114,7 @@ const text = (max: number) => claimOf(z.string().max(max)).nullable().optional()
 const list = (max: number = MAP_TEXT_LIMITS.text) => z.array(claimOf(z.string().max(max))).max(MAX_MAP_LIST).optional();
 const T = MAP_TEXT_LIMITS;
 
-/** When she last changed an item by hand (D2: what she touched inside a part). */
+/** When the BCBA last changed an item by hand (D2: what the BCBA touched inside a part). */
 const edited = { editedAt: TimestampSchema.optional() };
 
 const ClientSchema = z.looseObject({
@@ -221,7 +221,7 @@ const OpenItemSchema = z.looseObject({
   itemRef: z.looseObject({ part: z.string().max(32), itemId: ItemIdSchema, field: z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,39}$/).optional() }).nullable().optional(),
   homeSection: SectionNumberSchema.nullable().optional(),
   status: WordSchema,
-  // Item 155 (2026-12-04): a short question, its choices, its group and weight, and her answer. Optional: older items have none.
+  // Item 155 (2026-12-04): a short question, its choices, its group and weight, and the BCBA's answer. Optional: older items have none.
   question: z.string().max(OPEN_ITEM_LIMITS.question).optional(),
   choices: z.array(z.string().max(OPEN_ITEM_LIMITS.choice)).max(OPEN_ITEM_LIMITS.choices).optional(),
   group: WordSchema.optional(),
@@ -311,7 +311,7 @@ const CaregiverGoalSchema = z.looseObject({
 });
 /** An ABC example of a behavior for Assessments Conducted (T6, schema version 10): each part with where it was taken from. */
 const AbcExampleSchema = z.looseObject({ id: ItemIdSchema, behaviorId: ItemIdSchema.optional(), antecedent: text(T.text), response: text(T.text), consequence: text(T.text), ...decided });
-/** A behavior's weekly baseline and STO#1 as she accepted or typed them (T7, schema version 11). */
+/** A behavior's weekly baseline and STO#1 as the BCBA accepted or typed them (T7, schema version 11). */
 const BehaviorGoalSchema = z.looseObject({
   id: ItemIdSchema,
   behaviorId: ItemIdSchema.optional(),
@@ -370,12 +370,12 @@ const PartVersionSchema = z.looseObject({
   /** "ai", "edited", "update"; a kind a newer app writes is kept as it is. */
   kind: WordSchema,
   createdAt: TimestampSchema,
-  /** Her editing pass changes while she types. */
+  /** The BCBA's editing pass changes while the BCBA types. */
   updatedAt: TimestampSchema.optional(),
   basedOn: VersionNumberSchema.optional(),
   /** The AI request that made it (caseMap.extractions). */
   extraction: z.string().max(64).optional(),
-  /** She approved it at some time: it is never changed in place again, so what she approved stays recorded (review round 2, R2-1). */
+  /** The BCBA approved it at some time: it is never changed in place again, so what the BCBA approved stays recorded (review round 2, R2-1). */
   approvedOnce: z.literal(true).optional(),
   content: ContentSchema,
 });
@@ -559,7 +559,7 @@ function groupView(group: StoredItem) {
 
 /**
  * Whether the client's details were hidden before the request that made a version (T9, PR 5: each version shows its flag), from
- * its request's record; null for a version she made, or one whose record is gone.
+ * its request's record; null for a version the BCBA made, or one whose record is gone.
  */
 function versionPrivacy(data: WithCaseMap): (version: { extraction?: string }) => boolean | null {
   const flags = new Map((data.caseMap?.extractions ?? []).map((record) => [record.id, (record as { generation?: { deidentified?: unknown } }).generation?.deidentified]));
@@ -639,10 +639,10 @@ function withoutApproval(part: StoredMapPart): StoredMapPart {
 }
 
 /**
- * Writes the content of a part as she changed it (D1): into her editing pass while it is
- * still the newest version, hers, not approved, and the one shown; otherwise into a new
- * "edited" version based on the one shown. A version she ever approved is never changed in
- * place, even after she took the approval back. A new version takes the approval away (she
+ * Writes the content of a part as the BCBA changed it (D1): into the BCBA's editing pass while it is
+ * still the newest version, the BCBA's, not approved, and the one shown; otherwise into a new
+ * "edited" version based on the one shown. A version the BCBA ever approved is never changed in
+ * place, even after the BCBA took the approval back. A new version takes the approval away (the BCBA
  * approves again), as for a section.
  */
 function writeContent<D extends WithCaseMap>(data: D, part: PartId, content: Content, editing: number | null, now: string): { data: D; version: number } {
@@ -689,7 +689,7 @@ function newId(stored: StoredMapPart, part: PartId, collection: MapCollection): 
   return `${prefix}-${max + 1}`;
 }
 
-/* Provenance: what she changed becomes hers (D3); what she left as it was keeps where it came from. */
+/* Provenance: what the BCBA changed becomes the BCBA's (D3); what the BCBA left as it was keeps where it came from. */
 
 function isClaimInput(value: unknown): value is { value: unknown; check?: unknown } {
   return isPlainObject(value) && "value" in value && Object.keys(value).every((key) => key === "value" || key === "check");
@@ -706,14 +706,14 @@ function mergeClaim(input: { value: unknown; check?: unknown }, stored: unknown)
   const check = typeof input.check === "string" && input.check.trim() !== "" ? input.check : null;
   if (isClaim(stored) && same(stored.value, input.value)) return { ...stored, check };
   const earlier = isClaim(stored) ? stored.refs.filter((ref) => !(isPlainObject(ref) && ref.kind === "her")) : [];
-  // Her ref first, every earlier one after it: a claim's refs are at most MAX_MAP_REFS plus hers, so nothing is cut.
+  // The BCBA's ref first, every earlier one after it: a claim's refs are at most MAX_MAP_REFS plus the BCBA's, so nothing is cut.
   return { value: input.value, refs: [HER_REF, ...earlier], origin: "her", check };
 }
 
 /** Keys the interface never sends: the main process keeps them. */
 const KEPT_KEYS = new Set(["origin", "refs", "editedAt"]);
 
-/** A line she added and left empty: not stored (review round 1, minor 5). */
+/** A line the BCBA added and left empty: not stored (review round 1, minor 5). */
 function isEmptyLine(claim: unknown): boolean {
   if (!isClaimInput(claim)) return false;
   const check = typeof claim.check === "string" ? claim.check.trim() : "";
@@ -721,12 +721,12 @@ function isEmptyLine(claim: unknown): boolean {
 }
 
 /**
- * Her input merged into the stored item. A claim whose value she kept keeps its refs and
+ * The BCBA's input merged into the stored item. A claim whose value the BCBA kept keeps its refs and
  * origin; a changed or new one is hers. A list of claims is matched by value first, so a
- * line she did not touch keeps where it came from; when no line was added or removed, a
- * line she edited is then paired with the unmatched stored line at the same place, so its
+ * line the BCBA did not touch keeps where it came from; when no line was added or removed, a
+ * line the BCBA edited is then paired with the unmatched stored line at the same place, so its
  * earlier refs follow it after hers (review round 1, S4; round 2, R2-2). Empty lines are dropped. An object with an origin of its own (a
- * function, a group) becomes hers when anything in it changed. Keys the interface does
+ * function, a group) becomes the BCBA's when anything in it changed. Keys the interface does
  * not send (a newer app's) are kept.
  */
 export function mergeInput(input: unknown, stored: unknown): unknown {
@@ -737,14 +737,14 @@ export function mergeInput(input: unknown, stored: unknown): unknown {
     if (input.every(isClaimInput)) {
       const lines = input.filter((claim) => !isEmptyLine(claim)) as Array<{ value: unknown; check?: unknown }>;
       const used = new Set<number>();
-      // First the lines she kept, by value.
+      // First the lines the BCBA kept, by value.
       const matches = lines.map((claim) => {
         const at = storedList.findIndex((candidate, position) => !used.has(position) && isClaim(candidate) && same(candidate.value, claim.value));
         if (at !== -1) used.add(at);
         return at;
       });
       // Then, when no line was added or removed, each edited line takes the unmatched stored
-      // line at its own place; otherwise places do not line up and an edited line is hers
+      // line at its own place; otherwise places do not line up and an edited line is the BCBA's
       // alone (review round 2, R2-2).
       const samePlaces = lines.length === storedList.length;
       return lines.map((claim, index) => {
@@ -893,7 +893,7 @@ const ITEM_INPUTS: Record<PartId, z.ZodType> = {
     homeSection: SectionNumberSchema.nullable(),
     status: WordSchema,
   }),
-  // The report on her sections is the AI's to write (Read what I have); she only marks each item.
+  // The report on the BCBA's sections is the AI's to write (Read what I have); the BCBA only marks each item.
   report: z.strictObject({ status: WordSchema }),
 };
 
@@ -923,9 +923,9 @@ function withItems(content: Content, collection: MapCollection, items: StoredIte
 }
 
 /**
- * A behavior belongs to one group at most (her rule groups same-nature behaviors with one
+ * A behavior belongs to one group at most (the BCBA's rule groups same-nature behaviors with one
  * function). The groups are put in order after a change, never refused (review round 1,
- * S1: a refused save would lose what she typed): a behavior the group she changed now
+ * S1: a refused save would lose what the BCBA typed): a behavior the group the BCBA changed now
  * names leaves any other group (which is marked changed by her); an id the version has no
  * behavior for, or one named twice, is dropped.
  */
@@ -954,7 +954,7 @@ function latestStoredItem(stored: StoredMapPart, collection: MapCollection, item
   return undefined;
 }
 
-/** Her change to an item (or a group) of a part, as she types: the item as saved, in her editing pass. Null when nothing changed. */
+/** The BCBA's change to an item (or a group) of a part, as the BCBA types: the item as saved, in the BCBA's editing pass. Null when nothing changed. */
 export function saveMapItem<D extends WithCaseMap>(
   data: D,
   part: PartId,
@@ -970,9 +970,9 @@ export function saveMapItem<D extends WithCaseMap>(
   const items = itemsOf(content, collection);
   let index = items.findIndex((item) => item.id === itemId);
   if (index === -1) {
-    // An edit of an item the version shown does not hold (she showed an older version, or
+    // An edit of an item the version shown does not hold (the BCBA showed an older version, or
     // "Try again" of an edit kept from before): the item comes back with it, from the newest
-    // version that had it, so what she typed is never lost (review round 1, minor 2).
+    // version that had it, so what the BCBA typed is never lost (review round 1, minor 2).
     const earlier = latestStoredItem(stored, collection, itemId);
     if (!earlier) return "item-not-found";
     const limit = collection === "groups" ? MAX_MAP_GROUPS : PART_LIMITS[part];
@@ -996,8 +996,8 @@ export function storedOpenItem(data: WithCaseMap, itemId: string): StoredItem | 
 }
 
 /**
- * Her answer to an open item (item 155): recorded on the item as hers, which closes it ("resolved"; "dismissed" when it does
- * not apply), or keeps it open for later. A null answer opens it again. Written like any change of hers, in her editing pass.
+ * The BCBA's answer to an open item (item 155): recorded on the item as the BCBA's, which closes it ("resolved"; "dismissed" when it does
+ * not apply), or keeps it open for later. A null answer opens it again. Written like any change of the BCBA's, in the BCBA's editing pass.
  * `answer.wrote` and `answer.note` say where its value went, or why it stayed on the item only.
  */
 export function setOpenItemAnswer<D extends WithCaseMap>(
@@ -1027,10 +1027,10 @@ export function setOpenItemAnswer<D extends WithCaseMap>(
 export type AnswerWrite<D> = { data: D; version: number } | "too-long" | "gone" | "refused" | "unchanged";
 
 /**
- * An answer written into the map value its open item is about, as her edit of that value (her ref first, earlier refs kept, its
+ * An answer written into the map value its open item is about, as the BCBA's edit of that value (the BCBA's ref first, earlier refs kept, its
  * [CHECK] cleared: the answer settles it), in that part's editing pass. A single value is replaced; a list gets the answer as a
  * new entry, unless it holds it. Never throws (review of item 155, M2): a value longer than its field is "too-long", an item no
- * longer in the map is "gone", and any other refusal is "refused", so her answer is always recorded on the open item.
+ * longer in the map is "gone", and any other refusal is "refused", so the BCBA's answer is always recorded on the open item.
  */
 export function writeAnswerToMap<D extends WithCaseMap>(data: D, target: { part: string; itemId: string; field: string }, value: string, editing: number | null, now: string): AnswerWrite<D> {
   const field = ANSWER_TARGETS[target.part]?.[target.field];
@@ -1078,7 +1078,7 @@ export function removeAnsweredEntry<D extends WithCaseMap>(data: D, target: { pa
   }
 }
 
-/** Adds an item (or a group) she typed or started: hers, with a new id. */
+/** Adds an item (or a group) the BCBA typed or started: the BCBA's, with a new id. */
 export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, rawInput: unknown, editing: number | null, now: string): { data: D; version: number; itemId: string } {
   const input = parseItemInput(part, collection, rawInput);
   const stored = storedPart(data, part);
@@ -1091,7 +1091,7 @@ export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collect
   const blank = collection === "groups" ? blankGroup(id) : blankItem(part, id);
   const merged = mergeInput(input, {}) as Record<string, unknown>;
   let item = { ...(withDefaults(blank, merged) as Record<string, unknown>), id, editedAt: now } as StoredItem;
-  // A plan item she adds is hers, and accepted (D3).
+  // A plan item the BCBA adds is the BCBA's, and accepted (D3).
   if (isPlanPartId(part)) item = planEdited(data, part, { ...item, by: "her" }, now);
   if (collection === "groups") item.origin = "her";
   if (part === "behaviors" && collection === "items") (item.function as Record<string, unknown>).origin = "her";
@@ -1101,7 +1101,7 @@ export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collect
   return { ...written, itemId: id };
 }
 
-/** Removes an item from the version she works in (D: allowed; every earlier version keeps it). A behavior leaves its group too. */
+/** Removes an item from the version the BCBA works in (D: allowed; every earlier version keeps it). A behavior leaves its group too. */
 export function removeMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, itemId: string, editing: number | null, now: string): { data: D; version: number } | "item-not-found" {
   const stored = storedPart(data, part);
   const content = currentContent(stored);
@@ -1139,12 +1139,12 @@ export function approveMapPart<D extends WithCaseMap>(data: D, part: MapPartId, 
 /* The plan (the Plan step, PR 1): decisions, copied marks and its view */
 
 /**
- * A plan item she changed by hand: accepted (D3, "Corregida por ti"), with when she decided.
+ * A plan item the BCBA changed by hand: accepted (D3, "Corregida por ti"), with when the BCBA decided.
  * A glossary entry records the strategy it was written from, so a later change to the
  * strategy marks it out of date. The plan's inputs carry no decision.
  */
 /**
- * A field the AI filled that she changed by hand is hers from then on (item 157): it leaves `aiFilled`. One she emptied is
+ * A field the AI filled that the BCBA changed by hand is the BCBA's from then on (item 157): it leaves `aiFilled`. One the BCBA emptied is
  * removed, like "Remove": it leaves `aiFilled` and the AI does not fill it again (`aiDeclined`).
  */
 function withoutEditedAiFields(item: StoredItem, before: StoredItem): StoredItem {
@@ -1166,7 +1166,7 @@ function withAiLists(item: StoredItem, filled: readonly string[], declined: read
 }
 
 function planEdited(data: WithCaseMap, part: PartId, item: StoredItem, now: string): StoredItem {
-  // Her weekly baselines are not decided item by item (T7): a value she types is hers, the rest stays the app's proposal.
+  // The BCBA's weekly baselines are not decided item by item (T7): a value the BCBA types is the BCBA's, the rest stays the app's proposal.
   if (!isPlanPartId(part) || part === "planInputs" || part === "behaviorGoals") return item;
   const out: StoredItem = { ...item, decision: "accepted", decidedAt: item.decision === "accepted" && typeof item.decidedAt === "string" ? item.decidedAt : now };
   if (part === "glossary") {
@@ -1211,15 +1211,15 @@ export function planSummaryOf(data: WithCaseMap): PlanSummary {
 
 /**
  * One decision on one item: accept it, reject it, or bring a rejected one back to undecided ("Recuperar", D4). With `fields`, a
- * decision on fields the AI filled in her item (item 157, D1), never on the item: "accepted" keeps them as hers, "rejected"
+ * decision on fields the AI filled in the BCBA's item (item 157, D1), never on the item: "accepted" keeps them as the BCBA's, "rejected"
  * removes them (each back to empty, and the AI does not fill it again).
  */
 export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed"; fields?: readonly string[] };
 
 /**
- * Her decisions on plan items (D2, D4): each part written once, into her editing pass (a
+ * The BCBA's decisions on plan items (D2, D4): each part written once, into the BCBA's editing pass (a
  * decision is an edit, so history records who decided what and when without a new version
- * per click). "Aceptar lo que queda" is many of them at once; it never accepts an item she
+ * per click). "Aceptar lo que queda" is many of them at once; it never accepts an item the BCBA
  * rejected (the interface sends only undecided ones, and a rejected item asked to be accepted
  * that way is left as it is when `onlyUndecided`). Null when nothing changed.
  */
@@ -1263,8 +1263,8 @@ export function decidePlanItems<D extends WithCaseMap>(
 }
 
 /**
- * Her decision on fields the AI filled (item 157): accepted, they are hers (they leave `aiFilled`); removed ("rejected"), each
- * goes back to the blank item's value and is declined, so no later proposal fills it again. Her decision on the item stays. A
+ * The BCBA's decision on fields the AI filled (item 157): accepted, they are the BCBA's (they leave `aiFilled`); removed ("rejected"), each
+ * goes back to the blank item's value and is declined, so no later proposal fills it again. The BCBA's decision on the item stays. A
  * field the AI did not fill is left as it is. Null when nothing changes.
  */
 function settledAiFields(part: PlanPartId, item: StoredItem, fields: readonly string[], decision: "accepted" | "rejected" | "proposed"): StoredItem | null {
@@ -1295,7 +1295,7 @@ export function markPlanCopied<D extends WithCaseMap>(data: D, marks: ReadonlyAr
 export interface MapExtractionRecord {
   id: string;
   kind: string;
-  /** The part request it was (item 153, PR 2), and the only document it read when she chose one. */
+  /** The part request it was (item 153, PR 2), and the only document it read when the BCBA chose one. */
   unit?: string;
   onlySourceId?: string;
   at: string;
@@ -1336,7 +1336,7 @@ export interface AnswerPart {
   /**
    * "join": the items are added to what the version shown holds (open items; one already there with the same text is not added
    * again). "fill" (a part request, item 153, PR 2): every item the part holds stays; an item of the answer under an item's id,
-   * or with its name, only fills that item's empty fields (her text wins); any other is added.
+   * or with its name, only fills that item's empty fields (the BCBA's text wins); any other is added.
    */
   mode?: "replace" | "join" | "fill";
 }
@@ -1364,7 +1364,7 @@ export function isEmptyField(value: unknown): boolean {
   return entries.every(([key, entry]) => NOT_CONTENT.has(key) || isEmptyField(entry));
 }
 
-/** An item with the empty fields the answer fills: every field that holds something stays as it is (her text wins). */
+/** An item with the empty fields the answer fills: every field that holds something stays as it is (the BCBA's text wins). */
 function fillEmpty(stored: StoredItem, incoming: Record<string, unknown>): StoredItem {
   const out: StoredItem = { ...stored };
   for (const [field, value] of Object.entries(incoming)) {
@@ -1379,9 +1379,9 @@ const MAX_EXTRACTION_PROBLEMS = 50;
 
 /**
  * Saves an answer as new versions (D1, D5). For each part:
- * - a part whose version shown she approved is left as it is: the AI never changes approved content;
+ * - a part whose version shown the BCBA approved is left as it is: the AI never changes approved content;
  * - an item keeps its id when its key is an id the part has had; any other key gets a new id from code;
- * - an item she changed by hand (editedAt) is kept as hers, in place of the AI's, and kept
+ * - an item the BCBA changed by hand (editedAt) is kept as the BCBA's, in place of the AI's, and kept
  *   when the AI leaves it out;
  * - the new version is "ai" when the part had no version before this run, "update" otherwise;
  * - a part whose content would not change gets no new version.
@@ -1422,7 +1422,7 @@ export function applyMapAnswer<D extends WithCaseMap>(
     const status = mapPartView(next, part).status;
     if (status === "approved") {
       kept.push(part);
-      // Her approved behaviors keep their ids: a risk of the AI names them by id (review round 1, S4).
+      // The BCBA's approved behaviors keep their ids: a risk of the AI names them by id (review round 1, S4).
       if (part === "behaviors") for (const item of currentContent(stored).items) behaviorIds.set(item.id, item.id);
       continue;
     }
@@ -1472,7 +1472,7 @@ export function applyMapAnswer<D extends WithCaseMap>(
       const grouped = new Set(isGroup ? out.flatMap((group) => (group.behaviorIds as string[] | undefined) ?? []) : []);
       for (const raw of incoming) {
         const { key, behaviorKeys, ...rest } = raw;
-        // An id the part held once and no longer holds: she deleted that item while the request ran; it does not come back (S3).
+        // An id the part held once and no longer holds: the BCBA deleted that item while the request ran; it does not come back (S3).
         if (part !== "client" && everIds.has(key) && !out.some((item) => item.id === key)) continue;
         if (isGroup) {
           const free = mapIds(behaviorKeys).filter((id) => !grouped.has(id));
@@ -1517,7 +1517,7 @@ export function applyMapAnswer<D extends WithCaseMap>(
     const items = answer.mode === "join" ? [...content.items, ...join(answer.items)] : answer.mode === "fill" ? fill(answer.items, content.items, nextItemId, false) : settle(answer.items, content.items, nextItemId, false);
     let nextContent: Content = { ...content, items };
     if (part === "behaviors") {
-      // Her behaviors kept by id: a group of the AI names them by the key the answer gave.
+      // The BCBA's behaviors kept by id: a group of the AI names them by the key the answer gave.
       for (const item of items) if (!behaviorIds.has(item.id)) behaviorIds.set(item.id, item.id);
       const groups = answer.mode === "fill" ? fill(answer.groups ?? [], content.groups ?? [], nextGroupId, true) : settle(answer.groups ?? [], content.groups ?? [], nextGroupId, true);
       nextContent = settleGroups({ ...nextContent, groups }, null, now);
@@ -1657,8 +1657,8 @@ function withoutNameAnswer(item: StoredItem): StoredItem {
 }
 
 /**
- * Her map, for an update (D12, "her-map"): the parts she approved, whole, and in every
- * other part the items she typed or changed by hand. Each item with its id. Null when she
+ * The BCBA's map, for an update (D12, "bcba-map"): the parts the BCBA approved, whole, and in every
+ * other part the items the BCBA typed or changed by hand. Each item with its id. Null when the BCBA
  * has none.
  */
 export function herMapForPrompt(data: WithCaseMap, parts: readonly MapPartId[]): string | null {
@@ -1679,7 +1679,7 @@ export function herMapForPrompt(data: WithCaseMap, parts: readonly MapPartId[]):
 
 /**
  * What the map holds of a part request's parts (item 153, PR 2), for "<map-so-far>": every item with its id, marked hers when
- * she typed or changed it, each part marked approved when she approved it; and of the risks' request, the behaviors it may name,
+ * the BCBA typed or changed it, each part marked approved when the BCBA approved it; and of the risks' request, the behaviors it may name,
  * by id and name. Null when the map holds nothing of them.
  */
 export function mapSoFarForPrompt(data: WithCaseMap, parts: readonly MapPartId[]): string | null {
@@ -1714,14 +1714,14 @@ export function partsWithVersions(data: WithCaseMap): Set<MapPartId> {
 
 /* The AI's plan (the Plan step, PR 2): saving a proposal, the review record, and what the prompts send */
 
-/** A plan item the AI proposed and she has not decided or touched: what a new proposal may replace. */
+/** A plan item the AI proposed and the BCBA has not decided or touched: what a new proposal may replace. */
 export function isUndecidedAi(item: Record<string, unknown>): boolean {
   return (item.decision === undefined || item.decision === "proposed") && item.by !== "her" && typeof item.editedAt !== "string";
 }
 
 /**
  * One part of a plan answer: its items with their keys, which of the part's undecided AI items
- * this write replaces (`owns`), ids it may write over though she decided them (an item
+ * this write replaces (`owns`), ids it may write over though the BCBA decided them (an item
  * "Cambio" on an item unchanged since it started), and whether an incoming item named as an
  * undecided item of the AI that stays takes its place and id (`matchUndecided`: a block
  * "Cambio", which changes only what it returns).
@@ -1732,18 +1732,18 @@ export interface PlanAnswerPart {
   overwrite?: ReadonlySet<string>;
   matchUndecided?: boolean;
   /**
-   * Her items with empty fields (`emptyFieldsOf`; item 157), as they still are when the answer saves: an incoming item under one
+   * The BCBA's items with empty fields (`emptyFieldsOf`; item 157), as they still are when the answer saves: an incoming item under one
    * of these ids, or named as one of them, fills only that item's empty fields.
    */
   fill?: ReadonlySet<string>;
-  /** A "Cambio" on an item she owns (added, edited or accepted): it keeps her title word for word, and stays hers (`by`, `editedAt`). */
+  /** A "Cambio" on an item the BCBA owns (added, edited or accepted): it keeps the BCBA's title word for word, and stays the BCBA's (`by`, `editedAt`). */
   keepOwner?: boolean;
 }
 
 /**
- * Her item, finished by the AI (item 157, the generalization of 2026-12-04's named programs): only its empty fields
- * (`emptyFieldsOf`) take the AI's values; every field she filled stays byte for byte, and so do her decision, `by` and
- * `editedAt` (D1). Each field filled is recorded in `aiFilled`, a proposal of its own she accepts, edits or removes. Null when
+ * The BCBA's item, finished by the AI (item 157, the generalization of 2026-12-04's named programs): only its empty fields
+ * (`emptyFieldsOf`) take the AI's values; every field the BCBA filled stays byte for byte, and so do the BCBA's decision, `by` and
+ * `editedAt` (D1). Each field filled is recorded in `aiFilled`, a proposal of its own the BCBA accepts, edits or removes. Null when
  * the answer fills nothing.
  */
 function filledItem(part: FillPart, original: StoredItem, incoming: Record<string, unknown>): StoredItem | null {
@@ -1778,16 +1778,16 @@ const PLAN_SAVE_ORDER: readonly PlanPartId[] = ["strategies", "programs", "inter
 
 /**
  * Saves a plan answer as new versions of its parts (D1, D2, D4, D8, D18). For each part:
- * - every item she accepted, rejected, added or edited is kept as it is (her decision is never
- *   written over), except an id named in \`overwrite\` (her "Cambio" on that item);
+ * - every item the BCBA accepted, rejected, added or edited is kept as it is (the BCBA's decision is never
+ *   written over), except an id named in \`overwrite\` (the BCBA "Cambio" on that item);
  * - the AI's undecided items the write \`owns\` are replaced by the new proposals (earlier
  *   versions keep them); those it does not own stay;
  * - an incoming item under the id of an undecided item of the part takes its place and id
- *   (a replacement stub filled, a change); one with the name of an item she kept is that item
- *   (its key maps to its id, nothing added); one with the name of an item she rejected is left
+ *   (a replacement stub filled, a change); one with the name of an item the BCBA kept is that item
+ *   (its key maps to its id, nothing added); one with the name of an item the BCBA rejected is left
  *   out and recorded (D4: "do not propose again");
- * - an incoming item under an id named in `fill` (her program named but not developed) fills
- *   only that program's empty fields, as a proposal; her title and what she wrote stay;
+ * - an incoming item under an id named in `fill` (the BCBA's program named but not developed) fills
+ *   only that program's empty fields, as a proposal; the BCBA's title and what the BCBA wrote stay;
  * - every other item gets a new id from code; every item is proposed, by the AI.
  * Links go from keys to ids: an entry's \`strategyKeys\` become \`strategyIds\`. A glossary
  * entry records the fingerprint of the strategy it was written from. The new version is "ai"
@@ -1820,7 +1820,7 @@ export function applyPlanAnswer<D extends WithCaseMap>(
     const items: StoredItem[] = content.items.filter((item) => !(isUndecidedAi(item) && owns(item)));
     const keptNames = new Map(items.filter((item) => !isUndecidedAi(item) && item.decision !== "rejected").map((item) => [nameOfPlanItem(part, item), item.id]));
     const undecidedNames = new Map(answer.matchUndecided ? items.filter((item) => isUndecidedAi(item)).map((item) => [nameOfPlanItem(part, item), item.id]) : []);
-    // A management entry she rejected is no name to leave out: its unit still needs an entry (its words go as "do not propose again").
+    // A management entry the BCBA rejected is no name to leave out: its unit still needs an entry (its words go as "do not propose again").
     const rejectedNames = new Set(part === "interventions" ? [] : content.items.filter((item) => item.decision === "rejected").map((item) => nameOfPlanItem(part, item)));
     keptNames.delete("");
     undecidedNames.delete("");
@@ -1842,23 +1842,23 @@ export function applyPlanAnswer<D extends WithCaseMap>(
       if (target !== key) undecidedNames.delete(incomingName);
       const at = items.findIndex((candidate) => candidate.id === target);
       const original = content.items.find((candidate) => candidate.id === target);
-      // Her item with empty fields, under its id or named as it (an entry for her unit, a program under her title): filled.
+      // The BCBA's item with empty fields, under its id or named as it (an entry for the BCBA's unit, a program under the BCBA's title): filled.
       const fillTarget = original ? target : incomingName !== "" ? keptNames.get(incomingName) : undefined;
       const fillAt = fillTarget !== undefined && answer.fill?.has(fillTarget) && isFillPart(part) ? items.findIndex((candidate) => candidate.id === fillTarget) : -1;
       if (fillAt >= 0) {
-        // Its empty fields only, never her name or title or what she wrote.
-        // Read against her item as stored, so a later item under the same key in the answer replaces an earlier one's fill.
+        // Its empty fields only, never the BCBA's name or title or what the BCBA wrote.
+        // Read against the BCBA's item as stored, so a later item under the same key in the answer replaces an earlier one's fill.
         const developed = filledItem(part as FillPart, content.items.find((candidate) => candidate.id === fillTarget) ?? items[fillAt], item);
-        // A fill that breaks the part's limits is left out alone: her item stays as it was, and the rest of the part is saved (review of item 157, S4).
+        // A fill that breaks the part's limits is left out alone: the BCBA's item stays as it was, and the rest of the part is saved (review of item 157, S4).
         if (developed && !ITEM_SCHEMAS[part].safeParse(developed).success) problems.push(part + ": what the AI filled in " + fillTarget + " does not fit the plan's limits, so that item was left as it was.");
         else if (developed) items[fillAt] = developed;
         ids.set(part + ":" + key, fillTarget!);
         continue;
       }
       if (original && (isUndecidedAi(original) || overwrite.has(target))) {
-        // The item it replaces, in place (a stub filled, a change she asked for). A Cambio on hers keeps her title and stays hers.
+        // The item it replaces, in place (a stub filled, a change the BCBA asked for). A Cambio on the BCBA's keeps the BCBA's title and stays the BCBA's.
         const owner = answer.keepOwner && !isUndecidedAi(original) ? { ...(original.title !== undefined ? { title: original.title } : {}), by: original.by, ...(typeof original.editedAt === "string" ? { editedAt: original.editedAt } : {}) } : {};
-        // A field she removed stays removed after a Cambio: no later proposal fills it again (review of item 157, S5).
+        // A field the BCBA removed stays removed after a Cambio: no later proposal fills it again (review of item 157, S5).
         const declined = Array.isArray(original.aiDeclined) && original.aiDeclined.length > 0 ? { aiDeclined: [...(original.aiDeclined as string[])] } : {};
         const replaced = { id: target, ...item, ...owner, ...declined } as StoredItem;
         if (at >= 0) items[at] = replaced;
@@ -1868,12 +1868,12 @@ export function applyPlanAnswer<D extends WithCaseMap>(
       }
       const name = incomingName;
       if (original || (name !== "" && keptNames.has(name))) {
-        // Hers already (accepted, edited, added): the proposal is that item; nothing is written over.
+        // The BCBA's already (accepted, edited, added): the proposal is that item; nothing is written over.
         ids.set(part + ":" + key, original?.id ?? keptNames.get(name)!);
         continue;
       }
       if (name !== "" && rejectedNames.has(name)) {
-        problems.push(part + ': "' + name + '" was proposed again though she rejected it, and was left out.');
+        problems.push(part + ': "' + name + '" was proposed again though the BCBA rejected it, and was left out.');
         continue;
       }
       const id = newId();
@@ -1954,20 +1954,20 @@ export function planShortfallOf(data: WithCaseMap): string | null {
   return null;
 }
 
-/** The map parts the plan's requests send (D6): each with whether she approved it, and its items (values only) with their ids. */
+/** The map parts the plan's requests send (D6): each with whether the BCBA approved it, and its items (values only) with their ids. */
 /**
- * Her answers to the open items (item 155), for a prompt that reads the map: each question with her answer, and the value it
+ * The BCBA's answers to the open items (item 155), for a prompt that reads the map: each question with the BCBA's answer, and the value it
  * is about. Only answers kept on their item: one written into the map is in its part already, and one written into the client
- * sheet is a name. An item she marked as not applying says so; one she keeps for later is still open, so it is not sent.
+ * sheet is a name. An item the BCBA marked as not applying says so; one the BCBA keeps for later is still open, so it is not sent.
  */
 export function herAnswers(data: WithCaseMap): Array<{ question: string; answer: string; about?: string }> {
   const stored = currentPartVersion(storedPart(data, "openItems"));
   if (!stored) return [];
   return stored.content.items.flatMap((raw) => {
     const item = openItemDisplay(raw);
-    // An answer written into the map or the client sheet is already there, as hers, where a later edit of hers wins (review of
+    // An answer written into the map or the client sheet is already there, as the BCBA's, where a later edit of the BCBA's wins (review of
     // item 155, S5); a name is not sent as an answer at all (N7).
-    // An item about the client's name is never sent, whatever its answer (a name she typed, a full name refused: check of fa4f977).
+    // An item about the client's name is never sent, whatever its answer (a name the BCBA typed, a full name refused: check of fa4f977).
     if (!item.done || !item.answer || item.answer.kind === "later" || item.answer.wrote !== null || item.aboutName) return [];
     const answer = item.answer.kind === "not-applicable" ? "Does not apply." : item.answer.value;
     return [{ question: item.question, answer, ...(item.target ? { about: `${item.target.part}.${item.target.field}` } : {}) }];
@@ -1993,7 +1993,7 @@ export function mapForPlanPrompt(data: WithCaseMap): string {
   return JSON.stringify(out);
 }
 
-/** Plan items as a prompt sends them: values only, with their ids, and whether she accepted each. */
+/** Plan items as a prompt sends them: values only, with their ids, and whether the BCBA accepted each. */
 export function planItemsForPrompt(items: readonly Record<string, unknown>[]): unknown[] {
   return items.map((item) => {
     const { decision, decidedAt: _decidedAt, by, editedAt: _editedAt, writtenFrom: _writtenFrom, aiFilled: _aiFilled, aiDeclined: _aiDeclined, ...rest } = item;
@@ -2007,7 +2007,7 @@ export function planItemsForPrompt(items: readonly Record<string, unknown>[]): u
 }
 
 /**
- * What a section request's block reads (the Plan step's PR 4): her accepted plan, and the approved behaviors' names, which head
+ * What a section request's block reads (the Plan step's PR 4): the BCBA's accepted plan, and the approved behaviors' names, which head
  * the plan's function blocks. Nothing else of the map: what is not sent is not even de-identified, so the screen before each send
  * lists only values that leave (review of PR 4, M1).
  */
@@ -2016,8 +2016,8 @@ export function planBlockInput(data: WithCaseMap): PlanBlockInput {
   const approved = view.status === "approved" && view.approvedVersion !== null;
   const behaviors = approved ? { version: view.approvedVersion!, names: view.items.map((item) => ({ id: item.id, name: (item as { name?: { value: string } | null }).name?.value.trim() ?? "" })) } : null;
   const plan = planView(data);
-  // Sections 13 and 21 only (T6; planBlockSent keeps them for their own section): the approved behaviors' functions, her
-  // accepted ABC examples of those behaviors, and her weekly hours as the number the app reads.
+  // Sections 13 and 21 only (T6; planBlockSent keeps them for their own section): the approved behaviors' functions, the BCBA
+  // accepted ABC examples of those behaviors, and the BCBA's weekly hours as the number the app reads.
   const functions = approved
     ? view.items.map((item) => {
         const fn = (item as { function?: { primary?: string[]; secondary?: string[] } }).function;
@@ -2037,9 +2037,9 @@ export function planBlockInput(data: WithCaseMap): PlanBlockInput {
           ref.kind === "source" && ref.sourceId && sourceIds.has(ref.sourceId)
             ? [`source ${ref.sourceId}`]
             : ref.kind === "section" && ref.sectionId && sectionIds.has(ref.sectionId)
-              ? [`her section ${ref.sectionId}`]
+              ? [`the BCBA's section ${ref.sectionId}`]
               : ref.kind === "note" || ref.kind === "notes"
-                ? ["her session notes"]
+                ? ["the BCBA's session notes"]
                 : [],
         ),
       ),
@@ -2089,8 +2089,8 @@ export function blockPlanOf(plan: PlanView): BlockPlan {
  * The plan parts whose accepted items changed since a section version was drafted (D27 and §8 row 4 of the Plan step
  * proposal): what the block sends of each part now, against what the version recorded in `mapUsed`. A part recorded with
  * the fingerprint of what was sent (since the review of PR 4, S1) is compared by it, since plan versions change in place
- * while she edits; an older record is read again at its version number; a part not recorded was empty then. Only what
- * the block sends counts: a new proposal she has not decided changes nothing. A version with no `mapUsed` was drafted
+ * while the BCBA edits; an older record is read again at its version number; a part not recorded was empty then. Only what
+ * the block sends counts: a new proposal the BCBA has not decided changes nothing. A version with no `mapUsed` was drafted
  * before the plan was sent (review of PR 4, N3): it is not marked.
  */
 export function planChangedSince(data: WithCaseMap, mapUsed: ReadonlyArray<{ part: string; version: number; sent?: string }> | undefined): BlockPlanPart[] {

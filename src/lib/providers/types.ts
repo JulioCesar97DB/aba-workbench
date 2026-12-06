@@ -5,8 +5,8 @@
  * repeats across the section calls of one assessment:
  *   system  - rules for the whole assessment and payer facts (same for every case)
  *   sources - the case's documents (same for every section of one case)
- *   caseMap - section requests only: her accepted plan, rendered by code (src/lib/plan-block.ts; no part of the map since PR 4);
- *             the same for every section of one case until she approves another part (cached)
+ *   caseMap - section requests only: the BCBA's accepted plan, rendered by code (src/lib/plan-block.ts; no part of the map since PR 4);
+ *             the same for every section of one case until the BCBA approves another part (cached)
  *   task    - the section's own rules and the request (changes every call, never cached)
  */
 
@@ -24,7 +24,7 @@ export interface PromptParts {
   system: string;
   sources: SourceDocument[];
   /**
-   * Her accepted plan, a third cached block after the sources (step 1's D8; since PR 4 it
+   * The BCBA's accepted plan, a third cached block after the sources (step 1's D8; since PR 4 it
    * carries no part of the map). Section requests always carry it, even when nothing is
    * accepted yet (the block then says so), so their layout never changes;
    * the case map's own requests, the definitions review and the judge carry none.
@@ -58,7 +58,7 @@ export interface GenerateOptions {
   /**
    * An opaque key that groups the requests of one case for the provider's prompt cache
    * (OpenAI's `prompt_cache_key`, sent on the ChatGPT route only). Never the client's
-   * name or anything she wrote: src/main/cache-key.ts derives it from the case's internal id.
+   * name or anything the BCBA wrote: src/main/cache-key.ts derives it from the case's internal id.
    */
   cacheKey?: string | null;
   /**

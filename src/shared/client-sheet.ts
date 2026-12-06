@@ -1,13 +1,13 @@
 import type { ClientSheet, SheetPerson } from "../main/deidentify/sheet.ts";
 
 /*
- * The client sheet (T9, PR 2): what she types, per case, for the app to hide before
+ * The client sheet (T9, PR 2): what the BCBA types, per case, for the app to hide before
  * anything about the case reaches the AI. Its shape is the de-identification core's own
  * (ClientSheet in src/main/deidentify/sheet.ts); this file holds what both sides need:
  * the limits, the clean-up a save applies, the full name the core builds, and the address
  * written as the one line the core reads.
  *
- * The sheet holds real client data and stays on her disk, in aba-case.json. Nothing here
+ * The sheet holds real client data and stays on the BCBA's disk, in aba-case.json. Nothing here
  * logs it, puts it in an error, or sends it anywhere. PR 2 stores and edits it only: no
  * request uses it until the wiring (PR 4).
  */
@@ -74,7 +74,7 @@ function hasName(person: SheetPerson): boolean {
 /**
  * The sheet as it is stored: each value with its spaces folded and trimmed, empty values,
  * lists and people left out, and the keys in a fixed order, so the same sheet is always
- * written the same way. A person with only a relation is kept (she may be about to type the
+ * written the same way. A person with only a relation is kept (the BCBA may be about to type the
  * name); the core skips a person with no name.
  */
 export function cleanSheet(sheet: ClientSheet): ClientSheet {
@@ -176,7 +176,7 @@ export function splitAddress(line: string): AddressParts | null {
       segments.pop();
     }
   }
-  // A single place with no number ("Miami, FL") is the city: an address typed with no street opens as she typed it.
+  // A single place with no number ("Miami, FL") is the city: an address typed with no street opens as the BCBA typed it.
   if (segments.length === 1 && !/\d/u.test(segments[0])) {
     parts.city = segments[0];
     if (parts.city.includes(",")) return null;

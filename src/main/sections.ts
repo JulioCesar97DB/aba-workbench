@@ -59,7 +59,7 @@ import { planItemNames } from "../shared/plan-copy.ts";
 
 /*
  * The report's sections, as the interface reaches them (src/main/ipc.ts): reading a
- * section, her own text, going back to a version, approving, her instructions and notes,
+ * section, the BCBA's own text, going back to a version, approving, the BCBA's instructions and notes,
  * copying for ABA Matrix, and the AI's requests. Every argument from the interface is
  * checked here. Nothing here imports Electron (the clipboard and the providers are
  * passed in), so it is unit-tested with the mock provider.
@@ -86,7 +86,7 @@ export interface SectionServiceOptions {
   credential: (id: DraftingProvider) => Promise<ProviderCredential | null>;
   /** The model chosen in Settings for a provider (null: the default). */
   chosenModel: (id: DraftingProvider) => Promise<string | null>;
-  /** Remembers the provider she drafted with last. */
+  /** Remembers the provider the BCBA drafted with last. */
   rememberProvider: (id: DraftingProvider) => Promise<unknown>;
   /** A Claude key was refused on a request: the connection needs attention. */
   claudeKeyRefused?: () => Promise<void>;
@@ -174,7 +174,7 @@ export class SectionService {
     return this.change(caseId, id, (data, now) => approveVersion(data, id, number, now) ?? "version-not-found");
   }
 
-  /** Her standing instructions for a section, the case map ("case-map": her definition thresholds, D16) or the plan ("plan": her usual parameters, the Plan step's D17). */
+  /** The BCBA's standing instructions for a section, the case map ("case-map": the BCBA's definition thresholds, D16) or the plan ("plan": the BCBA's usual parameters, the Plan step's D17). */
   async saveInstructions(sectionId: unknown, text: unknown): Promise<InstructionsSaveResult> {
     const id = sectionId === "case-map" || sectionId === "plan" ? sectionId : parse(SectionIdSchema, sectionId, "not a section.");
     const raw = parse(NotesSchema, text, "the instructions must be text.");
@@ -220,7 +220,7 @@ export class SectionService {
     };
   }
 
-  /** Every section with the text of the version she would copy, for Revisión y copia and "Leer todo". Nothing is saved. */
+  /** Every section with the text of the version the BCBA would copy, for Revisión y copia and "Leer todo". Nothing is saved. */
   async readReport(caseId: unknown): Promise<ReadReportResult> {
     const result = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
@@ -236,7 +236,7 @@ export class SectionService {
 
   /**
    * Checks a request and gets it ready: the case is read as it is now, and the run
-   * streams the AI's text, saves the new version, then checks it against her sections.
+   * streams the AI's text, saves the new version, then checks it against the BCBA's sections.
    * Anything that stops it before the first event comes back as an outcome.
    */
   async prepareGeneration(
@@ -266,7 +266,7 @@ export class SectionService {
   /**
    * "Check again" (review M5): runs only the consistency check on a version, through the
    * same preparation as every request, and saves its result with it. A check that failed,
-   * was stopped, or no longer holds because her sections changed can always be run again.
+   * was stopped, or no longer holds because the BCBA's sections changed can always be run again.
    */
   async prepareCheck(
     caseId: unknown,
@@ -438,7 +438,7 @@ export class SectionService {
       ...(sessionNotes(args.data).trim() ? { notes: sessionNotes(args.data) } : {}),
       deidentified: built.prepared.deidentified,
       usage: usageRecord(done.usage),
-      // A ChatGPT sign-in spends her plan, not money.
+      // A ChatGPT sign-in spends the BCBA's plan, not money.
       costUsd: args.credential.kind === "chatgpt" ? null : generationCostUsd(done.servedModel, done.usage, done.attempts),
     });
     let savedVersion: number | null = null;
@@ -495,12 +495,12 @@ export class SectionService {
   }
 
   /**
-   * Owner's decision, 2026-11-22: after each new AI version, the AI checks it against her
-   * sections (hers or approved) and the result is saved with the version, with its tokens
-   * and cost. Since 2026-11-23 it also compares the version with her own text of this
-   * section (ownTextBefore), so a fact of hers that a request changed is reported, unless she
+   * Owner's decision, 2026-11-22: after each new AI version, the AI checks it against the BCBA
+   * sections (the BCBA's or approved) and the result is saved with the version, with its tokens
+   * and cost. Since 2026-11-23 it also compares the version with the BCBA's own text of this
+   * section (ownTextBefore), so a fact of the BCBA's that a request changed is reported, unless the BCBA
    * asked for that change (the requests ownTextBefore found on the way). With
-   * nothing of hers to compare, nothing is sent. A failed check leaves the version as it is.
+   * nothing of the BCBA's to compare, nothing is sent. A failed check leaves the version as it is.
    */
   private async checkConsistency(
     args: { caseId: string; id: ReportSectionId; providerId: DraftingProvider; credential: ProviderCredential; model: string; folder: string; signal: AbortSignal },
@@ -553,7 +553,7 @@ export class SectionService {
         const items = answer === null ? null : parseConsistencyAnswer(answer);
         if (items !== null) consistency = { ...consistency, status: items.length === 0 ? "none" : "found", items, checkedAt: now() };
       } catch (error) {
-        // She changed the sheet on the screen of "Check again": the run is prepared again (src/main/send-review.ts).
+        // The BCBA changed the sheet on the screen of "Check again": the run is prepared again (src/main/send-review.ts).
         if (isPrepareAgain(error)) throw error;
         this.log(`The consistency check could not run (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
         // Not de-identified, so not sent (fail closed): the screen says why (review round 1 of PR 4, S4).

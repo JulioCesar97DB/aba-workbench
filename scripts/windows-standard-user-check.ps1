@@ -2,7 +2,7 @@
 # user, made for this run: not in Administrators, not elevated, without the backup and
 # restore privileges, as the clinician's own Windows account is. GitHub's runner otherwise
 # runs everything as the elevated administrator runneradmin, which is how 0.4.0's
-# credentials save passed CI and failed on her laptop.
+# credentials save passed CI and failed on the BCBA's laptop.
 #
 # The user is started with Start-Process -Credential (Windows' secondary logon) and removed
 # at the end. Its password is random, made here, never printed.
@@ -32,7 +32,7 @@ try {
   New-Item -ItemType Directory -Force -Path $out | Out-Null
   & icacls.exe $out /grant "${name}:(OI)(CI)M" /Q | Out-Null
 
-  # A credentials file as an elevated run of 0.4.0 left it (her workaround, 2026-12-04):
+  # A credentials file as an elevated run of 0.4.0 left it (the BCBA's workaround, 2026-12-04):
   # owned by the Administrators group, one entry, full control for this user, nothing
   # inherited. Made here, elevated; invented content only. One valid, one damaged.
   $elevated = Join-Path $out 'elevated'

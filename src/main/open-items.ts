@@ -5,10 +5,10 @@ import { removeAnsweredEntry, setOpenItemAnswer, storedOpenItem, writeAnswerToMa
 import { clientSheetOf, setClientSheet } from "./client-sheet.ts";
 
 /*
- * Her answer to an open item (item 155, owner's decisions of 2026-12-04), in one change of the
- * case: the answer is recorded on the item as hers, and when the item is about a value of the
+ * The BCBA's answer to an open item (item 155, owner's decisions of 2026-12-04), in one change of the
+ * case: the answer is recorded on the item as the BCBA's, and when the item is about a value of the
  * map, the answer becomes that value, marked as hers. When it is about the client's name, the
- * client sheet takes the name she chose (only a name: never "Yes", "Not sure" or a full name),
+ * client sheet takes the name the BCBA chose (only a name: never "Yes", "Not sure" or a full name),
  * and every other name the item offered (and the name the sheet held before) joins the
  * client's nicknames, so the de-identification the sheet
  * drives hides every spelling before anything is sent. Nothing else in the sheet changes.
@@ -47,8 +47,8 @@ export type AnswerEditing = Partial<Record<string, number | null>>;
 
 /**
  * Answers an open item, in one change of the case: the case as changed, the open items' version written, and the version of
- * each part it wrote (`versions`, for her editing passes: answers given in one sitting land in one version of each part, S4).
- * Her answer is always recorded on the item; when its value cannot be written where the item points (not a name, too long, no
+ * each part it wrote (`versions`, for the BCBA's editing passes: answers given in one sitting land in one version of each part, S4).
+ * The BCBA's answer is always recorded on the item; when its value cannot be written where the item points (not a name, too long, no
  * longer in the map), it stays on the item only and says why (M1, M2). A new answer or "Change" takes back the entry an earlier
  * answer added to a list (S2).
  */
@@ -86,7 +86,7 @@ export function answerOpenItem(
     if (target.part === CLIENT_SHEET_PART) {
       const field = target.field as ClientNameField;
       const name = offeredName(input.kind, value, shown.choices);
-      // A name the item did not offer is kept for her to add in the client details; an answer that is not a name says so.
+      // A name the item did not offer is kept for the BCBA to add in the client details; an answer that is not a name says so.
       if (name === null) note = isNameLike(value) ? "name-kept" : "not-a-name";
       else {
         const changed = sheetWithChosenName(clientSheetOf(next), field, name, shown.choices);

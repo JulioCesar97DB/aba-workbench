@@ -1,13 +1,13 @@
 /*
  * Copy for ABA Matrix, field by field (D22, D23; proposal §1): plain text that code renders
- * from her accepted plan only (acceptedPlan), in the order she pastes:
+ * from the BCBA's accepted plan only (acceptedPlan), in the order the BCBA pastes:
  *
  * - 11 Replacement Behaviors Info and 12 Skills Acquisition Info: per program, its name,
  *   definition, procedure (numbered steps, then its targets) and baseline; its measure and
- *   mastery criterion are shown as values she enters;
+ *   mastery criterion are shown as values the BCBA enters;
  * - 14 Hypothesis Based Interventions: the intro, then per function block one field per
  *   column (Behaviors, Preventive Strategies, Replacement Skills, Management Strategies),
- *   and "the whole block" (reading 5, until her paste test says how ABA Matrix's fields are);
+ *   and "the whole block" (reading 5, until the BCBA's paste test says how ABA Matrix's fields are);
  * - 15 Interventions: the glossary, alphabetical, one field;
  * - 16 Family/Caregiver Involvement: per goal, its title, procedure and baseline.
  *
@@ -24,7 +24,7 @@ import { byName, caregiverBaseline, caregiverMastery, masteryPercent, skillBasel
 import type { CaseMapView } from "./case-map.ts";
 import { acceptedPlan, entryCovers, fingerprint, functionBlocks, HBI_INTRO_DRAFT, isAccepted, planMapInputOf, type PlanMapInput, type PlanView, type ProgramItem } from "./plan.ts";
 
-/** Her functions' names as ABA Matrix writes them. */
+/** The BCBA's functions' names as ABA Matrix writes them. */
 export const FUNCTION_TITLES: Readonly<Record<FunctionName, string>> = {
   tangibles: "Tangibles",
   attention: "Attention",
@@ -58,7 +58,7 @@ export interface CopyGroup {
   /** Its name, in English (a program's title, a function's name, "Glossary"). */
   label: string;
   fields: CopyField[];
-  /** Values she chooses in ABA Matrix herself (a program's measure and mastery criterion, a behavior's barrier boxes). */
+  /** Values the BCBA chooses in ABA Matrix (a program's measure and mastery criterion, a behavior's barrier boxes). */
   values: Array<{ label: string; value: string }>;
   /** A function block: all its fields in one text ("Copiar el bloque entero"). */
   whole: string | null;
@@ -67,7 +67,7 @@ export interface CopyGroup {
 export interface PlanCopyInput {
   plan: PlanView;
   map: PlanMapInput;
-  /** The HBI intro she confirmed, or null: our draft is used, marked to confirm. */
+  /** The HBI intro the BCBA confirmed, or null: our draft is used, marked to confirm. */
   hbiIntro: string | null;
   /** Whether the case map's behaviors part is approved (T5): when false, each behavior's Topography carries a [CHECK]. Absent reads as approved. */
   behaviorsApproved?: boolean;
@@ -79,7 +79,7 @@ const value = (claim: { value: string } | null | undefined) => claim?.value.trim
 const or = (text: string, missing: string) => (text === "" ? `[MISSING: ${missing}]` : text);
 const field = (id: string, label: string, text: string): CopyField => ({ id, label, text, markers: markersIn(text), reviews: reviewNotes(text).length });
 
-/** A program's baseline as the sentence she pastes. */
+/** A program's baseline as the sentence the BCBA pastes. */
 export function baselineSentence(program: ProgramItem): string {
   const baseline = skillBaseline(program.baseline);
   if (baseline.percent === null) {
@@ -99,7 +99,7 @@ function procedureText(program: ProgramItem): string {
   return or(lines.join("\n"), "procedure");
 }
 
-/** Her barrier tags as ABA Matrix names its boxes (D18). */
+/** The BCBA's barrier tags as ABA Matrix names its boxes (D18). */
 export const BARRIER_TITLES: Readonly<Record<string, string>> = {
   safety: "Safety",
   communication: "Communication",
@@ -120,9 +120,9 @@ const checked = (claim: { value: string; check?: string | null } | null | undefi
 
 /**
  * A behavior's Topography field (T5). ABA Matrix's behavior block has only Name and Topography
- * (her answer p14q15), so the definition carries its onset and offset (when the definition
- * does not already say them), then its examples and non-examples, as her section 10 has them
- * (reading T5-1). The barrier is a tick of her list, not text: it is shown as boxes to tick.
+ * (the BCBA's answer p14q15), so the definition carries its onset and offset (when the definition
+ * does not already say them), then its examples and non-examples, as the BCBA's section 10 has them
+ * (reading T5-1). The barrier is a tick of the BCBA's list, not text: it is shown as boxes to tick.
  */
 export function topographyText(behavior: PlanMapInput["behaviors"][number]): string {
   const definition = checked(behavior.definition);
@@ -141,9 +141,9 @@ export function topographyText(behavior: PlanMapInput["behaviors"][number]): str
 }
 
 /**
- * A behavior's measurement procedure (its own ABA Matrix field, her answer p6q9), rendered by
+ * A behavior's measurement procedure (its own ABA Matrix field, the BCBA's answer p6q9), rendered by
  * code from the map's measure only, never written by the AI (reading T5-2): what is recorded
- * and per what. A measure she has not set is [MISSING].
+ * and per what. A measure the BCBA has not set is [MISSING].
  */
 export function measurementText(behavior: PlanMapInput["behaviors"][number], reading: string | null): string {
   const sentence = measurementSentence(behavior, reading);
@@ -167,9 +167,9 @@ function measurementSentence(behavior: PlanMapInput["behaviors"][number], readin
  * Each behavior's block of section 10 (T5, building on T7), one field per ABA Matrix field, in
  * the block's order: Name, Topography (definition, examples and non-examples), Measurement
  * procedure, Baseline (three dated points), Weekly baseline, STO#1, Period, Intensity. Table 8
- * (Maladaptive Behaviors Summary) is built by ABA Matrix from these blocks (her answer p14q16),
+ * (Maladaptive Behaviors Summary) is built by ABA Matrix from these blocks (the BCBA's answer p14q16),
  * so it has no fields of its own any more (reading T5-3; T7 copied a section 8 baseline sentence).
- * Barrier tags are boxes to tick (values). The ladders and the LTO are never written. A value she
+ * Barrier tags are boxes to tick (values). The ladders and the LTO are never written. A value the BCBA
  * has not accepted is copied with a [CHECK]; with the map's behaviors not approved, the
  * Topography says so with a [CHECK].
  */
@@ -333,7 +333,7 @@ export function isCopied(plan: PlanView, item: CopyField): boolean {
 }
 
 /**
- * Fields the AI filled in items she accepted that she has not kept yet (item 157, D1 and D6): they are copied, since her
+ * Fields the AI filled in items the BCBA accepted that the BCBA has not kept yet (item 157, D1 and D6): they are copied, since the BCBA's
  * decision stands, so the copy view counts them and warns, never blocking (review of item 157, S1).
  */
 export function aiFilledCount(plan: PlanView): number {
@@ -344,7 +344,7 @@ export function aiFilledCount(plan: PlanView): number {
   return count;
 }
 
-/** Items she has not decided yet: they are not copied, and the copy view says how many. */
+/** Items the BCBA has not decided yet: they are not copied, and the copy view says how many. */
 export function undecidedCount(plan: PlanView): number {
   let count = 0;
   for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {

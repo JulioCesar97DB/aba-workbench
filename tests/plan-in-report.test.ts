@@ -55,7 +55,7 @@ test("the plan: by exact name with what each item is tied to, the caregiver goal
     assert.ok(text.includes("Plan: not for this section; it names no procedure, program or goal of the plan."), String(section));
     assert.ok(!text.includes("Visual schedule"), String(section));
   }
-  assert.match(renderPlanBlock(withPlan({ started: false }), quoteForPrompt, 4), /Plan: nothing accepted yet; a procedure, program or goal the section needs is written for this child and marked \[REVIEW: what she needs to decide\]; its numbers stay \[MISSING: \.\.\.\]\./);
+  assert.match(renderPlanBlock(withPlan({ started: false }), quoteForPrompt, 4), /Plan: nothing accepted yet; a procedure, program or goal the section needs is written for this child and marked \[REVIEW: what the BCBA needs to decide\]; its numbers stay \[MISSING: \.\.\.\]\./);
   assert.deepEqual(mapUsedOf(withPlan()).filter(({ part }) => part === "programs" || part === "strategies").map(({ part, version }) => ({ part, version })), [{ part: "strategies", version: 2 }, { part: "programs", version: 3 }]);
   assert.deepEqual(mapUsedOf(withPlan())[0], { part: "behaviors", version: 1 }, "the behaviors' names head the blocks");
 });
@@ -127,7 +127,7 @@ test("marks (D27): a map part changed after a plan part marks it, naming what ch
   assert.deepEqual(planOutOfDate(map, later).map(({ part }) => part), ["caregiverGoals"]);
 });
 
-test("marks (D27): a section version is marked when her accepted plan changed after it was drafted, never for an undecided item", () => {
+test("marks (D27): a section version is marked when the BCBA's accepted plan changed after it was drafted, never for an undecided item", () => {
   type Data = { updatedAt: string };
   const program = (data: Data, title: string, at: string) => addMapItem(data, "programs", "items", { kind: "skill", title: { value: title, check: null } }, null, at);
   const first = program({ updatedAt: "2026-12-01T10:00:00.000Z" }, "Washing hands", "2026-12-01T10:00:00.000Z");
@@ -135,7 +135,7 @@ test("marks (D27): a section version is marked when her accepted plan changed af
   let data: Data = first.data;
   const used = mapUsedOf({ behaviors: null, plan: blockPlanOf(planView(data)) });
   assert.deepEqual(planChangedSince(data, used), [], "drafted with the plan as it is");
-  assert.deepEqual(planChangedSince(data, []), ["programs"], "drafted before her plan had an accepted program");
+  assert.deepEqual(planChangedSince(data, []), ["programs"], "drafted before the BCBA's plan had an accepted program");
   assert.deepEqual(planChangedSince(data, undefined), [], "drafted before the plan was sent (no record): not marked (review N3)");
   assert.deepEqual(planChangedSince(data, used.map(({ part, version }) => ({ part, version }))), [], "an older record without fingerprints is read again at its versions");
   const second = program(data, "Undecided one", "2026-12-01T12:00:00.000Z");
@@ -212,7 +212,7 @@ test("the recheck of PR 4, A: plan text a section is not sent adds nothing to it
   for (const section of ["background-information", "environmental-changes", "medical-necessity", "discharge-and-service-fading-plan", "crisis-plan"] as const) {
     const { privacy, seen } = await prepare(section);
     for (const value of unsent) assert.ok(!seen.includes(value), `${section}: ${value} is on its screen or in its record, but never sent`);
-    assert.equal(privacy.listedForReview, 0, `${section}: nothing held for her review`);
+    assert.equal(privacy.listedForReview, 0, `${section}: nothing held for the BCBA's review`);
   }
   const fci = await prepare("family-caregiver-involvement");
   assert.ok(fci.seen.includes("Quenthorpe") || fci.seen.includes("Lucía"), "Family/Caregiver Involvement is sent the procedure: its values are de-identified there");

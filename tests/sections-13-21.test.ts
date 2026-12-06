@@ -17,7 +17,7 @@ const claim = (value: string) => ({ value, check: null });
 const SHEET: ClientSheet = { client: { firstName: "Quillon", lastName: "Ficticio Varga", nicknames: ["Quill"], dateOfBirth: "2020-03-14" }, caregivers: [{ firstName: "Odalinda", lastName: "Ficticio", relation: "mother" }], schools: [], addresses: [], phones: [], ids: [] };
 const NAMES = ["Quillon", "Quill", "Varga", "Odalinda", "Ficticio"];
 
-/** A case with one approved behavior and its function, an accepted ABC example and an undecided one, and her hours text. */
+/** A case with one approved behavior and its function, an accepted ABC example and an undecided one, and the BCBA's hours text. */
 function invented(hours: string): { data: Data; behaviorId: string } {
   let data = { updatedAt: T1 } as Data;
   const behavior = addMapItem(data, "behaviors", "items", { name: claim("Hitting"), function: { primary: ["escape"], secondary: ["attention"], evidence: [], reasoning: null, check: null } }, null, T1);
@@ -29,7 +29,7 @@ function invented(hours: string): { data: Data; behaviorId: string } {
   return { data, behaviorId };
 }
 
-test("section 13's block: each approved behavior with its map function and only her accepted ABC examples; a behavior with none is marked missing", () => {
+test("section 13's block: each approved behavior with its map function and only the BCBA's accepted ABC examples; a behavior with none is marked missing", () => {
   const input: PlanBlockInput = {
     behaviors: { version: 2, names: [{ id: "beh-1", name: "Hitting" }, { id: "beh-2", name: "Elopement" }] },
     plan: { started: false },
@@ -40,7 +40,7 @@ test("section 13's block: each approved behavior with its map function and only 
   const block = renderPlanBlock(input, quoteForPrompt, ASSESSMENTS_SECTION);
   assert.match(block, /name="Hitting" function="maintained by escape; secondary: attention"/u);
   assert.match(block, /before: Asked to tidy up\. \| the child: Hit the adult\. \| after: The task was removed\. \(from: source src-obs\)/u);
-  assert.match(block, /name="Elopement" function="function not set in her map"[\s\S]*\[MISSING: an ABC example of this behavior from the records\]/u);
+  assert.match(block, /name="Elopement" function="function not set in the BCBA's map"[\s\S]*\[MISSING: an ABC example of this behavior from the records\]/u);
   assert.doesNotMatch(block, /25/u, "no hours in section 13");
   const sent = planBlockSent(input, ASSESSMENTS_SECTION);
   assert.equal(sent.weeklyHours, undefined, "section 13 sends no hours");
@@ -48,11 +48,11 @@ test("section 13's block: each approved behavior with its map function and only 
   assert.equal(renderPlanBlock(sent, quoteForPrompt, ASSESSMENTS_SECTION), block, "what is sent renders the same bytes");
 });
 
-test("section 21's block: her hours as the number the app read, or a marker; never a number of the app's; the programs counted, never named", () => {
+test("section 21's block: the BCBA's hours as the number the app read, or a marker; never a number of the app's; the programs counted, never named", () => {
   const plan = { started: true, versions: {}, undecided: 0, strategies: [], management: [], glossary: [], caregiverGoals: [], programs: [{ id: "prg-1", title: "Requesting a break", kind: "replacement", function: "escape", area: null, parameters: [] }, { id: "prg-2", title: "Taking turns", kind: "skill", function: null, area: "social", parameters: [] }] } as unknown as PlanBlockInput["plan"];
   const withHours = renderPlanBlock({ behaviors: null, plan, weeklyHours: { version: 1, hours: 22.5 } }, quoteForPrompt, SUMMARY_SECTION);
-  assert.match(withHours, /she entered: 22\.5\./u);
-  assert.match(withHours, /Programs she accepted: 2 \(1 replacement, 1 skill acquisition\)/u);
+  assert.match(withHours, /the BCBA entered: 22\.5\./u);
+  assert.match(withHours, /Programs the BCBA accepted: 2 \(1 replacement, 1 skill acquisition\)/u);
   assert.doesNotMatch(withHours, /Requesting a break|Taking turns/u);
   const none = renderPlanBlock({ behaviors: null, plan: { started: false }, weeklyHours: { version: null, hours: null } }, quoteForPrompt, SUMMARY_SECTION);
   assert.match(none, /\[MISSING: weekly hours\]/u);
@@ -71,7 +71,7 @@ test("the other sections' blocks are unchanged by the ABC examples, the function
   }
 });
 
-test("planBlockInput: only accepted ABC examples of approved behaviors, and her hours text read as a number, never her text", () => {
+test("planBlockInput: only accepted ABC examples of approved behaviors, and the BCBA's hours text read as a number, never the BCBA's text", () => {
   const { data, behaviorId } = invented("20 hours");
   const input = planBlockInput(data);
   assert.equal(input.abc?.examples.length, 1);
@@ -108,7 +108,7 @@ test("before the Plan step, sections 13 and 21 record no entry for the ABC examp
   assert.deepEqual(sectionInputsChangedSince(noHours, before, SUMMARY_SECTION), [], "21: hours that are not a number send nothing new");
 });
 
-test("privacy (T6): a client name in an ABC example, a hypothesis statement or her hours note never leaves unhidden", async () => {
+test("privacy (T6): a client name in an ABC example, a hypothesis statement or the BCBA's hours note never leaves unhidden", async () => {
   const { data } = invented("20, Odalinda");
   const sources = [{ id: "src-obs", title: "Observation notes", kind: "text" as const, text: "Invented notes with no names." }];
   const rulesDir = path.join(process.cwd(), "rules");
@@ -120,11 +120,11 @@ test("privacy (T6): a client name in an ABC example, a hypothesis statement or h
     request: { kind: "change", currentText: "When asked to put on his shoes, Quillon hits Odalinda, in order to escape the task.", request: "Make Quill's statement shorter." },
     sources, herSections: [], instructions: null, notes: null, caseMap: planBlockInput(data), rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")),
   });
-  // Section 21: her hours note holds the names; only the number is read.
+  // Section 21: the BCBA's hours note holds the names; only the number is read.
   const hours = await prepareOutgoingRequest({ section: "summary-and-recommendations", request: { kind: "draft" }, sources, herSections: [], instructions: null, notes: null, caseMap: planBlockInput(invented("20").data), rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
   const noteHours = await prepareOutgoingRequest({ section: "summary-and-recommendations", request: { kind: "draft" }, sources, herSections: [], instructions: null, notes: null, caseMap: planBlockInput(data), rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
   assert.match(draft.prompt.caseMap ?? "", /\[CLIENT\]/u, "the example is sent, de-identified");
-  assert.match(hours.prompt.caseMap ?? "", /she entered: 20\./u);
+  assert.match(hours.prompt.caseMap ?? "", /the BCBA entered: 20\./u);
   assert.match(noteHours.prompt.caseMap ?? "", /\[MISSING: weekly hours\]/u, "a note that is not a number of hours is not sent");
   for (const [label, prepared] of [["13 draft", draft], ["13 change", change], ["21 hours", hours], ["21 note", noteHours]] as const) {
     const sent = JSON.stringify(prepared.prompt);
@@ -156,13 +156,13 @@ test("review of T6, M1: an AI-written ref id holding a client name never reaches
     example.consequence = { ...example.consequence!, refs: [{ kind: "note", quote: "put the shoes on" }] };
   }
   const input = planBlockInput(withSources);
-  assert.deepEqual(input.abc?.examples[0].from, ["source src-obs", "her session notes"], "a ref the case does not have is left out");
+  assert.deepEqual(input.abc?.examples[0].from, ["source src-obs", "the BCBA's session notes"], "a ref the case does not have is left out");
   const rulesDir = path.join(process.cwd(), "rules");
   const sources = [{ id: "src-obs", title: "Observation notes", kind: "text" as const, text: "Invented notes with no names." }];
   const prepared = await prepareOutgoingRequest({ section: "assessments-conducted", request: { kind: "draft" }, sources, herSections: [], instructions: null, notes: null, caseMap: input, rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
-  assert.match(prepared.prompt.caseMap ?? "", /\(from: source src-obs, her session notes\)/u);
+  assert.match(prepared.prompt.caseMap ?? "", /\(from: source src-obs, the BCBA's session notes\)/u);
   // And should a label ever hold a name, it is de-identified like any text of the block.
-  const planted: PlanBlockInput = { ...input, abc: { version: 1, examples: [{ ...input.abc!.examples[0], from: ["source Quillon Ficticio Varga IEP", "her section Odalinda notes"] }] } };
+  const planted: PlanBlockInput = { ...input, abc: { version: 1, examples: [{ ...input.abc!.examples[0], from: ["source Quillon Ficticio Varga IEP", "the BCBA's section Odalinda notes"] }] } };
   const direct = await prepareOutgoingRequest({ section: "assessments-conducted", request: { kind: "draft" }, sources, herSections: [], instructions: null, notes: null, caseMap: planted, rulesDir, privacy: testPrivacy(SHEET, new Date("2026-12-02T12:00:00Z")) });
   for (const prompt of [prepared.prompt, direct.prompt]) {
     const sent = JSON.stringify(prompt);

@@ -15,28 +15,28 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
  * Version 1 held what Phase 1 needed: the id, the label, the client's age if given, the
  * created and updated times, and the PDFs found in the folder. Version 2 adds the case's
  * sources (pasted texts, and PDFs copied into the folder). Version 3 adds the report's
- * sections (every version of each, hers and the AI's) and her notes for the session.
- * Version 4 adds the case map (src/main/case-map.ts), which a case has only once she
- * drafts or types one. Version 5 adds, on a section, when she last copied it for ABA
+ * sections (every version of each, the BCBA's and the AI's) and the BCBA's notes for the session.
+ * Version 4 adds the case map (src/main/case-map.ts), which a case has only once the BCBA
+ * drafts or types one. Version 5 adds, on a section, when the BCBA last copied it for ABA
  * Matrix and which version (owner's decision T8, Revisión y copia); a section never copied
  * has neither. Version 6 adds the plan (the Plan step's D1 and D5, 2026-11-28): six parts
- * inside the case map, and the plan's copied marks; a case has them only once she writes a
- * plan. Older apps kept unknown parts losslessly, but they would let her change the map under
+ * inside the case map, and the plan's copied marks; a case has them only once the BCBA writes a
+ * plan. Older apps kept unknown parts losslessly, but they would let the BCBA's change the map under
  * a plan they cannot see, so the version is raised and "a newer file is never written to"
- * stops them. Version 7 adds the client sheet (T9, PR 2: src/main/client-sheet.ts), what she
+ * stops them. Version 7 adds the client sheet (T9, PR 2: src/main/client-sheet.ts), what the BCBA
  * types for the app to hide before anything reaches the AI; every case has one, empty until
- * she fills it in. An older app would keep it losslessly, but the version is raised so that
+ * the BCBA fills it in. An older app would keep it losslessly, but the version is raised so that
  * an app that does not know the sheet never writes a case whose sheet it cannot show.
  * Version 8 adds, on a PDF source, its text as the app read it (T9, PR 3: src/main/pdf-sources.ts),
  * with the reader's version; a PDF of an older file has none and is read again when the case is
  * used. An older app would keep it losslessly, but the version is raised so that an app that still
  * sends PDFs as files never writes a case that a newer app reads as text.
- * Version 9 adds her confirmation on the screen before sending (T9, PR 5: src/main/send-review.ts),
- * which a case has only once she first confirmed a send: fingerprints of the sheet and the sources
+ * Version 9 adds the BCBA's confirmation on the screen before sending (T9, PR 5: src/main/send-review.ts),
+ * which a case has only once the BCBA first confirmed a send: fingerprints of the sheet and the sources
  * and hashes of what was found, never a value. A version 8 case reads as never confirmed. The
  * version is raised so that an app with no screen before sending never writes to a case whose
- * sends she confirms.
- * Version 10 adds the ABC examples (T6) and version 11 her weekly baselines and STO#1 (T7), both inside the plan.
+ * sends the BCBA confirms.
+ * Version 10 adds the ABC examples (T6) and version 11 the BCBA's weekly baselines and STO#1 (T7), both inside the plan.
  * Version 12 adds Word documents (task 6 of the stable 1.0): a source of kind "docx", copied into the folder like a PDF, with
  * its text as the app read it in "docxText" (the same record as a PDF's "pdfText"); the list of files also lists the .docx files
  * at the top of the folder. An older app does not know the kind and would drop the documents from what it sends without a
@@ -187,9 +187,9 @@ export type StoredDocxText = StoredPdfText;
 
 /*
  * The report's sections (version 3), by section id. Each keeps every version ever made,
- * hers and the AI's: nothing is removed or rewritten, except the version she is typing in
- * (her pasted text, or an edit), which is updated as she types. "currentVersion" is the
- * one shown, "approvedVersion" the one she approved.
+ * the BCBA's and the AI's: nothing is removed or rewritten, except the version the BCBA is typing in
+ * (the BCBA's pasted text, or an edit), which is updated as the BCBA types. "currentVersion" is the
+ * one shown, "approvedVersion" the one the BCBA approved.
  */
 const VersionNumberSchema = z.int().min(1).max(1_000_000);
 
@@ -215,11 +215,11 @@ const GenerationRecordSchema = z.looseObject({
   rulesVersions: z.record(z.string().max(100), z.string().max(100)),
   /** The sources sent, by id and title as the model saw them. */
   sourcesUsed: z.array(z.looseObject({ id: z.string().max(64), title: z.string().max(1000) })).max(MAX_SOURCES),
-  /** Her other sections sent as context, by id and version. */
+  /** The BCBA's other sections sent as context, by id and version. */
   sectionsUsed: z.array(z.looseObject({ id: z.string().max(64), version: VersionNumberSchema })).max(100),
   /** The approved case map parts sent, by part and version (absent: written before the map was sent). */
   mapUsed: MapUsedSchema.optional(),
-  /** Her standing instructions and session notes as they were sent. */
+  /** The BCBA's standing instructions and session notes as they were sent. */
   instructions: z.string().max(MAX_NOTES_LENGTH * 2).optional(),
   notes: z.string().max(MAX_NOTES_LENGTH * 2).optional(),
   /** Whether the client's details were hidden before sending. */
@@ -233,10 +233,10 @@ const StoredVersionSchema = z.looseObject({
   /** "hers", "draft", "change", "paragraph", "improve", "edited"; a kind a newer app writes is kept as it is. */
   kind: z.string().regex(/^[a-z][a-z-]{0,31}$/),
   createdAt: TimestampSchema,
-  /** Her own text changes while she types in it; AI versions never change. */
+  /** The BCBA's own text changes while the BCBA types in it; AI versions never change. */
   updatedAt: TimestampSchema.optional(),
   basedOn: VersionNumberSchema.optional(),
-  /** Her edit of the version she had approved: final for the other sections, like her own text (review round 2, L1). */
+  /** The BCBA's edit of the version the BCBA had approved: final for the other sections, like the BCBA's own text (review round 2, L1). */
   fromApproved: z.literal(true).optional(),
   request: z.string().max(MAX_REQUEST_LENGTH).optional(),
   paragraphIndex: z.int().min(0).max(10_000).optional(),
@@ -250,11 +250,11 @@ const StoredVersionSchema = z.looseObject({
       checkedAt: TimestampSchema,
       model: z.string().max(200).nullable(),
       costUsd: z.number().min(0).nullable(),
-      /** Her sections it compared against, by id and version. */
+      /** The BCBA's sections it compared against, by id and version. */
       sectionsCompared: z.array(z.looseObject({ id: z.string().max(64), version: VersionNumberSchema })).max(100),
       /** The approved case map parts the check sent, as for a version (absent: no request was prepared, or written before the map was sent). */
       mapUsed: MapUsedSchema.optional(),
-      /** Her own text of this section it compared against, by version (absent: none, or written before it was compared). */
+      /** The BCBA's own text of this section it compared against, by version (absent: none, or written before it was compared). */
       ownTextCompared: VersionNumberSchema.nullable().optional(),
       /** The check's tokens, as for a version (absent: no request was answered, or written before they were kept). */
       usage: UsageRecordSchema.optional(),
@@ -271,7 +271,7 @@ const StoredSectionSchema = z.looseObject({
   currentVersion: VersionNumberSchema.nullable(),
   approvedVersion: VersionNumberSchema.nullable(),
   approvedAt: TimestampSchema.optional(),
-  /** When she last copied the section for ABA Matrix (version 5, T8), and the version she copied: both or neither. */
+  /** When the BCBA last copied the section for ABA Matrix (version 5, T8), and the version the BCBA copied: both or neither. */
   copiedAt: TimestampSchema.optional(),
   copiedVersion: VersionNumberSchema.optional(),
   versions: z
@@ -280,7 +280,7 @@ const StoredSectionSchema = z.looseObject({
     .refine((versions) => new Set(versions.map((version) => version.number)).size === versions.length),
 }).refine((section) => (section.copiedAt === undefined) === (section.copiedVersion === undefined));
 
-/** Her notes for the session under way: used in every request until she starts a new session. */
+/** The BCBA's notes for the session under way: used in every request until the BCBA starts a new session. */
 const SessionNotesSchema = z.looseObject({
   text: z.string().max(MAX_NOTES_LENGTH),
   startedAt: TimestampSchema,
@@ -317,11 +317,11 @@ const CaseFileSchema = z.looseObject({
   sections: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), StoredSectionSchema),
   sessionNotes: SessionNotesSchema.optional(),
   sessionNotesArchive: z.array(ArchivedNotesSchema).max(10_000).optional(),
-  /** The case map (version 4): absent until she drafts or types one. */
+  /** The case map (version 4): absent until the BCBA drafts or types one. */
   caseMap: CaseMapSchema.optional(),
-  /** The client sheet (version 7): what she types for the app to hide. Real client data: never logged, never sent. */
+  /** The client sheet (version 7): what the BCBA types for the app to hide. Real client data: never logged, never sent. */
   clientSheet: StoredClientSheetSchema,
-  /** Her last confirmation on the screen before sending (version 9): hashes only. Absent until she first confirms a send. */
+  /** The BCBA's last confirmation on the screen before sending (version 9): hashes only. Absent until the BCBA first confirms a send. */
   sendReview: StoredSendReviewSchema.optional(),
 });
 
@@ -334,18 +334,18 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
 /**
  * MIGRATIONS[n] upgrades a version-n file. A version 1 file is read as version 2 with no
  * sources, a version 2 file as version 3 with no sections, a version 3 file as version 4
- * with no case map (D7: no map until she drafts or types one), and a version 4 file as
+ * with no case map (D7: no map until the BCBA drafts or types one), and a version 4 file as
  * version 5 with no section copied (T8: the marks start with the first copy), and a version
  * 5 file as version 6 with no plan (the Plan step's D5: the migration adds nothing), and a
  * version 6 file as version 7 with an empty client sheet (T9, PR 2), and a version 7 file as
  * version 8 with no PDF text yet (T9, PR 3: each PDF is read again when the case is used), and a
  * version 8 file as version 9 never confirmed (T9, PR 5: the screen before sending shows in full), and a version 9 file as
  * version 10 with no ABC examples (T6: the migration adds nothing; an older app refuses a version 10 file), and a version 10
- * file as version 11 with no weekly baselines or STO#1 of hers (T7: the migration adds nothing; the plan inputs' new fields are
+ * file as version 11 with no weekly baselines or STO#1 of the BCBA's (T7: the migration adds nothing; the plan inputs' new fields are
  * optional, and an older app refuses a version 11 file), and a version 11 file as version 12 with no Word documents (task 6 of the
  * stable 1.0: the migration adds nothing; the next opening lists the folder's .docx files, and an older app refuses a version 12
- * file), and a version 12 file as version 13 with no field of a plan item filled by the AI in an item of hers (item 157, D1: the
- * migration adds nothing; an older app would show those fields as hers, so it refuses a version 13 file); it is
+ * file), and a version 12 file as version 13 with no field of a plan item filled by the AI in an item of the BCBA's (item 157, D1: the
+ * migration adds nothing; an older app would show those fields as the BCBA's, so it refuses a version 13 file); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -367,9 +367,9 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   8: (data) => data,
   // Nothing to add: the ABC examples are an optional plan part of the case map (T6).
   9: (data) => data,
-  // Nothing to add: the agency's step and her weekly baselines are optional fields of the plan's inputs (T7).
+  // Nothing to add: the agency's step and the BCBA's weekly baselines are optional fields of the plan's inputs (T7).
   10: (data) => data,
-  // Nothing to add: a case has no Word document until she adds one; opening the case lists the folder's .docx files (task 6).
+  // Nothing to add: a case has no Word document until the BCBA adds one; opening the case lists the folder's .docx files (task 6).
   11: (data) => data,
   // Nothing to add: a plan item's AI-filled and declined fields are optional (item 157, D1).
   12: (data) => data,

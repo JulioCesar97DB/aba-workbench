@@ -9,7 +9,7 @@ import { Deidentifier, DeidentifyThread, looksRawOrEncoded, RawInputError, reide
 /*
  * The input boundary (the owner's decision of 2026-11-29, review round 16, part 2): text that looks raw or encoded is refused
  * whole and nothing of it is sent. Every markup and encoding attempt of round 16 (M1 to M6) and of the earlier rounds is refused,
- * not decoded; her pasted text, her sections, the case map's and the plan's JSON, PDF text and the app's own text never are.
+ * not decoded; her pasted text, the BCBA's sections, the case map's and the plan's JSON, PDF text and the app's own text never are.
  * Invented data only: the review rounds' own sheets and attempts.
  */
 
@@ -163,7 +163,7 @@ test("raw input: 0 false positives on every fixture, rule, eval file, the app's 
   }
   const corpus = JSON.parse(readFileSync(new URL("./raw-input-corpus.json", import.meta.url), "utf8")) as string[];
   for (const text of corpus) check("corpus", text);
-  // Her usual text: accents, Markdown, PDF tables, markers, the app's prompt tags, JSON.
+  // The BCBA's usual text: accents, Markdown, PDF tables, markers, the app's prompt tags, JSON.
   for (const text of [
     "Mère: Rosemène Saint-Fleur. Li fèt 7 septanm 2020; li renmen jwe ak sè l.", "La niña llegó con su abuela; señaló el baño (5/10).", "Élève de maternelle, très à l'aise.",
     "**Background Information**\n\n- Anaëlle lives with her mother.\n- *Note:* see the plan.", "| Domain | Score | Level |\n| --- | --- | --- |\n| Communication | 72 | Low |",

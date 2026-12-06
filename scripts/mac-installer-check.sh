@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Mac disk image, checked on a throwaway GitHub Actions macOS runner the way she will
+# The Mac disk image, checked on a throwaway GitHub Actions macOS runner the way the BCBA will
 # use it, one step at a time (.github/workflows/release.yml, job mac-installer). It refuses
 # to run anywhere else: it starts the app, which shows its window.
 #
@@ -92,7 +92,7 @@ mount_image() {
   [ -d "$STATE/volume/$PRODUCT.app" ] || fail "The image has no $PRODUCT.app."
   [ -L "$STATE/volume/Applications" ] && [ "$(readlink "$STATE/volume/Applications")" = "/Applications" ] || fail "The image has no shortcut to /Applications."
 
-  # As she drags it out of the image, but into this check's own folder, not /Applications.
+  # As the BCBA drags it out of the image, but into this check's own folder, not /Applications.
   ditto "$STATE/volume/$PRODUCT.app" "$APP"
   echo "Copied the app to $APP."
 }
@@ -219,7 +219,7 @@ launch_and_quit() {
   # The interface done loading: its renderer idle (under 10% CPU) for 10 seconds in a row.
   # Quitting asks the interface to save what is waiting and gives it 5 seconds to answer
   # (src/main/close-guard.ts); a page still busy loading under Rosetta could not, and the app
-  # would then ask her about unsaved changes in a dialog, which nobody answers here.
+  # would then ask the BCBA about unsaved changes in a dialog, which nobody answers here.
   local renderer_pid cpu quiet=0
   waited=0
   renderer_pid=$(pids_with "$renderer" | head -n 1)

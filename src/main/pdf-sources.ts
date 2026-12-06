@@ -44,7 +44,7 @@ export function pdfTextRecord(result: PdfTextResult | { status: "unreadable"; re
   return { extractor, extractedAt: now, ...read, status: "unreadable", reason: result.reason };
 }
 
-/** Two records the same but for when they were made: saving the second would change nothing she can see. */
+/** Two records the same but for when they were made: saving the second would change nothing the BCBA can see. */
 export function sameRecord(a: StoredPdfText, b: StoredPdfText): boolean {
   const { extractedAt: _a, ...restA } = a;
   const { extractedAt: _b, ...restB } = b;

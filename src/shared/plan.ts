@@ -14,14 +14,14 @@
  * - glossary: one entry per strategy, by its strategy's id; its name is the strategy's (D15).
  * - caregiverGoals: the goal blocks of Family/Caregiver Involvement (D9).
  * - abcExamples: the ABC examples of Assessments Conducted (T6), one item per example, by behavior.
- * - behaviorGoals: her weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
- *   schema version 11). Not decided item by item: each value is the app's proposal until she accepts or types it. Never
+ * - behaviorGoals: the BCBA's weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
+ *   schema version 11). Not decided item by item: each value is the app's proposal until the BCBA accepts or types it. Never
  *   sent to the AI.
- * - planInputs: one item, "plan": the weekly hours she types (D10), her override of the
+ * - planInputs: one item, "plan": the weekly hours the BCBA types (D10), the BCBA's override of the
  *   program target, and (T7) the agency's step for STO#1.
  *
  * The function blocks themselves are never stored: which blocks exist and which behaviors
- * each lists are computed by code from the map's primary and secondary functions, in her
+ * each lists are computed by code from the map's primary and secondary functions, in the BCBA
  * order (D7). Every item carries a decision (D2): proposed, accepted or rejected. Editing an
  * item accepts it (D3); a rejected item stays, under "Rechazadas", and can be recovered (D4).
  */
@@ -87,7 +87,7 @@ export const CAREGIVER_GOAL_KINDS = ["interventions", "programs", "reinforcement
 
 /**
  * What a parameter is for (coordinator's answer of 2026-11-28 to PR 1's question 3): a closed,
- * short list, so the clash check (D20) reads the role she or the AI chose and never guesses it
+ * short list, so the clash check (D20) reads the role the BCBA or the AI chose and never guesses it
  * from the label's words.
  */
 export const PARAMETER_ROLES = ["prompt-delay", "calm-before-delivery", "proximity", "interval", "duration", "count", "other"] as const;
@@ -112,11 +112,11 @@ export interface PlanDecisionFields {
   by: string;
   editedAt: string | null;
   /**
-   * The fields the AI filled in an item she owns, because she left them empty (item 157, D1; schema version 13): each is a
-   * proposal of its own, which she accepts, edits or removes, while her decision on the item stays. Absent when none.
+   * The fields the AI filled in an item the BCBA owns, because the BCBA left them empty (item 157, D1; schema version 13): each is a
+   * proposal of its own, which the BCBA accepts, edits or removes, while the BCBA's decision on the item stays. Absent when none.
    */
   aiFilled?: string[];
-  /** The AI-filled fields she removed: left empty, and never filled by the AI again (item 157). Absent when none. */
+  /** The AI-filled fields the BCBA removed: left empty, and never filled by the AI again (item 157). Absent when none. */
   aiDeclined?: string[];
 }
 
@@ -175,7 +175,7 @@ export interface ProgramItem extends PlanDecisionFields {
     caregiverReport: TextClaim | null;
     /** The percent that report gives. */
     caregiverPercent: TextClaim | null;
-    /** Her value in place of the computed one (coordinator's answer of 2026-11-28). */
+    /** The BCBA's value in place of the computed one (coordinator's answer of 2026-11-28). */
     override: TextClaim | null;
   };
   mastery: { category: string; override: TextClaim | null };
@@ -202,7 +202,7 @@ export interface CaregiverGoalItem extends PlanDecisionFields {
 /**
  * One ABC example of a behavior for Assessments Conducted (section 13; T6, the owner's decision of 2026-12-02): what came
  * before, what the child did and what came after, each with the place it was taken from (refs with their quotes). The AI
- * proposes it from what she recorded; only what she accepts or edits reaches the section. Never invented: a behavior with no
+ * proposes it from what the BCBA recorded; only what the BCBA accepts or edits reaches the section. Never invented: a behavior with no
  * recorded example has none, and the section marks it [MISSING].
  */
 export interface AbcExampleItem extends PlanDecisionFields {
@@ -222,9 +222,9 @@ export interface PlanInputsItem extends PlanDecisionFields {
 }
 
 /**
- * What she accepted or typed for one maladaptive behavior (T7): the weekly baseline, its three points, STO#1 and the
+ * What the BCBA accepted or typed for one maladaptive behavior (T7): the weekly baseline, its three points, STO#1 and the
  * period. A value left empty is the app's proposal, computed when shown (src/shared/weekly-baseline.ts) and never stored;
- * "Accept" or an edit stores it as hers, and clearing it brings the proposal back. The period is hers only.
+ * "Accept" or an edit stores it as the BCBA's, and clearing it brings the proposal back. The period is the BCBA's only.
  */
 export interface BehaviorGoalItem extends PlanDecisionFields {
   id: string;
@@ -279,16 +279,16 @@ export interface PlanSummary {
   total: number;
 }
 
-/** Her plan standing instructions (D17) and the HBI intro (D16), from instructions.json. */
+/** The BCBA's plan standing instructions (D17) and the HBI intro (D16), from instructions.json. */
 export interface PlanInstructionsView {
   text: string;
-  /** The intro she confirmed, or null while it is still our draft. */
+  /** The intro the BCBA confirmed, or null while it is still our draft. */
   hbiIntro: { text: string; confirmedAt: string } | null;
 }
 
 /**
- * Our draft of the two fixed sentences at the top of section 14 (D16; reading 15): not her
- * confirmed practice, so it shows as a proposal until she confirms or replaces it once.
+ * Our draft of the two fixed sentences at the top of section 14 (D16; reading 15): not the BCBA
+ * confirmed practice, so it shows as a proposal until the BCBA confirms or replaces it once.
  */
 export const HBI_INTRO_DRAFT =
   "The interventions below are organized by the hypothesized function of each maladaptive behavior identified in this assessment. For each function, preventive strategies, replacement skills and management strategies are described, so that every behavior is addressed by what maintains it.";
@@ -309,7 +309,7 @@ export function planSummary(parts: { [P in PlanPartId]: { items: ReadonlyArray<{
   return { decided, total };
 }
 
-/** A decision as written; one this version does not know (a newer app's) counts as proposed: hers to decide. */
+/** A decision as written; one this version does not know (a newer app's) counts as proposed: the BCBA's to decide. */
 export function decisionOf(item: { decision: string }): PlanDecision {
   return item.decision === "accepted" || item.decision === "rejected" ? item.decision : "proposed";
 }
@@ -320,14 +320,14 @@ export const isAccepted = (item: { decision: string }) => decisionOf(item) === "
 const filledText = (claim: unknown) => typeof (claim as { value?: unknown } | null)?.value === "string" && (claim as { value: string }).value.trim() !== "";
 
 /**
- * The parts whose items she can start and leave for the AI to finish (item 157): the owner's principle that every part works
- * all by the AI, all by hand, or mixed. In the mixed way she starts an item and the AI fills only what she left empty.
+ * The parts whose items the BCBA can start and leave for the AI to finish (item 157): the owner's principle that every part works
+ * all by the AI, all by hand, or mixed. In the mixed way the BCBA starts an item and the AI fills only what the BCBA left empty.
  */
 export const FILL_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples"] as const satisfies readonly PlanPartId[];
 export type FillPart = (typeof FILL_PARTS)[number];
 
 /**
- * The fields the AI may fill in an item she owns, by part, as stored. Never what names the item (a strategy's name, a program's
+ * The fields the AI may fill in an item the BCBA owns, by part, as stored. Never what names the item (a strategy's name, a program's
  * or a goal's title, a management entry's block and unit, a glossary entry's strategy, an example's behavior), its kind, or
  * what code computes. A program's function and outcome are a replacement's only; a strategy's functions an antecedent's only.
  */
@@ -340,7 +340,7 @@ export const FILLABLE_FIELDS: Readonly<Record<FillPart, readonly string[]>> = {
   abcExamples: ["antecedent", "response", "consequence"],
 };
 
-/** The fields an item needs before it is complete: an item of hers with one of them empty waits for the AI (`waitingItem`). */
+/** The fields an item needs before it is complete: an item of the BCBA's with one of them empty waits for the AI (`waitingItem`). */
 export const REQUIRED_FIELDS: Readonly<Record<FillPart, readonly string[]>> = {
   strategies: [],
   interventions: ["text"],
@@ -357,7 +357,7 @@ export function isFillPart(part: string): part is FillPart {
 /**
  * Whether a field is empty: nothing written (null, "", [], no steps, a claim with no text), or still the blank item's own
  * value (a program's measure `percent-opportunities`, its mastery `general` with no override, a baseline with nothing in it).
- * A parameter row or a baseline session, even an empty one, is something she wrote.
+ * A parameter row or a baseline session, even an empty one, is something the BCBA wrote.
  */
 export function emptyPlanField(field: string, value: unknown): boolean {
   if (value === null || value === undefined || value === "") return true;
@@ -373,7 +373,7 @@ export function emptyPlanField(field: string, value: unknown): boolean {
   return false;
 }
 
-/** An item she owns: one she added, edited or accepted, not rejected (an undecided proposal of the AI is the AI's own). */
+/** An item the BCBA owns: one the BCBA added, edited or accepted, not rejected (an undecided proposal of the AI is the AI's own). */
 export function ownedByHer(item: Record<string, unknown>): boolean {
   if (isRejected(item as { decision: string })) return false;
   return item.by === "her" || typeof item.editedAt === "string" || isAccepted(item as { decision: string });
@@ -391,8 +391,8 @@ function fieldsOf(part: FillPart, item: Record<string, unknown>, list: readonly 
 const declinedOf = (item: Record<string, unknown>) => new Set(Array.isArray(item.aiDeclined) ? (item.aiDeclined as string[]) : []);
 
 /**
- * The fields the AI may fill in an item of hers (item 157): those of `FILLABLE_FIELDS` that apply to it and are empty, except the
- * ones she removed after the AI filled them. Empty for an item that is not hers, and for a program or goal with no title (nothing
+ * The fields the AI may fill in an item of the BCBA's (item 157): those of `FILLABLE_FIELDS` that apply to it and are empty, except the
+ * ones the BCBA removed after the AI filled them. Empty for an item that is not the BCBA's, and for a program or goal with no title (nothing
  * names what to write) or an entry of the glossary or an example with nothing to name it.
  */
 export function emptyFieldsOf(part: FillPart, item: Record<string, unknown>): string[] {
@@ -404,13 +404,13 @@ export function emptyFieldsOf(part: FillPart, item: Record<string, unknown>): st
 }
 
 /**
- * An item of hers that waits for the AI (item 157): one of its required fields is empty, and she has not removed what the AI
+ * An item of the BCBA's that waits for the AI (item 157): one of its required fields is empty, and the BCBA has not removed what the AI
  * filled there. "Fill what you left empty" is offered while one waits.
  */
 export function waitingItem(part: FillPart, item: Record<string, unknown>): boolean {
   const empty = new Set(emptyFieldsOf(part, item));
   if (part === "programs") {
-    // A program waits until it has a definition or a procedure: either is her start of it (2026-12-04).
+    // A program waits until it has a definition or a procedure: either is the BCBA's start of it (2026-12-04).
     const procedure = Array.isArray(item.procedure) ? (item.procedure as unknown[]) : [];
     return (item.kind === "replacement" || item.kind === "skill") && empty.has("definition") && !procedure.some(filledText) && !declinedOf(item).has("procedure");
   }
@@ -418,10 +418,10 @@ export function waitingItem(part: FillPart, item: Record<string, unknown>): bool
 }
 
 /**
- * A program she added, edited or accepted that waits to be developed (the owner's decision of 2026-12-04): a replacement or a
- * skill, not rejected, whose name is filled in and whose definition and procedure are empty (an AI stub she accepted as it was
+ * A program the BCBA added, edited or accepted that waits to be developed (the owner's decision of 2026-12-04): a replacement or a
+ * skill, not rejected, whose name is filled in and whose definition and procedure are empty (an AI stub the BCBA accepted as it was
  * counts too: accepting it is naming it). "Proponer los programas" develops it,
- * filling only its empty fields; her title and every field she filled stay as she wrote them.
+ * filling only its empty fields; the BCBA's title and every field the BCBA filled stay as the BCBA wrote them.
  */
 export function namedProgramWaiting(item: Record<string, unknown>): boolean {
   return waitingItem("programs", item);
@@ -515,8 +515,8 @@ export function blockBehaviors(map: PlanMapInput): BlockBehavior[] {
 }
 
 /**
- * One block for each of her five functions that is primary or secondary for at least one
- * behavior, in her order (D7). A behavior sits in every block of its functions. Its units:
+ * One block for each of the BCBA's five functions that is primary or secondary for at least one
+ * behavior, in the BCBA's order (D7). A behavior sits in every block of its functions. Its units:
  * a group of the map whose members are all in the block is one unit (one management entry
  * per group); every other behavior is its own unit.
  */

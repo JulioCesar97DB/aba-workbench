@@ -2,7 +2,7 @@
  * A PDF's text, extracted on the clinician's computer: the PDF itself is never sent.
  * Pages are marked "--- Page 2 of 3 ---", tables keep one row per line (layout.ts),
  * and a page with no text layer (a scan, a photo) is marked as such, so the interface
- * can ask her to paste those scores instead. A page with letter-spaced or overlapping
+ * can ask the BCBA to paste those scores instead. A page with letter-spaced or overlapping
  * text is listed in `pagesNeedingReview`.
  *
  * In the app this runs in a separate process (isolated.ts), which the main process kills
@@ -52,7 +52,7 @@ export type PdfTextResult =
    * `pagesNeedingReview` lists pages whose text was letter-spaced or overlapping: rebuilt, but worth a look.
    */
   | { status: "text"; text: string; pageCount: number; pagesWithoutText: number[]; pagesNeedingReview: number[] }
-  /** No page has text: almost always a scan. The interface asks her to paste the scores. */
+  /** No page has text: almost always a scan. The interface asks the BCBA to paste the scores. */
   | { status: "no-text"; pageCount: number }
   | { status: "unreadable"; reason: UnreadableReason };
 

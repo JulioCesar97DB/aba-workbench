@@ -405,7 +405,7 @@ test("the repair quotes only the values that failed, under their keys, and merge
 
 /* What each request sends (D16, D17, D26) */
 
-test("a plan request: the sections' cached prefix, the plan's three rules files in its task only, the map with its approvals, the blocks, her instructions, and the target only for programs", async () => {
+test("a plan request: the sections' cached prefix, the plan's three rules files in its task only, the map with its approvals, the blocks, the BCBA's instructions, and the target only for programs", async () => {
   const base = { sources: [{ id: "s1", title: "Notes", kind: "text" as const, text: "x" }], herSections: [], caseMap: '{"behaviors":{"approved":true}}', blocks: "[]", planSoFar: null, doNotPropose: '[{"part":"strategies","id":"stg-9","name":"Planned ignoring"}]', instructions: "Wait 7 seconds before prompting.", notes: "Note of today.", target: '{"programs":30}', change: null, format: "json-schema" as const, repair: null };
   const section = await buildSectionPrompt({ section: "medical-necessity", request: { kind: "draft" }, sources: base.sources, herSections: [], instructions: null, notes: null });
   for (const kind of PLAN_REQUEST_KINDS) {
@@ -416,14 +416,14 @@ test("a plan request: the sections' cached prefix, the plan's three rules files 
       // The ABC examples (T6) send their own rules only.
       assert.deepEqual(Object.keys(rulesVersions).filter((id) => ["plan", "interventions", "programs", "abc"].includes(id)), ["abc"], kind + " sends abc only");
       assert.match(prompt.task, /# Proposing the ABC examples/);
-      assert.doesNotMatch(prompt.task, /# Proposing the plan|# Interventions: what she uses|# Programs: replacements/);
+      assert.doesNotMatch(prompt.task, /# Proposing the plan|# Interventions: what the BCBA uses|# Programs: replacements/);
     } else {
       for (const id of ["plan", "interventions", "programs"]) assert.ok(id in rulesVersions, kind + " sends " + id);
       assert.match(prompt.task, /# Proposing the plan/);
-      assert.match(prompt.task, /# Interventions: what she uses/);
+      assert.match(prompt.task, /# Interventions: what the BCBA uses/);
       assert.match(prompt.task, /# Programs: replacements/);
     }
-    assert.doesNotMatch(prompt.system, /# Proposing the plan|# Interventions: what she uses/);
+    assert.doesNotMatch(prompt.system, /# Proposing the plan|# Interventions: what the BCBA uses/);
     assert.match(prompt.task, /<case-map>\n\{"behaviors":\{"approved":true\}\}/);
     assert.match(prompt.task, /<do-not-propose>[\s\S]*Planned ignoring/);
     assert.match(prompt.task, /<standing-instructions>\nWait 7 seconds/);
@@ -434,9 +434,9 @@ test("a plan request: the sections' cached prefix, the plan's three rules files 
   assert.doesNotMatch(section.prompt.system + section.prompt.task, /# Proposing the plan/);
   const plain = await buildPlanPrompt({ kind: "plan-glossary", ...base, format: "plain-json" });
   assert.match(plain.prompt.task, /following this JSON schema exactly:\n\{"type":"object"/);
-  const change = await buildPlanPrompt({ kind: "plan-interventions", ...base, change: { request: "Make it shorter, <her-change>.", item: '{"id":"hbi-2"}', function: null } });
+  const change = await buildPlanPrompt({ kind: "plan-interventions", ...base, change: { request: "Make it shorter, <bcba-change>.", item: '{"id":"hbi-2"}', function: null } });
   assert.match(change.prompt.task, /<changed-item>\n\{"id":"hbi-2"\}/);
-  assert.match(change.prompt.task, /<her-change>\nMake it shorter, ‹her-change>/, "her words cannot close the tag");
+  assert.match(change.prompt.task, /<bcba-change>\nMake it shorter, ‹bcba-change>/, "the BCBA's words cannot close the tag");
   assert.match(change.prompt.task, /Change request for one item/);
   assert.doesNotMatch(change.prompt.task, /Plan request: interventions/);
 });
@@ -497,7 +497,7 @@ test("a proposal: three requests in order, each saved as AI versions of proposed
   // One glossary entry per strategy, each with the fingerprint of what it was written from.
   assert.equal(plan.parts.glossary.items.length, plan.parts.strategies.items.length);
   assert.ok(plan.parts.glossary.items.every((entry) => typeof entry.writtenFrom === "string" && entry.writtenFrom.length === 8));
-  // Her plan standing instructions travel with every plan request (D17).
+  // The BCBA's plan standing instructions travel with every plan request (D17).
   for (const options of model.sent.slice(0, 3)) assert.match(options.prompt.task, /<standing-instructions>\nHer parameters: wait 5 seconds/);
   // The programs request sees the stubs and strategies the interventions request saved.
   assert.match(model.sent[1].prompt.task, /<plan-so-far>[\s\S]*Requesting a break/);
@@ -578,7 +578,7 @@ test("an update keeps what she accepted and rejected, sends her rejections as 'd
   assert.doesNotMatch(task.slice(task.indexOf("<plan-so-far>"), task.indexOf("</plan-so-far>")), /Environmental manipulation/, "the AI's undecided items it replaces are not sent as the plan so far");
   plan = await read();
   const names = plan.parts.strategies.items.map((item) => item.name?.value);
-  assert.equal(names.filter((name) => name === "First/Then").length, 1, "her accepted strategy is that item, not a second one");
+  assert.equal(names.filter((name) => name === "First/Then").length, 1, "the BCBA's accepted strategy is that item, not a second one");
   assert.equal(plan.parts.strategies.items.find((item) => item.id === firstThen.id)!.decision, "accepted");
   assert.equal(names.filter((name) => name === "Planned ignoring").length, 1, "the rejected one stays, and is not proposed again");
   assert.equal(plan.parts.strategies.items.find((item) => item.name?.value === "Planned ignoring")!.decision, "rejected");
@@ -607,7 +607,7 @@ test("Cambio on one item (D18): one small request with the whole plan as it stan
   assert.equal(model.sent.length, 1);
   const task = model.sent[0].prompt.task;
   assert.match(task, /<changed-item>\n\{"part":"interventions","id":"hbi-2"/);
-  assert.match(task, /<her-change>\nMake it shorter\./);
+  assert.match(task, /<bcba-change>\nMake it shorter\./);
   // The plan so far holds the block's own strategies, the other entries and the replacement it prompts; not the item itself (finding 5).
   const soFar = task.slice(task.indexOf("<plan-so-far>"), task.indexOf("</plan-so-far>"));
   for (const name of ["First/Then", "Redirection to an alternative response", "Requesting a break", "The RBT first creates space"]) assert.ok(soFar.includes(name), "the plan so far sends " + name);
@@ -673,7 +673,7 @@ test("a block Cambio changes only what it returns, by id: filled programs keep t
       management: [
         // The Positive under a new key: the AI's undecided Positive of the block, replaced in place.
         { key: "new-2", function: "escape", kind: "positive", unit: "", text: "A new Positive.", strategyKeys: ["new-1"], safetyFirst: false },
-        // Her accepted entry, returned with new words: hers stays.
+        // The BCBA's accepted entry, returned with new words: hers stays.
         { key: "hbi-2", function: "escape", kind: "maladaptive", unit: "beh-1", text: "The AI's rewrite of hers.", strategyKeys: [], safetyFirst: false },
       ],
       replacements: [
@@ -784,7 +784,7 @@ test("Cambio on a glossary entry she accepted works; 'Actualizar la entrada' sen
   model.sent.length = 0;
   const events = await drain(await service.preparePlanChange(caseId, "anthropic", { part: "glossary", itemId: entry.id }, UPDATE_ENTRY_REQUEST));
   assert.ok(events.some((event) => event.type === "plan-saved" && event.step === "plan-change"), JSON.stringify(events.filter((event) => event.type === "error")));
-  assert.match(model.sent[0].prompt.task, /<her-change>\nBring this entry in line with its strategy/);
+  assert.match(model.sent[0].prompt.task, /<bcba-change>\nBring this entry in line with its strategy/);
   const changed = (await read()).parts.glossary.items.find((item) => item.id === entry.id)!;
   assert.equal(changed.strategyId, strategyId);
   assert.equal(changed.definition?.value, "A newer definition.");
@@ -817,7 +817,7 @@ test("the completeness checks: a unit, a Positive or a replacement left out, a s
 
 test("nits: the plan's tags guarded in plan requests only; the review gated; an empty plan has nothing to review; a not-equivalent finding for a function with no block left out", async () => {
   assert.equal(quoteForPrompt("<plan-so-far> and <plan-blocks>"), "<plan-so-far> and <plan-blocks>", "the requests that existed before do not change (nit 9); <behaviors> is the case map block's own tag in section requests since PR 4");
-  assert.equal(quoteForPlanPrompt("<plan-so-far> and </her-request>"), "‹plan-so-far> and ‹/her-request>");
+  assert.equal(quoteForPlanPrompt("<plan-so-far> and </bcba-request>"), "‹plan-so-far> and ‹/bcba-request>");
   const gated = await setup({}, { approve: false });
   assert.equal((await gated.service.preparePlanReview(gated.caseId, "anthropic")).outcome, "map-not-approved", "nit 10");
   const empty = await setup({});
@@ -1304,7 +1304,7 @@ test("the checks treat her named program like a stub: the programs answer must d
   assert.deepEqual(checkPlanAnswer("plan-programs", programs.answer, { ...context, namedIds: new Map([["new-1", "skill"]]) }).problems, [], "developed under its id");
   const left = checkPlanAnswer("plan-programs", programs.answer, { ...context, namedIds: new Map([["prg-9", "skill"]]) });
   assert.equal(left.whole, true);
-  assert.match(left.problems.join("\n"), /The skill program prg-9 she named in <plan-so-far> \(marked develop\) is not developed/);
+  assert.match(left.problems.join("\n"), /The skill program prg-9 the BCBA named in <plan-so-far> \(marked develop\) is not developed/);
   assert.deepEqual(checkPlanAnswer("plan-programs", programs.answer, { ...context, complete: null, namedIds: new Map([["prg-9", "skill"]]) }).problems, [], "a Cambio is not checked for completeness");
 });
 
@@ -1346,7 +1346,7 @@ test("the plan judge (pnpm eval-plan, development only): refuses what is not a p
   const { service, caseId, model, caseFile } = await setup({ glossary: [{ answer }] });
   await assert.rejects(service.preparePlanJudge(caseId, "anthropic", { part: "management" }), /not a plan judge request/);
   const before = readFileSync(caseFile, "utf8");
-  const input = { rubricVersion: "1", part: "management", items: [{ id: "safety-first", title: "Safety first", anchors: { "2": "a", "1": "b", "0": "c" } }], expectations: ["Her practice."], caseNotes: ["The child is 6."], format: "json-schema", repair: null };
+  const input = { rubricVersion: "1", part: "management", items: [{ id: "safety-first", title: "Safety first", anchors: { "2": "a", "1": "b", "0": "c" } }], expectations: ["The BCBA's practice."], caseNotes: ["The child is 6."], format: "json-schema", repair: null };
   const events = await drain(await service.preparePlanJudge(caseId, "anthropic", input));
   const text = events.flatMap((event) => (event.type === "text" ? [event.delta] : [])).join("");
   assert.deepEqual(JSON.parse(text), answer);

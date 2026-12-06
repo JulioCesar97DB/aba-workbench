@@ -13,15 +13,15 @@ import type { InstallUpdateResult, UpdateState } from "../shared/api.ts";
  *   "Más tarde". "Más tarde" leaves it to electron-updater's install on quit
  *   (autoInstallOnAppQuit, silent, no restart), after the app's own close flow. "Actualizar
  *   ahora" never quits while an AI request runs or a change is unsaved (blocker(), which
- *   reuses the close guard's flush and the case work's idle): it says why and she tries
+ *   reuses the close guard's flush and the case work's idle): it says why and the BCBA tries
  *   again. Otherwise it quits through the same close flow and, once the app is really
  *   quitting (will-quit), starts the installer silently with a restart.
  * - Mac: no install (Squirrel.Mac needs an Apple Developer ID signature). It asks GitHub for
  *   the latest stable release and, when it is newer, shows a notice whose link opens the
- *   release page in her browser.
+ *   release page in the BCBA's browser.
  *
  * A check that fails (offline, GitHub down, no update feed yet) is logged in one line, with
- * no address, path or response, and never shown to her.
+ * no address, path or response, and never shown to the BCBA.
  */
 
 /** The part of electron-updater's NsisUpdater the app uses. */
@@ -193,7 +193,7 @@ export class UpdateService {
   async #checkWindows(make: () => WindowsUpdater): Promise<void> {
     const updater = make();
     this.#updater = updater;
-    // Downloaded in the background; installed silently when she closes the app, unless she restarts now.
+    // Downloaded in the background; installed silently when the BCBA closes the app, unless the BCBA restarts now.
     updater.autoDownload = true;
     updater.autoInstallOnAppQuit = true;
     // Only stable releases, and never an older version.
@@ -217,7 +217,7 @@ export class UpdateService {
     const result = (await updater.checkForUpdates()) as { downloadPromise?: Promise<unknown> | null } | null | undefined;
     // The background download: a failure is logged once by the "error" listener above. Its
     // rejection is handled here so it never reaches the process as an unhandled rejection,
-    // whose message holds the download's address and her cache folder's path.
+    // whose message holds the download's address and the BCBA's cache folder's path.
     void result?.downloadPromise?.catch(() => undefined);
   }
 
@@ -235,13 +235,13 @@ export class UpdateService {
     this.#set({ notice: { kind: "available", version }, dismissed: false });
   }
 
-  /** "Más tarde": the notice goes away for this run (Settings still says it). On Windows it installs when she closes the app. */
+  /** "Más tarde": the notice goes away for this run (Settings still says it). On Windows it installs when the BCBA closes the app. */
   dismiss(): void {
     if (this.#state.notice.kind === "none" || this.#state.dismissed) return;
     this.#set({ dismissed: true });
   }
 
-  /** Mac: opens the newer release's page in her browser. */
+  /** Mac: opens the newer release's page in the BCBA's browser. */
   async openReleasePage(): Promise<boolean> {
     const url = this.#releaseUrl;
     if (this.#state.notice.kind !== "available" || !url?.startsWith(RELEASES_PAGE)) return false;
@@ -250,7 +250,7 @@ export class UpdateService {
   }
 
   /**
-   * "Actualizar ahora" (Windows): never while an AI request runs or a change is unsaved; she
+   * "Actualizar ahora" (Windows): never while an AI request runs or a change is unsaved; the BCBA
    * is told why and tries again. Otherwise the app quits through its close flow; the
    * installer starts once it is really quitting (willQuit).
    */
@@ -265,14 +265,14 @@ export class UpdateService {
     return { outcome: "restarting" };
   }
 
-  /** The close flow kept the app open (she chose "Volver"): no restart; it still installs when she closes it later. */
+  /** The close flow kept the app open (the BCBA chose "Volver"): no restart; it still installs when the BCBA closes it later. */
   quitCancelled(): void {
     if (!this.#restartRequested && !this.#state.restarting) return;
     this.#restartRequested = false;
     this.#set({ restarting: false });
   }
 
-  /** The app is really quitting (will-quit): start the installer with a restart if she asked for one. */
+  /** The app is really quitting (will-quit): start the installer with a restart if the BCBA asked for one. */
   willQuit(): void {
     if (!this.#restartRequested || !this.#updater) return;
     this.#restartRequested = false;

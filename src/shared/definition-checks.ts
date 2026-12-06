@@ -1,8 +1,8 @@
 /*
  * The definition checks (T3, owner's decisions of 2026-11-28): what the code catches in the
- * behaviors' definitions before her agency's QA or a payer does. Free, run on every behavior
- * of the map as it is shown (after every draft and every edit, hers included), and soft: they
- * only flag, she can approve with them open, and nothing is ever rewritten.
+ * behaviors' definitions before the BCBA's agency's QA or a payer does. Free, run on every behavior
+ * of the map as it is shown (after every draft and every edit, the BCBA's included), and soft: they
+ * only flag, the BCBA can approve with them open, and nothing is ever rewritten.
  *
  * - Dead-man test: a definition or an onset made only of an absence ("does nothing", "stops
  *   interacting", "does not begin within 5 seconds", "refuses"), with no observable response
@@ -11,7 +11,7 @@
  *   does not name the other one (its exclusion), so one event could be scored twice.
  *
  * The patterns are kept narrow on purpose: when in doubt a definition passes, and the AI
- * review (one request per draft) catches the subtle ones. English and Spanish, since she may
+ * review (one request per draft) catches the subtle ones. English and Spanish, since the BCBA may
  * type in either.
  */
 
@@ -286,7 +286,7 @@ export function reviewedFields(behavior: CheckedBehavior) {
   };
 }
 
-/** A short fingerprint of what the review read of a behavior (FNV-1a, 32 bits, hex): it changes when she edits any of it. */
+/** A short fingerprint of what the review read of a behavior (FNV-1a, 32 bits, hex): it changes when the BCBA edits any of it. */
 export function reviewFingerprint(behavior: CheckedBehavior): string {
   const text = JSON.stringify(reviewedFields(behavior));
   let hash = 0x811c9dc5;

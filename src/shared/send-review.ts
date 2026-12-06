@@ -2,16 +2,16 @@ import type { FoundKind } from "../main/deidentify/sheet.ts";
 
 /*
  * The screen before each send (T9, PR 5; item 62, decision 6): what the interface is told about
- * a request the main process prepared, and what she answers. The main process side is
+ * a request the main process prepared, and what the BCBA answers. The main process side is
  * src/main/send-review.ts.
  *
- * The screen shows real values (what is hidden, and what is listed for her review): they come
- * from her own case and stay in her window and her computer. Nothing here is ever sent.
+ * The screen shows real values (what is hidden, and what is listed for the BCBA's review): they come
+ * from the BCBA's own case and stay in the BCBA's window and the BCBA's computer. Nothing here is ever sent.
  */
 
 export type { FoundKind };
 
-/** Who started a request: she pressed a button, or the app sends it on its own (the consistency check, a repair). */
+/** Who started a request: the BCBA pressed a button, or the app sends it on its own (the consistency check, a repair). */
 export type SendStarter = "her" | "app";
 
 /** One value hidden, with every way it was written folded under it. */
@@ -39,10 +39,10 @@ export interface HiddenGroup {
   values: HiddenValue[];
 }
 
-/** Why a value was listed for her review (the core's reasons: docs/deidentification.md). */
+/** Why a value was listed for the BCBA's review (the core's reasons: docs/deidentification.md). */
 export type ListedReason = "common-word-name" | "name-inside-word" | "school-word" | "other-word" | "possible-nickname" | "sound-alike" | "shared-name" | "split-name" | "possible-sheet-value";
 
-/** A value listed for her review: left as it is unless she hides it, and never sent before she decides. */
+/** A value listed for the BCBA's review: left as it is unless the BCBA hides it, and never sent before the BCBA decides. */
 export interface ListedValue {
   text: string;
   reasons: ListedReason[];
@@ -62,7 +62,7 @@ export interface ListedValue {
 /** A PDF of the case whose pages are not all sent as read: left out whole, some pages without text, or pages worth a look. */
 export interface PdfNote {
   sourceId: string;
-  /** Her title for it, or its file name. */
+  /** The BCBA's title for it, or its file name. */
   name: string;
   /**
    * "left-out": nothing of it is sent (a scan, unreadable); "left-out-raw": nothing of it is sent, its text looks raw or encoded;
@@ -73,7 +73,7 @@ export interface PdfNote {
   pages: number[];
 }
 
-/** Why the full screen shows: the first send of the case, or what is new since her last confirmation. */
+/** Why the full screen shows: the first send of the case, or what is new since the BCBA's last confirmation. */
 export type ReviewReason = "first" | "sheet" | "sources" | "found" | "listed";
 
 /** A person on the sheet "¿Algo más que ocultar?" can add a name to (as another name they are called by). */
@@ -92,9 +92,9 @@ export interface SendScreen {
   /** Empty when nothing is new (the one-line summary's "Revisar"). */
   reasons: ReviewReason[];
   groups: HiddenGroup[];
-  /** Listed for her review and not yet confirmed: she hides each one or says it may go as it is. */
+  /** Listed for the BCBA's review and not yet confirmed: the BCBA hides each one or says it may go as it is. */
   listed: ListedValue[];
-  /** Listed values she already said may go as they are in this case. */
+  /** Listed values the BCBA already said may go as they are in this case. */
   confirmedAsIs: ListedValue[];
   pdfs: PdfNote[];
   /** The sources sent, in order: "Ver el texto tal como se envía" reads one. */
@@ -106,11 +106,11 @@ export interface SendScreen {
 
 /** What the main process tells the window about the requests of a case. */
 export type SendReviewUpdate =
-  /** The full screen: the request waits for her answer. */
+  /** The full screen: the request waits for the BCBA's answer. */
   | { type: "review"; screen: SendScreen }
-  /** She hid something or added to the sheet: the request is being prepared again. */
+  /** The BCBA hid something or added to the sheet: the request is being prepared again. */
   | { type: "preparing"; reviewId: string; caseId: string }
-  /** The request she was asked about is answered or stopped: the screen closes. */
+  /** The request the BCBA was asked about is answered or stopped: the screen closes. */
   | { type: "closed"; reviewId: string }
   /** Nothing new: the request went with the one-line summary; its "Revisar" shows this screen. */
   | { type: "sent"; screen: SendScreen };
@@ -118,19 +118,19 @@ export type SendReviewUpdate =
 /** Where "¿Algo más que ocultar?" or "Ocultar" puts a text on the sheet. */
 export type HideTarget = { to: "other" } | { to: "new-person" } | { to: "person"; group: SheetPersonRef["group"]; index: number };
 
-/** Her answer on the screen. */
+/** The BCBA's answer on the screen. */
 export type SendReviewAnswer =
   | { kind: "send"; asIs: string[] }
   | { kind: "cancel" }
   | { kind: "hide"; text: string; target: HideTarget }
-  /** "Ocultar" on a value listed for her review: the main process picks where on the sheet it goes, and checks that it is hidden. */
+  /** "Ocultar" on a value listed for the BCBA's review: the main process picks where on the sheet it goes, and checks that it is hidden. */
   | { kind: "hide-listed"; text: string };
 
 export type SendReviewAnswerResult =
   | { outcome: "ok" }
   /** The request is no longer waiting (it was stopped, or answered already). */
   | { outcome: "not-waiting" }
-  /** "Enviar" with a listed value she has not decided on. */
+  /** "Enviar" with a listed value the BCBA has not decided on. */
   | { outcome: "undecided" }
   /** The text could not be added to the sheet: empty, too long, or the sheet's list is full. */
   | { outcome: "not-added" }
