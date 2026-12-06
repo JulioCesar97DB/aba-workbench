@@ -168,7 +168,8 @@ test("callback listener: when the preferred port is taken, a port the system pic
 /** A session against the fake OpenAI, with a browser that allows by default. */
 async function setup(t: { after: (fn: () => Promise<void> | void) => void }, options: { now?: () => number } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "aba-chatgpt-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // Retries, in case a save is still finishing its temporary file when the test ends (ENOTEMPTY, EBUSY on Windows).
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const now = options.now ?? Date.now;
   const fake = await fakeOpenAI(now);
   const file = path.join(dir, CREDENTIALS_FILE_NAME);
@@ -732,6 +733,14 @@ test("refresh timer: never sooner than 30 seconds, even for a token that lives l
   t.mock.timers.tick(1);
   for (let i = 0; i < 20 && refreshes() === 0; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(refreshes(), 1);
+  // The refresh saves its tokens after the call: wait for that save before the folder is removed (a save still writing its
+  // temporary file made the removal fail with ENOTEMPTY on Ubuntu and Windows).
+  for (let i = 0; i < 200; i++) {
+    const file = await readFile(s.file, "utf8").then((text) => JSON.parse(text) as { chatgpt?: { accessToken?: string } }, () => null);
+    if (file?.chatgpt?.accessToken === "access-2") break;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal((await saved(s.file)).chatgpt.accessToken, "access-2");
   clock += 30_000;
   s.session.cancelTimer();
 });
