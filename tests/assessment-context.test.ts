@@ -155,10 +155,13 @@ test("privacy (review of PR 1, M1): a name cut at any limit, at full size and in
     assert.doesNotMatch(whole, fragments);
     assert.match(whole, /\[PERSON \d+[^\]]*\]/, "the names are there, as placeholders");
     // A name at every place across the cut of one value, at full size (60) and in a large case's shorter pass (36).
+    // The lengths around each pass's cut (a value is cut at 60 characters, and at 36 in a large case's shorter pass).
+    let largeCase = blank();
+    for (let index = 1; index <= 40; index++) largeCase = add(largeCase, "facts", { text: claim("Invented long fact " + index + " " + "with many words ".repeat(12)), homeSection: 3 });
     for (const large of [false, true]) {
-      for (let length = 20; length <= 70; length++) {
-        let one = blank();
-        if (large) for (let index = 1; index <= 40; index++) one = add(one, "facts", { text: claim("Invented long fact " + index + " " + "with many words ".repeat(12)), homeSection: 3 });
+      const limit = large ? 36 : 60;
+      for (let length = limit - 24; length <= limit + 2; length++) {
+        let one = large ? largeCase : blank();
         one = add(one, "strengths", { text: claim(named(length, "Bartholomew Quintanilla")), kind: claim("strength") });
         const task = await sentTask(one, sheet);
         if (large) assert.ok(assessmentSummary(one, { kind: "section", id: "crisis-plan" })!.length <= MAX_SUMMARY_CHARS);
