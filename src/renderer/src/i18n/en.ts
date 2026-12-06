@@ -1703,6 +1703,16 @@ export const en = {
       body: "Paste your own table, add a behavior, or have the AI draft the map from your documents. Mix them as you like: you can edit anything by hand, and ask the AI to complete or correct any field, item or part, at any time.",
       connect: "Connect the AI in Settings to have it draft, complete or correct the map.",
     },
+    /** A Complete or Correct at work, and how it ended (item 157, PR 2). */
+    focusRun: {
+      completing: "The AI is completing {{what}}…",
+      correcting: "The AI is correcting {{what}}…",
+      whatItem: "this item",
+      whatPart: "what it wrote in this part",
+      done: "Done: the result is in the map. Keep it, correct it again, or edit it by hand.",
+      nothing: "The AI found nothing to change.",
+      failed: "The AI could not do it, so nothing was saved.",
+    },
     /** Complete and Correct on a field, an item or a part (item 157, PR 2). */
     fieldAi: {
       complete: "Complete",

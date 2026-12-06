@@ -3,7 +3,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { THRESHOLDS_DRAFT } from "../../../shared/case-map-thresholds.ts";
 import { Link } from "react-router";
-import { MAP_UNIT_OF_PART, MAP_UNIT_SPECS, type MapPartId, type MapUnitId } from "../../../shared/case-map.ts";
+import { MAP_UNIT_OF_PART, MAP_UNIT_SPECS, type MapFocus, type MapPartId, type MapUnitId } from "../../../shared/case-map.ts";
+import { fieldLabel } from "./CaseMapFields.tsx";
 import { aiErrorCanRetry, aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
 import { trackSave } from "../case-saves.tsx";
 import { Button } from "../components/Button.tsx";
@@ -166,10 +167,12 @@ export function PartAiBar({
  * started here, a line says to connect the AI when none is, unless `quiet`: the empty map's AI card says it already (review
  * round 1 of case map speed, M4).
  */
-export function MapDraftPanel({ caseId, quiet = false }: { caseId: string; quiet?: boolean }) {
+export function MapDraftPanel({ caseId, quiet = false, onRetryFocus }: { caseId: string; quiet?: boolean; onRetryFocus?: (focus: MapFocus) => void }) {
   const { t } = useTranslation();
   const draft = useMapDraft(caseId);
   const providers = useProviders();
+  // One field, one item or a part's correction: a compact line, never a part's tiles and estimate (review of PR 2, S4).
+  if (draft?.focus) return <FocusRun draft={draft} focus={draft.focus} onRetry={onRetryFocus} />;
   if (!draft) {
     return providers.provider === null && !quiet ? (
       <p className="max-w-measure text-sm text-fg-muted">
@@ -182,6 +185,67 @@ export function MapDraftPanel({ caseId, quiet = false }: { caseId: string; quiet
       <RunHeader draft={draft} />
       <UnitGrid draft={draft} />
       {isDrafting(draft) ? <RunFooter draft={draft} /> : <Finished draft={draft} />}
+    </section>
+  );
+}
+
+/**
+ * A focused request (Complete or Correct; item 157, PR 2) as it works and once it ended: what it works on, Stop; then whether it
+ * saved, or why not with Try again, which asks for the approval again when the part is approved now (S5).
+ */
+function FocusRun({ draft, focus, onRetry }: { draft: MapDraft; focus: MapFocus; onRetry?: (focus: MapFocus) => void }) {
+  const { t } = useTranslation();
+  const providers = useProviders();
+  const what =
+    focus.fields.length === 1 ? fieldLabel(t, focus.collection === "groups" ? "groups" : focus.part, focus.fields[0]) : focus.itemId !== null ? t("caseMap.focusRun.whatItem") : t("caseMap.focusRun.whatPart");
+  const progress = draft.units[0];
+  const running = isDrafting(draft);
+  const failure = progress?.state === "failed" ? progress.failure : null;
+  const kind = failure?.code ? aiErrorKind(failure.code) : null;
+  const outcome = draft.outcome?.kind;
+  return (
+    <section aria-live="polite" data-testid="map-focus-run" className="flex flex-col gap-2 rounded-md border border-accent bg-mark px-3.5 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Icon name="sparkle" className={running ? "animate-pulse text-accent motion-reduce:animate-none" : "text-accent"} />
+        <span className="min-w-0 flex-1 font-medium">
+          {running
+            ? t(focus.action === "complete" ? "caseMap.focusRun.completing" : "caseMap.focusRun.correcting", { what })
+            : outcome === "saved"
+              ? progress && progress.written.length === 0
+                ? t("caseMap.focusRun.nothing")
+                : t("caseMap.focusRun.done")
+              : outcome === "stopped"
+                ? t("caseMap.ai.stopped")
+                : `${t("caseMap.focusRun.failed")}${kind && kind !== "other" ? " " + t(`section.failedWhy.${kind}`) : ""}`}
+        </span>
+        {running ? (
+          <Button size="sm" onClick={() => stopMapDraft(draft)}>
+            <Icon name="stop" />
+            {t("caseMap.ai.stop")}
+          </Button>
+        ) : (
+          <>
+            {outcome !== "saved" && onRetry && providers.provider !== null && (!kind || aiErrorCanRetry(kind)) ? (
+              <Button size="sm" onClick={() => onRetry(focus)}>
+                <Icon name="retry" />
+                {t("caseMap.ai.retry")}
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={() => dismissMapDraft(draft.caseId)}>
+              {t("caseMap.ai.dismiss")}
+            </Button>
+          </>
+        )}
+      </div>
+      {!running && progress && progress.problems > 0 ? <p className="text-warning">{t("caseMap.ai.problems", { count: progress.problems })}</p> : null}
+      {failure?.message ? (
+        <details className="text-xs text-fg-muted">
+          <summary className="w-fit cursor-pointer rounded-sm underline underline-offset-2 hover:decoration-2">{t("section.technicalDetails")}</summary>
+          <p lang="en" className="mt-1 break-words">
+            {failure.message}
+          </p>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -291,8 +355,8 @@ function UnitGrid({ draft }: { draft: MapDraft }) {
   if (draft.units.length === 0) return <p className="text-sm">{t("caseMap.ai.unitReading")}</p>;
   async function retry(progress: UnitProgress) {
     if (!providers.provider) return;
-    // Tried again as it was asked: with the one document she chose, if she chose one (S5); a Complete or Correct as that request.
-    await startMapDraft(draft.caseId, providers.provider, draft.focus ? { units: [], onlySourceId: null, focus: draft.focus } : { units: [progress.unit], onlySourceId: progress.onlySourceId });
+    // Tried again as it was asked: with the one document she chose, if she chose one (S5).
+    await startMapDraft(draft.caseId, providers.provider, { units: [progress.unit], onlySourceId: progress.onlySourceId });
   }
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2" aria-label={t("caseMap.ai.partsLabel")}>

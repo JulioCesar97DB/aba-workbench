@@ -503,7 +503,8 @@ function focusAllowed(data: CaseData, focus: MapFocus): void {
     return focus.action === "complete" ? mapCompletableFields(list, record, focus.fields.length > 0) : mapCorrectableFields(list, record);
   };
   if (focus.itemId === null) {
-    const any = [...view.items, ...(focus.part === "behaviors" ? view.groups : [])].some((item) => mapCorrectableFields(mapFillListOf(focus.part, String((item as { id: string }).id).startsWith("grp-") ? "groups" : "items")!, item as unknown as Record<string, unknown>).length > 0);
+    const holds = (entries: readonly unknown[], of: ReturnType<typeof mapFillListOf>) => of !== null && entries.some((entry) => mapCorrectableFields(of, entry as Record<string, unknown>).length > 0);
+    const any = holds(view.items, list) || (focus.part === "behaviors" && holds(view.groups, "groups"));
     if (!any) refuse("the part holds nothing the AI wrote.");
     return;
   }

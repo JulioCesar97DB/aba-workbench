@@ -220,7 +220,7 @@ export function CaseMapScreen() {
 
   const view = state.status === "ready" ? state.map.parts[part] : null;
   // Complete and Correct on this part's fields, items and AI result (item 157, PR 2); an approved part asks first (D3).
-  const focusControl = useMapFocus(caseId, view?.status === "approved");
+  const focusControl = useMapFocus(caseId, (asked) => state.status === "ready" && state.map.parts[asked].status === "approved");
   const header = (
     <PageHeader
       title={t("steps.caseMap")}
@@ -240,8 +240,8 @@ export function CaseMapScreen() {
                 </Button>
               )
             ) : null}
-            {/* The AI's way, for a map with content: moves into the "Con la IA" side of the two-ways bar when the UX redesign's UX-3 lands.
-                An empty map's AI card holds the action, so the header has none (review round 1 of case map speed, M4; P7, U4). */}
+            {/* The AI's draft, for a map with content. An empty map's start panel holds the action, so the header has none
+                (review round 1 of case map speed, M4; P7, U4). */}
             {opened.caseMap.withContent > 0 ? <MapAiButton caseId={caseId} hasMap /> : null}
           </>
         ) : null
@@ -297,8 +297,8 @@ export function CaseMapScreen() {
   const clientItem = part === "client" ? view.items[0] : undefined;
   const editorItem = part === "client" ? clientItem : selected;
   const editorCollection = part === "client" ? "items" : selectedCollection;
-  // An empty map offers its two ways; the behaviors' own list and Add button wait until it has content.
-  const showWays = opened.caseMap.withContent === 0 && !drafting;
+  // An empty map offers its start panel; the behaviors' own list and Add button wait until it has content.
+  const showStart = opened.caseMap.withContent === 0 && !drafting;
   const editor = editorItem ? (
     <ItemEditor
       key={`${part}/${editorItem.id}/${epoch}`}
@@ -342,7 +342,7 @@ export function CaseMapScreen() {
     >
       <div className="flex flex-col gap-4">
         <PartBar map={map} part={part} />
-        <MapDraftPanel caseId={caseId} quiet={showWays} />
+        <MapDraftPanel caseId={caseId} quiet={showStart} onRetryFocus={(focus) => focusControl.start({ part: focus.part, collection: focus.collection, itemId: focus.itemId, fields: focus.fields, action: focus.action, correction: focus.correction })} />
         {/* "Propose this part with the AI": this tab's part only, asking only for what it is missing (item 153, PR 2). */}
         <PartAiBar
           caseId={caseId}
@@ -353,7 +353,7 @@ export function CaseMapScreen() {
           correct={focusControl.connected && mapPartHasAiResult(view) ? <PartCorrect control={focusControl} ask={(correction) => ({ part, collection: "items", itemId: null, fields: [], action: "correct", correction })} /> : null}
         />
         {focusControl.dialog}
-        {showWays ? (
+        {showStart ? (
           <MapStart
             caseId={caseId}
             onImport={() => openImport("behaviors")}
@@ -424,8 +424,8 @@ export function CaseMapScreen() {
             </Button>
             <div className="w-full min-w-0">{editor}</div>
           </div>
-        ) : showWays && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
-          <EmptyPart part={part} quiet={showWays} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
+        ) : showStart && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
+          <EmptyPart part={part} quiet={showStart} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
         ) : (
           <div className="grid items-start gap-5 @3xl:grid-cols-[15rem_1fr]">
             <ItemList

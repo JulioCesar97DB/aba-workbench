@@ -1683,6 +1683,15 @@ export const es: Messages = {
       body: "Pega tu propia tabla, agrega una conducta o pide a la IA que redacte el mapa con tus documentos. Combínalo como quieras: puedes editar todo a mano y pedirle a la IA que complete o corrija cualquier campo, elemento o parte, cuando quieras.",
       connect: "Conecta la IA en Ajustes para que redacte, complete o corrija el mapa.",
     },
+    focusRun: {
+      completing: "La IA está completando {{what}}…",
+      correcting: "La IA está corrigiendo {{what}}…",
+      whatItem: "este elemento",
+      whatPart: "lo que escribió en esta parte",
+      done: "Listo: el resultado está en el mapa. Consérvalo, corrígelo otra vez o edítalo a mano.",
+      nothing: "La IA no encontró nada que cambiar.",
+      failed: "La IA no pudo hacerlo, así que no se guardó nada.",
+    },
     fieldAi: {
       complete: "Completar",
       completeField: "Completar {{field}} con la IA",

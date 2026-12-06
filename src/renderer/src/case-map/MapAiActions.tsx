@@ -19,26 +19,36 @@ import { isDrafting, startMapDraft, useMapDraft, useMapReview } from "./draft.ts
 /** What she asks for; whether she confirmed an approved part is added here. */
 export type FocusAsk = Omit<MapFocus, "approvedConfirmed">;
 
-/** Starts focused requests for one part: asks first when the part is approved, says when it could not start. */
-export function useMapFocus(caseId: string, approved: boolean) {
+/** Where a request was asked for: a field, an item or the part, so a refusal is said there only (review of PR 2, S6). */
+export function focusKey(ask: Pick<FocusAsk, "itemId" | "fields">): string {
+  return ask.itemId === null ? "part" : ask.itemId + ":" + (ask.fields.length > 0 ? ask.fields.join(",") : "*");
+}
+
+/**
+ * Starts focused requests: asks first when the part is approved now (also for "Try again": a confirmation is never reused, review
+ * of PR 2, S5), says once, where it was asked, when it could not start.
+ */
+export function useMapFocus(caseId: string, approvedOf: (part: MapFocus["part"]) => boolean) {
   const { t } = useTranslation();
   const providers = useProviders();
   const draft = useMapDraft(caseId);
   const reviewing = useMapReview(caseId)?.phase === "running";
   const [pending, setPending] = useState<FocusAsk | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ outcome: string; at: string } | null>(null);
   const busy = isDrafting(draft) || reviewing;
   const working = isDrafting(draft) ? (draft?.focus ?? null) : null;
   async function go(ask: FocusAsk, approvedConfirmed: boolean) {
     if (!providers.provider) return;
-    setRefused(null);
+    setRefusal(null);
     const outcome = await startMapDraft(caseId, providers.provider, { units: [], onlySourceId: null, focus: { ...ask, approvedConfirmed } });
-    if (outcome !== "started") setRefused(outcome);
+    if (outcome !== "started") setRefusal({ outcome, at: focusKey(ask) });
   }
   function start(ask: FocusAsk) {
-    if (approved) setPending(ask);
+    if (approvedOf(ask.part)) setPending(ask);
     else void go(ask, false);
   }
+  /** The refusal of the request asked for at this place, or null. */
+  const refusedAt = (at: string) => (refusal?.at === at ? refusal.outcome : null);
   const dialog = (
     <ConfirmDialog
       open={pending !== null}
@@ -57,7 +67,7 @@ export function useMapFocus(caseId: string, approved: boolean) {
       <p>{t("caseMap.fieldAi.approvedBody")}</p>
     </ConfirmDialog>
   );
-  return { connected: providers.provider !== null, busy, working, refused, start, dialog };
+  return { connected: providers.provider !== null, busy, working, refusedAt, start, dialog };
 }
 
 export type MapFocusControl = ReturnType<typeof useMapFocus>;
@@ -113,7 +123,8 @@ export function FieldAi({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const working = worksOn(control.working, itemId, field);
-  const shown = open || working;
+  const refused = control.refusedAt(focusKey({ itemId, fields: [field] }));
+  const shown = open || working || refused !== null;
   async function send(action: "complete" | "correct", correction: string | null) {
     if (!(await beforeStart())) return;
     control.start(ask(action, [field], correction));
@@ -143,7 +154,7 @@ export function FieldAi({
           onCorrect={(correction) => void send("correct", correction)}
         />
       ) : null}
-      {working ? null : <Refused outcome={control.refused} />}
+      {working ? null : <Refused outcome={refused} />}
     </div>
   );
 }
@@ -193,7 +204,7 @@ export function ItemAi({
         ) : null}
       </div>
       {open && correctable ? <CorrectBox testId="item-correct-box" hint={t("caseMap.fieldAi.itemHint")} disabled={control.busy} onCorrect={(correction) => void send("correct", correction)} /> : null}
-      {working ? null : <Refused outcome={control.refused} />}
+      {working ? null : <Refused outcome={control.refusedAt(focusKey({ itemId, fields: [] }))} />}
     </div>
   );
 }
@@ -217,7 +228,7 @@ export function PartCorrect({ control, ask, children }: { control: MapFocusContr
         {children}
       </div>
       {open ? <CorrectBox testId="part-correct-box" hint={t("caseMap.fieldAi.partHint")} disabled={control.busy} onCorrect={(correction) => control.start(ask(correction))} /> : null}
-      {working ? null : <Refused outcome={control.refused} />}
+      {working ? null : <Refused outcome={control.refusedAt("part")} />}
     </div>
   );
 }

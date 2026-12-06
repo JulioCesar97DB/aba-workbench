@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { newCaseData, type CaseData } from "../src/main/case-file.ts";
 import { addMapItem, applyMapAnswer, approveMapPart, decideMapFields, mapItemsSnapshot, mapPartView, saveMapItem, type AnswerPart, type MapExtractionRecord } from "../src/main/case-map.ts";
 import { prepareMapRequest } from "../src/main/outgoing.ts";
+import { focusFieldsOf } from "../src/main/case-map-draft.ts";
 import { buildCaseMapPrompt, mapFocusAsk } from "../src/lib/rules.ts";
 import { mapCompletableFields, mapCorrectableFields, mapFocusLists, mapFocusUnit, mapPartHasAiResult, type MapFocus } from "../src/shared/case-map.ts";
 import type { ClientSheet } from "../src/main/deidentify/index.ts";
@@ -203,4 +204,36 @@ test("The focused request: one list, the shared context, the right ask; her corr
   const schema = /following this JSON schema exactly:\n(.*)$/mu.exec(plain.prompt.task)![1];
   assert.deepEqual(Object.keys((JSON.parse(schema) as { properties: Record<string, unknown> }).properties).sort(), ["behaviors", "openItems"]);
   assert.ok(!/<bcba-request>\n/u.test(plain.prompt.task), "a Complete carries no correction");
+});
+
+test("Review of PR 2, M1: Complete this item on her item in an approved part names its empty fields in the prompt", () => {
+  const { data, hers } = started();
+  const approved = approveMapPart(data, "behaviors", mapPartView(data, "behaviors").currentVersion, T1)!;
+  const fields = focusFieldsOf({ part: "behaviors", collection: "items", itemId: hers, fields: [], action: "complete", correction: null, approvedConfirmed: true }, approved);
+  assert.ok(fields.includes("definition") && fields.includes("function"));
+  assert.ok(!fields.includes("consequences") && !fields.includes("intensity"));
+  assert.match(mapFocusAsk({ action: "complete", list: "behaviors", itemId: hers, fields, correction: null }), /^Complete request for the fields topographies, measure, definition/u);
+});
+
+test("Review of PR 2, S1 and S3: a part Correct matches by name, and an item it adds passes the fact gate", () => {
+  const { data, ais } = started();
+  const answer = { behaviors: { mode: "focus" as const, items: [
+    // The AI's item, under a new key with its name in other case: that item, not a second one.
+    { key: "new-1", name: claim("elopement"), onset: claim("Both feet cross the doorway", "ai-drafted") },
+    { key: "new-2", name: claim("Screaming"), definition: claim("Vocalizing loudly. [REVIEW: drafted]", "ai-drafted"), baseline: { observations: [{ date: claim("11/04", "ai-drafted"), setting: null, length: null, minutes: null, value: claim("9", "ai-drafted") }], other: [] } },
+  ], groups: [], focus: { collection: "items" as const, itemId: null, fields: [], action: "correct" as const, approvedConfirmed: false, before: mapItemsSnapshot(data, "behaviors") } } };
+  const result = applyMapAnswer(data, answer, record, new Set(["behaviors"]), T1);
+  const items = mapPartView(result.data, "behaviors").items as unknown as Stored[];
+  assert.equal(items.length, 3, "one item added, none twice");
+  assert.equal((stored(result.data, "behaviors", ais).onset as { value: string }).value, "Both feet cross the doorway");
+  const added = items.find((item) => (item.name as { value: string }).value === "Screaming")!;
+  assert.ok(added.baseline === null || (added.baseline as { observations: unknown[] }).observations.length === 0, "a drafted baseline is not taken");
+  assert.ok(mapPartView(result.data, "openItems").items.some((open) => String((open as unknown as { text: string }).text).includes("baseline")));
+});
+
+test("Review of PR 2, S2: in an item of the AI's, a value from her text is not offered for Correct", () => {
+  const item = { id: "beh-9", name: claim("Biting"), definition: { value: "Her definition", refs: [{ kind: "note" }], origin: "her", check: null }, onset: claim("Teeth touch skin", "ai-drafted") };
+  const fields = mapCorrectableFields("behaviors", item);
+  assert.ok(fields.includes("onset"));
+  assert.ok(!fields.includes("definition"));
 });

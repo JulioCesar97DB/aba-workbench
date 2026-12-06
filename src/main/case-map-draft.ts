@@ -4,7 +4,7 @@ import { JsonItemScanner, type ClosedItem } from "../lib/json-items.ts";
 import { generationCostUsd } from "../lib/pricing.ts";
 import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
-import { MAP_CONCURRENCY, MAP_NO_REF_CHECK, MAP_NUMBER_CHECK, MAP_UNFOUND_CHECK, MAP_UNIT_SPECS, MAP_UNITS, mapFocusLists, mapFocusUnit, minutesOfLength, type MapFocus, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
+import { MAP_CONCURRENCY, MAP_NO_REF_CHECK, MAP_NUMBER_CHECK, MAP_UNFOUND_CHECK, MAP_UNIT_SPECS, MAP_UNITS, mapFocusLists, mapFocusUnit, mapCompletableFields, mapFillListOf, minutesOfLength, type MapFocus, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
 import { applyMapAnswer, caseMapSummary, caseMapView, herItemsSnapshot, mapItemsSnapshot, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
@@ -606,7 +606,7 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
         format,
         repair,
         lists: focus ? lists : null,
-        focus: focus ? focusPrompt(focus) : null,
+        focus: focus ? focusPrompt(focus, data) : null,
         rulesDir: options.rulesDir,
         privacy,
       });
@@ -722,8 +722,21 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
 }
 
 /** What a focused request tells the prompt: the action, the list and item, the fields, and her correction (de-identified when sent). */
-export function focusPrompt(focus: MapFocus): { action: MapFocus["action"]; list: string; itemId: string | null; fields: string[]; correction: string | null } {
-  return { action: focus.action, list: mapFocusLists(focus).join(" and "), itemId: focus.itemId, fields: [...focus.fields], correction: focus.correction };
+export function focusPrompt(focus: MapFocus, data: CaseData): { action: MapFocus["action"]; list: string; itemId: string | null; fields: string[]; correction: string | null } {
+  return { action: focus.action, list: mapFocusLists(focus).join(" and "), itemId: focus.itemId, fields: focusFieldsOf(focus, data), correction: focus.correction };
+}
+
+/**
+ * The fields a focused request names in its prompt (review of PR 2, M1): those she asked for, or, for "Complete this item", the
+ * item's completable fields as the case is read now. Named, so an item of hers in an approved part (whose `emptyFields` the map
+ * so far leaves out) is still asked for them. The save checks them again.
+ */
+export function focusFieldsOf(focus: MapFocus, data: CaseData): string[] {
+  if (focus.fields.length > 0 || focus.action !== "complete" || focus.itemId === null) return [...focus.fields];
+  const list = mapFillListOf(focus.part, focus.collection);
+  const view = caseMapView(data).parts[focus.part];
+  const item = (focus.collection === "groups" ? view.groups : view.items).find((entry) => entry.id === focus.itemId);
+  return list && item ? mapCompletableFields(list, item as unknown as Record<string, unknown>) : [];
 }
 
 /**

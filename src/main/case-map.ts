@@ -1695,22 +1695,47 @@ export function applyMapAnswer<D extends WithCaseMap>(
       if (list === null) return out;
       const facts = MAP_FACT_FIELDS[list];
       const isGroup = collection === "groups";
+      /** The items this answer already took, so two incoming items never land on one; and the behaviors the groups hold. */
+      const matched = new Set<string>();
+      const grouped = new Set(isGroup ? out.flatMap((group) => (group.behaviorIds as string[] | undefined) ?? []) : []);
       for (const raw of incoming) {
         const { key, behaviorKeys, ...rest } = raw;
         const linked = isGroup || part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : {};
-        const at = out.findIndex((item) => item.id === key);
+        let at = out.findIndex((item) => item.id === key);
+        // A Correct on the part matches as the rest of the map does (review of PR 2, S3): by id, then an item it returns under a
+        // new key with the name of one the part holds ("Biting" and "biting" are one item) is that item.
+        const name = isGroup ? "" : nameOfItem(part, rest);
+        if (at < 0 && focus.itemId === null && name !== "" && !everIds.has(key)) at = out.findIndex((item) => !matched.has(item.id) && nameOfItem(part, item) === name);
         if (at < 0) {
           // A new item only for a Correct on the whole part, and never under an id the part held once (an item she removed).
           if (focus.itemId !== null || focus.action !== "correct" || everIds.has(key) || part === "client") continue;
-          if (isGroup && mapIds(behaviorKeys).length === 0) continue;
+          // A group the AI adds takes only behaviors no group holds yet, as a part request's (review of PR 2, S3).
+          const free = isGroup ? mapIds(behaviorKeys).filter((id) => !grouped.has(id)) : [];
+          if (isGroup && free.length === 0) continue;
+          for (const id of free) grouped.add(id);
           const id = newId();
           if (part === "behaviors" && !isGroup) behaviorIds.set(key, id);
           keyIds.set(`${part}:${key}`, id);
-          const added = { ...rest, ...linked, id } as StoredItem;
+          // Its facts pass the D5 gate like a filled field's (review of PR 2, S1): a fact that failed its checks, or that no source
+          // states, is left empty, with an open item.
+          const blank = isGroup ? blankGroup(id) : blankItem(part, id);
+          const added = { ...rest, ...linked, ...(isGroup ? { behaviorIds: free } : {}), id } as StoredItem;
           delete added.editedAt;
+          for (const field of facts) {
+            if (isEmptyField(added[field])) continue;
+            const kept = trustedFill(added[field], true);
+            if (kept !== undefined && !isEmptyField(kept)) {
+              added[field] = kept;
+              continue;
+            }
+            added[field] = structuredClone(blank[field] ?? null);
+            if (!isGroup) droppedFields.push({ part, itemId: id, field, name: shownName(part, added) });
+          }
+          matched.add(id);
           out.push(added);
           continue;
         }
+        matched.add(out[at].id);
         const target = out[at];
         keyIds.set(`${part}:${key}`, target.id);
         if (focus.itemId !== null && (target.id !== focus.itemId || collection !== focus.collection)) continue;
@@ -1729,7 +1754,7 @@ export function applyMapAnswer<D extends WithCaseMap>(
           const kept = trustedFill(values[field], facts.includes(field));
           if (kept === undefined || isEmptyField(kept)) {
             if (focus.action === "complete" && !isGroup) droppedFields.push({ part, itemId: target.id, field, name: shownName(part, target) });
-            else problems.push(`${part}: the AI's correction of ${field} in ${target.id} did not pass the app's checks, so the field was left as it was.`);
+            else problems.push(`${part}: the AI's ${focus.action === "complete" ? "value" : "correction"} of ${field} in ${target.id} did not pass the app's checks, so the field was left as it was.`);
             continue;
           }
           if (JSON.stringify(valuesOnly(kept)) === JSON.stringify(valuesOnly(target[field]))) continue;

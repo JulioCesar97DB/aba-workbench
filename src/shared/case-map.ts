@@ -863,7 +863,16 @@ export function mapCompletableFields(list: MapFillList, item: Record<string, unk
  */
 export function mapCorrectableFields(list: MapFillList, item: Record<string, unknown>): string[] {
   if (isHerMapItem(item)) return mapAiFieldsOf(list, item);
-  return MAP_FILLABLE_FIELDS[list].filter((field) => !isEmptyMapValue(item[field]));
+  // In an item of the AI's, a value it took from her own text (origin her) is hers: never offered (review of PR 2, S2).
+  return MAP_FILLABLE_FIELDS[list].filter((field) => !isEmptyMapValue(item[field]) && !holdsHerValue(item[field]));
+}
+
+/** Whether a value holds a claim (or a function) whose origin is hers: her sections or her notes, as the AI took them. */
+function holdsHerValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(holdsHerValue);
+  if (!isRecord(value)) return false;
+  if (value.origin === "her" && !isEmptyMapValue(value)) return true;
+  return Object.values(value).some(holdsHerValue);
 }
 
 /** Whether a part holds an AI result Correct can work on: an item of the AI's, or an AI field in an item of hers. */
