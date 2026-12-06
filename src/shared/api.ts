@@ -763,6 +763,11 @@ export interface AbaApi {
    * (or keeps it for later), and is written into the map value, or the client sheet's name, the item is about.
    */
   answerOpenItem(caseId: string, itemId: string, answer: { kind: "choice" | "typed" | "not-applicable" | "later"; value: string } | null, editing: Partial<Record<MapPartId, number | null>>): Promise<MapSaveResult>;
+  /**
+   * The BCBA's decision on fields the AI filled in an item the BCBA started (item 157, PR C): "accepted" keeps them as they are,
+   * "rejected" removes them (each back to empty, and the AI does not fill it again). Written in the BCBA's editing pass.
+   */
+  decideMapFields(caseId: string, part: MapPartId, collection: MapCollection, itemId: string, fields: string[], decision: "accepted" | "rejected", editing: number | null): Promise<MapSaveResult>;
   /** Removes an item or a group from the version the BCBA works in; earlier versions keep it. */
   removeMapItem(caseId: string, part: MapPartId, collection: MapCollection, itemId: string, editing: number | null): Promise<MapSaveResult>;
   /** Shows another version of a part: nothing is lost, only which one is current changes. */
@@ -890,6 +895,7 @@ export const IPC_CHANNELS = {
   saveMapItem: "case-map:save-item",
   addMapItem: "case-map:add-item",
   removeMapItem: "case-map:remove-item",
+  decideMapFields: "case-map:decide-fields",
   answerOpenItem: "case-map:answer-open-item",
   setMapPartVersion: "case-map:set-current",
   approveMapPart: "case-map:approve",

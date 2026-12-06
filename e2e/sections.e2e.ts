@@ -187,7 +187,7 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   expect(Date.parse(stored.copiedAt)).toBeGreaterThan(0);
   // Every request about a case is de-identified (T9, PR 4), an empty client sheet included.
   expect(stored.versions[0].generation.deidentified).toBe(true);
-  expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(13);
+  expect(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion).toBe(14);
   // Every request went to the faked Claude: the draft and two changes (no check: no other section of hers yet).
   const log = await draftingStubLog(app);
   expect(log.requests.filter((r) => r.url.includes("/v1/messages"))).toHaveLength(3);

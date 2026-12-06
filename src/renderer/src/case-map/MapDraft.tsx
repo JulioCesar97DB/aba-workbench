@@ -85,7 +85,20 @@ const ALL_DOCUMENTS = "all";
  * is missing; or, with "Use only this document", from one document (the PDF with her table, say). While a run of the map works,
  * the part joins it; while the run works on this part, the bar shows where it is.
  */
-export function PartAiBar({ caseId, part, approved, documents }: { caseId: string; part: MapPartId; approved: boolean; documents: ReadonlyArray<{ id: string; name: string }> }) {
+export function PartAiBar({
+  caseId,
+  part,
+  approved,
+  documents,
+  waiting = 0,
+}: {
+  caseId: string;
+  part: MapPartId;
+  approved: boolean;
+  documents: ReadonlyArray<{ id: string; name: string }>;
+  /** Items the BCBA started in this part that still have empty fields the AI could fill (item 157, PR C). */
+  waiting?: number;
+}) {
   const { t } = useTranslation();
   const providers = useProviders();
   const draft = useMapDraft(caseId);
@@ -129,6 +142,13 @@ export function PartAiBar({ caseId, part, approved, documents }: { caseId: strin
           />
         ) : null}
       </div>
+      {/* Items she started with empty fields (item 157, PR C): said in her words, so she knows the AI completes them and keeps hers. */}
+      {waiting > 0 && !approved && !inRun ? (
+        <p data-testid="map-waiting" className="flex items-center gap-1.5 text-sm font-medium">
+          <Icon name="sparkle" className="text-accent" />
+          {t("caseMap.ai.herEmpty", { count: waiting })}
+        </p>
+      ) : null}
       <p id={noteId} className="flex items-center gap-1.5 text-xs text-fg-muted">
         {chosen === ALL_DOCUMENTS ? null : <Icon name="document" />}
         {approved ? t("caseMap.ai.partApproved") : chosen === ALL_DOCUMENTS ? t("caseMap.ai.partHelp") : t("caseMap.ai.partHelpOne")}

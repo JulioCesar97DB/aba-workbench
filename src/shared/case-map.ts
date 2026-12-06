@@ -393,7 +393,17 @@ export interface MapItemByPart {
 export type MapItem = MapItemByPart[MapPartId];
 
 /** Every item as the interface gets it: its fields, and when the BCBA last changed it by hand. */
-export type MapItemView<P extends MapPartId = MapPartId> = MapItemByPart[P] & { editedAt: string | null };
+export type MapItemView<P extends MapPartId = MapPartId> = MapItemByPart[P] & { editedAt: string | null } & MapAiFields;
+
+/**
+ * The fields the AI filled in an item the BCBA started, because the BCBA left them empty (item 157, PR C, D1; schema version 14):
+ * each is a proposal of its own the BCBA keeps, edits or removes. `aiDeclined`: the ones the BCBA removed, never filled again.
+ * Absent when none.
+ */
+export interface MapAiFields {
+  aiFilled?: string[];
+  aiDeclined?: string[];
+}
 
 /**
  * A part's status (D2):
@@ -432,7 +442,7 @@ export interface MapPartView {
   versions: MapPartVersionInfo[];
   /** The items of the version shown. */
   items: MapItemView[];
-  groups: Array<GroupItem & { editedAt: string | null }>;
+  groups: Array<GroupItem & { editedAt: string | null } & MapAiFields>;
 }
 
 export interface CaseMapView {
@@ -610,6 +620,116 @@ export function minutesOfLength(text: string): number | null {
   if (lengths.length === 0) return null;
   // Every mention must agree: a length written twice is counted once, two different ones give nothing.
   return lengths.every((length) => length === lengths[0]) ? fits(lengths[0]) : null;
+}
+
+/* Items the BCBA started (item 157, PR C): the AI fills only what the BCBA left empty. */
+
+/** The lists whose items the BCBA can start and leave to the AI: every part of the map but the open items and the report, and the groups. */
+export type MapFillList = Exclude<MapPartId, "openItems" | "report"> | "groups";
+
+/** The list an item is in, when the AI may fill items of it; null for the open items and the report. */
+export function mapFillListOf(part: MapPartId, collection: MapCollection): MapFillList | null {
+  if (collection === "groups") return part === "behaviors" ? "groups" : null;
+  return part === "openItems" || part === "report" ? null : part;
+}
+
+/**
+ * The fields the AI may fill in an item the BCBA started, by list. Never what names the item (a caregiver's role, a setting's
+ * name, a deficit's area, a strength's text, a behavior's name, a risk's text, a fact's text, a group's behaviors), never a
+ * client's severity level (the BCBA never uses it), and never a behavior's intensity (the BCBA's to rate, D19).
+ */
+export const MAP_FILLABLE_FIELDS: Readonly<Record<MapFillList, readonly string[]>> = {
+  client: ["age", "diagnosis", "evaluator", "evaluationDate", "medications", "school", "grade", "schedule", "iep", "otherServices", "languages"],
+  caregivers: ["language", "availability", "participation", "limits", "mitigation"],
+  settings: ["kind", "evidence", "by", "dates"],
+  deficits: ["scores", "evidence", "impact"],
+  strengths: ["kind", "setting"],
+  behaviors: ["topographies", "measure", "definition", "onset", "offset", "examples", "nonExamples", "baseline", "settingIds", "antecedents", "consequences", "function", "barriers", "risks"],
+  risks: ["behaviorIds", "evidence", "level"],
+  facts: ["homeSection"],
+  groups: ["nature", "function", "measure", "reason"],
+};
+
+/**
+ * The fields an item of the BCBA's needs before the AI has nothing left to add: one of them empty makes the item wait for the AI
+ * (`mapItemWaiting`), and the screen says so. Fields that are often empty on purpose (an IEP, a fact's home section) are not here.
+ */
+export const MAP_REQUIRED_FIELDS: Readonly<Record<MapFillList, readonly string[]>> = {
+  client: ["age", "diagnosis"],
+  caregivers: ["availability", "participation"],
+  settings: ["kind", "evidence"],
+  deficits: ["evidence", "impact"],
+  strengths: ["kind"],
+  behaviors: ["definition", "examples", "nonExamples", "antecedents", "consequences", "function"],
+  risks: ["evidence", "level"],
+  facts: [],
+  groups: ["reason"],
+};
+
+/** What names an item of each list: an item of the BCBA's with nothing there is not filled (nothing says what to write). */
+const MAP_NAME_FIELD: Readonly<Record<MapFillList, string | null>> = {
+  client: null,
+  caregivers: "role",
+  settings: "name",
+  deficits: "area",
+  strengths: "text",
+  behaviors: "name",
+  risks: "what",
+  facts: "text",
+  groups: "behaviorIds",
+};
+
+/** Keys that say what a value is, not what it holds: a function with only its origin is still empty. */
+const NOT_CONTENT = new Set(["origin", "check", "refs", "editedAt", "id", "aiFilled", "aiDeclined"]);
+
+/** Whether a stored value holds nothing: no value, an empty list, a claim with an empty value, or an object whose fields all hold nothing. */
+export function isEmptyMapValue(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  if ("value" in record) return isEmptyMapValue(record.value);
+  return Object.entries(record).every(([key, entry]) => NOT_CONTENT.has(key) || isEmptyMapValue(entry));
+}
+
+/** Whether a field of the BCBA's is empty: nothing in it, and no [CHECK] of the BCBA's on it either (a note of the BCBA's is something written). */
+function emptyOfHers(value: unknown): boolean {
+  if (!isEmptyMapValue(value)) return false;
+  const check = typeof value === "object" && value !== null && !Array.isArray(value) ? (value as { check?: unknown }).check : null;
+  return typeof check !== "string" || check.trim() === "";
+}
+
+/** An item the BCBA typed, imported, corrected or answered by hand: it has `editedAt` (D2). */
+export function isHerMapItem(item: Record<string, unknown>): boolean {
+  return typeof item.editedAt === "string";
+}
+
+/**
+ * The fields the AI may fill in an item of the BCBA's (item 157, PR C): those of `MAP_FILLABLE_FIELDS` that are empty, except the
+ * ones the BCBA removed after the AI filled them. Empty for an item that is not the BCBA's, or one with nothing that names it.
+ */
+export function mapEmptyFieldsOf(list: MapFillList, item: Record<string, unknown>): string[] {
+  if (!isHerMapItem(item)) return [];
+  const name = MAP_NAME_FIELD[list];
+  if (name !== null && isEmptyMapValue(item[name])) return [];
+  const declined = new Set(Array.isArray(item.aiDeclined) ? (item.aiDeclined as string[]) : []);
+  return MAP_FILLABLE_FIELDS[list].filter((field) => !declined.has(field) && emptyOfHers(item[field]));
+}
+
+/** An item of the BCBA's that waits for the AI: one of its required fields is empty, and the BCBA has not removed what the AI filled there. */
+export function mapItemWaiting(list: MapFillList, item: Record<string, unknown>): boolean {
+  const empty = new Set(mapEmptyFieldsOf(list, item));
+  return MAP_REQUIRED_FIELDS[list].some((field) => empty.has(field));
+}
+
+/** How many items of the BCBA's in a part wait for the AI (its groups too, for the behaviors). */
+export function mapWaitingCount(view: Pick<MapPartView, "id" | "items" | "groups">): number {
+  const list = mapFillListOf(view.id, "items");
+  if (list === null) return 0;
+  const items = view.items.filter((item) => mapItemWaiting(list, item as unknown as Record<string, unknown>)).length;
+  const groups = view.id === "behaviors" ? view.groups.filter((group) => mapItemWaiting("groups", group as unknown as Record<string, unknown>)).length : 0;
+  return items + groups;
 }
 
 /* What the interface sends: values and [CHECK] texts only. Where each value came from is the main process's to record. */

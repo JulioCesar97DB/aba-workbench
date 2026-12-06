@@ -134,7 +134,7 @@ test("paste a text: saved as it is typed, no Save button, and there after a rest
 
   // On disk: version 2, one source, the text exactly as typed.
   let data = caseData(casesFolder);
-  expect(data.schemaVersion).toBe(13);
+  expect(data.schemaVersion).toBe(14);
   expect(data.sources).toEqual([
     {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -323,7 +323,7 @@ test("Word documents (task 6): one chosen or dropped is copied as it is and its 
     await expect
       .poll(() => caseData(casesFolder).sources[0]?.docxText?.text)
       .toBe("# Invented intake\nInvented client seen at home.\nName | Relation\nInvented Mother | Mother\n- Elopement\n- Aggression");
-    expect(caseData(casesFolder).schemaVersion).toBe(13);
+    expect(caseData(casesFolder).schemaVersion).toBe(14);
 
     // Dropped: an old .doc is refused with its reason; a .docx whose text is HTML source is added but never sent.
     const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);

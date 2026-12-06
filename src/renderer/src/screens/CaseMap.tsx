@@ -3,12 +3,12 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefOb
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { MapSaveResult } from "../../../shared/api.ts";
-import { MAP_PARTS, isMapPartId, type CaseMapView, type MapCollection, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
+import { MAP_PARTS, isMapPartId, mapWaitingCount, type CaseMapView, type MapCollection, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
 import { isOlderRevision } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { useAutosave, useKeptText } from "../autosave.tsx";
 import { onRetried, retry, useMapFailures } from "../case-saves.tsx";
-import { MapFields, type MapFormContext } from "../case-map/CaseMapFields.tsx";
+import { MapFields, fieldLabel, type MapFormContext } from "../case-map/CaseMapFields.tsx";
 import { MapAiButton, MapDraftPanel, MapWays, PartAiBar, ThresholdsBlock } from "../case-map/MapDraft.tsx";
 import { activeParts } from "../case-map/draft-state.ts";
 import { ImportTableDialog } from "../case-map/ImportTable.tsx";
@@ -201,6 +201,12 @@ export function CaseMapScreen() {
     if (result?.outcome === "saved") setEpoch((value) => value + 1);
   }
 
+  /** Her decision on fields the AI filled in an item she started (item 157, PR C): the form starts again from what is saved. */
+  async function decideFields(collection: MapCollection, id: string, fields: string[], decision: "accepted" | "rejected") {
+    const result = await act(part, () => window.aba.decideMapFields(caseId, part, collection, id, fields, decision, editing.current[part] ?? null), true);
+    if (result?.outcome === "saved") setEpoch((value) => value + 1);
+  }
+
   async function remove() {
     if (!removing) return;
     const target = removing;
@@ -303,6 +309,7 @@ export function CaseMapScreen() {
       onFocused={clearFocus}
       editingFor={() => editing.current[part] ?? null}
       onSaved={(result) => accept(result, part, true)}
+      onDecideFields={(fields, decision) => void decideFields(editorCollection, editorItem.id, fields, decision)}
       onRemove={
         part === "client"
           ? null
@@ -332,7 +339,7 @@ export function CaseMapScreen() {
         <PartBar map={map} part={part} />
         <MapDraftPanel caseId={caseId} quiet={showWays} />
         {/* "Propose this part with the AI": this tab's part only, asking only for what it is missing (item 153, PR 2). */}
-        <PartAiBar caseId={caseId} part={part} approved={view.status === "approved"} documents={documents} />
+        <PartAiBar caseId={caseId} part={part} approved={view.status === "approved"} documents={documents} waiting={mapWaitingCount(view)} />
         {showWays ? (
           <MapWays
             caseId={caseId}
@@ -620,6 +627,7 @@ function ItemList({
   const row = (item: Record<string, unknown> & { id: string; editedAt: string | null }, collection: MapCollection) => {
     const checks = countChecks(item) + (collection === "items" ? (warnings.get(item.id)?.length ?? 0) : 0);
     const reviews = reviewNotesOf(item).length;
+    const filledByAi = Array.isArray(item.aiFilled) ? item.aiFilled.length : 0;
     const next = collection === "items" ? replacing.get(item.id) : undefined;
     return (
       <Fragment key={item.id}>
@@ -638,6 +646,12 @@ function ItemList({
               {part === "behaviors" && collection === "items" && functionsOf(item) ? <span lang="en">{functionsOf(item)}</span> : null}
               {checks > 0 ? <span>{t("caseMap.checks", { count: checks })}</span> : null}
               <ReviewCount count={reviews} />
+              {filledByAi > 0 ? (
+                <span data-testid="map-ai-filled-count" className="inline-flex items-center gap-1 text-accent">
+                  <Icon name="sparkle" size={12} />
+                  {t("caseMap.aiFilledCount", { count: filledByAi })}
+                </span>
+              ) : null}
             </span>
           </button>
         </li>
@@ -703,6 +717,7 @@ function ItemEditor({
   onFocused,
   editingFor,
   onSaved,
+  onDecideFields,
   onRemove,
 }: {
   caseId: string;
@@ -717,6 +732,8 @@ function ItemEditor({
   onFocused: () => void;
   editingFor: () => number | null;
   onSaved: (result: MapSaveResult | null) => boolean;
+  /** Keep or remove fields the AI filled in this item (item 157, PR C). */
+  onDecideFields: (fields: string[], decision: "accepted" | "rejected") => void;
   onRemove: (() => void) | null;
 }) {
   const { t } = useTranslation();
@@ -777,6 +794,17 @@ function ItemEditor({
         ) : null}
       </div>
       {part === "report" ? <ReportText item={item} /> : null}
+      <AiFilledFields
+        labelPart={labelPart}
+        fields={Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : []}
+        disabled={!ready}
+        // What she typed is saved first, so the form that starts again from what is saved loses none of it.
+        onDecide={(fields, decision) =>
+          void box.flush().then((saved) => {
+            if (saved) onDecideFields(fields, decision);
+          })
+        }
+      />
       <BehaviorWarnings lines={warnings} />
       {box.status === "failed" ? (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-danger">
@@ -789,6 +817,51 @@ function ItemEditor({
       <fieldset disabled={!ready} className="contents" onBlur={() => void box.flush()}>
         <MapFields fields={fields} labelPart={labelPart} value={value} saved={item} onChange={(next) => box.setValue(JSON.stringify(next))} context={context} />
       </fieldset>
+    </section>
+  );
+}
+
+/**
+ * The fields the AI filled in an item she started, because she left them empty (item 157, PR C; the Plan's panel, for the map):
+ * each a proposal she keeps or removes, one by one or all at once. Editing one in the form below makes it hers.
+ */
+function AiFilledFields({ labelPart, fields, disabled, onDecide }: { labelPart: MapPartId | "groups"; fields: string[]; disabled: boolean; onDecide: (fields: string[], decision: "accepted" | "rejected") => void }) {
+  const { t } = useTranslation();
+  if (fields.length === 0) return null;
+  return (
+    <section data-testid="map-ai-filled" className="flex flex-col gap-1.5 rounded-md border border-accent bg-mark px-2.5 py-2 text-sm">
+      <p className="flex items-center gap-1.5">
+        <Icon name="sparkle" />
+        {t("caseMap.aiFilled")}
+      </p>
+      <ul className="flex flex-col gap-1">
+        {fields.map((field) => {
+          const label = fieldLabel(t, labelPart, field);
+          return (
+            <li key={field} data-field={field} className="flex flex-wrap items-center gap-1.5">
+              <span className="min-w-0 flex-1 font-semibold">{label}</span>
+              <Button size="sm" aria-label={t("planStep.aiFilledKeepField", { field: label })} disabled={disabled} onClick={() => onDecide([field], "accepted")}>
+                <Icon name="check" />
+                {t("planStep.aiFilledKeep")}
+              </Button>
+              <Button size="sm" aria-label={t("planStep.aiFilledRemoveField", { field: label })} disabled={disabled} onClick={() => onDecide([field], "rejected")}>
+                {t("planStep.aiFilledRemove")}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {fields.length > 1 ? (
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" disabled={disabled} onClick={() => onDecide(fields, "accepted")}>
+            <Icon name="check" />
+            {t("planStep.aiFilledKeepAll")}
+          </Button>
+          <Button size="sm" disabled={disabled} onClick={() => onDecide(fields, "rejected")}>
+            {t("planStep.aiFilledRemoveAll")}
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

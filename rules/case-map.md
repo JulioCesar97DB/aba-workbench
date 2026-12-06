@@ -1,9 +1,9 @@
 ---
 id: case-map
-version: 8
-updated: 2026-12-04
+version: 9
+updated: 2026-12-05
 sources: The owner's decisions D1 to D35 on the case map (2026-11-23), the assessment guide's section map, and the four kinds of content of the whole-assessment rules. Written for these rules; no text from any real assessment.
-confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (no severity level; caregivers and professionals by role; the BCBA's defaults for behaviors, in the behaviors rules, by the owner's decision of 2026-11-28); the rest is pending the BCBA's review; clinical values written and marked [REVIEW: ...] when nobody gives them are the owner's decision of 2026-12-04 (item 157)
+confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (no severity level; caregivers and professionals by role; the BCBA's defaults for behaviors, in the behaviors rules, by the owner's decision of 2026-11-28); the rest is pending the BCBA's review; clinical values written and marked [REVIEW: ...] when nobody gives them, and filling only the empty fields of an item the BCBA started, are the owner's decisions of 2026-12-04 (item 157)
 ---
 
 # Drafting the case map
@@ -17,7 +17,7 @@ You return the map as structured data in the format the request gives. Nothing o
 ## Whose word comes first
 
 1. **The BCBA's sections** (in `<bcba-sections>`). What the BCBA wrote is final. When a source says something else, you keep the BCBA's value in the map, name the BCBA's section as its ref, set the claim's `origin` to `her`, and write the disagreement as the claim's `check` ("the observation notes count 4 on 11/04; the BCBA's Medical Necessity says 3"). Never change, round or correct a value of the BCBA's.
-2. **The BCBA's map** (in `<bcba-map>`, or in `<map-so-far>` marked `hers`): the items the BCBA corrected, typed or imported. Keep them as they are, with their ids. If the sources now say something else, put it in the item's `check`; do not change the item.
+2. **The BCBA's map** (in `<bcba-map>`, or in `<map-so-far>` marked `hers`): the items the BCBA corrected, typed or imported. Keep every value of the BCBA's as it is, with its id: never change, reword, round or correct it. An item of the BCBA's with `emptyFields` is one the BCBA started and left partly empty: fill only the fields `emptyFields` lists ("Items the BCBA started", below). If the sources now say something else than a value of the BCBA's, add an open item that says so; never change the value.
 3. **The BCBA's notes for the session** (in `<session-notes>`): facts the BCBA already has, almost always from the parent interview or the BCBA's direct observation. A claim from them has the BCBA's notes as its ref (id `notes`, origin `her`), or the case document that gives the same fact (quoted); its value states the fact plainly, or with the source the BCBA's note gives (never a guessed source); never "the BCBA obtained", "confirmed" or "said" it. The user is the BCBA who writes the report, not a source.
 4. **The sources**: everything else.
 
@@ -84,9 +84,19 @@ The BCBA answers each open item in the app, one by one. **This request returns a
 A request may ask for one part of the map only (the caregivers, the deficits, the behaviors and their risks…). Then `<map-so-far>` gives what the map already holds of that part, each item with its id, and the items the BCBA typed or imported marked `hers`. The map is built step by step, by the BCBA, from the BCBA's documents or with you, and you fill only what is missing:
 
 - an item already there is never written again and never added twice under a new key;
-- an item there with an empty field the sources give (a behavior the BCBA typed with no function or no definition) is returned under its id with only those fields filled, every other field left empty; the app keeps every value it already has;
+- an item there with an empty field (a behavior the BCBA typed with no function or no definition) is returned under its id with only those fields filled, every other field left empty; for an item of the BCBA's, only the fields its `emptyFields` lists; the app keeps every value it already has;
 - what the map does not hold yet is returned as new items;
 - when nothing is missing, the lists are empty.
+
+## Items the BCBA started
+
+The BCBA works three ways: the BCBA leaves a part to you, the BCBA writes it all, or the BCBA starts an item and leaves the rest to you (a behavior added by its name only, a caregiver with only a role, a deficit area with no evidence, a row imported from the BCBA's own table). An item of the BCBA's with `"emptyFields"` lists what the BCBA left empty.
+
+- Return it under its id as its key, with what names it exactly as the BCBA wrote it (a behavior's name, a caregiver's role, a setting's name, a deficit's area, a strength's or a fact's text, a risk's text).
+- Give only the fields `emptyFields` lists, written as these rules say for that part, building on what the BCBA wrote and never contradicting it: a behavior the BCBA named gets its definition, examples, non-examples, antecedents, consequences, function and barriers for exactly the behavior the BCBA named. Leave every other field empty: the app takes only the fields that were empty, keeps every value of the BCBA's byte for byte, and the BCBA keeps or removes each field you filled.
+- Clinical content the documents lack (a definition, an antecedent or consequence class, the wording of examples, a function's reasoning, a group's reason, a mitigation) is written from this child's cited facts and ends with [REVIEW: ...], as "Nothing invented" says. Facts and numbers are never invented: leave the field empty and add an open item.
+- Never a behavior's intensity, and never a client's severity level, even when the BCBA left them empty.
+- A field you cannot fill from the sources and these rules, leave empty: an empty field is better than a guess.
 
 ## Ids
 

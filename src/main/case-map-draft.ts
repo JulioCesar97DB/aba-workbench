@@ -7,7 +7,7 @@ import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
 import { MAP_CONCURRENCY, MAP_UNIT_SPECS, MAP_UNITS, minutesOfLength, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
-import { applyMapAnswer, caseMapSummary, caseMapView, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
+import { applyMapAnswer, caseMapSummary, caseMapView, herItemsSnapshot, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
 import { finalVersion, sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
@@ -425,8 +425,10 @@ async function* runUnit(options: MapDraftOptions & { onCleared: () => void }, un
   const facts = kind === "map-behaviors" ? mapFactsForPrompt(current.data) : null;
   const all = toAnswerParts(kind, outcome.answer, outcome.checks, { notesSession, sectionVersions, settingIds: facts?.settingIds ?? new Set<string>(), behaviorIds: behaviorIdsOf(current.data) });
   // Only this part's lists: every item the map holds stays, the answer fills what is missing (the BCBA's text wins); open items join.
+  // The BCBA's items as the request saw them: one the BCBA changed while it ran is left as the BCBA left it (item 157, PR C).
+  const herBefore = herItemsSnapshot(current.data, spec.parts);
   const parts: Partial<Record<MapPartId, AnswerPart>> = {};
-  for (const part of spec.parts) if (all[part]) parts[part] = { ...all[part]!, mode: "fill" };
+  for (const part of spec.parts) if (all[part]) parts[part] = { ...all[part]!, mode: "fill", herBefore };
   if (all.openItems) parts.openItems = { ...all.openItems, mode: "join" };
   const record: MapExtractionRecord = {
     id: randomUUID(),
