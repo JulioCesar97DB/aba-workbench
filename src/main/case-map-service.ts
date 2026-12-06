@@ -16,9 +16,9 @@ import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./out
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { FUNCTION_NAMES, isMapPartId, isMapUnitId, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, type ClientItem, type MapCollection, type MapRunRequest } from "../shared/case-map.ts";
+import { FUNCTION_NAMES, isMapPartId, isMapUnitId, MAP_FILLABLE_FIELDS, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, type ClientItem, type MapCollection, type MapRunRequest } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
-import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
+import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decideMapFields, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
 import { ANSWER_KINDS, OPEN_ITEM_LIMITS } from "../shared/open-items.ts";
 import { answerOpenItem, type AnswerEditing, type OpenItemAnswerInput } from "./open-items.ts";
@@ -63,6 +63,10 @@ function mapPartOf(value: unknown) {
   if (!isMapPartId(value)) refuse("not a part of the case map.");
   return value;
 }
+
+/** The fields of a map item the AI may fill (item 157, PR C), as a decision on them names them. */
+const MapFieldsSchema = z.array(z.enum([...new Set(Object.values(MAP_FILLABLE_FIELDS).flat())] as [string, ...string[]])).min(1).max(20);
+const FieldDecisionSchema = z.enum(["accepted", "rejected"]);
 
 const DecisionsSchema = z
   .array(
@@ -431,6 +435,20 @@ export class CaseMapService {
     if (input && (input.kind === "choice" || input.kind === "typed") && input.value.trim() === "") refuse("an answer needs words.");
     const passes = parse<AnswerEditing>(AnswerEditingSchema, editing, "not a version.");
     return this.change(caseId, (data, now) => answerOpenItem(data, item, input, passes, now));
+  }
+
+  /**
+   * The BCBA's decision on fields the AI filled in an item the BCBA started (item 157, PR C): "accepted" keeps them, "rejected" removes
+   * them (each back to empty, and never filled again).
+   */
+  async decideFields(caseId: unknown, part: unknown, collection: unknown, itemId: unknown, fields: unknown, decision: unknown, editing: unknown): Promise<MapSaveResult> {
+    const id = mapPartOf(part);
+    const list = parse<MapCollection>(CollectionSchema, collection, "not a list of the part.");
+    const item = parse<string>(ItemIdSchema, itemId, "not an item.");
+    const chosen = parse<string[]>(MapFieldsSchema, fields, "not fields of the item.");
+    const choice = parse<"accepted" | "rejected">(FieldDecisionSchema, decision, "not a decision.");
+    const pass = parse<number | null>(EditingSchema, editing, "not a version.");
+    return this.change(caseId, (data, now) => decideMapFields(data, id, list, item, chosen, choice, pass, now));
   }
 
   async removeItem(caseId: unknown, part: unknown, collection: unknown, itemId: unknown, editing: unknown): Promise<MapSaveResult> {

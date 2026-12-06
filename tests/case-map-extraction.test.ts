@@ -1973,3 +1973,65 @@ test("short check: a run halted by a limit waiting does not lift refuses new par
   for await (const event of ready.run(new AbortController().signal)) if (event.type === "map-unit-failed" && added.length === 0) added.push(addMapRunUnits(runId, { units: ["strengths"], onlySourceId: null }));
   assert.deepEqual(added, [false]);
 });
+
+
+/* Item 157, PR C: the AI fills only what is empty in the items she started, through a whole run */
+
+test("item 157, PR C: a behavior she named only by name gets its clinical fields from the AI, under its id; hers stay, intensity never, and she sees which fields the AI filled", async () => {
+  const { service, caseId, caseFile, cases, model } = await setup((found) => {
+    const fill: Turn = {
+      answer: () => {
+        const next = behaviorsAnswer(found, []) as { behaviors: Array<Record<string, unknown>> };
+        const [spitting] = next.behaviors;
+        // Her behavior, under its id, with another name: hers is kept. (The answer has no intensity at all: D19.)
+        const hers = { ...spitting, key: "beh-1", name: claim("Spitting at people", [ref(found.obs, "spat toward his mother's forearm")]) };
+        return { behaviors: [hers], groups: [], risks: [], openItems: [] };
+      },
+    };
+    return { facts: [{ answer: factsAnswer(found) }], behaviors: [fill, fill] };
+  });
+  let before: Record<string, unknown> = {};
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const added = addMapItem(data, "behaviors", "items", { name: { value: "Spitting", check: null } }, null, now);
+    before = (added.data.caseMap!.parts.behaviors!.versions.at(-1)!.content.items[0]) as Record<string, unknown>;
+    return { save: added.data, value: null };
+  });
+  await draft(service, caseId, ["behaviors"]);
+  const task = model.of("behaviors")[0].prompt.task;
+  assert.match(task, /<map-so-far>[\s\S]*"id":"beh-1"[\s\S]*"hers":true,"emptyFields":\[[^\]]*"definition"/u, "her empty fields are named");
+  assert.match(task, /Items the BCBA started/u, "the rules say how to fill them");
+  const hitting = stored(caseFile).parts.behaviors.versions.at(-1).content.items.find((item: { id: string }) => item.id === "beh-1");
+  assert.deepEqual(hitting.name, before.name, "her name, byte for byte");
+  assert.equal(hitting.editedAt, before.editedAt, "still hers");
+  assert.equal(hitting.intensity ?? null, null, "intensity stays hers to rate");
+  assert.equal(hitting.definition.origin, "ai-drafted");
+  assert.ok(hitting.aiFilled.includes("definition") && hitting.aiFilled.includes("function") && hitting.aiFilled.includes("consequences"));
+  assert.ok(!hitting.aiFilled.includes("name") && !hitting.aiFilled.includes("intensity"));
+  assert.equal(stored(caseFile).parts.behaviors.versions.at(-1).content.items.length, 1, "nothing added twice");
+});
+
+test("item 157, PR C: a client name in one of her map fields is hidden before sending, and her empty fields still go", async () => {
+  const { service, caseId, cases, model } = await setup((found) => ({ facts: [{ answer: factsAnswer(found) }], behaviors: [{ answer: { behaviors: [], groups: [], risks: [], openItems: [] } }] }), {
+    sheet: { client: { firstName: "Mateo", lastName: "Ficticio" }, caregivers: [{ firstName: "Lucía", lastName: "Ficticio", relation: "mother" }] },
+  });
+  await cases.changeCase(caseId, (data, _folder, now) => ({
+    save: addMapItem(data, "behaviors", "items", { name: { value: "Hitting Mateo's sister", check: null }, consequences: [{ value: "Lucía Ficticio stops the homework", check: null }] }, null, now).data,
+    value: null,
+  }));
+  await draft(service, caseId, ["behaviors"]);
+  const sent = model.of("behaviors")[0];
+  const body = JSON.stringify(sent.prompt);
+  for (const name of ["Mateo", "Ficticio", "Lucía"]) assert.ok(!body.includes(name), name + " was sent");
+  const soFar = /<map-so-far>\n([\s\S]*?)\n<\/map-so-far>/u.exec(sent.prompt.task)![1];
+  assert.match(soFar, /"emptyFields":\[/u);
+  assert.match(soFar, /Hitting \[CLIENT[^\]]*\]'s sister/u, "her field is sent in placeholder form");
+});
+
+
+test("review S4: the answer's severity level is never kept, even in the AI's own client item", () => {
+  const parsed = parseMapAnswer("map-facts", JSON.stringify(factsAnswer({ obs: "o", interview: "i", pdf: "p" }, { client: { ...absentClient(), severityLevel: claim("Level 2", [ref("i", "Mother interview, invented")]) } })));
+  assert.ok(parsed.ok);
+  const empty: CheckResult = { problems: [], quotes: new Map(), numbers: new Set(), pdfNumbers: new Set(), failedClaims: new Set(), failing: new Map(), whole: false, unquotedNumbers: new Map(), unquotedFields: new Map(), itemLevel: new Map(), causes: {}, failedValues: 0, failedFields: new Map() };
+  const parts = toAnswerParts("map-facts", parsed.answer, empty, { notesSession: null, sectionVersions: new Map(), settingIds: new Set(), behaviorIds: new Set() });
+  assert.equal(parts.client!.items[0].severityLevel, null);
+});

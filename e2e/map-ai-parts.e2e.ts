@@ -147,3 +147,54 @@ test("the map by parts with the AI: one part on its tab, then the whole map, thr
   expect(mapOf(home).parts.settings.versions.at(-1).content.items).toHaveLength(1);
   expect(mapOf(home).parts.behaviors, "a part with nothing found gets no empty version").toBeUndefined();
 });
+
+
+test("items you started (item 157, PR C): the AI fills only what you left empty in your caregiver, and you keep or remove each field", async ({ launch, home }) => {
+  test.setTimeout(90_000);
+  seedCase(defaultCasesFolder(home));
+  const app = await launch();
+  const page = await firstScreen(app);
+  const added = await page.evaluate(
+    async ({ caseId, texts }) => {
+      const api = (globalThis as unknown as { aba: AbaApi }).aba;
+      const interview = await api.addTextSource(caseId, { type: "parent-interview", text: texts.interview });
+      const observation = await api.addTextSource(caseId, { type: "direct-observation", text: texts.observation });
+      // Her caregiver, started with its role only.
+      await api.addMapItem(caseId, "caregivers", "items", JSON.stringify({ role: { value: "Mother", check: null } }), null);
+      return { interview: interview.outcome === "saved" ? interview.sourceId : "", observation: observation.outcome === "saved" ? observation.sourceId : "" };
+    },
+    { caseId: SAMPLE_CASE.id, texts: { interview: INTERVIEW, observation: OBSERVATION } },
+  );
+  await stubMapAi(app, added);
+  expect(await page.evaluate((key) => (globalThis as unknown as { aba: AbaApi }).aba.saveClaudeKey(key), KEY)).toMatchObject({ outcome: "saved" });
+  const herRole = mapOf(home).parts.caregivers.versions.at(-1).content.items[0].role;
+
+  await goTo(page, "/cases/" + SAMPLE_CASE.id + "/case-map?part=caregivers");
+  const bar = page.getByTestId("part-ai-bar");
+  // Her item waits: the bar says so, to her.
+  await expect(bar.getByTestId("map-waiting")).toHaveText("1 item you started still has empty fields. The AI fills only what you left empty: what you wrote stays as it is.");
+  await bar.getByRole("button", { name: "Propose this part with the AI" }).click();
+  await expect(page.getByTestId("map-run")).toContainText("1 of 1 parts ready", { timeout: 20_000 });
+  await expect.poll(() => mapOf(home).parts.caregivers.versions.at(-1).content.items[0].aiFilled ?? []).toEqual(["language", "availability", "limits"]);
+  const saved = mapOf(home).parts.caregivers.versions.at(-1).content.items;
+  expect(saved).toHaveLength(1);
+  expect(saved[0].role).toEqual(herRole);
+
+  // Her item shows what the AI filled, field by field.
+  await expect(page.getByTestId("map-ai-filled-count")).toHaveText("3 fields by the AI");
+  await page.getByRole("button", { name: /^Mother/ }).click();
+  const panel = page.getByTestId("map-ai-filled");
+  await expect(panel).toContainText("The AI filled what you left empty.");
+  await expect(panel.locator("[data-field]")).toHaveCount(3);
+  await panel.getByRole("button", { name: "Remove the AI's Availability" }).click();
+  await expect(panel.locator("[data-field]")).toHaveCount(2);
+  await expect(page.getByLabel("Availability", { exact: true })).toHaveValue("");
+  await panel.getByRole("button", { name: "Keep all" }).click();
+  await expect(page.getByTestId("map-ai-filled")).toHaveCount(0);
+  const after = mapOf(home).parts.caregivers.versions.at(-1).content.items[0];
+  expect(after.aiFilled).toBeUndefined();
+  expect(after.aiDeclined).toEqual(["availability"]);
+  expect(after.availability).toBeNull();
+  expect(after.language.value).toBe("Spanish");
+  expect(after.role).toEqual(herRole);
+});

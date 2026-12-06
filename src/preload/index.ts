@@ -100,6 +100,7 @@ const api: AbaApi = {
   answerOpenItem: (caseId, itemId, answer, editing) => ipcRenderer.invoke(IPC_CHANNELS.answerOpenItem, caseId, itemId, answer, editing),
   removeMapItem: (caseId, part, collection, itemId, editing) => ipcRenderer.invoke(IPC_CHANNELS.removeMapItem, caseId, part, collection, itemId, editing),
   setMapPartVersion: (caseId, part, version) => ipcRenderer.invoke(IPC_CHANNELS.setMapPartVersion, caseId, part, version),
+  decideMapFields: (caseId, part, collection, itemId, fields, decision, editing) => ipcRenderer.invoke(IPC_CHANNELS.decideMapFields, caseId, part, collection, itemId, fields, decision, editing),
   approveMapPart: (caseId, part, version) => ipcRenderer.invoke(IPC_CHANNELS.approveMapPart, caseId, part, version),
   getPlan: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.getPlan, caseId),
   decidePlanItems: (caseId, changes, editing, onlyUndecided) => ipcRenderer.invoke(IPC_CHANNELS.decidePlanItems, caseId, changes, editing, onlyUndecided),
