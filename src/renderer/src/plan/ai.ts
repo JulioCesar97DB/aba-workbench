@@ -109,6 +109,11 @@ export function dismissPlanRun(caseId: string): void {
   notify();
 }
 
+/** The case's plan run under way or last finished, outside React (Review and copy's "Fix with the AI" keeps its id). */
+export function currentPlanRun(caseId: string): PlanAiRun | null {
+  return byCase.get(caseId) ?? null;
+}
+
 export function usePlanRun(caseId: string): PlanAiRun | null {
   useEffect(ensureSubscribed, []);
   useSyncExternalStore(subscribe, () => snapshot);

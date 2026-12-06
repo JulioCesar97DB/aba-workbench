@@ -66,8 +66,8 @@ jobs:
         os: [ubuntu-24.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
     # Dev's matrix jobs already take 27 to 28 minutes, and PR 3 adds a window test that runs twice (built and packaged): room
-    # for them (review round 2 of PR 3, N-h).
-    timeout-minutes: 40
+    # for them (review round 2 of PR 3, N-h). Ubuntu's runs the packaged window suites past 40 minutes, on dev too (PR 5): 60 there.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 60 || 40 }}
     defaults:
       run:
         # The same shell everywhere (Git Bash on Windows), so every step reads the same.

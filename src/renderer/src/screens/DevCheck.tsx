@@ -56,6 +56,8 @@ function applyEvent(run: Run, event: GenerationUpdateEvent): Run {
     case "plan-saved":
     case "plan-review":
     case "plan-review-saved":
+    case "ai-review":
+    case "ai-review-done":
       return run;
   }
 }

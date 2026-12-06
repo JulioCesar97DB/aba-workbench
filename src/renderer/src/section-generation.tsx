@@ -206,6 +206,11 @@ export function dismissSectionGeneration(caseId: string, sectionId: string): voi
   for (const listener of listeners) listener();
 }
 
+/** The section's request under way or last finished, outside React (Review and copy's "Fix with the AI" keeps its id). */
+export function currentSectionGeneration(caseId: string, sectionId: string): SectionGeneration | null {
+  return byKey.get(keyOf(caseId, sectionId)) ?? null;
+}
+
 /** The section's request under way or last finished, or null. */
 export function useSectionGeneration(caseId: string, sectionId: string): SectionGeneration | null {
   useEffect(ensureSubscribed, []);

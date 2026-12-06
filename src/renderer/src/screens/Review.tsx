@@ -21,6 +21,7 @@ import { StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { copiedSections } from "../step-states.ts";
 import { Highlighted, MarkNotSaved } from "./Section.tsx";
+import { AiFindings, useAiReviewCard, useFindingsFor } from "../review/AiReview.tsx";
 import { FieldGroups, useReviewPlan } from "../plan/review-fields.tsx";
 import { TextLink } from "../components/Link.tsx";
 import { fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
@@ -44,8 +45,8 @@ import { SOURCE_TYPE_NAMES, type SourceType } from "../../../shared/sources.ts";
  *   AI's draft, or start it);
  * - a copy is the section screen's copy: the same IPC (plain text only on the clipboard, as
  *   the plan's fields), the same line (what is still marked, where to paste it, not approved yet);
- * - below, the two ways: "Lee la evaluación completa" [Leer todo] and the AI's whole review,
- *   "Pronto";
+ * - below, the two ways: "Lee la evaluación completa" [Leer todo] and "Review the whole assessment with
+ *   the AI" (item 157, PR 5: review/AiReview.tsx), whose findings show under the entries they are about;
  * - the rail: how many are copied, and "Antes de pegar".
  *
  * "Leer todo" (#/cases/<id>/review/read): every section, read only, in one scroll.
@@ -112,6 +113,7 @@ export function ReviewScreen() {
   const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
   const entries = matrixOrder({ groups: plan.groups, sources: opened.sources.sources, behaviors, behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined });
   const rowById = new Map(rows.map((row) => [row.summary.id, row]));
+  const aiCard = useAiReviewCard(opened.id, rows.some((row) => (row.text ?? "").trim() !== ""));
 
   /** The sections being copied now: a second press while one runs does nothing (review round 1, minor 7). */
   const copying = useRef(new Set<ReportSectionId>());
@@ -183,6 +185,7 @@ export function ReviewScreen() {
                   <MatrixHeading entry={entry} />
                 )}
                 <MatrixBody caseId={opened.id} entry={entry} plan={plan} onCopy={(ids) => void copyFields(ids)} />
+                <EntryFindings caseId={opened.id} entry={entry} plan={plan.read?.plan ?? null} sections={opened.sections} />
               </li>
             );
           })}
@@ -198,25 +201,18 @@ export function ReviewScreen() {
               </ButtonLink>
             ),
           }}
-          ai={{
-            title: t("review.aiTitle"),
-            body: t("review.aiBody"),
-            actions: <SoonTag />,
-          }}
+          ai={{ title: aiCard.title, body: aiCard.body, actions: aiCard.actions }}
+          aiConnected={aiCard.connected}
         />
       </div>
     </WorkArea>
   );
 }
 
-/** "Pronto" on the AI's card (owner's decision P4): not a button, the review with the AI comes later. */
-function SoonTag() {
-  const { t } = useTranslation();
-  return (
-    <span data-testid="review-ai-soon" className="inline-flex items-center rounded-sm border border-dashed border-accent px-2 py-0.5 text-sm font-medium text-fg-on-accent-subtle">
-      {t("summary.soon")}
-    </span>
-  );
+/** Under an entry of the list: what the AI's last review of the whole assessment found there (item 157, PR 5). */
+function EntryFindings({ caseId, entry, plan, sections }: { caseId: string; entry: MatrixEntry; plan: PlanView | null; sections: readonly SectionSummary[] }) {
+  const findings = useFindingsFor(caseId, entry, plan);
+  return <AiFindings caseId={caseId} findings={findings} sections={sections} plan={plan} />;
 }
 
 /** One section: its number, title, state, words and what is still marked; "✓ Copiada"; its one button (layout rule 5). */

@@ -113,6 +113,7 @@ const api: AbaApi = {
   startPlanFocus: (caseId, generationId, provider, focus) => ipcRenderer.invoke(IPC_CHANNELS.startPlanFocus, caseId, generationId, provider, focus),
   startTextAssist: (caseId, generationId, provider, input) => ipcRenderer.invoke(IPC_CHANNELS.startTextAssist, caseId, generationId, provider, input),
   startPlanReview: (caseId, generationId, provider) => ipcRenderer.invoke(IPC_CHANNELS.startPlanReview, caseId, generationId, provider),
+  startAiReview: (caseId, generationId, provider) => ipcRenderer.invoke(IPC_CHANNELS.startAiReview, caseId, generationId, provider),
   onFlushSaves: (listener) => {
     flushListener = listener;
     return () => {
