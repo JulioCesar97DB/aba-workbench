@@ -4,7 +4,7 @@ import { JsonItemScanner, type ClosedItem } from "../lib/json-items.ts";
 import { generationCostUsd } from "../lib/pricing.ts";
 import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
-import { MAP_CONCURRENCY, MAP_UNIT_SPECS, MAP_UNITS, minutesOfLength, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
+import { MAP_CONCURRENCY, MAP_NO_REF_CHECK, MAP_NUMBER_CHECK, MAP_UNFOUND_CHECK, MAP_UNIT_SPECS, MAP_UNITS, minutesOfLength, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
 import { applyMapAnswer, caseMapSummary, caseMapView, herItemsSnapshot, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
@@ -850,9 +850,9 @@ interface ConvertContext {
   behaviorIds: ReadonlySet<string>;
 }
 
-const UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
-const NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
-const NO_REF_CHECK = "No quote supports this value: check it against the sources.";
+const UNFOUND_CHECK = MAP_UNFOUND_CHECK;
+const NUMBER_CHECK = MAP_NUMBER_CHECK;
+const NO_REF_CHECK = MAP_NO_REF_CHECK;
 const PDF_NUMBER_CHECK = "A number of this value is only in a PDF's quote, which the app cannot check yet: check it against the PDF.";
 const CUT_CHECK = "This value was longer than the map allows, even after the AI was asked to shorten it, so it was cut: check it against the source.";
 const QUOTE_CUT_CHECK = "This quote was cut to fit: check the value against the source.";
@@ -1029,7 +1029,8 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
                 key: "client",
                 age: claim(client.age),
                 diagnosis: claim(client.diagnosis),
-                severityLevel: claim(client.severityLevel),
+                // Never the AI's, even in its own client item: the BCBA never uses it (item 157, PR C, S4).
+                severityLevel: null,
                 evaluator: claim(client.evaluator),
                 evaluationDate: claim(client.evaluationDate),
                 medications: claims(client.medications),

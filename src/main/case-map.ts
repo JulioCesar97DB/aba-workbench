@@ -15,7 +15,10 @@ import {
   isMapPartId,
   isEmptyMapValue,
   isHerMapItem,
+  MAP_FACT_FIELDS,
+  mapAiFieldsOf,
   mapEmptyFieldsOf,
+  trustedFill,
   mapFillListOf,
   type MapFillList,
   type CaseMapSummary,
@@ -1325,6 +1328,14 @@ export function decideMapFields<D extends WithCaseMap>(
   }
   let next = withItems(content, collection, items);
   if (part === "behaviors") next = settleGroups(next, collection === "groups" ? item.id : null, now);
+  // Keep changes no value, only which fields are still proposals: on an approved part it is recorded in the approved version, which
+  // stays approved (S1). Remove changes a value, so it is an edit like any other (the screen offers it only once the approval is taken back).
+  const stored = storedPart(data, part);
+  const current = currentPartVersion(stored);
+  if (decision === "accepted" && current && mapPartView(data, part).status === "approved") {
+    const versions = stored.versions.map((version) => (version.number === current.number ? { ...version, content: next } : version));
+    return { data: withPart(data, part, { ...stored, versions }), version: current.number };
+  }
   return writeContent(data, part, next, editing, now);
 }
 
@@ -1411,12 +1422,12 @@ export const isEmptyField = isEmptyMapValue;
 
 /**
  * An item of the AI's with the empty fields the answer fills: every field that holds something stays as it is. Never a
- * behavior's intensity: it is the BCBA's to rate (D19).
+ * behavior's intensity (the BCBA's to rate, D19) nor the client's severity level (the BCBA never uses it).
  */
 function fillEmpty(stored: StoredItem, incoming: Record<string, unknown>): StoredItem {
   const out: StoredItem = { ...stored };
   for (const [field, value] of Object.entries(incoming)) {
-    if (NOT_CONTENT.has(field) || field === "key" || field === "intensity") continue;
+    if (NOT_CONTENT.has(field) || field === "key" || field === "intensity" || field === "severityLevel") continue;
     if (isEmptyField(stored[field]) && !isEmptyField(value)) out[field] = value;
   }
   return out;
@@ -1428,14 +1439,29 @@ function fillEmpty(stored: StoredItem, incoming: Record<string, unknown>): Store
  * is clinical, `hypothesis`, `proposed`). Every value the BCBA wrote stays byte for byte, and so does `editedAt`: the item stays
  * the BCBA's. Each field filled joins `aiFilled`, a proposal of its own. Null when the answer fills nothing.
  */
-function filledHerItem(list: MapFillList, stored: StoredItem, incoming: Record<string, unknown>): StoredItem | null {
+function filledHerItem(list: MapFillList, stored: StoredItem, incoming: Record<string, unknown>): { item: StoredItem | null; dropped: string[] } {
   const filled: Record<string, unknown> = {};
+  const dropped: string[] = [];
+  const facts = MAP_FACT_FIELDS[list];
   for (const field of mapEmptyFieldsOf(list, stored)) {
-    if (field in incoming && !isEmptyField(incoming[field])) filled[field] = incoming[field];
+    if (!(field in incoming) || isEmptyField(incoming[field])) continue;
+    // D5 (S3): a claim that still fails the app's checks after the repair, or a drafted or proposed value in a fact field, never
+    // fills it: the field stays empty, and an open item says so.
+    const kept = trustedFill(incoming[field], facts.includes(field));
+    if (kept === undefined || isEmptyField(kept)) dropped.push(field);
+    else filled[field] = kept;
   }
-  if (Object.keys(filled).length === 0) return null;
+  if (Object.keys(filled).length === 0) return { item: null, dropped };
   const before = Array.isArray(stored.aiFilled) ? (stored.aiFilled as string[]) : [];
-  return { ...stored, ...filled, aiFilled: [...new Set([...before, ...Object.keys(filled)])] } as StoredItem;
+  return { item: { ...stored, ...filled, aiFilled: [...new Set([...before, ...Object.keys(filled)])] } as StoredItem, dropped };
+}
+
+/** What names an item of the BCBA's in an open item: its name, role, area or text as the BCBA wrote it. */
+function shownName(part: MapPartId, item: StoredItem): string {
+  const field = NAME_FIELD[part];
+  const value = field ? item[field] : undefined;
+  const text = isPlainObject(value) && typeof value.value === "string" ? value.value : "";
+  return part === "client" ? "the client" : text.trim() !== "" ? `“${text.trim().slice(0, 80)}”` : "your item";
 }
 
 /** Where an item of the BCBA's is kept in a snapshot taken when a request starts (`herItemsSnapshot`). */
@@ -1482,8 +1508,10 @@ export function applyMapAnswer<D extends WithCaseMap>(
   const behaviorIds = new Map<string, string>();
   // Each item's id by its part and key, for an open item's target (item 155): the open items are saved last.
   const keyIds = new Map<string, string>();
+  // Open items last, always: an empty field of the BCBA's the AI could not fill becomes one (S3).
+  const withOpen: Partial<Record<MapPartId, AnswerPart>> = parts.openItems ? parts : { ...parts, openItems: { items: [], mode: "join" } };
   const rank = (part: MapPartId) => (part === "behaviors" ? -1 : part === "openItems" ? 1 : 0);
-  const order = (Object.keys(parts) as MapPartId[]).sort((a, b) => rank(a) - rank(b));
+  const order = (Object.keys(withOpen) as MapPartId[]).sort((a, b) => rank(a) - rank(b));
   /** An open item's target as its itemRef: the item's id in the map now, or null when the answer named no item there. */
   const refOf = (target: unknown): Record<string, unknown> | null => {
     if (!isPlainObject(target) || typeof target.part !== "string" || typeof target.key !== "string" || typeof target.field !== "string") return null;
@@ -1495,11 +1523,28 @@ export function applyMapAnswer<D extends WithCaseMap>(
   };
   const mapIds = (keys: unknown) => (Array.isArray(keys) ? [...new Set(keys.map((key) => behaviorIds.get(String(key))).filter((id): id is string => id !== undefined))] : []);
   const problems = [...record.problems];
+  /** Empty fields of the BCBA's the AI's value could not fill (S3): each becomes an open item, joined with the answer's. */
+  const droppedFields: Array<{ part: MapPartId; itemId: string; field: string; name: string }> = [];
   // A part request with no behaviors (the risks alone) names the behaviors the map holds, by their ids.
   if (!parts.behaviors) for (const item of currentContent(storedPart(next, "behaviors")).items) behaviorIds.set(item.id, item.id);
 
   for (const part of order) {
-    const answer = parts[part]!;
+    let answer = withOpen[part]!;
+    if (part === "openItems" && droppedFields.length > 0) {
+      const added = droppedFields.map(
+        (entry, index): AnswerItem => ({
+          key: `app-fill-${index + 1}`,
+          kind: "missing",
+          question: `What is the ${entry.field} for ${entry.name}?`,
+          text: `The AI's value for ${entry.field} (${entry.part}, ${entry.name}) did not pass the app's checks, or was not stated by a source, so the field was left empty for you.`,
+          itemRef: null,
+          target: { part: entry.part, key: entry.itemId, field: entry.field },
+          homeSection: null,
+          status: "open",
+        }),
+      );
+      answer = { ...answer, items: [...answer.items, ...added] };
+    }
     const stored = storedPart(next, part);
     const status = mapPartView(next, part).status;
     if (status === "approved") {
@@ -1528,7 +1573,9 @@ export function applyMapAnswer<D extends WithCaseMap>(
       const list = mapFillListOf(part, collection);
       if (list === null) return null;
       if (answer.herBefore && answer.herBefore.get(snapshotKey(part, collection, her.id)) !== JSON.stringify(her)) return null;
-      return filledHerItem(list, her, incoming);
+      const result = filledHerItem(list, her, incoming);
+      if (collection === "items") for (const field of result.dropped) droppedFields.push({ part, itemId: her.id, field, name: shownName(part, her) });
+      return result.item;
     };
 
     const settle = (incoming: AnswerItem[], current: StoredItem[], newId: () => string, isGroup: boolean): StoredItem[] => {
@@ -1792,14 +1839,16 @@ export function herMapForPrompt(data: WithCaseMap, parts: readonly MapPartId[]):
 
 /**
  * What the AI may fill in an item of the BCBA's (item 157, PR C): `emptyFields`, the fields the BCBA left empty, in an item of a
- * part the BCBA has not approved. Nothing for an approved part (an update never changes it), an item of the AI's, or an item with
- * nothing empty. The rules ask the AI to fill only those fields.
+ * part the BCBA has not approved (an update never changes an approved one). And `aiFields`, the fields of the BCBA's item that hold
+ * the AI's own proposals, pending or kept (S2): the rules say they are not the BCBA's words.
  */
-function emptyFieldsMark(part: MapPartId, collection: MapCollection, item: StoredItem, approved: boolean): { emptyFields?: string[] } {
+function emptyFieldsMark(part: MapPartId, collection: MapCollection, item: StoredItem, approved: boolean): { emptyFields?: string[]; aiFields?: string[] } {
   const list = mapFillListOf(part, collection);
-  if (approved || list === null) return {};
-  const empty = mapEmptyFieldsOf(list, item);
-  return empty.length > 0 ? { emptyFields: empty } : {};
+  if (list === null) return {};
+  // The fields of the BCBA's item that hold the AI's own proposals, pending or kept (S2): never presented as the BCBA's words.
+  const ai = mapAiFieldsOf(list, item);
+  const empty = approved ? [] : mapEmptyFieldsOf(list, item);
+  return { ...(empty.length > 0 ? { emptyFields: empty } : {}), ...(ai.length > 0 ? { aiFields: ai } : {}) };
 }
 
 /**

@@ -2026,3 +2026,12 @@ test("item 157, PR C: a client name in one of her map fields is hidden before se
   assert.match(soFar, /"emptyFields":\[/u);
   assert.match(soFar, /Hitting \[CLIENT[^\]]*\]'s sister/u, "her field is sent in placeholder form");
 });
+
+
+test("review S4: the answer's severity level is never kept, even in the AI's own client item", () => {
+  const parsed = parseMapAnswer("map-facts", JSON.stringify(factsAnswer({ obs: "o", interview: "i", pdf: "p" }, { client: { ...absentClient(), severityLevel: claim("Level 2", [ref("i", "Mother interview, invented")]) } })));
+  assert.ok(parsed.ok);
+  const empty: CheckResult = { problems: [], quotes: new Map(), numbers: new Set(), pdfNumbers: new Set(), failedClaims: new Set(), failing: new Map(), whole: false, unquotedNumbers: new Map(), unquotedFields: new Map(), itemLevel: new Map(), causes: {}, failedValues: 0, failedFields: new Map() };
+  const parts = toAnswerParts("map-facts", parsed.answer, empty, { notesSession: null, sectionVersions: new Map(), settingIds: new Set(), behaviorIds: new Set() });
+  assert.equal(parts.client!.items[0].severityLevel, null);
+});

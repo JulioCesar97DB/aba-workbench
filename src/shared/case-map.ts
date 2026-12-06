@@ -723,6 +723,84 @@ export function mapItemWaiting(list: MapFillList, item: Record<string, unknown>)
   return MAP_REQUIRED_FIELDS[list].some((field) => empty.has(field));
 }
 
+/**
+ * The app's own [CHECK]s on a claim that failed its checks even after the repair (item 157, PR C, S3): a quote not found word for
+ * word, a number in no quote, a value with no quote. Such a claim never fills an empty field of the BCBA's.
+ */
+export const MAP_UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
+export const MAP_NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
+export const MAP_NO_REF_CHECK = "No quote supports this value: check it against the sources.";
+const FAILED_CHECKS = [MAP_UNFOUND_CHECK, MAP_NUMBER_CHECK, MAP_NO_REF_CHECK];
+
+/**
+ * The fields of each list that hold facts and numbers (D5): in an item of the BCBA's, only a value a source or the BCBA states
+ * (`extracted`, `her`, or the app's own) fills one. A drafted or proposed value leaves it empty, with an open item.
+ */
+export const MAP_FACT_FIELDS: Readonly<Record<MapFillList, readonly string[]>> = {
+  client: ["age", "diagnosis", "evaluator", "evaluationDate", "medications", "school", "grade", "schedule", "iep", "otherServices", "languages"],
+  caregivers: ["language", "availability", "participation", "limits"],
+  settings: ["kind", "evidence", "by", "dates"],
+  deficits: ["scores", "evidence"],
+  strengths: ["kind", "setting"],
+  behaviors: ["baseline", "settingIds"],
+  risks: ["evidence"],
+  facts: [],
+  groups: [],
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isClaimLike = (value: unknown): value is Record<string, unknown> & { origin: string } => isRecord(value) && "value" in value && typeof value.origin === "string";
+const SOURCED = new Set(["extracted", "her", "app"]);
+
+/** Whether a claim may fill a field of the BCBA's: it passed the app's checks, and in a fact field a source or the BCBA states it. */
+function trustedClaim(claim: Record<string, unknown> & { origin: string }, fact: boolean): boolean {
+  const check = typeof claim.check === "string" ? claim.check : "";
+  if (FAILED_CHECKS.some((text) => check.includes(text))) return false;
+  return !fact || SOURCED.has(claim.origin);
+}
+
+/**
+ * What of the AI's value may fill an empty field of the BCBA's (item 157, PR C, S3; D5): a list keeps only its trusted entries, a
+ * record (an observation, a score row, a service) is left out whole when one of its claims is not trusted. Undefined when nothing is left.
+ */
+export function trustedFill(value: unknown, fact: boolean): unknown {
+  if (Array.isArray(value)) {
+    const kept = value.map((entry) => trustedFill(entry, fact)).filter((entry) => entry !== undefined);
+    return kept.length > 0 ? kept : undefined;
+  }
+  if (isClaimLike(value)) return trustedClaim(value, fact) ? value : undefined;
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (Array.isArray(entry)) out[key] = trustedFill(entry, fact) ?? [];
+    else if (isRecord(entry)) {
+      const kept = trustedFill(entry, fact);
+      if (kept === undefined) return undefined;
+      out[key] = kept;
+    } else out[key] = entry;
+  }
+  return isEmptyMapValue(out) ? undefined : out;
+}
+
+/** Whether a value holds a claim (or a function) that is not the BCBA's: the AI's, or a source's the BCBA did not type. */
+function holdsAiContent(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(holdsAiContent);
+  if (!isRecord(value)) return false;
+  if (typeof value.origin === "string" && !isEmptyMapValue(value)) return value.origin !== "her" && value.origin !== "app";
+  return Object.values(value).some(holdsAiContent);
+}
+
+/**
+ * The fields of an item of the BCBA's that hold the AI's proposals, not the BCBA's words (item 157, PR C, S2): those the AI filled
+ * and the BCBA has not decided yet, and those the BCBA kept as the AI wrote them (their claims keep the AI's origin). The prompts
+ * send them as such, so the AI never takes its own earlier proposal for the BCBA's.
+ */
+export function mapAiFieldsOf(list: MapFillList, item: Record<string, unknown>): string[] {
+  if (!isHerMapItem(item)) return [];
+  const filled = new Set(Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : []);
+  return MAP_FILLABLE_FIELDS[list].filter((field) => !isEmptyMapValue(item[field]) && (filled.has(field) || holdsAiContent(item[field])));
+}
+
 /** How many items of the BCBA's in a part wait for the AI (its groups too, for the behaviors). */
 export function mapWaitingCount(view: Pick<MapPartView, "id" | "items" | "groups">): number {
   const list = mapFillListOf(view.id, "items");

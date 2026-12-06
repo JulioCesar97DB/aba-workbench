@@ -1890,6 +1890,7 @@ export const en = {
     untitled: "Untitled",
     editedByYou: "Changed by you",
     aiFilled: "The AI filled what you left empty. What you wrote stays as it was: keep or remove each field, or edit it below and it is yours.",
+    aiFilledApproved: "You approved this part. Keeping a field leaves it approved; to remove one, take the approval back first. A [REVIEW] note in a field you keep still counts until you resolve it.",
     aiFilledCount_one: "1 field by the AI",
     aiFilledCount_other: "{{count}} fields by the AI",
     preview: "Checked, not saved yet",

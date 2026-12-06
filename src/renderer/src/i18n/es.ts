@@ -1871,6 +1871,7 @@ export const es: Messages = {
     untitled: "Sin título",
     editedByYou: "Cambiado por ti",
     aiFilled: "La IA llenó lo que dejaste vacío. Lo que escribiste queda como estaba: conserva o quita cada campo, o edítalo abajo y será tuyo.",
+    aiFilledApproved: "Aprobaste esta parte. Conservar un campo la deja aprobada; para quitar uno, primero quita la aprobación. Una nota [REVIEW] en un campo que conservas sigue contando hasta que la resuelvas.",
     aiFilledCount_one: "1 campo de la IA",
     aiFilledCount_other: "{{count}} campos de la IA",
     preview: "Revisado, aún sin guardar",

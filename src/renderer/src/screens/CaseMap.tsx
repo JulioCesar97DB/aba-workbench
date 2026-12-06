@@ -310,6 +310,7 @@ export function CaseMapScreen() {
       editingFor={() => editing.current[part] ?? null}
       onSaved={(result) => accept(result, part, true)}
       onDecideFields={(fields, decision) => void decideFields(editorCollection, editorItem.id, fields, decision)}
+      approved={view.status === "approved"}
       onRemove={
         part === "client"
           ? null
@@ -718,6 +719,7 @@ function ItemEditor({
   editingFor,
   onSaved,
   onDecideFields,
+  approved,
   onRemove,
 }: {
   caseId: string;
@@ -734,6 +736,8 @@ function ItemEditor({
   onSaved: (result: MapSaveResult | null) => boolean;
   /** Keep or remove fields the AI filled in this item (item 157, PR C). */
   onDecideFields: (fields: string[], decision: "accepted" | "rejected") => void;
+  /** The part is approved: Keep leaves it approved; Remove waits until the approval is taken back (S1). */
+  approved: boolean;
   onRemove: (() => void) | null;
 }) {
   const { t } = useTranslation();
@@ -796,6 +800,7 @@ function ItemEditor({
       {part === "report" ? <ReportText item={item} /> : null}
       <AiFilledFields
         labelPart={labelPart}
+        approved={approved}
         fields={Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : []}
         disabled={!ready}
         // What she typed is saved first, so the form that starts again from what is saved loses none of it.
@@ -825,7 +830,19 @@ function ItemEditor({
  * The fields the AI filled in an item she started, because she left them empty (item 157, PR C; the Plan's panel, for the map):
  * each a proposal she keeps or removes, one by one or all at once. Editing one in the form below makes it hers.
  */
-function AiFilledFields({ labelPart, fields, disabled, onDecide }: { labelPart: MapPartId | "groups"; fields: string[]; disabled: boolean; onDecide: (fields: string[], decision: "accepted" | "rejected") => void }) {
+function AiFilledFields({
+  labelPart,
+  approved,
+  fields,
+  disabled,
+  onDecide,
+}: {
+  labelPart: MapPartId | "groups";
+  approved: boolean;
+  fields: string[];
+  disabled: boolean;
+  onDecide: (fields: string[], decision: "accepted" | "rejected") => void;
+}) {
   const { t } = useTranslation();
   if (fields.length === 0) return null;
   return (
@@ -834,6 +851,7 @@ function AiFilledFields({ labelPart, fields, disabled, onDecide }: { labelPart: 
         <Icon name="sparkle" />
         {t("caseMap.aiFilled")}
       </p>
+      {approved ? <p className="text-xs text-fg-muted">{t("caseMap.aiFilledApproved")}</p> : null}
       <ul className="flex flex-col gap-1">
         {fields.map((field) => {
           const label = fieldLabel(t, labelPart, field);
@@ -844,9 +862,11 @@ function AiFilledFields({ labelPart, fields, disabled, onDecide }: { labelPart: 
                 <Icon name="check" />
                 {t("planStep.aiFilledKeep")}
               </Button>
-              <Button size="sm" aria-label={t("planStep.aiFilledRemoveField", { field: label })} disabled={disabled} onClick={() => onDecide([field], "rejected")}>
-                {t("planStep.aiFilledRemove")}
-              </Button>
+              {approved ? null : (
+                <Button size="sm" aria-label={t("planStep.aiFilledRemoveField", { field: label })} disabled={disabled} onClick={() => onDecide([field], "rejected")}>
+                  {t("planStep.aiFilledRemove")}
+                </Button>
+              )}
             </li>
           );
         })}
@@ -857,9 +877,11 @@ function AiFilledFields({ labelPart, fields, disabled, onDecide }: { labelPart: 
             <Icon name="check" />
             {t("planStep.aiFilledKeepAll")}
           </Button>
-          <Button size="sm" disabled={disabled} onClick={() => onDecide(fields, "rejected")}>
-            {t("planStep.aiFilledRemoveAll")}
-          </Button>
+          {approved ? null : (
+            <Button size="sm" disabled={disabled} onClick={() => onDecide(fields, "rejected")}>
+              {t("planStep.aiFilledRemoveAll")}
+            </Button>
+          )}
         </div>
       ) : null}
     </section>
