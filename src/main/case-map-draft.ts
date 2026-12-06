@@ -4,10 +4,10 @@ import { JsonItemScanner, type ClosedItem } from "../lib/json-items.ts";
 import { generationCostUsd } from "../lib/pricing.ts";
 import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
-import { MAP_CONCURRENCY, MAP_NO_REF_CHECK, MAP_NUMBER_CHECK, MAP_UNFOUND_CHECK, MAP_UNIT_SPECS, MAP_UNITS, minutesOfLength, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
+import { MAP_CONCURRENCY, MAP_NO_REF_CHECK, MAP_NUMBER_CHECK, MAP_UNFOUND_CHECK, MAP_UNIT_SPECS, MAP_UNITS, mapFocusLists, mapFocusUnit, minutesOfLength, type MapFocus, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
-import { applyMapAnswer, caseMapSummary, caseMapView, herItemsSnapshot, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
+import { applyMapAnswer, caseMapSummary, caseMapView, herItemsSnapshot, mapItemsSnapshot, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
 import { finalVersion, sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
@@ -128,6 +128,8 @@ const RUNS = new Map<string, MapRun>();
 /** Adds part requests to a run at work; false when no run of that id works now (the screen then starts one). */
 export function addMapRunUnits(runId: string, request: MapRunRequest): boolean {
   const run = RUNS.get(runId);
+  // A focused request (Complete or Correct) is one small request of its own: it never joins a run, and nothing joins it.
+  if (request.focus || run?.focused) return false;
   // A run halted by Cancel on a screen (or a limit waiting does not lift) adds nothing: the screen starts a new run instead, so
   // Try again and "Propose this part" are not lost while its cleared parts still finish (short check of item 153 PR 2).
   if (!run || run.ended || run.halted) return false;
@@ -199,6 +201,10 @@ class MapRun {
   /** Whether the run stopped starting parts (it may still finish the parts at work). */
   get halted(): boolean {
     return this.#halted;
+  }
+  /** Whether this run is one focused request (Complete or Correct on a field, an item or a part's AI result). */
+  get focused(): boolean {
+    return this.#options.request?.focus !== undefined;
   }
   ended = false;
 
@@ -404,7 +410,8 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
     return;
   }
   const request = options.request ?? { units: [], onlySourceId: null };
-  const units = request.units.length > 0 ? request.units : wholeMapUnits(start.data);
+  const focusUnit = request.focus ? mapFocusUnit(request.focus.part) : null;
+  const units = focusUnit ? [focusUnit] : request.units.length > 0 ? request.units : wholeMapUnits(start.data);
   const mapRun = new MapRun(options, run, partsWithVersions(start.data), mapFactsForPrompt(start.data).settingIds.size > 0);
   mapRun.add({ units, onlySourceId: request.onlySourceId });
   yield* mapRun.events();
@@ -428,14 +435,21 @@ async function* runUnit(options: MapDraftOptions & { onCleared: () => void }, un
   // Only this part's lists: every item the map holds stays, the answer fills what is missing (the BCBA's text wins); open items join.
   // The BCBA's items as the request saw them: one the BCBA changed while it ran is left as the BCBA left it (item 157, PR C).
   const herBefore = herItemsSnapshot(current.data, spec.parts);
+  const focus = options.request?.focus ?? null;
   const parts: Partial<Record<MapPartId, AnswerPart>> = {};
-  for (const part of spec.parts) if (all[part]) parts[part] = { ...all[part]!, mode: "fill", herBefore };
+  if (focus) {
+    // Complete or Correct (item 157, PR 2): only the part asked about, each item only while it is as it was when the request started.
+    const before = mapItemsSnapshot(current.data, focus.part);
+    if (all[focus.part]) parts[focus.part] = { ...all[focus.part]!, mode: "focus", focus: { collection: focus.collection, itemId: focus.itemId, fields: focus.fields, action: focus.action, approvedConfirmed: focus.approvedConfirmed, before } };
+  } else for (const part of spec.parts) if (all[part]) parts[part] = { ...all[part]!, mode: "fill", herBefore };
   if (all.openItems) parts.openItems = { ...all.openItems, mode: "join" };
   const record: MapExtractionRecord = {
     id: randomUUID(),
     kind,
     unit,
     ...(onlySourceId ? { onlySourceId } : {}),
+    // What was asked, never her words: a correction is not stored (the owner's decision of 5 Dec 2026).
+    ...(focus ? { focus: { part: focus.part, collection: focus.collection, itemId: focus.itemId, fields: [...focus.fields], action: focus.action } } : {}),
     at: "",
     run,
     generation: outcome.generation,
@@ -466,8 +480,8 @@ async function* runUnit(options: MapDraftOptions & { onCleared: () => void }, un
   const result = saved.kind === "failed" ? { outcome: saved.outcome } : { outcome: "saved" as const, map: caseMapView(saved.data), summary: caseMapSummary(saved.data), version: null, itemId: null, plan: planView(saved.data), planSummary: planSummaryOf(saved.data) };
   yield { type: "map-saved", step: unit, result, written, kept, problems: problemsLeft };
   if (saved.kind === "failed") return;
-  // One review of the definitions after the behaviors (T3). It never fails the part.
-  if (unit !== "behaviors" || options.signal.aborted) return;
+  // One review of the definitions after the behaviors (T3), not after one small focused request. It never fails the part.
+  if (unit !== "behaviors" || focus || options.signal.aborted) return;
   yield* runDefinitionReview({ ...options, run });
 }
 
@@ -505,7 +519,9 @@ async function* request(options: MapDraftOptions, unit: MapUnitId, onlySourceId:
 async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocument: boolean, data: CaseData, privacy: OutgoingPrivacy, sources: OutgoingSource[]): AsyncGenerator<RunEvent, RequestOutcome | null> {
   const spec = MAP_UNIT_SPECS[unit];
   const kind = spec.kind;
-  const lists = spec.lists;
+  const focus = options.request?.focus ?? null;
+  // A focused request answers in the list of the item asked for only (item 157, PR 2).
+  const lists = focus ? mapFocusLists(focus) : spec.lists;
   // "Use only this document": that document and what the map holds, nothing else (item 153, PR 2).
   const herSections = oneDocument ? [] : herSectionsOf(data);
   const facts = kind === "map-behaviors" ? mapFactsForPrompt(data) : null;
@@ -589,6 +605,8 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
         assessment,
         format,
         repair,
+        lists: focus ? lists : null,
+        focus: focus ? focusPrompt(focus) : null,
         rulesDir: options.rulesDir,
         privacy,
       });
@@ -613,7 +631,8 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
     let characters = 0;
     let reported = 0;
     // A first answer is read item by item as it arrives; a repair is small and is not.
-    const preview = repair === null ? new ArrivingItems(unit, context, convert, savedOf(data), privacy) : null;
+    // A focused request is small and changes saved items: nothing is shown before it saves.
+    const preview = repair === null && !focus ? new ArrivingItems(unit, context, convert, savedOf(data), privacy) : null;
     for await (const event of runSectionGeneration<FinishedText>({
       prepared,
       provider: options.provider,
@@ -624,7 +643,7 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
       section: `case-map:${kind}`,
       signal: options.signal,
       cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
-      outputFormat: format === "json-schema" ? { name: `${MAP_SCHEMA_NAMES[kind]}_${unit}`, schema: mapAnswerSchema(kind, lists) } : null,
+      outputFormat: format === "json-schema" ? { name: `${MAP_SCHEMA_NAMES[kind]}_${focus ? lists.join("_") : unit}`, schema: mapAnswerSchema(kind, lists) } : null,
       onCleared: options.onCleared,
       save: async (text) => text,
       // JSON: parsed, checked and repaired in placeholder form, restored only after.
@@ -700,6 +719,11 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
   if (first) return outcome(first.answer, first.checks, false);
   yield { type: "error", code: "unreadable_answer", message: "The AI's answer could not be read, so nothing was saved.", status: null };
   return null;
+}
+
+/** What a focused request tells the prompt: the action, the list and item, the fields, and her correction (de-identified when sent). */
+export function focusPrompt(focus: MapFocus): { action: MapFocus["action"]; list: string; itemId: string | null; fields: string[]; correction: string | null } {
+  return { action: focus.action, list: mapFocusLists(focus).join(" and "), itemId: focus.itemId, fields: [...focus.fields], correction: focus.correction };
 }
 
 /**

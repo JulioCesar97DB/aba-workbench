@@ -79,6 +79,42 @@ export const MAP_UNIT_OF_PART: Readonly<Partial<Record<MapPartId, MapUnitId>>> =
 export interface MapRunRequest {
   units: MapUnitId[];
   onlySourceId: string | null;
+  /** One field, one item or the part's AI result (item 157, PR 2): Complete or Correct, one small request. Its unit is the part's. */
+  focus?: MapFocus;
+}
+
+/**
+ * Complete or Correct on the map (item 157, PR 2; the owner's decisions of 5 and 6 Dec 2026):
+ * - one field of one item (`itemId` and one field), "Complete this item" (`itemId`, no fields: every field the AI may fill), or the
+ *   part's AI result (`itemId` null: Correct only);
+ * - "complete" fills empty fields; "correct" applies her correction to fields the AI wrote, pending or kept, and keeps the rest;
+ * - never a value of hers, never intensity or the severity level (they are in no list the AI fills).
+ * Her correction is sent, de-identified, and never stored.
+ */
+export interface MapFocus {
+  part: MapPartId;
+  collection: MapCollection;
+  itemId: string | null;
+  fields: string[];
+  action: "complete" | "correct";
+  correction: string | null;
+  /** She confirmed a request inside an approved part (D3): the part loses its approval. */
+  approvedConfirmed: boolean;
+}
+
+/** The longest correction she may send, as a section's request. */
+export const MAX_MAP_CORRECTION = 4_000;
+
+/** The part request a focused request is one of: the risks alone, or the behaviors (items and groups); each other part its own. */
+export function mapFocusUnit(part: MapPartId): MapUnitId | null {
+  if (part === "behaviors") return "behaviors";
+  return MAP_UNIT_OF_PART[part] ?? null;
+}
+
+/** The lists a focused request's answer holds: only the list of the item asked for (both of the behaviors part for the part's result). */
+export function mapFocusLists(focus: Pick<MapFocus, "part" | "collection" | "itemId">): string[] {
+  if (focus.part === "behaviors") return focus.itemId === null ? ["behaviors", "groups"] : [focus.collection === "groups" ? "groups" : "behaviors"];
+  return [focus.part];
 }
 
 /** The 22 sections of the ABA Matrix template, by number: a fact's home section names one (rules/guide.md, the section map). */
@@ -799,6 +835,43 @@ export function mapAiFieldsOf(list: MapFillList, item: Record<string, unknown>):
   if (!isHerMapItem(item)) return [];
   const filled = new Set(Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : []);
   return MAP_FILLABLE_FIELDS[list].filter((field) => !isEmptyMapValue(item[field]) && (filled.has(field) || holdsAiContent(item[field])));
+}
+
+/** Whether an item holds anything that names it, so the AI knows what to write (a behavior's name, a caregiver's role…). */
+function namedItem(list: MapFillList, item: Record<string, unknown>): boolean {
+  const name = MAP_NAME_FIELD[list];
+  return name === null || !isEmptyMapValue(item[name]);
+}
+
+/**
+ * The fields "Complete" may fill in an item now (item 157, PR 2): in an item of hers, the fields she left empty (`mapEmptyFieldsOf`;
+ * with `explicit`, a field she asked for by name also when she once removed the AI's value there); in an item of the AI's, every
+ * fillable field that is empty. Never intensity or the severity level.
+ */
+export function mapCompletableFields(list: MapFillList, item: Record<string, unknown>, explicit = false): string[] {
+  if (!namedItem(list, item)) return [];
+  if (isHerMapItem(item)) {
+    if (!explicit) return mapEmptyFieldsOf(list, item);
+    return MAP_FILLABLE_FIELDS[list].filter((field) => emptyOfHers(item[field]));
+  }
+  return MAP_FILLABLE_FIELDS[list].filter((field) => isEmptyMapValue(item[field]));
+}
+
+/**
+ * The fields "Correct" may change in an item (item 157, PR 2): those the AI wrote. In an item of hers, the AI's fields, pending or
+ * kept (`mapAiFieldsOf`); in an item of the AI's, every fillable field that holds something. A field of hers is never offered: she edits it.
+ */
+export function mapCorrectableFields(list: MapFillList, item: Record<string, unknown>): string[] {
+  if (isHerMapItem(item)) return mapAiFieldsOf(list, item);
+  return MAP_FILLABLE_FIELDS[list].filter((field) => !isEmptyMapValue(item[field]));
+}
+
+/** Whether a part holds an AI result Correct can work on: an item of the AI's, or an AI field in an item of hers. */
+export function mapPartHasAiResult(view: Pick<MapPartView, "id" | "items" | "groups">): boolean {
+  const list = mapFillListOf(view.id, "items");
+  if (list === null) return false;
+  const any = (entries: readonly unknown[], of: MapFillList) => entries.some((entry) => mapCorrectableFields(of, entry as Record<string, unknown>).length > 0);
+  return any(view.items, list) || (view.id === "behaviors" && any(view.groups, "groups"));
 }
 
 /** How many items of the BCBA's in a part wait for the AI (its groups too, for the behaviors). */

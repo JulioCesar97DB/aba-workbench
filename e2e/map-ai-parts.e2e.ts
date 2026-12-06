@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import type { AbaApi } from "../src/shared/api.ts";
-import { defaultCasesFolder, expect, firstScreen, goTo, SAMPLE_CASE, seedCase, test } from "./app.ts";
+import { defaultCasesFolder, expect, firstScreen, goTo, reviewSendsByHand, SAMPLE_CASE, seedCase, test, waitingSendScreen } from "./app.ts";
 
 /*
  * The case map by parts with the AI (item 153, PR 2), in the app window with a fake Claude inside the app's main process:
@@ -17,8 +17,8 @@ const OBSERVATION = "Direct observation, invented. Home observation on 11/04/202
 
 async function stubMapAi(app: ElectronApplication, ids: { interview: string; observation: string }): Promise<void> {
   await app.evaluate((_electron, { claudeKey, ids }) => {
-    const g = globalThis as unknown as { fetch: typeof fetch; mapStub: { units: string[]; failStrengths: number; now: number; most: number } };
-    g.mapStub = { units: [], failStrengths: 1, now: 0, most: 0 };
+    const g = globalThis as unknown as { fetch: typeof fetch; mapStub: { units: string[]; failStrengths: number; now: number; most: number; tasks: string[] } };
+    g.mapStub = { units: [], failStrengths: 1, now: 0, most: 0, tasks: [] };
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     const claim = (value: string, id: string, quote: string) => ({ value, refs: [{ kind: "source", id, quote }], origin: "extracted", check: "" });
     const none = { value: "", refs: [], origin: "extracted", check: "" };
@@ -43,8 +43,11 @@ async function stubMapAi(app: ElectronApplication, ids: { interview: string; obs
       if (url.startsWith("https://api.anthropic.com/v1/messages") && key === claudeKey) {
         const request = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { model: string; messages: Array<{ content: Array<{ type: string; text?: string }> }> };
         const task = request.messages.flatMap((message) => message.content).map((block) => block.text ?? "").join("\n");
-        const unit = /one part of the map \(([a-zA-Z]+)\)/.exec(task)?.[1];
+        // Complete or Correct on one field (item 157, PR 2): one small request on the caregivers' item it names.
+        const focused = /one small request on the map's caregivers/.test(task) ? /(Complete|Correct) request for the field (\w+) of the item (cg-\d+)/.exec(task) : null;
+        const unit = focused ? "focus" : /one part of the map \(([a-zA-Z]+)\)/.exec(task)?.[1];
         if (!unit) throw new Error("The map stub answers only the map's part requests.");
+        if (focused) g.mapStub.tasks.push(task);
         g.mapStub.units.push(unit);
         g.mapStub.now++;
         g.mapStub.most = Math.max(g.mapStub.most, g.mapStub.now);
@@ -54,7 +57,18 @@ async function stubMapAi(app: ElectronApplication, ids: { interview: string; obs
           g.mapStub.failStrengths--;
           return json({ type: "error", error: { type: "invalid_request_error", message: "Stubbed refusal of this one request" } }, 400);
         }
-        const text = JSON.stringify(answerFor(unit));
+        const text = JSON.stringify(
+          focused
+            ? {
+                ...empty,
+                caregivers: [
+                  focused[1] === "Complete"
+                    ? { key: focused[3], participation: none, limits: none, mitigation: none, role: claim("Mother", ids.interview, "The mother works nights"), availability: claim("Saturdays", ids.interview, "attends parent training on Saturdays"), language: claim("Spanish", ids.interview, "The family speaks Spanish at home") }
+                    : { key: focused[3], availability: none, participation: none, mitigation: none, role: claim("Mother", ids.interview, "The mother works nights"), language: claim("Spanish, at home", ids.interview, "The family speaks Spanish at home"), limits: claim("Changed", ids.interview, "The mother works nights") },
+                ],
+              }
+            : answerFor(unit),
+        );
         const usage = { input_tokens: 1000, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
         const events: Array<[string, unknown]> = [
           ["message_start", { type: "message_start", message: { id: "msg_map", type: "message", role: "assistant", model: request.model, content: [], stop_reason: null, stop_sequence: null, stop_details: null, usage } }],
@@ -197,4 +211,62 @@ test("items you started (item 157, PR C): the AI fills only what you left empty 
   expect(after.availability).toBeNull();
   expect(after.language.value).toBe("Spanish");
   expect(after.role).toEqual(herRole);
+});
+
+test("Complete and Correct on one field (item 157, PR 2): one small request, only that field changes, her role stays", async ({ launch, home }) => {
+  test.setTimeout(90_000);
+  seedCase(defaultCasesFolder(home));
+  const app = await launch();
+  const page = await firstScreen(app);
+  const added = await page.evaluate(
+    async ({ caseId, texts }) => {
+      const api = (globalThis as unknown as { aba: AbaApi }).aba;
+      const interview = await api.addTextSource(caseId, { type: "parent-interview", text: texts.interview });
+      const observation = await api.addTextSource(caseId, { type: "direct-observation", text: texts.observation });
+      await api.addMapItem(caseId, "caregivers", "items", JSON.stringify({ role: { value: "Mother", check: null } }), null);
+      return { interview: interview.outcome === "saved" ? interview.sourceId : "", observation: observation.outcome === "saved" ? observation.sourceId : "" };
+    },
+    { caseId: SAMPLE_CASE.id, texts: { interview: INTERVIEW, observation: OBSERVATION } },
+  );
+  await stubMapAi(app, added);
+  expect(await page.evaluate((key) => (globalThis as unknown as { aba: AbaApi }).aba.saveClaudeKey(key), KEY)).toMatchObject({ outcome: "saved" });
+  const herRole = mapOf(home).parts.caregivers.versions.at(-1).content.items[0].role;
+  const id = mapOf(home).parts.caregivers.versions.at(-1).content.items[0].id;
+
+  await goTo(page, "/cases/" + SAMPLE_CASE.id + "/case-map?part=caregivers&item=" + id);
+  // One mode: no "By hand / With the AI" choice on the map.
+  await expect(page.getByTestId("two-ways")).toHaveCount(0);
+  // The screen before sending (de-identified, like every request) is answered here as she would, while each request is awaited.
+  await reviewSendsByHand(page);
+  const screen = waitingSendScreen(page);
+  const saved = (field: string) => async () => {
+    if (await screen.isVisible()) await screen.getByTestId("send-review-send").click();
+    return mapOf(home).parts.caregivers.versions.at(-1).content.items[0][field]?.value ?? "";
+  };
+  // Complete one empty field.
+  await page.getByTestId("field-complete-availability").click();
+  await expect.poll(saved("availability"), { timeout: 20_000 }).toBe("Saturdays");
+  let item = mapOf(home).parts.caregivers.versions.at(-1).content.items[0];
+  expect(item.aiFilled).toEqual(["availability"]);
+  expect(item.language).toBeNull();
+  expect(item.role).toEqual(herRole);
+
+  // Correct the field the AI wrote: the box takes her words; only that field changes.
+  await page.getByTestId("field-complete-language").click();
+  await expect.poll(saved("language"), { timeout: 20_000 }).toBe("Spanish");
+  await page.getByTestId("field-correct-language").click();
+  const box = page.getByTestId("field-correct-box-language");
+  await box.getByRole("textbox").fill("Say that Spanish is spoken at home");
+  await box.getByRole("button", { name: "Correct" }).click();
+  await expect.poll(saved("language"), { timeout: 20_000 }).toBe("Spanish, at home");
+  item = mapOf(home).parts.caregivers.versions.at(-1).content.items[0];
+  expect(item.limits, "a field not asked for stays as it was").toBeNull();
+  expect(item.role).toEqual(herRole);
+  expect([...item.aiFilled].sort()).toEqual(["availability", "language"]);
+  const { tasks } = await app.evaluate(() => (globalThis as unknown as { mapStub: { tasks: string[] } }).mapStub);
+  expect(tasks).toHaveLength(3);
+  expect(tasks[2]).toContain("Say that Spanish is spoken at home");
+  expect(tasks[2]).toContain("<assessment-so-far>");
+  // Her words are not stored.
+  expect(readFileSync(caseFileOf(home), "utf8")).not.toContain("Say that Spanish is spoken at home");
 });

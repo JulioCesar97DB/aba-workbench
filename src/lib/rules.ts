@@ -399,6 +399,44 @@ export interface MapPromptInput {
    * when the problem is the item's own (case map speed, 2026-11-23).
    */
   repair: { previousAnswer: string; problems: string[]; whole?: boolean } | null;
+  /** A focused request's lists (item 157, PR 2): the answer holds only these and the open items. */
+  lists?: readonly string[] | null;
+  /** Complete or Correct on one field, one item, or the part's AI result (item 157, PR 2); the correction de-identified. */
+  focus?: MapFocusPrompt | null;
+}
+
+/** What a focused map request asks (item 157, PR 2). */
+export interface MapFocusPrompt {
+  action: "complete" | "correct";
+  /** The list the item is in ("behaviors", "groups", "caregivers"…), or both of the behaviors part. */
+  list: string;
+  /** The item's id in <map-so-far>; null: the part's AI result. */
+  itemId: string | null;
+  /** The fields asked for; empty: every field the action may touch. */
+  fields: readonly string[];
+  correction: string | null;
+}
+
+/** The request of a focused map request: one field or one item to complete, or a correction (rules/case-map.md, "One field or one item"). */
+export function mapFocusAsk(focus: MapFocusPrompt): string {
+  const fields = focus.fields.length === 1 ? `the field ${focus.fields[0]}` : focus.fields.length > 1 ? `the fields ${focus.fields.join(", ")}` : null;
+  const item = focus.itemId === null ? null : `the item ${focus.itemId} of ${focus.list} in <map-so-far>`;
+  if (focus.action === "complete") {
+    const what = fields ? `${fields} of ${item}` : `every field ${item} lists in emptyFields (or, for an item not marked hers, every empty field)`;
+    return [
+      `Complete request for ${what} ("One field or one item", in the map's rules).`,
+      `Return only that item, under its id as its key, with what names it exactly as the map has it, and only ${fields ?? "those fields"} filled; every other field empty ("" or []), and every other list empty but the open items.`,
+      "Write the field as these rules say for its part, building on everything the item and the assessment already hold and never contradicting them. Clinical content nothing gives is written and ends with [REVIEW: ...]; a fact or a number nothing gives stays empty, with an open item.",
+    ].join("\n");
+  }
+  const scope = item ? (fields ? `${fields} of ${item}` : `the fields of ${item} that hold your own content (every field of an item not marked hers; the fields an item marked hers lists in aiFields)`) : `your own content in <map-so-far>: the items not marked hers, and the fields an item marked hers lists in aiFields`;
+  return [
+    correctionAsk(scope),
+    item
+      ? `Return only that item, under its id as its key, with what names it exactly as the map has it, and only ${fields ?? "those fields"}, each corrected or as it is; every other field empty ("" or []), and every other list empty but the open items.`
+      : "Return only the items the correction changes, each under its id as its key, with what names it exactly as the map has it and only the fields of yours it changes, every other field empty; an item the correction asks for that the map does not hold yet, under a new key (new-1…). Every other list empty but the open items.",
+    "Never a value of the BCBA's (fields not listed as yours, items marked hers): the app keeps them as they are whatever the answer says. Intensity and the severity level are never yours.",
+  ].join("\n");
 }
 
 /** What each part request asks for (item 153, PR 2). */
@@ -443,8 +481,20 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
   if (input.mapFacts) parts.push(`<map-facts>\n${quoteForPrompt(input.mapFacts)}\n</map-facts>`);
   const unit = input.unit ?? null;
   if (unit && input.mapSoFar) parts.push(`<map-so-far>\n${quoteForPrompt(input.mapSoFar)}\n</map-so-far>`);
+  const focus = input.focus ?? null;
+  if (focus?.action === "correct" && focus.correction) parts.push(`<bcba-request>\n${quoteForPrompt(focus.correction)}\n</bcba-request>`);
+  const lists = input.lists ?? (unit ? MAP_UNIT_SPECS[unit].lists : null);
   const readWhatIHave = input.herSections.length > 0;
-  const what = unit
+  const what = focus
+    ? [
+        `${input.kind === "map-facts" ? "Map request: case facts" : "Map request: behaviors"}, one small request on the map's ${focus.list}. Also return the open items it needs, at most 3, merged ("Open items the BCBA can answer").`,
+        mapFocusAsk(focus),
+        focus.action === "correct" ? HER_OWN_WORDS : "",
+        "Quotes only for what other people's documents state: a ref to a source carries its quote. A value from the BCBA's own text (the BCBA's sections or the BCBA's notes) has origin her and a ref naming the BCBA's section's id (or notes) with quote \"\": it needs no quote.",
+      ]
+        .filter((line) => line !== "")
+        .join("\n")
+    : unit
     ? [
         `${input.kind === "map-facts" ? "Map request: case facts" : "Map request: behaviors"}, one part of the map (${unit}). ${UNIT_REQUESTS[unit]} Also return the open items this part needs, at most ${input.kind === "map-facts" ? 8 : 6}, merged, each a short question with its choices ("Open items the BCBA can answer"); leave every other list out.`,
         input.mapSoFar
@@ -463,7 +513,7 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
       `Every quote is copied word for word from the place it cites. Intensity is the BCBA's: it is not asked for. ${input.herMap ? "Items of <bcba-map> keep their ids as their keys." : unit && input.mapSoFar ? "Items of <map-so-far> keep their ids as their keys." : "Every key is new: new-1, new-2, and so on."}`,
       input.format === "json-schema"
         ? "Answer in the structured format."
-        : `Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n${JSON.stringify(mapAnswerSchema(input.kind, unit ? MAP_UNIT_SPECS[unit].lists : null))}`,
+        : `Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n${JSON.stringify(mapAnswerSchema(input.kind, lists))}`,
     ].join("\n"),
   );
   if (input.repair) {

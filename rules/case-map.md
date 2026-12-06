@@ -1,9 +1,9 @@
 ---
 id: case-map
-version: 9
-updated: 2026-12-05
+version: 10
+updated: 2026-12-06
 sources: The owner's decisions D1 to D35 on the case map (2026-11-23), the assessment guide's section map, and the four kinds of content of the whole-assessment rules. Written for these rules; no text from any real assessment.
-confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (no severity level; caregivers and professionals by role; the BCBA's defaults for behaviors, in the behaviors rules, by the owner's decision of 2026-11-28); the rest is pending the BCBA's review; clinical values written and marked [REVIEW: ...] when nobody gives them, and filling only the empty fields of an item the BCBA started, are the owner's decisions of 2026-12-04 (item 157)
+confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (no severity level; caregivers and professionals by role; the BCBA's defaults for behaviors, in the behaviors rules, by the owner's decision of 2026-11-28); the rest is pending the BCBA's review; clinical values written and marked [REVIEW: ...] when nobody gives them, and filling only the empty fields of an item the BCBA started, are the owner's decisions of 2026-12-04 (item 157); completing or correcting one field, one item or a part's AI result is the owner's decision of 2026-12-05 (item 157, one mode)
 ---
 
 # Drafting the case map
@@ -98,6 +98,15 @@ The BCBA works three ways: the BCBA leaves a part to you, the BCBA writes it all
 - Never a behavior's intensity, and never a client's severity level, even when the BCBA left them empty.
 - A fact or a number in one of these fields comes from a source or the BCBA's notes, with its quote; the app leaves the field empty (and opens an item) for a value whose quote is not found, whose number is in no quote, or that no source states.
 - A field you cannot fill from the sources and these rules, leave empty: an empty field is better than a guess.
+
+## One field or one item
+
+The BCBA and you work on the map together: the BCBA edits anything by hand, and at any time asks you to complete or correct one field, one item, or what you wrote in one part. Such a request is small: it names one list, and in `<map-so-far>` the item by its id. `<assessment-so-far>` gives the rest of the assessment, and everything there holds as it does for a whole part.
+
+- **Complete one field, or one item.** Return only that item, under its id as its key, with what names it exactly as the map has it, and only the field or fields asked for (for "the item", every field its `emptyFields` lists, or, in an item not marked hers, every empty field). Every other field empty, every other list empty but the open items. Write the field as these rules say for its part, building on everything the item and the assessment already hold and never contradicting them. Clinical content nothing gives ends with [REVIEW: ...]; a fact or a number nothing gives stays empty, with an open item.
+- **Correct.** `<bcba-request>` holds the BCBA's correction of what you wrote. Apply it to the field asked for (or, for an item, to the fields you wrote in it; for a part, to everything you wrote in it), and keep everything else as it is, word for word. Return only what the correction changes, under each item's id, with what names it as the map has it; for a part, an item the correction asks for that the map does not hold yet goes under a new key. What you wrote is: an item not marked `hers`, and the fields an item marked `hers` lists in `aiFields`. Never a value of the BCBA's: the app keeps it whatever the answer says. The BCBA's words are the BCBA's correction, never a source: a fact in them is written as a plain fact, or with the source the BCBA names.
+- Never intensity, never the severity level, in either request.
+- The app takes only the fields asked for, only from an item that has not changed since the request started; a fact or a number that fails its checks, or that no source states, is not taken.
 
 ## Ids
 

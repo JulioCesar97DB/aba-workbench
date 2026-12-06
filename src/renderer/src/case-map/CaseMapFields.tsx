@@ -573,60 +573,91 @@ function IntensitySuggestion({ mean, measure, intensity, onUse }: { mean: number
 }
 
 /** Every field of an item, in its part's order. */
-export function MapFields({ fields, labelPart, value, saved, onChange, context }: { fields: FieldSpec[]; labelPart: MapPartId | "groups"; value: Values; saved: Values; onChange: (next: Values) => void; context: MapFormContext }) {
+export function MapFields({
+  fields,
+  labelPart,
+  value,
+  saved,
+  onChange,
+  context,
+  actions,
+}: {
+  fields: FieldSpec[];
+  labelPart: MapPartId | "groups";
+  value: Values;
+  saved: Values;
+  onChange: (next: Values) => void;
+  context: MapFormContext;
+  /** The AI's actions on a field (item 157, PR 2: Complete, Correct), shown under it; null for a field with none. */
+  actions?: (key: string) => ReactNode;
+}) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-4">
       {fields.map((spec) => {
-        const label = fieldLabel(t, labelPart, spec.key);
-        const set = (next: unknown) => onChange({ ...value, [spec.key]: next });
-        const current = value[spec.key];
-        const stored = saved[spec.key];
-        switch (spec.kind) {
-          case "text":
-            return <ClaimText key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
-          case "choice":
-            return <ClaimChoice key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
-          case "list":
-            return <ClaimList key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
-          case "records":
-            return <Records key={spec.key} label={label} columns={spec.columns} value={current} saved={stored} onChange={set} context={context} />;
-          case "tags":
-            return <Tags key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
-          case "ids":
-            return <Ids key={spec.key} label={label} spec={spec} value={current} onChange={set} context={context} />;
-          case "function":
-            return <FunctionField key={spec.key} label={label} value={current} saved={stored} onChange={set} context={context} />;
-          case "section":
-            return <SectionChoice key={spec.key} label={label} value={current} onChange={set} />;
-          case "plain":
-            return <Plain key={spec.key} label={label} spec={spec} value={current} onChange={set} />;
-          case "plainChoice":
-            return <PlainChoice key={spec.key} label={label} spec={spec} value={current} onChange={set} />;
-          case "nested":
-            return (
-              <fieldset key={spec.key} className="flex flex-col gap-3 rounded-md border border-border p-3">
-                <legend className="px-1 text-sm font-semibold">{label}</legend>
-                <MapFields
-                  fields={spec.fields}
-                  labelPart={labelPart}
-                  value={(typeof current === "object" && current !== null ? current : {}) as Values}
-                  saved={(typeof stored === "object" && stored !== null ? stored : {}) as Values}
-                  onChange={set}
-                  context={context}
-                />
-                {spec.key === "baseline" ? (
-                  <BaselineMean
-                    value={current}
-                    measure={value.measure}
-                    intensity={value.intensity}
-                    onUseIntensity={"intensity" in value ? (level) => onChange({ ...value, intensity: { value: level, check: asClaim(value.intensity)?.check ?? null } }) : undefined}
-                  />
-                ) : null}
-              </fieldset>
-            );
-        }
+        const field = fieldOf(spec);
+        const extra = actions?.(spec.key) ?? null;
+        // Hovered or focused, a field shows its AI actions (always on a touch screen): small enough not to clutter every field.
+        return extra ? (
+          <div key={spec.key} data-field-ai={spec.key} className="group/field flex flex-col gap-1">
+            {field}
+            {extra}
+          </div>
+        ) : (
+          field
+        );
       })}
     </div>
   );
+
+  function fieldOf(spec: FieldSpec): ReactNode {
+    const label = fieldLabel(t, labelPart, spec.key);
+    const set = (next: unknown) => onChange({ ...value, [spec.key]: next });
+    const current = value[spec.key];
+    const stored = saved[spec.key];
+    switch (spec.kind) {
+      case "text":
+        return <ClaimText key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
+      case "choice":
+        return <ClaimChoice key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
+      case "list":
+        return <ClaimList key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
+      case "records":
+        return <Records key={spec.key} label={label} columns={spec.columns} value={current} saved={stored} onChange={set} context={context} />;
+      case "tags":
+        return <Tags key={spec.key} label={label} spec={spec} value={current} saved={stored} onChange={set} context={context} />;
+      case "ids":
+        return <Ids key={spec.key} label={label} spec={spec} value={current} onChange={set} context={context} />;
+      case "function":
+        return <FunctionField key={spec.key} label={label} value={current} saved={stored} onChange={set} context={context} />;
+      case "section":
+        return <SectionChoice key={spec.key} label={label} value={current} onChange={set} />;
+      case "plain":
+        return <Plain key={spec.key} label={label} spec={spec} value={current} onChange={set} />;
+      case "plainChoice":
+        return <PlainChoice key={spec.key} label={label} spec={spec} value={current} onChange={set} />;
+      case "nested":
+        return (
+          <fieldset key={spec.key} className="flex flex-col gap-3 rounded-md border border-border p-3">
+            <legend className="px-1 text-sm font-semibold">{label}</legend>
+            <MapFields
+              fields={spec.fields}
+              labelPart={labelPart}
+              value={(typeof current === "object" && current !== null ? current : {}) as Values}
+              saved={(typeof stored === "object" && stored !== null ? stored : {}) as Values}
+              onChange={set}
+              context={context}
+            />
+            {spec.key === "baseline" ? (
+              <BaselineMean
+                value={current}
+                measure={value.measure}
+                intensity={value.intensity}
+                onUseIntensity={"intensity" in value ? (level) => onChange({ ...value, intensity: { value: level, check: asClaim(value.intensity)?.check ?? null } }) : undefined}
+              />
+            ) : null}
+          </fieldset>
+        );
+    }
+  }
 }

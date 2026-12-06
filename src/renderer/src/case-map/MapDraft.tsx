@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { THRESHOLDS_DRAFT } from "../../../shared/case-map-thresholds.ts";
 import { Link } from "react-router";
@@ -11,7 +11,6 @@ import { Dialog, DialogClose } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Select } from "../components/Select.tsx";
 import { cn } from "../components/cn.ts";
-import { TwoWays } from "../components/TwoWays.tsx";
 import { ButtonLink, TextLink } from "../components/Link.tsx";
 import { useProviders } from "../drafting-provider.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
@@ -20,9 +19,8 @@ import { dismissMapDraft, isDrafting, previewsNotSaved, startMapDraft, stopMapDr
 
 /*
  * The case map's AI way (step 1, pull request 2; by parts since item 153, PR 2): the action that drafts the whole map, the one
- * that proposes the part of a tab, the run's progress per part, and her definition thresholds. An empty map offers it in the
- * "Con la IA" card of the shared two ways (UX-3's TwoWays); once the map has content it
- * stays in the header until the step adopts the two-ways bar.
+ * that proposes the part of a tab, the run's progress per part, and her definition thresholds. An empty map offers it in its start
+ * panel beside her table and her first behavior (one mode: item 157, PR 2); once the map has content it is in the header.
  */
 
 /**
@@ -91,6 +89,7 @@ export function PartAiBar({
   approved,
   documents,
   waiting = 0,
+  correct = null,
 }: {
   caseId: string;
   part: MapPartId;
@@ -98,6 +97,8 @@ export function PartAiBar({
   documents: ReadonlyArray<{ id: string; name: string }>;
   /** Items the BCBA started in this part that still have empty fields the AI could fill (item 157, PR C). */
   waiting?: number;
+  /** Correct on the part's AI result (item 157, PR 2), when the part holds one. */
+  correct?: ReactNode;
 }) {
   const { t } = useTranslation();
   const providers = useProviders();
@@ -154,6 +155,7 @@ export function PartAiBar({
         {approved ? t("caseMap.ai.partApproved") : chosen === ALL_DOCUMENTS ? t("caseMap.ai.partHelp") : t("caseMap.ai.partHelpOne")}
       </p>
       {refused ? <RefusedLine outcome={refused} /> : null}
+      {correct}
     </section>
   );
 }
@@ -289,8 +291,8 @@ function UnitGrid({ draft }: { draft: MapDraft }) {
   if (draft.units.length === 0) return <p className="text-sm">{t("caseMap.ai.unitReading")}</p>;
   async function retry(progress: UnitProgress) {
     if (!providers.provider) return;
-    // Tried again as it was asked: with the one document she chose, if she chose one (S5).
-    await startMapDraft(draft.caseId, providers.provider, { units: [progress.unit], onlySourceId: progress.onlySourceId });
+    // Tried again as it was asked: with the one document she chose, if she chose one (S5); a Complete or Correct as that request.
+    await startMapDraft(draft.caseId, providers.provider, draft.focus ? { units: [], onlySourceId: null, focus: draft.focus } : { units: [progress.unit], onlySourceId: progress.onlySourceId });
   }
   return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2" aria-label={t("caseMap.ai.partsLabel")}>
@@ -410,50 +412,43 @@ function Finished({ draft }: { draft: MapDraft }) {
 }
 
 /**
- * The two ways to start an empty map, as on every step (UX-3's TwoWays): by hand, or with
- * the AI. With no AI connected, the AI card offers "Connect the AI" instead (P7).
+ * The empty map (item 157, PR 2; the owner's decision of 5 Dec 2026: one mode, she and the AI work together, so no "By hand / With
+ * the AI" choice): one panel with her table, a behavior by hand and the AI's draft side by side. With no AI connected, a link to
+ * Settings stands in for the AI's button (P7).
  */
-export function MapWays({ caseId, onByHand, onImport }: { caseId: string; onByHand: () => void; onImport: () => void }) {
+export function MapStart({ caseId, onByHand, onImport }: { caseId: string; onByHand: () => void; onImport: () => void }) {
   const { t } = useTranslation();
   const providers = useProviders();
+  const connected = providers.provider !== null || providers.loading;
   return (
-    <TwoWays
-      layout="cards"
-      aiConnected={providers.provider !== null || providers.loading}
-      hand={{
-        title: t("caseMap.ways.byHandTitle"),
-        body: t("caseMap.ways.byHandBody"),
-        // Her own table first (item 153): pasted or imported in a second, with no AI; one behavior at a time after it.
-        actions: (
-          <>
-            <Button variant="primary" onClick={onImport}>
-              <Icon name="table" />
-              {t("caseMap.import.open")}
-            </Button>
-            <Button onClick={onByHand}>
-              <Icon name="pencil" />
-              {t("caseMap.add.behaviors")}
-            </Button>
-          </>
-        ),
-      }}
-      ai={{
-        title: t("caseMap.ways.withAiTitle"),
-        body: (
-          <>
-            {t("caseMap.ways.withAiBody")} {t("caseMap.ai.time")}
-            <span className="mt-2 flex flex-wrap items-center gap-1.5 font-medium">
-              <Icon name="table" size={14} />
-              {t("caseMap.ways.importLead")}
-              <button type="button" onClick={onImport} className="font-semibold underline underline-offset-2 hover:no-underline">
-                {t("caseMap.ways.importLink")}
-              </button>
-            </span>
-          </>
-        ),
-        actions: <MapAiButton caseId={caseId} hasMap={false} align="start" />,
-      }}
-    />
+    <section data-testid="map-start" aria-labelledby="map-start-title" className="flex flex-col items-start gap-3 rounded-lg border border-border-control bg-surface p-4.5">
+      <h2 id="map-start-title" className="text-md font-semibold">
+        {t("caseMap.start.title")}
+      </h2>
+      <p className="max-w-measure text-sm text-fg-muted">
+        {t("caseMap.start.body")} {connected ? t("caseMap.ai.time") : null}
+      </p>
+      <div className="flex flex-wrap items-start gap-2">
+        {/* Her own table first (item 153): pasted or imported in a second, with no AI; one behavior at a time after it. */}
+        <Button variant="primary" onClick={onImport}>
+          <Icon name="table" />
+          {t("caseMap.import.open")}
+        </Button>
+        <Button onClick={onByHand}>
+          <Icon name="pencil" />
+          {t("caseMap.add.behaviors")}
+        </Button>
+        {connected ? (
+          <MapAiButton caseId={caseId} hasMap={false} align="start" />
+        ) : (
+          <ButtonLink to="/settings" variant="ai" data-testid="connect-ai">
+            <Icon name="sparkle" />
+            {t("twoWays.connect")}
+          </ButtonLink>
+        )}
+      </div>
+      {connected ? null : <p className="text-sm text-fg-muted">{t("caseMap.start.connect")}</p>}
+    </section>
   );
 }
 

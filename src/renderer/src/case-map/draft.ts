@@ -69,7 +69,7 @@ function subscribe(listener: () => void) {
 }
 
 function fresh(id: string, caseId: string, provider: DraftingProvider, request: MapRunRequest | undefined): MapDraft {
-  return freshDraft(id, caseId, provider, Date.now(), request?.units ?? []);
+  return freshDraft(id, caseId, provider, Date.now(), request?.focus ? [] : (request?.units ?? []), request?.focus ?? null);
 }
 
 /**
@@ -79,7 +79,9 @@ function fresh(id: string, caseId: string, provider: DraftingProvider, request: 
 export async function startMapDraft(caseId: string, provider: DraftingProvider, request?: MapRunRequest): Promise<StartSectionResult["outcome"] | "error"> {
   ensureSubscribed();
   const running = byCase.get(caseId);
-  if (request && running && running.phase !== "done" && !notStarted.has(running.id)) {
+  // Complete or Correct (item 157, PR 2) is one small request of its own: it waits until the AI's work on the map ends.
+  if (request?.focus && running && running.phase !== "done") return "busy";
+  if (request && !request.focus && running && running.phase !== "done" && !notStarted.has(running.id)) {
     const added = await window.aba.addMapDraftParts(running.id, request).catch(() => false);
     if (added) {
       const now = byCase.get(caseId);
@@ -91,7 +93,7 @@ export async function startMapDraft(caseId: string, provider: DraftingProvider, 
   const previous = byCase.get(caseId);
   // A finished run's parts stay on screen (what is ready, what failed) until a new run starts; the new one starts with them.
   const base = fresh(id, caseId, provider, request);
-  set(previous && previous.phase === "done" && request ? { ...base, units: requeueUnits({ ...base, units: previous.units }, request.units).units } : base);
+  set(previous && previous.phase === "done" && request && !request.focus ? { ...base, units: requeueUnits({ ...base, units: previous.units }, request.units).units } : base);
   notStarted.add(id);
   try {
     const result = await window.aba.startMapDraft(caseId, id, provider, request);

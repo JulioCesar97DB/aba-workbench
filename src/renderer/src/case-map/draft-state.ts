@@ -1,5 +1,5 @@
 import type { DraftingProvider, GenerationUpdateEvent, MapSaveResult } from "../../../shared/api.ts";
-import { MAP_UNIT_SPECS, type MapPartId, type MapUnitId } from "../../../shared/case-map.ts";
+import { MAP_UNIT_SPECS, type MapFocus, type MapPartId, type MapUnitId } from "../../../shared/case-map.ts";
 
 /*
  * The case map's AI run, and the review run's, as each event of a generation changes them: plain functions, so they are tested
@@ -76,6 +76,8 @@ export interface MapDraft {
   reviewing: boolean;
   review: "done" | "failed" | null;
   outcome: MapDraftOutcome | null;
+  /** A focused request (item 157, PR 2: Complete or Correct on a field, an item or a part), so the field it works on shows it. */
+  focus: MapFocus | null;
 }
 
 /** "Review the definitions again" (T3; owner's decision 2A): one request on its own, one per case at a time. */
@@ -94,8 +96,8 @@ export function freshUnit(unit: MapUnitId): UnitProgress {
   return { unit, onlySourceId: null, state: "waiting", startedAt: null, endedAt: null, characters: 0, arrived: 0, shown: 0, values: 0, scope: "values", retryAt: null, written: [], kept: [], problems: 0, previewed: false, failure: null };
 }
 
-export function freshDraft(id: string, caseId: string, provider: DraftingProvider, now: number, units: readonly MapUnitId[] = []): MapDraft {
-  return { id, caseId, provider, phase: "starting", startedAt: now, units: units.map(freshUnit), concurrency: 3, previews: [], reviewing: false, review: null, outcome: null };
+export function freshDraft(id: string, caseId: string, provider: DraftingProvider, now: number, units: readonly MapUnitId[] = [], focus: MapFocus | null = null): MapDraft {
+  return { id, caseId, provider, phase: "starting", startedAt: now, units: units.map(freshUnit), concurrency: 3, previews: [], reviewing: false, review: null, outcome: null, focus };
 }
 
 /** The parts asked for again ("Try again", or "Propose this part" while the run works): back to waiting. */

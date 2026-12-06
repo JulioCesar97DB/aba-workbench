@@ -545,7 +545,12 @@ export async function prepareMapRequest(input: Omit<MapPromptInput, "sources" | 
   const mapSoFar = await privacy.optionalJson(input.mapSoFar ?? null, "The case map so far");
   const assessment = await assessmentSent(privacy, input.assessment);
   const repair = await repairSent(privacy, input.repair);
-  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, unit: input.unit ?? null, mapSoFar, assessment, format: input.format, repair }, input.rulesDir);
+  // Her correction (item 157, PR 2): de-identified like every value she writes; never stored.
+  const focus = input.focus ? { ...input.focus, correction: input.focus.correction ? await privacy.text(input.focus.correction, "Your correction") : null } : null;
+  const { prompt, rulesVersions } = await buildCaseMapPrompt(
+    { kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, unit: input.unit ?? null, mapSoFar, assessment, format: input.format, repair, lists: input.lists ?? null, focus },
+    input.rulesDir,
+  );
   return preparedOf(privacy, {
     prompt,
     rulesVersions,

@@ -1697,13 +1697,29 @@ export const en = {
       beta: "Beta",
       betaNote: "Its evaluation is in progress: check each value against your documents.",
     },
-    ways: {
-      byHandTitle: "By hand",
-      byHandBody: "Type the behaviors, the caregivers and the rest yourself.",
-      withAiTitle: "With the AI",
-      withAiBody: "The AI reads your documents and proposes the behaviors, their functions, the deficits and the caregivers. You correct and approve each part.",
-      importLead: "Already have your table?",
-      importLink: "Import it, it's instant",
+    /** The empty map (item 157, PR 2: one mode, you and the AI together; no "By hand / With the AI" choice). */
+    start: {
+      title: "Start your case map",
+      body: "Paste your own table, add a behavior, or have the AI draft the map from your documents. Mix them as you like: you can edit anything by hand, and ask the AI to complete or correct any field, item or part, at any time.",
+      connect: "Connect the AI in Settings to have it draft, complete or correct the map.",
+    },
+    /** Complete and Correct on a field, an item or a part (item 157, PR 2). */
+    fieldAi: {
+      complete: "Complete",
+      completeField: "Complete {{field}} with the AI",
+      correct: "Correct",
+      correctField: "Correct the AI's {{field}}",
+      working: "The AI is working on this…",
+      busy: "Wait until the AI finishes its work on the map, then try again.",
+      fieldHint: "The AI changes only this field, as you ask, and keeps everything else. You can correct the new result again.",
+      completeItem: "Complete this item",
+      correctItem: "Correct what the AI wrote",
+      itemHint: "The AI changes only the fields it wrote in this item, as you ask; what you wrote stays word for word. You can correct again.",
+      correctPart: "Correct what the AI wrote in this part",
+      partHint: "The AI changes only what it wrote in this part, as you ask; your items and fields stay word for word. You can correct again.",
+      approvedTitle: "You approved this part",
+      approvedBody: "If the AI changes something in it, the part loses its approval: approve it again once it is as you want it. Keeping a field the AI filled does not take the approval away.",
+      approvedConfirm: "Continue",
     },
     import: {
       open: "Paste or import your table",
