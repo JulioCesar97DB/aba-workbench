@@ -1296,6 +1296,8 @@ function Composer({ version, providers, onRequest, onEdit }: { version: SectionV
   return (
     <CorrectBox
       testId="composer"
+      // A text all hers: the AI changes her text as she asks (review of PR 1, S1); otherwise her paragraphs stay word for word.
+      hint={t(version.allHers ? "correct.hintHers" : "correct.hint") + " " + t("section.paragraphTip")}
       disabled={providers.provider === null}
       onCorrect={(correction) => onRequest({ kind: "change", fromVersion: version.number, request: correction })}
       before={

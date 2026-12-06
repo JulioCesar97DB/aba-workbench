@@ -1354,6 +1354,7 @@ export const en = {
     skipCheck: "Skip the check",
     notOneParagraph: "The AI returned more than the paragraph, so nothing was saved. Your versions are unchanged; try asking again.",
     tooLong: "The AI's answer was longer than a section can be, so nothing was saved. Your versions are unchanged.",
+    paragraphTip: "Or click a paragraph to change only that one.",
     herTextChanged: "The AI changed a paragraph you wrote, so nothing was saved. Your text is unchanged; try again, or edit it by hand.",
     consistencyStale: "Your other sections changed since this check.",
     planChanged: "Your plan changed after this version: {{parts}}. It may name something no longer accepted.",
@@ -2283,7 +2284,8 @@ export const en = {
     label: "What do you want to change?",
     placeholder: "For example: less technical, or add what the teacher said about recess",
     button: "Correct",
-    hint: "The AI makes only your correction and keeps the rest as it is. What you wrote yourself stays word for word. You can correct the new result again.",
+    hint: "The AI makes only your correction and keeps the rest as it is. The paragraphs you wrote yourself stay word for word. You can correct the new result again.",
+    hintHers: "This text is all yours: the AI makes your correction in it and keeps the rest as it is. Your version stays in the list of versions, and you can correct the new one again.",
   },
   /** [REVIEW: ...]: clinical content the AI wrote because the documents lack it (item 157). Shown and counted like a [CHECK]; never copied; never blocking. */
   reviewMark: {

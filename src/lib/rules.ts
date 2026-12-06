@@ -239,7 +239,7 @@ export function assessmentBlock(summary: string | null | undefined, quote: (text
   if (!text) return null;
   return [
     "<assessment-so-far>",
-    "The rest of the assessment as it stands, summarized by the app: the case map, the plan and the report sections so far, each line labelled with who wrote it (hers: the BCBA's; AI: written by the AI in an earlier step) and where it stands. It is context only, so that what you write agrees with the rest of the assessment: use the same names, behaviors and terms, and do not contradict it. Never retell it, never copy its lines, and never repeat in this answer what another section or part already says. It is not a source: never quote it or cite it, and a line not approved, not accepted or not decided is not the BCBA's decision. Where it disagrees with the sources or the BCBA's own text, those win.",
+    "The rest of the assessment as it stands, summarized by the app: the case map, the plan and the report sections so far, each line labelled with who wrote it (hers: the BCBA's; AI: written by the AI in an earlier step) and where it stands. It is context only, so that what you write agrees with the rest of the assessment: use the same names, behaviors and terms, and do not contradict it. Never retell it or copy its lines, and do not repeat what another section or part already says beyond what this section's own rules ask it to restate. It is not a source: never quote it or cite it. A line labelled hers is the BCBA's own, even in a part not approved yet; a line written by the AI and not approved, not accepted or not decided is not the BCBA's decision. Where it disagrees with the sources or the BCBA's own text, those win.",
     "",
     quote(text),
     "</assessment-so-far>",

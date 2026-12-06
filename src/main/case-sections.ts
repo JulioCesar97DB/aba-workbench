@@ -185,7 +185,10 @@ export function sectionDetail(data: CaseData, id: ReportSectionId, instructions:
   const own = templateNumber === ASSESSMENTS_SECTION || templateNumber === SUMMARY_SECTION;
   const planChanged = (version: StoredVersion) =>
     version.generation ? (names ? planChangedSince(data, version.generation.mapUsed) : own ? sectionInputsChangedSince(data, version.generation.mapUsed, templateNumber) : null) : null;
-  return { ...sectionSummary(data, id), versions: storedSection(data, id).versions.map((version) => versionView(version, context, planChanged)), instructions, shape, revision: data.updatedAt };
+  const section = storedSection(data, id);
+  const hers = herParagraphSet(section);
+  const versions = section.versions.map((version) => ({ ...versionView(version, context, planChanged), allHers: isAllHers(hers, version.text) }));
+  return { ...sectionSummary(data, id), versions, instructions, shape, revision: data.updatedAt };
 }
 
 function nextNumber(section: StoredSection): number {
@@ -390,6 +393,14 @@ export function herParagraphIndexes(data: CaseData, id: ReportSectionId, number:
   const section = storedSection(data, id);
   const base = findVersion(section, number);
   if (!base) return [];
+  const hers = herParagraphSet(section);
+  const paragraphs = splitParagraphs(base.text);
+  const indexes = paragraphs.flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
+  return indexes.length === paragraphs.length ? [] : indexes;
+}
+
+/** Every paragraph the BCBA wrote by hand in a section: in a version she pasted or typed, or changed in an edit of hers. */
+function herParagraphSet(section: StoredSection): Set<string> {
   const hers = new Set<string>();
   const byNumber = new Map(section.versions.map((version) => [version.number, version]));
   for (const version of section.versions) {
@@ -398,9 +409,13 @@ export function herParagraphIndexes(data: CaseData, id: ReportSectionId, number:
     const earlier = new Set(before ? splitParagraphs(before.text).map((paragraph) => paragraph.trim()) : []);
     for (const paragraph of splitParagraphs(version.text)) if (!earlier.has(paragraph.trim())) hers.add(paragraph.trim());
   }
-  const paragraphs = splitParagraphs(base.text);
-  const indexes = paragraphs.flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
-  return indexes.length === paragraphs.length ? [] : indexes;
+  return hers;
+}
+
+/** Whether every paragraph of a text is the BCBA's own (the "Correct" box then says the AI changes her text as she asks). */
+function isAllHers(hers: ReadonlySet<string>, text: string): boolean {
+  const paragraphs = splitParagraphs(text);
+  return paragraphs.length > 0 && paragraphs.every((paragraph) => hers.has(paragraph.trim()));
 }
 
 /** Whether a corrected text still holds, word for word, every paragraph of hers the correction was told to keep. */

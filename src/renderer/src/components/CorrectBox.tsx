@@ -8,7 +8,10 @@ import { cn } from "./cn.ts";
 /*
  * "Correct" (item 157, the owner's decision of 5 Dec 2026): the small box under every AI result. She writes what she wants changed in
  * her own words; the AI applies that correction and keeps everything else it wrote, and never changes her own text. It stays under the
- * new result, so she can correct again as many times as she wants. Nothing of the correction is kept beyond the result itself.
+ * new result, so she can correct again as many times as she wants. "Nothing is saved" (the owner's decision of 5 Dec 2026): a
+ * correction adds no history of its own. The report sections keep their existing versions, each with the words that asked for it,
+ * as before; where the box reaches the map, the Plan and the ABC examples, it saves only the corrected result, no earlier version
+ * and no record of her words (review of PR 1, S4).
  * Shared by every part that shows an AI result: the report sections first; the map, the Plan and the ABC examples in later steps.
  */
 export function CorrectBox({
@@ -17,8 +20,11 @@ export function CorrectBox({
   before,
   after,
   className,
+  hint,
   testId = "correct-box",
 }: {
+  /** What the box says under it; the shared hint when left out. */
+  hint?: string;
   /** Sends her correction; the box empties once it is sent. */
   onCorrect: (correction: string) => void;
   /** No AI connected, or the AI is busy. */
@@ -69,7 +75,7 @@ export function CorrectBox({
         )}
       </div>
       <p id={hintId} className="text-xs text-fg-muted">
-        {t("correct.hint")}
+        {hint ?? t("correct.hint")}
       </p>
     </form>
   );

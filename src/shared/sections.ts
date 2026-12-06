@@ -58,6 +58,8 @@ export interface SectionVersion {
   /** What that check cost, when known. */
   checkCostUsd: number | null;
   text: string;
+  /** Every paragraph is the BCBA's own words (item 157): a "Correct" then changes her text as she asks, so its box says so. */
+  allHers?: boolean;
 }
 
 /**

@@ -1402,3 +1402,13 @@ test("Correct (item 157): her own paragraphs are named in the request, and an an
   assert.ok(after.outcome === "read");
   assert.equal(after.section.versions.length, edited.section.versions.length, "no new version");
 });
+
+test("Correct (review of PR 1, S1): a version all hers says so, so the box does not promise her text stays word for word", async () => {
+  const { service, caseId } = await setup();
+  const pasted = saved(await service.saveText(caseId, "crisis-plan", "Her first invented paragraph.\n\nHer second invented paragraph.", null));
+  assert.equal(pasted.section.versions[0].allHers, true);
+  await generate(service, caseId, "crisis-plan", { kind: "draft" });
+  const after = await service.get(caseId, "crisis-plan");
+  assert.ok(after.outcome === "read");
+  assert.equal(after.section.versions.at(-1)!.allHers, false, "the AI's draft is not hers");
+});

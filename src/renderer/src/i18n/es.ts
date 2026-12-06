@@ -1335,6 +1335,7 @@ export const es: Messages = {
     treatLines: "Tratar cada línea como un párrafo",
     skipCheck: "Omitir la comprobación",
     notOneParagraph: "La IA devolvió más que el párrafo, así que no se guardó nada. Tus versiones siguen igual; vuelve a pedirlo.",
+    paragraphTip: "O haz clic en un párrafo para cambiar solo ese.",
     herTextChanged: "La IA cambió un párrafo que escribiste tú, así que no se guardó nada. Tu texto sigue igual; vuelve a pedirlo o edítalo a mano.",
     tooLong: "La respuesta de la IA era más larga de lo que puede ser una sección, así que no se guardó nada. Tus versiones siguen igual.",
     consistencyStale: "Tus otras secciones cambiaron desde esta comprobación.",
@@ -2264,7 +2265,8 @@ export const es: Messages = {
     label: "¿Qué quieres cambiar?",
     placeholder: "Por ejemplo: menos técnico, o añade lo que dijo la maestra sobre el recreo",
     button: "Corregir",
-    hint: "La IA hace solo tu corrección y deja el resto como está. Lo que escribiste tú queda palabra por palabra. Puedes volver a corregir el resultado nuevo.",
+    hint: "La IA hace solo tu corrección y deja el resto como está. Los párrafos que escribiste tú quedan palabra por palabra. Puedes volver a corregir el resultado nuevo.",
+    hintHers: "Este texto es todo tuyo: la IA hace tu corrección en él y deja el resto como está. Tu versión queda en la lista de versiones y puedes volver a corregir la nueva.",
   },
   /** [REVIEW: ...]: contenido clínico que la IA escribió porque los documentos no lo dan (ítem 157). */
   reviewMark: {
