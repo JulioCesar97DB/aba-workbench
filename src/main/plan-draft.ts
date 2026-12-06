@@ -56,7 +56,7 @@ import { herSectionsOf } from "./case-map-draft.ts";
 import { sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
-import { assessmentContextOf } from "./assessment-context.ts";
+import { assessmentContextOf, type AssessmentSummarySource } from "./assessment-context.ts";
 import { outgoingSourcesOf, preparePlanRequest, preparePlanReviewRequest, privacyFor, type OutgoingSource } from "./outgoing.ts";
 import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
@@ -171,8 +171,8 @@ interface RequestContext {
     doNotPropose: string | null;
     notes: string;
     target: string | null;
-    /** The rest of the assessment, summarized by the app (item 157; src/main/assessment-context.ts). */
-    assessment: string | null;
+    /** The rest of the assessment, summarized by the app (item 157; src/main/assessment-context.ts), de-identified value by value when sent. */
+    assessment: AssessmentSummarySource | null;
   };
   sources: OutgoingSource[];
   /** The case, for the request's de-identification (its client sheet). */
@@ -373,7 +373,7 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
       ),
       planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun, fill) : null,
       // The rest of the assessment (item 157): the map goes whole in <case-map> and the BCBA's final sections in <bcba-sections>.
-      assessment: assessmentContextOf(data, { kind: "plan", parts: mode === "full" ? partsSent(kind) : PLAN_PROPOSAL_PARTS }, { map: true, sections: herSections.map((section) => section.id) }).summary,
+      assessment: assessmentContextOf(data, { kind: "plan", parts: mode === "full" ? partsSent(kind) : PLAN_PROPOSAL_PARTS }, { map: true, sections: herSections.map((section) => section.id) }).source,
       doNotPropose: doNotProposeOf(plan, mode === "full" ? kind : "change"),
       notes,
       target:

@@ -512,7 +512,7 @@ async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocume
   const mapSoFar = mapSoFarForPrompt(data, spec.parts);
   const notes = oneDocument ? "" : sessionNotes(data);
   // The rest of the assessment (item 157): every part but this one, the Plan and the report so far; none under "Use only this document".
-  const assessment = oneDocument ? null : assessmentContextOf(data, { kind: "map", parts: spec.parts }, { sections: herSections.map((section) => section.id) }).summary;
+  const assessment = oneDocument ? null : assessmentContextOf(data, { kind: "map", parts: spec.parts }, { sections: herSections.map((section) => section.id) }).source;
   const context: CheckContext & { behaviorIds: ReadonlySet<string> } = {
     sources: sources.map((source) => ({ id: source.id, title: source.title, text: source.text })),
     sections: herSections,

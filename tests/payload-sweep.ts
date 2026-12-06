@@ -61,21 +61,21 @@ const RULES_DIR = fileURLToPath(new URL("../rules", import.meta.url));
 /* Every request kind, and the input fields each one takes */
 
 export const SWEEP_KINDS = {
-  draft: ["source-text", "source-title", "her-section", "instructions", "notes", "accepted-plan"],
-  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan"],
-  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan"],
-  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan"],
+  draft: ["source-text", "source-title", "her-section", "instructions", "notes", "accepted-plan", "assessment"],
+  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan", "assessment"],
+  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan", "assessment"],
+  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan", "assessment"],
   consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "bcba-request", "accepted-plan"],
-  "map-facts": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes"],
-  "map-behaviors": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts"],
-  "map-repair": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems"],
+  "map-facts": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "assessment"],
+  "map-behaviors": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "assessment"],
+  "map-repair": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems", "assessment"],
   "definition-review": ["behaviors"],
-  "plan-interventions": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
-  "plan-programs": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target"],
-  "plan-glossary": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
-  "plan-change-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "changed-item"],
-  "plan-change-block": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change"],
-  "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems"],
+  "plan-interventions": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "assessment"],
+  "plan-programs": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target", "assessment"],
+  "plan-glossary": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "assessment"],
+  "plan-change-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "changed-item", "assessment"],
+  "plan-change-block": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "assessment"],
+  "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems", "assessment"],
   "plan-review": ["behaviors", "plan"],
   judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "payer-facts", "repair-answer", "repair-problems"],
   "plan-judge": ["case-map", "plan", "case-notes", "expectations", "repair-answer", "repair-problems"],
@@ -109,8 +109,10 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       undecided: 0,
     },
   };
+  // The rest of the assessment (item 157), as assessmentContextOf hands it over: each value whole, de-identified before it is rendered.
+  const assessment = { values: [t("assessment")], render: (sent: ReadonlyMap<string, string>) => "- an invented line [AI]: " + (sent.get(t("assessment")) ?? "") };
   const section = async (request: Parameters<typeof prepareOutgoingRequest>[0]["request"]) =>
-    prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), caseMap: acceptedPlan, rulesDir: RULES_DIR, privacy });
+    prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), caseMap: acceptedPlan, assessment: request.kind === "consistency" ? null : assessment, rulesDir: RULES_DIR, privacy });
   const claim = (value: string) => ({ value, check: null });
   const herMap = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: claim(t("bcba-map")), availability: t("bcba-map") }] }, facts: { approved: true, items: [{ id: ID.item, text: t("bcba-map") }] } });
   // A part request's map so far (item 153, PR 2): her items marked hers.
@@ -138,6 +140,7 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       change: null,
       format: "plain-json",
       repair: null,
+      assessment,
       rulesDir: RULES_DIR,
       privacy,
       ...more,
@@ -149,7 +152,7 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
   };
   const behaviors = [{ id: ID.behavior, name: t("behaviors"), topographies: [t("behaviors")], definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), examples: [t("behaviors")], nonExamples: [t("behaviors")] }];
   const map = (kind: "map-facts" | "map-behaviors", withRepair: boolean) =>
-    prepareMapRequest({ kind, sources, herSections, herMap, instructions: t("instructions"), notes: t("notes"), mapFacts: kind === "map-behaviors" ? mapFacts : null, format: "plain-json", repair: withRepair ? repair : null, rulesDir: RULES_DIR, privacy, unit: kind === "map-facts" ? "caregivers" : "behaviors", mapSoFar });
+    prepareMapRequest({ kind, sources, herSections, herMap, instructions: t("instructions"), notes: t("notes"), mapFacts: kind === "map-behaviors" ? mapFacts : null, format: "plain-json", repair: withRepair ? repair : null, rulesDir: RULES_DIR, privacy, unit: kind === "map-facts" ? "caregivers" : "behaviors", mapSoFar, assessment });
   switch (kind) {
     case "draft":
     case "prewarm":

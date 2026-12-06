@@ -38,10 +38,25 @@ export interface SentInFull {
   map?: boolean;
 }
 
+/**
+ * The summary as a request sends it (review of PR 1, M1): every value it shows, whole, and how to render the summary from those
+ * values once each is de-identified. A value is de-identified before it is cut, so a cut can never leave part of a name the
+ * de-identifier would no longer recognize. A value the map does not hold is never shown (fail closed).
+ */
+export interface AssessmentSummarySource {
+  /** Every text value the summary shows, whole and as saved. */
+  values: readonly string[];
+  /** The summary with each value replaced by its de-identified form before it is cut. */
+  render(sent: ReadonlyMap<string, string>): string | null;
+}
+
 /** The assessment as one request gets it: what it works on, and the rest summarized (null when there is nothing else yet). */
 export interface AssessmentContext {
   target: ContextTarget;
+  /** The summary as saved, never sent as it is (tests and the size report read it). */
   summary: string | null;
+  /** What the request sends: src/main/outgoing.ts de-identifies each value, then renders it. */
+  source: AssessmentSummarySource | null;
 }
 
 /** The tag the summary goes in (src/lib/rules.ts quotes every text so it can never open or close it). */
@@ -49,8 +64,18 @@ export const ASSESSMENT_TAG = "assessment-so-far";
 
 /** The shared context builder: every AI request about a case calls it (src/main/sections.ts, case-map-draft.ts, plan-draft.ts). */
 export function assessmentContextOf(data: CaseData, target: ContextTarget, sent: SentInFull = {}): AssessmentContext {
-  return { target, summary: assessmentSummary(data, target, sent) };
+  const values = new Set<string>();
+  const summary = assessmentSummary(data, target, sent, (value) => {
+    values.add(value);
+    return value;
+  });
+  const source: AssessmentSummarySource | null =
+    summary === null ? null : { values: [...values], render: (map) => assessmentSummary(data, target, sent, (value) => map.get(value) ?? HIDDEN) };
+  return { target, summary, source };
 }
+
+/** A value that was not de-identified is never sent: this stands in its place. */
+const HIDDEN = "[not shown]";
 
 /* The summary */
 
@@ -62,6 +87,8 @@ const FULL_LINES = { strengths: 8, facts: 10, risks: 8, strategies: 16, interven
 const COMPACT = 0.6;
 let CUT = FULL_CUT;
 let MAX_LINES = FULL_LINES;
+/** Each value as the summary shows it, before it is cut: as saved, or de-identified (assessmentContextOf's source). */
+let SHOWN: (value: string) => string = (value) => value;
 
 function sized(scale: number): void {
   const scaled = <T extends Record<string, number>>(values: T, min: number): T => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Math.max(min, Math.round(value * scale))])) as T;
@@ -73,18 +100,32 @@ export const MAX_SUMMARY_CHARS = 10_000;
 
 type Claimish = { value?: unknown } | null | undefined;
 
-/** A claim's text, on one line, cut at a word to `max` characters; "" when empty. */
+/**
+ * A text on one line, cut to `max` characters (review of PR 1, M1): only at a space, never inside a word or a [PLACEHOLDER], so
+ * no fragment of a name is ever left; a first word longer than the limit gives "…" alone. "" when empty.
+ */
 export function cut(text: string, max: number): string {
   const line = text.replace(/\s+/gu, " ").trim();
   if (line.length <= max) return line;
-  const head = line.slice(0, max - 1);
-  const space = head.lastIndexOf(" ");
-  return (space > max * 0.6 ? head.slice(0, space) : head).replace(/[\s,;:.-]+$/u, "") + "…";
+  let end = line.lastIndexOf(" ", max - 1);
+  // A space inside a placeholder ("[PERSON 1 LAST NAME]") is no place to cut: back to before it opens.
+  while (end > 0) {
+    const open = line.lastIndexOf("[", end);
+    if (open === -1 || line.indexOf("]", open) < end) break;
+    end = line.lastIndexOf(" ", open - 1);
+  }
+  if (end <= 0) return "…";
+  return line.slice(0, end).replace(/[\s,;:.-]+$/u, "") + "…";
+}
+
+/** A value, as the summary shows it (de-identified when it is sent), then cut. */
+function shown(value: string, max: number): string {
+  return value.trim() === "" ? "" : cut(SHOWN(value), max);
 }
 
 function text(claim: Claimish, max?: number): string {
   max ??= CUT.value;
-  return typeof claim?.value === "string" ? cut(claim.value, max) : "";
+  return typeof claim?.value === "string" ? shown(claim.value, max) : "";
 }
 
 function list(claims: unknown, max?: number): string {
@@ -147,7 +188,7 @@ function mapItemLine(part: MapPartId, item: Record<string, unknown>): string {
 
 /** The map parts a summary lists: the open items and the report on the BCBA's sections are the map's notes to her, counted only. */
 const SUMMARY_MAP_PARTS = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"] as const satisfies readonly MapPartId[];
-const MAP_LIMIT: Partial<Record<MapPartId, number>> = { strengths: MAX_LINES.strengths, facts: MAX_LINES.facts, risks: MAX_LINES.risks };
+const mapLimit = (part: MapPartId): number | undefined => (part === "strengths" || part === "facts" || part === "risks" ? MAX_LINES[part] : undefined);
 
 function mapSummary(data: CaseData, except: ReadonlySet<string>): string[] {
   const view = caseMapView(data);
@@ -159,7 +200,7 @@ function mapSummary(data: CaseData, except: ReadonlySet<string>): string[] {
     const lines = items.map((item) => [mapItemLine(part, item), mapWho(item)] as const).filter(([line]) => line !== "");
     if (lines.length === 0) continue;
     out.push(part + " (" + PART_STATUS[partView.status] + "):");
-    const limit = MAP_LIMIT[part] ?? lines.length;
+    const limit = mapLimit(part) ?? lines.length;
     for (const [line, who] of lines.slice(0, limit)) out.push("- " + line + " [" + who + "]");
     out.push(...more(lines.length, limit));
   }
@@ -241,7 +282,7 @@ function sectionsSummary(data: CaseData, except: ReadonlySet<string>): string[] 
     const body = version === null ? null : versionText(data, section.id, version);
     if (!body || body.trim() === "" || summary.state === "not-started") continue;
     const number = TEMPLATE_SECTIONS.indexOf(section.title as (typeof TEMPLATE_SECTIONS)[number]) + 1;
-    out.push("- " + (number > 0 ? number + " " : "") + section.title + " [" + (SECTION_STATE[summary.state] ?? summary.state) + "]: " + cut(body, CUT.excerpt));
+    out.push("- " + (number > 0 ? number + " " : "") + section.title + " [" + (SECTION_STATE[summary.state] ?? summary.state) + "]: " + shown(body, CUT.excerpt));
   }
   return out.length > 0 ? ["report sections (each cut to its start):", ...out.slice(0, MAX_LINES.sections)] : [];
 }
@@ -250,8 +291,9 @@ function sectionsSummary(data: CaseData, except: ReadonlySet<string>): string[] 
  * The rest of the assessment as one outline, in a fixed order (the case map, the Plan, the report sections), leaving out the target and
  * what the request sends in full. Null when there is nothing else yet.
  */
-export function assessmentSummary(data: CaseData, target: ContextTarget, sent: SentInFull = {}): string | null {
+export function assessmentSummary(data: CaseData, target: ContextTarget, sent: SentInFull = {}, show: (value: string) => string = (value) => value): string | null {
   try {
+    SHOWN = show;
     sized(1);
     const full = summaryLines(data, target, sent);
     if (full === null || full.join("\n").length <= MAX_SUMMARY_CHARS) return full?.join("\n") ?? null;
@@ -259,6 +301,7 @@ export function assessmentSummary(data: CaseData, target: ContextTarget, sent: S
     return withinCeiling(summaryLines(data, target, sent) ?? []);
   } finally {
     sized(1);
+    SHOWN = (value) => value;
   }
 }
 

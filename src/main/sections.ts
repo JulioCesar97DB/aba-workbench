@@ -386,7 +386,7 @@ export class SectionService {
         notes: sessionNotes(data),
         caseMap: planBlockInput(data),
         // The rest of the assessment (item 157): what the BCBA's final sections above do not already give in full.
-        assessment: request.kind === "consistency" ? null : assessmentContextOf(data, { kind: "section", id }, { sections: context.map((section) => section.id) }).summary,
+        assessment: request.kind === "consistency" ? null : assessmentContextOf(data, { kind: "section", id }, { sections: context.map((section) => section.id) }).source,
         rulesDir: this.options.rulesDir,
         privacy,
       });

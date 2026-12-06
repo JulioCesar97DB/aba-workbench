@@ -78,14 +78,14 @@ test("the summary stays compact: each value is cut short at a word, and a long l
 
 test("privacy: a client name in another section's text is hidden in the summary before it is sent", async () => {
   const data = invented();
-  const summary = assessmentContextOf(data, { kind: "section", id: "crisis-plan" }).summary!;
-  assert.match(summary, /Valentina Inventada/, "the summary holds the name, as the case does");
+  const { summary, source } = assessmentContextOf(data, { kind: "section", id: "crisis-plan" });
+  assert.match(summary!, /Valentina Inventada/, "the summary holds the name, as the case does");
   const sheet = { client: { firstName: "Valentina", lastName: "Inventada" } };
   await withEngine(async () => {
     const sent = [
-      (await prepareOutgoingRequest({ section: "crisis-plan", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, assessment: summary, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
-      (await prepareMapRequest({ kind: "map-facts", sources: [], herSections: [], herMap: null, instructions: null, notes: null, mapFacts: null, unit: "client", mapSoFar: null, assessment: summary, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
-      (await preparePlanRequest({ kind: "plan-glossary", sources: [], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, assessment: summary, change: null, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
+      (await prepareOutgoingRequest({ section: "crisis-plan", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, assessment: source, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
+      (await prepareMapRequest({ kind: "map-facts", sources: [], herSections: [], herMap: null, instructions: null, notes: null, mapFacts: null, unit: "client", mapSoFar: null, assessment: source, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
+      (await preparePlanRequest({ kind: "plan-glossary", sources: [], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, assessment: source, change: null, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
     ];
     for (const task of sent) {
       assert.match(task, /<assessment-so-far>/);
@@ -129,4 +129,48 @@ test("Correct's guard: the paragraphs she wrote by hand are found, and an answer
   assert.equal(keepsHerParagraphs(before, [0, 2], "Her first paragraph.\n\nA corrected AI paragraph.\n\nHer second paragraph."), true);
   assert.equal(keepsHerParagraphs(before, [0, 2], "Her first paragraph, reworded.\n\nA corrected AI paragraph.\n\nHer second paragraph."), false);
   assert.equal(keepsHerParagraphs(before, [0, 2], "Her first paragraph."), false, "a paragraph of hers dropped is caught too");
+});
+
+/** Sends a summary the way a section request does, and returns the task as it would leave. */
+async function sentTask(data: CaseData, sheet: Parameters<typeof testPrivacy>[0]): Promise<string> {
+  const { source } = assessmentContextOf(data, { kind: "section", id: "crisis-plan" });
+  const prepared = await prepareOutgoingRequest({ section: "crisis-plan", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, assessment: source, rulesDir: "rules", privacy: testPrivacy(sheet) });
+  return prepared.prompt.task;
+}
+
+test("privacy (review of PR 1, M1): a name cut at any limit, at full size and in a large case, never leaves even in part", async () => {
+  const sheet = { client: { firstName: "Valentina", lastName: "Inventada" }, professionals: [{ firstName: "Bartholomew", lastName: "Quintanilla" }], schools: ["Escuela Ejemplar Sunshine"] };
+  const fragments = /Barth|Quint|Sunsh|Ejempl/i;
+  const named = (length: number, name: string) => "word ".repeat(Math.ceil(length / 5)).slice(0, length) + name + " came at the end";
+  await withEngine(async () => {
+    // Each short limit of the map, with a name across it.
+    let data = blank();
+    data = add(data, "settings", { name: claim(named(66, "Bartholomew Quintanilla")), kind: claim("home"), evidence: claim("Observed by Quintanilla at home"), by: null, dates: null });
+    data = add(data, "caregivers", { role: claim("Mother"), language: claim("Spanish, interpreted by Bartholomew Quintanilla"), availability: claim(named(55, "Quintanilla")) });
+    data = add(data, "client", { grade: claim("Fourth grade, Quintanilla aide"), school: claim(named(50, "Escuela Ejemplar Sunshine")), iep: claim(named(56, "Quintanilla")) });
+    data = add(data, "behaviors", { name: claim("Invented hitting"), measure: claim("frequency per Quintanilla"), definition: claim(named(146, "Bartholomew Quintanilla")) });
+    data = saveOwnText(data, "background-information", named(165, "Bartholomew Quintanilla") + ".", null, T1)!.data;
+    data = add(data, "facts", { text: claim("Bartholomew Quintanilla visits on Fridays."), homeSection: 3 });
+    const whole = await sentTask(data, sheet);
+    assert.doesNotMatch(whole, fragments);
+    assert.match(whole, /\[PERSON \d+[^\]]*\]/, "the names are there, as placeholders");
+    // A name at every place across the cut of one value, at full size (60) and in a large case's shorter pass (36).
+    for (const large of [false, true]) {
+      for (let length = 20; length <= 70; length++) {
+        let one = blank();
+        if (large) for (let index = 1; index <= 40; index++) one = add(one, "facts", { text: claim("Invented long fact " + index + " " + "with many words ".repeat(12)), homeSection: 3 });
+        one = add(one, "strengths", { text: claim(named(length, "Bartholomew Quintanilla")), kind: claim("strength") });
+        const task = await sentTask(one, sheet);
+        if (large) assert.ok(assessmentSummary(one, { kind: "section", id: "crisis-plan" })!.length <= MAX_SUMMARY_CHARS);
+        assert.doesNotMatch(task, fragments, `a name at ${length} characters${large ? " in a large case" : ""}`);
+      }
+    }
+  });
+});
+
+test("cut (review of PR 1, M1): only at a space, never inside a word or a placeholder", () => {
+  assert.equal(cut("Observed by Quintanilla at home", 20), "Observed by…");
+  assert.equal(cut("Supercalifragilisticexpialidocious and more", 20), "…", "a first word longer than the limit is not shown in part");
+  assert.equal(cut("Seen with [PERSON 1 FULL NAME] at the park", 24), "Seen with…", "never inside a placeholder");
+  assert.equal(cut("Seen with [PERSON 1 FULL NAME] at the park", 36), "Seen with [PERSON 1 FULL NAME] at…");
 });
