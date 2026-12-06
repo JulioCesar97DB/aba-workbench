@@ -462,6 +462,8 @@ export const es: Messages = {
       stop: "Detener",
       saved: "La propuesta de la IA está guardada: cada elemento queda propuesto hasta que lo decidas.",
       savedChange: "Listo: el resultado está en el plan. Consérvalo, corrígelo otra vez o edítalo a mano.",
+      savedNothing: "La IA no encontró nada que cambiar aquí, así que el plan queda como estaba. Puedes pedirlo otra vez con otras palabras, o editarlo a mano.",
+      acceptedMeanwhile: "Aceptaste este elemento antes de que la IA empezara, así que no se envió nada. Pídelo otra vez para confirmar que la IA puede cambiarlo.",
       savedReview_one: "La IA revisó el plan: {{count}} aviso.",
       savedReview_other: "La IA revisó el plan: {{count}} avisos.",
       partial: "Una parte del plan quedó guardada; el resto no se pudo hacer.",

@@ -511,10 +511,16 @@ export function planCorrectableFields(part: FillPart, item: Record<string, unkno
   return [...(name ? [name] : []), ...fieldsOf(part, item, FILLABLE_FIELDS[part])].filter((field) => has(field) && !holdsHerValue(item[field]));
 }
 
-/** The items of a view a correction of its AI result reads: those of the parts the AI fills, not rejected. */
+/**
+ * The items of a view a correction of its AI result can change: those of the parts the AI fills, not rejected. In a function's block, a
+ * preventive strategy shared with another block is left out (a correction of one block never reaches another); in the glossary, only
+ * the entries (the strategies in no block it lists are corrected where they are). Review of PR 3, S4 and S5.
+ */
 export function planFocusItems(plan: PlanView, view: string): Array<{ part: FillPart; item: Record<string, unknown> & { id: string } }> {
+  const fn = view.startsWith("fn:") ? view.slice(3) : null;
   return viewItems(plan, view)
     .filter((entry) => isFillPart(entry.part) && !isRejected(entry.item))
+    .filter((entry) => (fn === null || entry.part !== "strategies" || (entry.item as { functions: string[] }).functions.every((name) => name === fn)) && (view !== "glossary" || entry.part === "glossary"))
     .map((entry) => ({ part: entry.part as FillPart, item: entry.item as unknown as Record<string, unknown> & { id: string } }));
 }
 

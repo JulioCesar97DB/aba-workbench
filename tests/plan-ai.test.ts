@@ -13,10 +13,11 @@ import { addMapItem, applyPlanAnswer, approveMapPart, caseMapView, decidePlanIte
 import { aiFilledCount, caseCopyGroups } from "../src/shared/plan-copy.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
 import { resetPlanFormats, resetPlanReviewFormats, ZERO_BASELINE_CHECK } from "../src/main/plan-draft.ts";
+import { freshPlanRun, reducePlanRun } from "../src/renderer/src/plan/ai-state.ts";
 import { PLAN_JUDGE_SCHEMA_NAME } from "../src/lib/plan-judge.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
-import { FILLABLE_FIELDS, functionBlocks, PLAN_NAME_FIELD, planCompletableFields, planCorrectableFields, planMapInputOf, type PlanView } from "../src/shared/plan.ts";
+import { FILLABLE_FIELDS, functionBlocks, planFocusItems, planViewHasAiResult, PLAN_NAME_FIELD, planCompletableFields, planCorrectableFields, planMapInputOf, type PlanView } from "../src/shared/plan.ts";
 import { reviewedBeforeEdit } from "../src/shared/plan-review.ts";
 import { setClientSheet } from "../src/main/client-sheet.ts";
 import type { ClientSheet } from "../src/main/deidentify/sheet.ts";
@@ -1500,4 +1501,140 @@ test("item 157, PR 3: 'Propose examples for this behavior' asks for that behavio
   assert.deepEqual(after.find((item) => item.behaviorId === "beh-1"), one, "the other behavior's example stays as it was");
   assert.equal(after.filter((item) => item.behaviorId === "beh-1").length, 1);
   assert.equal(after.filter((item) => item.behaviorId === "beh-2").length, 1, "its own undecided example replaced, not doubled");
+});
+
+/* The review of PR 3: S2 to S6 */
+
+const viewCorrect = (view: string, correction: string, acceptedConfirmed = false) => ({ part: null, itemId: null, view, fields: [], action: "correct" as const, correction, acceptedConfirmed });
+const decide = async (cases: CaseLibrary, caseId: string, part: "interventions" | "strategies" | "glossary" | "programs" | "caregiverGoals" | "abcExamples", itemId: string, decision: "accepted" | "rejected") => {
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const result = decidePlanItems(data, [{ part, itemId, decision }], {}, now);
+    assert.ok(result && result !== "item-not-found");
+    return { save: result.data, value: null };
+  });
+};
+
+test("review of PR 3, S4 and S5: a block's Correct never reaches a strategy shared with another block; the glossary's counts only its entries", async () => {
+  const { service, caseId, read } = await setup(full);
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const plan = await read();
+  const shared = plan.parts.strategies.items.find((item) => item.kind === "antecedent" && item.functions.includes("escape"))!;
+  const sharedPlan = { ...plan, parts: { ...plan.parts, strategies: { ...plan.parts.strategies, items: plan.parts.strategies.items.map((item) => (item.id === shared.id ? { ...item, functions: ["escape", "attention"] } : item)) } } } as PlanView;
+  assert.ok(planFocusItems(plan, "fn:escape").some((entry) => entry.item.id === shared.id), "a strategy of the block alone is a target");
+  for (const view of ["fn:escape", "fn:attention"]) assert.ok(!planFocusItems(sharedPlan, view).some((entry) => entry.item.id === shared.id), view + ": a shared strategy is not");
+  assert.ok(planFocusItems(plan, "glossary").every((entry) => entry.part === "glossary"));
+  // A glossary whose entries are all rejected offers no Correct, whatever the strategies in no block hold.
+  const noEntries = { ...plan, parts: { ...plan.parts, glossary: { ...plan.parts.glossary, items: plan.parts.glossary.items.map((item) => ({ ...item, decision: "rejected" as const })) } } } as PlanView;
+  assert.equal(planViewHasAiResult(noEntries, "glossary"), false);
+});
+
+test("review of PR 3, S3: Correct on the programs, the goals and the glossary changes only their AI items, by id", async () => {
+  const turn: Turn = {};
+  const { service, caseId, read, cases, ids } = await setup((found) => ({ ...full(found), change: [turn, turn, turn] }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  let plan = await read();
+  const skill = plan.parts.programs.items.find((item) => item.kind === "skill")!;
+  const goal = plan.parts.caregiverGoals.items[0];
+  const entry = plan.parts.glossary.items.find((item) => item.strategyId === "stg-1")!;
+  const other = plan.parts.glossary.items.find((item) => item.strategyId === "stg-2")!;
+  await decide(cases, caseId, "glossary", other.id, "rejected");
+  const base = (programsAnswer(ids, "x") as { programs: Answer[] }).programs[1];
+  turn.answer = { programs: [{ ...base, key: skill.id, title: skill.title?.value, definition: "Shorter: he says his address." }], procedures: [], caregiverGoals: [], shortfall: "" };
+  { const done = await drain(await service.preparePlanFocus(caseId, "anthropic", viewCorrect("programs", "Shorter definitions."))); assert.ok(done.some((event) => event.type === "plan-saved"), "programs: " + JSON.stringify(done.filter((event) => event.type !== "plan-preview" && event.type !== "plan-progress")).slice(0, 1500)); }
+  turn.answer = { programs: [], procedures: [], caregiverGoals: [{ key: goal.id, kind: goal.kind, title: goal.title?.value, procedure: "The caregivers carry out every strategy daily.", baselinePercent: "0", evidence: none() }], shortfall: "" };
+  { const done = await drain(await service.preparePlanFocus(caseId, "anthropic", viewCorrect("goals", "Say daily."))); assert.ok(done.some((event) => event.type === "plan-saved"), "goals: " + JSON.stringify(done.filter((event) => event.type !== "plan-preview" && event.type !== "plan-progress")).slice(0, 1500)); }
+  turn.answer = { entries: [{ strategy: "stg-1", definition: "A corrected definition.", implementation: "For Tomás, the corrected way." }, { strategy: "stg-2", definition: "Not hers to change.", implementation: "For Tomás, no." }] };
+  { const done = await drain(await service.preparePlanFocus(caseId, "anthropic", viewCorrect("glossary", "Plainer."))); assert.ok(done.some((event) => event.type === "plan-saved"), "glossary: " + JSON.stringify(done.filter((event) => event.type !== "plan-preview" && event.type !== "plan-progress")).slice(0, 1500)); }
+  plan = await read();
+  assert.equal(plan.parts.programs.items.find((item) => item.id === skill.id)!.definition?.value, "Shorter: he says his address.");
+  assert.equal(plan.parts.caregiverGoals.items.find((item) => item.id === goal.id)!.procedure?.value, "The caregivers carry out every strategy daily.");
+  assert.equal(plan.parts.glossary.items.find((item) => item.id === entry.id)!.definition?.value, "A corrected definition.");
+  const rejected = plan.parts.glossary.items.find((item) => item.id === other.id)!;
+  assert.equal(rejected.decision, "rejected");
+  assert.equal(rejected.definition?.value, other.definition?.value, "a rejected entry is not the view's to change");
+});
+
+test("review of PR 3, S3: a view's Correct while she edits or accepts one of its items leaves that item as she left it", async () => {
+  let meanwhile: () => Promise<void> = async () => undefined;
+  const turn: Turn = { before: () => meanwhile() };
+  const { service, caseId, read, cases } = await setup((found) => ({ ...full(found), change: [turn] }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const escape = (await read()).parts.interventions.items.filter((item) => item.function === "escape" && item.by === "ai");
+  const [edited, accepted] = [escape.find((item) => item.kind === "maladaptive")!, escape.find((item) => item.kind === "positive")!];
+  turn.answer = { strategies: [], management: escape.map((item) => ({ key: item.id, function: "escape", kind: item.kind, unit: item.behaviorIds[0] ?? "", text: "AI rewrite of " + item.id + ".", strategyKeys: [], safetyFirst: item.safetyFirst })), replacements: [] };
+  meanwhile = async () => {
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      const saved = saveMapItem(data, "interventions", "items", edited.id, { text: claim("Her own words.") }, null, now);
+      assert.ok(saved && saved !== "item-not-found");
+      return { save: saved.data, value: null };
+    });
+    await decide(cases, caseId, "interventions", accepted.id, "accepted");
+  };
+  const events = await drain(await service.preparePlanFocus(caseId, "anthropic", viewCorrect("fn:escape", "Shorter.")));
+  const saved = events.find((event) => event.type === "plan-saved") as { problems: number } | undefined;
+  assert.ok(saved && saved.problems >= 2, "each item she changed is a problem, not a write");
+  const after = (await read()).parts.interventions.items;
+  assert.equal(after.find((item) => item.id === edited.id)!.text?.value, "Her own words.");
+  const stillAccepted = after.find((item) => item.id === accepted.id)!;
+  assert.equal(stillAccepted.decision, "accepted");
+  assert.equal(stillAccepted.text?.value, accepted.text?.value);
+  const untouched = escape.filter((item) => item.id !== edited.id && item.id !== accepted.id);
+  for (const item of untouched) assert.equal(after.find((candidate) => candidate.id === item.id)!.text?.value, "AI rewrite of " + item.id + ".", "the rest of the block is corrected");
+});
+
+test("review of PR 3, S3: Complete on a part of her ABC example and Correct on the ABC view; one answer item under another key is saved into its target", async () => {
+  const turn: Turn = {};
+  const { service, caseId, read, cases, model } = await setup((ids) => ({
+    abc: [{ answer: { examples: [{ key: "new-1", behavior: "beh-1", antecedent: quoted("He was asked to say his address.", [ref(ids.obs, "asked to say his address")]), response: quoted("He answered 1 of 10 trials correctly.", [ref(ids.obs, "Tomás answered 1 of 10 trials correctly")]), consequence: quoted("The trials went on.", [ref(ids.obs, "2 of 10 trials correct")]) }], missing: ["beh-2"] } }],
+    change: [turn, turn],
+  }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "abc"));
+  const ai = (await read()).parts.abcExamples.items[0];
+  let herId = "";
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const added = addMapItem(data, "abcExamples", "items", { behaviorId: "beh-1", antecedent: claim("He was asked to say his address."), response: claim("He answered 1 of 10 trials correctly.") }, null, now);
+    herId = added.itemId;
+    return { save: added.data, value: null };
+  });
+  const obs = (await read()).parts.abcExamples.items[0].antecedent!.refs[0] as { sourceId: string };
+  // Complete her consequence: the answer comes back under another key, the only item, so it is saved into her example.
+  turn.answer = { examples: [{ key: "new-9", behavior: "beh-1", antecedent: quoted("Not hers to change."), response: none(), consequence: quoted("The trials went on.", [ref(obs.sourceId, "2 of 10 trials correct")]) }], missing: [] };
+  const complete = await drain(await service.preparePlanFocus(caseId, "anthropic", { part: "abcExamples", itemId: herId, view: null, fields: ["consequence"], action: "complete", correction: null, acceptedConfirmed: false }));
+  assert.ok(complete.some((event) => event.type === "plan-saved"), JSON.stringify(complete.filter((event) => event.type === "error")));
+  assert.match(model.sent.at(-1)!.prompt.task, /# Proposing the ABC examples/);
+  let hers = (await read()).parts.abcExamples.items.find((item) => item.id === herId)!;
+  assert.equal(hers.consequence?.value, "The trials went on.");
+  assert.equal(hers.antecedent?.value, "He was asked to say his address.", "her part, word for word");
+  assert.deepEqual(hers.aiFilled, ["consequence"]);
+  // Correct on the ABC view: the AI's example changes; her parts never do.
+  turn.answer = { examples: [{ key: ai.id, behavior: "beh-1", antecedent: quoted("He was asked, at the table, to say his address.", [ref(obs.sourceId, "asked to say his address")]), response: quoted("He answered 1 of 10 trials correctly.", [ref(obs.sourceId, "Tomás answered 1 of 10 trials correctly")]), consequence: quoted("The trials went on.", [ref(obs.sourceId, "2 of 10 trials correct")]) }, { key: herId, behavior: "beh-1", antecedent: quoted("Rewritten."), response: quoted("Rewritten."), consequence: quoted("The trials went on.", [ref(obs.sourceId, "2 of 10 trials correct")]) }], missing: [] };
+  const view = await drain(await service.preparePlanFocus(caseId, "anthropic", viewCorrect("abc", "Say where.")));
+  assert.ok(view.some((event) => event.type === "plan-saved"), JSON.stringify(view.filter((event) => event.type === "error")));
+  const after = (await read()).parts.abcExamples.items;
+  assert.equal(after.find((item) => item.id === ai.id)!.antecedent?.value, "He was asked, at the table, to say his address.");
+  hers = after.find((item) => item.id === herId)!;
+  assert.equal(hers.antecedent?.value, "He was asked to say his address.");
+  assert.equal(hers.response?.value, "He answered 1 of 10 trials correctly.");
+});
+
+test("review of PR 3, S2 and S6: an answer that changes nothing writes nothing and the panel says so; an item accepted after the check is not sent", async () => {
+  const turn: Turn = {};
+  const { service, caseId, read, cases, model } = await setup((found) => ({ ...full(found), change: [turn] }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  const entry = (await read()).parts.interventions.items.find((item) => item.function === "escape" && item.kind === "maladaptive")!;
+  turn.answer = { strategies: [], management: [{ key: entry.id, function: "escape", kind: "maladaptive", unit: entry.behaviorIds[0], text: entry.text!.value, strategyKeys: [], safetyFirst: entry.safetyFirst }], replacements: [] };
+  const same = await drain(await service.preparePlanFocus(caseId, "anthropic", correctItem("interventions", entry.id, "Shorter.")));
+  const saved = same.find((event) => event.type === "plan-saved") as Extract<RunEvent, { type: "plan-saved" }>;
+  assert.deepEqual(saved.written, [], "nothing changed, nothing written");
+  let run = freshPlanRun("r", caseId, "anthropic", "change", entry.id + ":*", 0);
+  run = reducePlanRun(run, saved as never, 1).next;
+  assert.equal(run.written, 0, "so the panel says the AI found nothing to change");
+  // She accepts it after the check and before the request reads the case: it is not sent, and stays hers to decide.
+  const ready = await service.preparePlanFocus(caseId, "anthropic", { ...correctItem("interventions", entry.id, "Shorter."), acceptedConfirmed: false });
+  await decide(cases, caseId, "interventions", entry.id, "accepted");
+  model.sent.length = 0;
+  const events = await drain(ready);
+  assert.ok(events.some((event) => event.type === "error" && event.code === "accepted_meanwhile"));
+  assert.equal(model.sent.length, 0);
+  assert.equal((await read()).parts.interventions.items.find((item) => item.id === entry.id)!.decision, "accepted");
 });

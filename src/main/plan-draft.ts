@@ -39,6 +39,7 @@ import {
   emptyFieldsOf,
   functionBlocks,
   isHerPlanItem,
+  acceptedAsItWas,
   isRejected,
   namedProgramWaiting,
   planCompletableFields,
@@ -832,11 +833,12 @@ export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, f
 }
 
 /** The ABC answer as the plan's part (T6): every part of an example keeps the quotes it was taken from; an example of a behavior not in the map is left out. */
-export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext, focused = false): Partial<Record<PlanPartId, AnswerItem[]>> {
   const claims = storedClaims(converterOf(checks, context));
   const examples = answer.examples
-    // An example of the BCBA's to finish keeps only the parts it was asked for: the parts the BCBA wrote stay (review of item 157, S2).
-    .filter((example) => context.check.behaviors.has(example.behavior) && ((example.antecedent && example.response && example.consequence) || context.fill.get(example.key) === "abcExamples"))
+    // An example of the BCBA's to finish keeps only the parts it was asked for: the parts the BCBA wrote stay (review of item 157, S2). A
+    // focused request takes only the fields asked for, so its example may leave the others out (review of PR 3).
+    .filter((example) => context.check.behaviors.has(example.behavior) && ((example.antecedent && example.response && example.consequence) || focused || context.fill.get(example.key) === "abcExamples"))
     .map((example) => ({
       key: example.key,
       behaviorId: example.behavior,
@@ -853,7 +855,7 @@ function partsOf(kind: PlanRequestKind, answer: PlanAnswer, checks: PlanCheckRes
     : kind === "plan-programs"
       ? programsParts(answer as ProgramsAnswer, checks, context)
       : kind === "plan-abc"
-        ? abcParts(answer as AbcAnswer, checks, context)
+        ? abcParts(answer as AbcAnswer, checks, context, focused)
         : glossaryParts(answer as GlossaryAnswer, context, focused);
 }
 
@@ -961,7 +963,8 @@ function viewSpec(view: string): { kind: PlanRequestKind; words: string; parts: 
   if (view === "programs") return { kind: "plan-programs", words: "the programs (replacement and skill acquisition)", parts: { programs: () => true } };
   if (view === "goals") return { kind: "plan-programs", words: "the caregiver goals", parts: { caregiverGoals: () => true } };
   if (view === "glossary") return { kind: "plan-glossary", words: "the glossary entries", parts: { glossary: () => true } };
-  return { kind: "plan-abc", words: "the ABC examples", parts: { abcExamples: () => true } };
+  // A new example comes whole: a correction never adds one with a part missing.
+  return { kind: "plan-abc", words: "the ABC examples", parts: { abcExamples: (item) => Boolean(item.antecedent && item.response && item.consequence) } };
 }
 
 /** The item a focused request is about, as the prompt sends it: values with its id and part, marked hers with the AI's fields, and the empty fields to complete. */
@@ -1007,6 +1010,8 @@ export async function* runPlanFocus(options: PlanRunOptions & { focus: PlanFocus
     const part = focus.part;
     const item = (plan.parts[part].items as unknown as Item[]).find((candidate) => candidate.id === focus.itemId);
     if (!item) return void (yield { type: "error", code: "item_not_found", message: "The item is no longer in the plan.", status: null });
+    // Checked again on the item as read now (review of PR 3, S6): accepted as it was since she asked, it asks first again.
+    if (acceptedAsItWas(item) && !focus.acceptedConfirmed) return void (yield { type: "error", code: "accepted_meanwhile", message: "You accepted the item before the AI started, so nothing was sent.", status: null });
     const allowed = focus.action === "complete" ? planCompletableFields(part, item, focus.fields.length > 0) : planCorrectableFields(part, item);
     const fields = focus.fields.length > 0 ? allowed.filter((field) => focus.fields.includes(field)) : allowed;
     if (fields.length === 0) return void (yield { type: "error", code: "item_changed", message: "The item changed: nothing is left for the AI to do there.", status: null });
@@ -1014,7 +1019,7 @@ export async function* runPlanFocus(options: PlanRunOptions & { focus: PlanFocus
     const context = contextOf(current.data, current.folder, kind, new Set(), "focus");
     context.prompt.planSoFar = planSoFarForFocus(plan, kind, String(item.id));
     // The checks require of the item only the fields asked for: the app takes nothing else from it.
-    context.check = { ...context.check, fillFields: new Map([[part === "glossary" ? String(item.strategyId) : String(item.id), fields.map((field) => ANSWER_FIELD[field] ?? field)]]) };
+    context.check = { ...context.check, fillFields: new Map([[part === "glossary" ? String(item.strategyId) : String(item.id), fields.map((field) => ANSWER_FIELD[field] ?? field)]]), focusFields: fields.map((field) => ANSWER_FIELD[field] ?? field) };
     const prompt: PlanFocusPrompt = {
       action: focus.action,
       item: focusItemOf(part, item, focus.action === "complete" && focus.fields.length === 0 ? fields : []),
@@ -1041,6 +1046,8 @@ export async function* runPlanFocus(options: PlanRunOptions & { focus: PlanFocus
       const targets = new Map<string, { fields: readonly string[]; before: string }>();
       for (const entry of inView) {
         if (entry.part !== name) continue;
+        // An item she accepted as it was is changed only if she confirmed it (D3; review of PR 3, S6).
+        if (acceptedAsItWas(entry.item) && !focus.acceptedConfirmed) continue;
         const fields = planCorrectableFields(name, entry.item).length > 0 ? correctionSaves(name, entry.item) : [];
         if (fields.length > 0) targets.set(entry.item.id, { fields, before: JSON.stringify(entry.item) });
       }

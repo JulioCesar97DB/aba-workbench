@@ -245,7 +245,7 @@ function Running({ run }: { run: PlanAiRun }) {
 }
 
 /** Errors of the plan's own that say what happened in her terms, not as a provider's failure. */
-const PLAN_ERRORS: Record<string, "planStep.ai.changeConflict" | "planStep.ai.nothingToReview"> = { item_changed: "planStep.ai.changeConflict", nothing_to_review: "planStep.ai.nothingToReview" };
+const PLAN_ERRORS: Record<string, "planStep.ai.changeConflict" | "planStep.ai.nothingToReview" | "planStep.ai.acceptedMeanwhile"> = { item_changed: "planStep.ai.changeConflict", nothing_to_review: "planStep.ai.nothingToReview", accepted_meanwhile: "planStep.ai.acceptedMeanwhile" };
 
 function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
   const { t } = useTranslation();
@@ -256,7 +256,9 @@ function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
       ? run.kind === "review"
         ? t("planStep.ai.savedReview", { count: run.findings })
         : run.kind === "change"
-          ? t("planStep.ai.savedChange")
+          ? run.written > 0
+            ? t("planStep.ai.savedChange")
+            : t("planStep.ai.savedNothing")
           : run.kind === "abc"
             ? t("planStep.ai.savedAbc")
             : t("planStep.ai.saved")

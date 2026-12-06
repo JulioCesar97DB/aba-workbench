@@ -474,6 +474,8 @@ export const en = {
       stop: "Stop",
       saved: "The AI's proposal is saved: every item stays proposed until you decide it.",
       savedChange: "Done: the result is in the plan. Keep it, correct it again, or edit it by hand.",
+      savedNothing: "The AI found nothing to change here, so the plan stays as it was. You can ask again in other words, or edit it by hand.",
+      acceptedMeanwhile: "You accepted this item before the AI started, so nothing was sent. Ask again to confirm that the AI may change it.",
       savedReview_one: "The AI reviewed the plan: {{count}} warning.",
       savedReview_other: "The AI reviewed the plan: {{count}} warnings.",
       partial: "Part of the plan is saved; the rest could not be done.",

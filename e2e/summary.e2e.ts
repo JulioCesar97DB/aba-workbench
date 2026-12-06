@@ -157,7 +157,7 @@ test("the case summary in Spanish: Lo siguiente, the five steps in sentences, th
   await expect(page.getByRole("region", { name: "Con la IA" })).toContainText("Borrador de la IA");
 });
 
-test("Plan offers its two ways while empty, with no Soon left in the sidebar; the last section's Next step goes to Review and copy", async ({ launch }) => {
+test("Plan offers one start panel while empty, with no Soon left in the sidebar; the last section's Next step goes to Review and copy", async ({ launch }) => {
   const app = await launch();
   const page = await firstScreen(app);
   const id = await create(page, "Later steps case");

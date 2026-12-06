@@ -572,7 +572,7 @@ export function planFocusAsk(focus: PlanFocusPrompt): string {
     return [
       `Complete request for ${fields ?? "every field listed in emptyFields"} of the item in <focus-item> ("One field or one item", in the plan's rules).`,
       whole + ` Write ${fields ?? "those fields"}; give every other field as it is in <focus-item>: the app takes only what was asked for.`,
-      "Write the field as these rules say for its part, building on everything the item, the plan and the assessment already hold and never contradicting them. Clinical content nothing gives is written and ends with [REVIEW: ...]; a fact or a number nothing gives stays empty.",
+      "Write the field as these rules say for its part, building on everything the item, the plan and the assessment already hold and never contradicting them. Clinical content nothing gives is written and ends with [REVIEW: ...]; a fact or a number nothing gives (a parameter's value, a period, a count) is written [MISSING: what is missing] (D5), never invented; a baseline the sources do not give is left out, as for a whole request, and the app marks it.",
     ].join("\n");
   }
   if (focus.item) {
