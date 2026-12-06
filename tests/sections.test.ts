@@ -952,7 +952,7 @@ test("M4: every kind of section request sends Claude the same settings and the s
   // Draft, its check, paragraph change, its check, change, its check, improve and its check (against her
   // own Background Information text, since 2026-11-23), and the check run again.
   assert.equal(requests.length, 9);
-  for (const kind of ["Draft request", "Paragraph change request", "Change request", "Improve request", "Consistency check"]) {
+  for (const kind of ["Draft request", "Paragraph change request", "Correct request", "Improve request", "Consistency check"]) {
     assert.ok(tasks.some((task) => task.includes(kind)), `a ${kind} was sent`);
   }
   const first = cachedPrefix(requests[0]);
@@ -1007,7 +1007,7 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   for await (const event of again.run(new AbortController().signal)) void event;
   const requests = calls.map((call) => call.body!);
   assert.equal(requests.length, 9, "draft, paragraph change, change and improve, each with its check, and a check run again");
-  for (const kind of ["Draft request", "Paragraph change request", "Change request", "Improve request", "Consistency check"]) {
+  for (const kind of ["Draft request", "Paragraph change request", "Correct request", "Improve request", "Consistency check"]) {
     assert.ok(requests.some((body) => String(body.instructions).includes(kind)), `a ${kind} was sent`);
   }
   const { instructions: firstTask, ...first } = requests[0];
@@ -1032,7 +1032,10 @@ test("ChatGPT sign-in: every kind of section request sends the same settings and
   const input = first.input as Array<{ role: string; content: Array<{ text?: string }> }>;
   assert.deepEqual(input.map((message) => message.role), ["developer", "user"]);
   assert.match(String(firstTask), /^[^\n]+\n\nThe BCBA's accepted plan, rendered by the app, as section 4 Medical Necessity Criteria gets it[\s\S]*\n\n# Section 4[\s\S]*Draft request/);
-  assert.ok(!String(firstTask).includes("Invented spitting"), "no part of the map is sent (PR 4)");
+  // Item 157 (the owner's decision of 5 Dec 2026, replacing PR 4's): the map reaches a section only summarized, in <assessment-so-far>.
+  const summaryBlock = String(firstTask).match(/<assessment-so-far>[\s\S]*?<\/assessment-so-far>/)?.[0] ?? "";
+  assert.ok(summaryBlock.includes("Invented spitting"), "the map's behaviors are in the summary of the rest of the assessment");
+  assert.ok(!String(firstTask).replace(summaryBlock, "").includes("Invented spitting"), "and nowhere else (no part of the map in the plan block)");
   const mapOf = (instructions: unknown) => String(instructions).match(/The BCBA's accepted plan, rendered by the app[\s\S]*?(?=\n\n# Section)/)?.[0];
   for (const [index, body] of requests.entries()) {
     const { instructions, ...rest } = body;
@@ -1382,4 +1385,20 @@ test("sections 13 and 21 save before the Plan step: no ABC examples and no weekl
   const view = await service.get(caseId, "assessments-conducted");
   assert.ok(view.outcome === "read");
   assert.deepEqual(view.section.versions.find((version) => version.number === 2)?.planChanged, []);
+});
+
+test("Correct (item 157): her own paragraphs are named in the request, and an answer that changes one is not saved", async () => {
+  const { service, caseId, model } = await setup();
+  // The AI's draft, then her edit of its second paragraph: that paragraph is hers.
+  await generate(service, caseId, "crisis-plan", { kind: "draft" });
+  const edited = saved(await service.saveText(caseId, "crisis-plan", "First paragraph of an invented draft.\n\nHer own invented second paragraph.\n\nThird paragraph.", null));
+  const version = edited.section.currentVersion!;
+  const events = await generate(service, caseId, "crisis-plan", { kind: "change", fromVersion: version, request: "shorter" });
+  const task = model.prompts.at(-1)!.task.includes("Consistency check") ? model.prompts.at(-2)!.task : model.prompts.at(-1)!.task;
+  assert.match(task, /Paragraph 2 of <current-text> is the BCBA's own text/);
+  // The fake model answers with its own three paragraphs, which drop hers: nothing is saved.
+  assert.deepEqual(events.find((event) => event.type === "saved"), { type: "saved", result: { outcome: "her-text-changed" } });
+  const after = await service.get(caseId, "crisis-plan");
+  assert.ok(after.outcome === "read");
+  assert.equal(after.section.versions.length, edited.section.versions.length, "no new version");
 });

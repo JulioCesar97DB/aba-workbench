@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
-import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, type SectionShape } from "../shared/section-text.ts";
+import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
 import { ASSESSMENTS_SECTION, PLAN_NAMING_SECTIONS, SUMMARY_SECTION } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
@@ -378,6 +378,36 @@ export function ownTextBefore(data: CaseData, id: ReportSectionId, number: numbe
     if (!latest || candidate.number > latest.number) latest = candidate;
   }
   return latest ? { version: latest.number, text: latest.text, requests } : null;
+}
+
+/**
+ * The paragraphs of a version that are the BCBA's own words (item 157, "Correct"): each paragraph that the BCBA wrote by hand in this
+ * section, in a version she pasted or typed, or changed in an edit of hers. A "Correct" keeps them word for word, and its answer is not
+ * saved when one of them is changed (src/main/sections.ts). Empty when every paragraph is hers: a correction she asks of her own text is
+ * her decision on it, as a change was before.
+ */
+export function herParagraphIndexes(data: CaseData, id: ReportSectionId, number: number): number[] {
+  const section = storedSection(data, id);
+  const base = findVersion(section, number);
+  if (!base) return [];
+  const hers = new Set<string>();
+  const byNumber = new Map(section.versions.map((version) => [version.number, version]));
+  for (const version of section.versions) {
+    if (!isHandWritten(version)) continue;
+    const before = version.kind === "edited" && version.basedOn !== undefined ? byNumber.get(version.basedOn) : undefined;
+    const earlier = new Set(before ? splitParagraphs(before.text).map((paragraph) => paragraph.trim()) : []);
+    for (const paragraph of splitParagraphs(version.text)) if (!earlier.has(paragraph.trim())) hers.add(paragraph.trim());
+  }
+  const paragraphs = splitParagraphs(base.text);
+  const indexes = paragraphs.flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
+  return indexes.length === paragraphs.length ? [] : indexes;
+}
+
+/** Whether a corrected text still holds, word for word, every paragraph of hers the correction was told to keep. */
+export function keepsHerParagraphs(before: string, indexes: readonly number[], after: string): boolean {
+  const paragraphs = splitParagraphs(before);
+  const kept = new Set(splitParagraphs(after).map((paragraph) => paragraph.trim()));
+  return indexes.every((index) => paragraphs[index] === undefined || kept.has(paragraphs[index].trim()));
 }
 
 /** The BCBA's other sections that are the BCBA's or approved, in the report's order, for a request about `id`. */

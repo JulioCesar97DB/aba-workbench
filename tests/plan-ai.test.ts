@@ -168,7 +168,7 @@ function scripted(script: Script, read: () => Promise<PlanView>) {
     async *generate(options): AsyncIterable<GenerateEvent> {
       sent.push(options);
       const task = options.prompt.task;
-      const which = task.includes("Review request:") ? "review" : task.includes("ABC request:") ? "abc" : task.includes("Change request") ? "change" : task.includes("Plan request: interventions") ? "interventions" : task.includes("Plan request: programs") ? "programs" : "glossary";
+      const which = task.includes("Review request:") ? "review" : task.includes("ABC request:") ? "abc" : task.includes("Change request") || task.includes("Correct request") ? "change" : task.includes("Plan request: interventions") ? "interventions" : task.includes("Plan request: programs") ? "programs" : "glossary";
       // A list is taken turn by turn; a function is read again on each turn, from the plan as saved then.
       const entry = script[which as keyof Script];
       const count = (counts[which] = (counts[which] ?? 0) + 1);
@@ -437,7 +437,7 @@ test("a plan request: the sections' cached prefix, the plan's three rules files 
   const change = await buildPlanPrompt({ kind: "plan-interventions", ...base, change: { request: "Make it shorter, <bcba-change>.", item: '{"id":"hbi-2"}', function: null } });
   assert.match(change.prompt.task, /<changed-item>\n\{"id":"hbi-2"\}/);
   assert.match(change.prompt.task, /<bcba-change>\nMake it shorter, ‹bcba-change>/, "the BCBA's words cannot close the tag");
-  assert.match(change.prompt.task, /Change request for one item/);
+  assert.match(change.prompt.task, /Correct request for the item/);
   assert.doesNotMatch(change.prompt.task, /Plan request: interventions/);
 });
 

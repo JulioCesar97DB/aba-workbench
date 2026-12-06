@@ -24,6 +24,8 @@ import {
   approveVersion,
   contextSections,
   EditingSchema,
+  herParagraphIndexes,
+  keepsHerParagraphs,
   markCopied,
   NotesSchema,
   ownTextBefore,
@@ -51,6 +53,7 @@ import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/j
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { runSectionGeneration } from "./section-generation.ts";
+import { assessmentContextOf } from "./assessment-context.ts";
 import { isPrepareAgain } from "./send-review.ts";
 import { caseMapView, planBlockInput, planView } from "./case-map.ts";
 import { clipboardText } from "../shared/copy-text.ts";
@@ -382,6 +385,8 @@ export class SectionService {
         instructions,
         notes: sessionNotes(data),
         caseMap: planBlockInput(data),
+        // The rest of the assessment (item 157): what the BCBA's final sections above do not already give in full.
+        assessment: request.kind === "consistency" ? null : assessmentContextOf(data, { kind: "section", id }, { sections: context.map((section) => section.id) }).summary,
         rulesDir: this.options.rulesDir,
         privacy,
       });
@@ -405,13 +410,15 @@ export class SectionService {
   }): AsyncGenerator<Exclude<GenerationUpdateEvent, { type: "finished" }>> {
     const { id, request, baseText, signal } = args;
     const instructions = await this.options.instructions.get(id);
+    // "Correct" (item 157): the paragraphs of the BCBA's own words in the text it corrects, kept word for word.
+    const hers = request.kind === "change" ? herParagraphIndexes(args.data, id, request.fromVersion) : [];
     const promptRequest: SectionRequest =
       request.kind === "draft"
         ? { kind: "draft" }
         : request.kind === "improve"
           ? { kind: "improve", currentText: baseText ?? "" }
           : request.kind === "change"
-            ? { kind: "change", currentText: baseText ?? "", request: request.request }
+            ? { kind: "change", currentText: baseText ?? "", request: request.request, hers }
             : { kind: "paragraph", currentText: baseText ?? "", paragraphIndex: request.paragraphIndex, request: request.request };
     let built: Awaited<ReturnType<SectionService["prepare"]>>;
     try {
@@ -460,6 +467,8 @@ export class SectionService {
         const finalText = request.kind === "paragraph" ? replaceParagraph(baseText ?? "", request.paragraphIndex, text) : tidySectionText(text);
         if (finalText === null) return { outcome: "not-saved" };
         if (finalText.length > MAX_SECTION_TEXT_LENGTH) return { outcome: "too-long" };
+        // The guard of "Correct": a paragraph of the BCBA's changed or dropped, and nothing is saved.
+        if (request.kind === "change" && !keepsHerParagraphs(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
         let stopped = false;
         const result = await this.options.cases.changeCase(args.caseId, (data, _folder, now) => {
           // The last moment before the write, in the case's save queue: a Stop here still writes nothing.

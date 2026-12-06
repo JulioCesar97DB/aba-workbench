@@ -141,7 +141,8 @@ export interface ContextSection {
  */
 export type SectionRequest =
   | { kind: "draft" }
-  | { kind: "change"; currentText: string; request: string }
+  /** "Correct" (item 157): the BCBA's correction of the text; `hers` names the paragraphs of the BCBA's own words, kept word for word. */
+  | { kind: "change"; currentText: string; request: string; hers?: readonly number[] }
   | { kind: "paragraph"; currentText: string; paragraphIndex: number; request: string }
   | { kind: "improve"; currentText: string }
   /**
@@ -182,6 +183,8 @@ export interface SectionPromptInput {
   notes: string | null;
   /** The BCBA's accepted plan and the behaviors' names it uses (src/main/case-map.ts, planBlockInput); nothing accepted when left out. */
   caseMap?: PlanBlockInput;
+  /** The rest of the assessment, summarized by the app (src/main/assessment-context.ts); null when there is nothing else yet. */
+  assessment?: string | null;
 }
 
 /** No plan yet, and no approved behaviors: the block says nothing is accepted. */
@@ -202,6 +205,7 @@ const PROMPT_TAGS = [
   "bcba-map",
   "map-facts",
   "previous-answer",
+  "assessment-so-far",
   ...PLAN_BLOCK_TAGS,
 ];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
@@ -224,6 +228,45 @@ export function quoteForPlanPrompt(text: string): string {
  * or with the source the BCBA names, never narrated as "the BCBA confirmed" (item 158, rules/requests.md "What the BCBA tells you").
  */
 export const HER_OWN_WORDS = "What the BCBA writes in <bcba-request> is the BCBA's own correction or what the BCBA already knows. When it gives a fact, write it in with the source the BCBA names, or the case document that gives the same fact, or else as a plain fact; never as something the BCBA confirmed, said, noted or saw.";
+
+/**
+ * The rest of the assessment as every request gets it (item 157, the owner's decisions of 5 and 6 Dec 2026): the summary the app
+ * builds from the saved data (src/main/assessment-context.ts), with what it is for. It is context so the answer agrees with the rest
+ * of the assessment, never content to retell, and never a source to quote.
+ */
+export function assessmentBlock(summary: string | null | undefined, quote: (text: string) => string): string | null {
+  const text = summary?.trim();
+  if (!text) return null;
+  return [
+    "<assessment-so-far>",
+    "The rest of the assessment as it stands, summarized by the app: the case map, the plan and the report sections so far, each line labelled with who wrote it (hers: the BCBA's; AI: written by the AI in an earlier step) and where it stands. It is context only, so that what you write agrees with the rest of the assessment: use the same names, behaviors and terms, and do not contradict it. Never retell it, never copy its lines, and never repeat in this answer what another section or part already says. It is not a source: never quote it or cite it, and a line not approved, not accepted or not decided is not the BCBA's decision. Where it disagrees with the sources or the BCBA's own text, those win.",
+    "",
+    quote(text),
+    "</assessment-so-far>",
+  ].join("\n");
+}
+
+/**
+ * The shared "Correct" request (item 157): the BCBA's correction of what the AI wrote. Every request that corrects an AI result ends
+ * with it: a section's change, and a plan item's change (rules/requests.md, "Correct").
+ */
+export function correctionAsk(what: string, herParts: string | null = null, tag: "bcba-request" | "bcba-change" = "bcba-request"): string {
+  return [
+    `Correct request for ${what}. <${tag}> holds the BCBA's correction of what the AI wrote. Apply that correction, and keep everything else as it is, word for word: what the correction does not touch stays exactly as it was.`,
+    herParts ? herParts + " They are the BCBA's own words: return each word for word, in its place, whatever the correction says." : "",
+    "Clinical content the correction needs and nothing of the BCBA's gives is written and marked [REVIEW: what the BCBA needs to decide]; a fact or a number nothing gives stays [MISSING: ...].",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** "Paragraphs 1 and 3 of <current-text> are ..." for the BCBA's own paragraphs (0-based indexes), or null when none. */
+function herParagraphs(indexes: readonly number[] | undefined): string | null {
+  const list = [...new Set(indexes ?? [])].sort((a, b) => a - b).map((index) => String(index + 1));
+  if (list.length === 0) return null;
+  const named = list.length === 1 ? "Paragraph " + list[0] + " of <current-text> is" : "Paragraphs " + list.slice(0, -1).join(", ") + " and " + list.at(-1) + " of <current-text> are";
+  return named + " the BCBA's own text (counted from 1, a paragraph being a block of text between blank lines).";
+}
 
 function currentTextBlock(text: string, markedIndex: number | null): string {
   const paragraphs = splitParagraphs(text).map((paragraph, index) => {
@@ -252,18 +295,21 @@ export async function buildSectionPrompt(
   const rulesVersions = Object.fromEntries([...systemFiles, sectionFile].map((f) => [f.id, f.version]));
   const system = systemFiles.map((f) => f.body).join("\n\n---\n\n");
 
+  const request = input.request;
   const parts: string[] = [sectionFile.body, "---"];
   if (input.herSections.length > 0) {
     const blocks = input.herSections.map((other) => `<section title="${other.title}">\n${quoteForPrompt(other.text)}\n</section>`);
     parts.push(`<bcba-sections>\n${blocks.join("\n\n")}\n</bcba-sections>`);
   }
+  // The rest of the assessment (item 157): never on a consistency check, which compares with the BCBA's own text only.
+  const assessment = request.kind === "consistency" ? null : assessmentBlock(input.assessment, quoteForPrompt);
+  if (assessment) parts.push(assessment);
   const instructions = input.instructions?.trim();
   if (instructions) parts.push(`<standing-instructions>\n${quoteForPrompt(instructions)}\n</standing-instructions>`);
   const notes = input.notes?.trim();
   if (notes) parts.push(`<session-notes>\n${quoteForPrompt(notes)}\n</session-notes>`);
 
   const what = `the "${section.title}" section (section ${section.templateNumber} of the ABA Matrix template)`;
-  const request = input.request;
   switch (request.kind) {
     case "draft":
       parts.push(`Draft request. Write ${what} for the client described in the sources. Use only what the sources, the BCBA's sections and the BCBA's notes say. Return only the text of the section, ready to paste.`);
@@ -271,7 +317,7 @@ export async function buildSectionPrompt(
     case "change":
       parts.push(currentTextBlock(request.currentText, null));
       parts.push(`<bcba-request>\n${quoteForPrompt(request.request)}\n</bcba-request>`);
-      parts.push(`Change request for ${what}. Make the change the BCBA asks for and return the whole section, ready to paste.\n${HER_OWN_WORDS}`);
+      parts.push(`${correctionAsk(what, herParagraphs(request.hers))}\nReturn the whole section, ready to paste.\n${HER_OWN_WORDS}`);
       break;
     case "paragraph":
       parts.push(currentTextBlock(request.currentText, request.paragraphIndex));
@@ -344,6 +390,8 @@ export interface MapPromptInput {
   /** A part request (item 153, PR 2): which part, and what the map already holds of it and of the parts it names, as JSON with ids. */
   unit?: MapUnitId | null;
   mapSoFar?: string | null;
+  /** The rest of the assessment, summarized by the app (src/main/assessment-context.ts). */
+  assessment?: string | null;
   format: MapAnswerFormat;
   /**
    * The repair: what of the previous answer it quotes and the problems. Unless `whole`, it
@@ -385,6 +433,8 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
     const blocks = input.herSections.map((section) => `<section id="${section.id}" title="${section.title}">\n${quoteForPrompt(section.text)}\n</section>`);
     parts.push(`<bcba-sections>\n${blocks.join("\n\n")}\n</bcba-sections>`);
   }
+  const assessment = assessmentBlock(input.assessment, quoteForPrompt);
+  if (assessment) parts.push(assessment);
   if (input.herMap) parts.push(`<bcba-map>\n${quoteForPrompt(input.herMap)}\n</bcba-map>`);
   const instructions = input.instructions?.trim();
   if (instructions) parts.push(`<standing-instructions>\n${quoteForPrompt(instructions)}\n</standing-instructions>`);
@@ -475,6 +525,8 @@ export interface PlanPromptInput {
   notes: string | null;
   /** The programs request: the count computed by code (D10), as JSON. */
   target: string | null;
+  /** The rest of the assessment, summarized by the app (src/main/assessment-context.ts). */
+  assessment?: string | null;
   change: PlanChangeInput | null;
   format: PlanAnswerFormat;
   repair: { previousAnswer: string; problems: string[]; whole?: boolean } | null;
@@ -527,6 +579,8 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
     const blocks = input.herSections.map((section) => '<section id="' + section.id + '" title="' + section.title + '">\n' + quoteForPlanPrompt(section.text) + "\n</section>");
     parts.push("<bcba-sections>\n" + blocks.join("\n\n") + "\n</bcba-sections>");
   }
+  const assessment = assessmentBlock(input.assessment, quoteForPlanPrompt);
+  if (assessment) parts.push(assessment);
   parts.push("<case-map>\n" + quoteForPlanPrompt(input.caseMap) + "\n</case-map>");
   parts.push("<plan-blocks>\n" + quoteForPlanPrompt(input.blocks) + "\n</plan-blocks>");
   if (input.planSoFar) parts.push("<plan-so-far>\n" + quoteForPlanPrompt(input.planSoFar) + "\n</plan-so-far>");
@@ -542,7 +596,7 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
     parts.push("<bcba-change>\n" + quoteForPlanPrompt(input.change.request) + "\n</bcba-change>");
     ask.push(
       input.change.item
-        ? "Change request for one item. Rewrite the item in <changed-item> as the BCBA asks in <bcba-change>, within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty. Keep what the BCBA did not ask to change."
+        ? correctionAsk("the item in <changed-item>", null, "bcba-change") + "\nStay within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty."
         : "Change request for the " + input.change.function + " block. Change that block as the BCBA asks in <bcba-change>, within the plan's rules, and return only the items of the block you change or add: its preventive strategies, its Positive paragraph, its Maladaptive entries (one per unit) and its replacement stubs, and nothing of any other block. An item of <plan-so-far> you rewrite keeps its id as its key; a new item gets a new key. What you leave out stays as it is. Items the BCBA accepted, edited or wrote are not returned.",
     );
   } else ask.push(PLAN_REQUESTS[input.kind]);

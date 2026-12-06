@@ -1295,9 +1295,6 @@ export const en = {
     changeParagraphPlaceholder: "What should change?",
     changeButton: "Change",
     cancel: "Cancel",
-    askPlaceholder: "Ask the AI for changes in your own words…",
-    createVersion: "Create version {{number}}",
-    askHint: "For example: “less technical”, “add what the teacher said about recess”. Or click a paragraph to change only that one. Every change is a new version.",
     doneEditing: "Done",
     stop: "Stop",
     savedBeforeStop: "The AI's text was already finished and being saved when you pressed Stop, so this version was saved.",
@@ -1357,6 +1354,7 @@ export const en = {
     skipCheck: "Skip the check",
     notOneParagraph: "The AI returned more than the paragraph, so nothing was saved. Your versions are unchanged; try asking again.",
     tooLong: "The AI's answer was longer than a section can be, so nothing was saved. Your versions are unchanged.",
+    herTextChanged: "The AI changed a paragraph you wrote, so nothing was saved. Your text is unchanged; try again, or edit it by hand.",
     consistencyStale: "Your other sections changed since this check.",
     planChanged: "Your plan changed after this version: {{parts}}. It may name something no longer accepted.",
     checkAgain: "Check again",
@@ -1433,7 +1431,6 @@ export const en = {
     hideChanges: "hide the changes",
     changedSr: "Changed in this version.",
     editByHand: "Edit by hand",
-    askLabel: "Ask the AI for changes in your own words",
     copyShort: "Copy",
     copyAgain: "Copy again",
     beforeApproveHeading: "Before you approve",
@@ -2280,6 +2277,13 @@ export const en = {
     title: "This screen does not exist",
     body: "The link may be out of date.",
     backToCases: "Go to cases",
+  },
+  /** "Correct" (item 157): the box under every AI result, for her correction of what the AI wrote. */
+  correct: {
+    label: "What do you want to change?",
+    placeholder: "For example: less technical, or add what the teacher said about recess",
+    button: "Correct",
+    hint: "The AI makes only your correction and keeps the rest as it is. What you wrote yourself stays word for word. You can correct the new result again.",
   },
   /** [REVIEW: ...]: clinical content the AI wrote because the documents lack it (item 157). Shown and counted like a [CHECK]; never copied; never blocking. */
   reviewMark: {

@@ -429,7 +429,7 @@ export async function stubDrafting(app: ElectronApplication, options: { claudeKe
     const answerFor = (task: string): string => {
       if (task.includes("Consistency check")) return consistency ?? "NO CONTRADICTIONS";
       if (task.includes("Paragraph change request")) return "On the Vineland-3, the child obtained an Adaptive Behavior Composite of 68, which means that his everyday skills are well below those of most children his age [MISSING: percentile rank, not on the score report].";
-      if (task.includes("Change request")) return [DRAFT[0], DRAFT[1], `${DRAFT[2]} The school reports that his communication plan is now in place.`].join("\n\n");
+      if (task.includes("Correct request")) return [DRAFT[0], DRAFT[1], `${DRAFT[2]} The school reports that his communication plan is now in place.`].join("\n\n");
       if (task.includes("Improve request")) return "The child is a 4-year-old boy who lives at home with his mother, father and older brother; Spanish and English are spoken at home.\n\nHe was diagnosed with Autism Spectrum Disorder, as documented in the CDE.";
       return DRAFT.join("\n\n");
     };
