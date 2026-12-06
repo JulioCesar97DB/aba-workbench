@@ -1,8 +1,8 @@
 ---
 id: interventions
-version: 3
-updated: 2026-11-28
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words) and the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words). No text from any real assessment.
+version: 4
+updated: 2026-12-04
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words) and the owner's decision of 2026-12-04 that the AI fills only what the BCBA leaves empty in an item the BCBA started. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -34,3 +34,7 @@ One block per function, in the order Tangibles, Attention, Escape, Sensory, Auto
 - One sentence that defines the procedure, then how it will be carried out with this child, with its parameters.
 - No "Implementation:" label. Vary how the second part opens so the entries do not read alike: "For Nadia, ...", "With Nadia, the RBT will ...", "During homework, ...".
 - Entries in alphabetical order, every strategy named in section 14 and every teaching procedure the programs use, by the same exact names.
+
+## What the BCBA started
+
+The BCBA often names a strategy and leaves its parameters, writes the first words of a management entry, or writes one part of a glossary entry. `<plan-so-far>` lists what the BCBA left empty in `emptyFields` (and `<plan-blocks>` names the BCBA's entry with no text yet in `fill` or `positiveFill`). Fill only those fields, for exactly the strategy, unit or entry the BCBA named: a strategy's parameters as the BCBA's standing instructions and these rules give them (a parameter they do not give is `[MISSING: …]`, never a number of yours), an entry's text naming the strategies it uses, a glossary entry's missing part with the strategy's parameters as given. Never change the BCBA's name of a strategy, and never write a second entry for the BCBA's unit.

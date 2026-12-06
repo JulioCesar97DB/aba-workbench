@@ -1,6 +1,6 @@
 ---
 id: programs
-version: 3
+version: 4
 updated: 2026-12-04
 sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that the BCBA's confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs the BCBA names. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
@@ -33,6 +33,8 @@ Programs are the replacements and the skills acquisition goals together.
 ## Programs the BCBA names
 
 The BCBA often adds a replacement or a skill by its name only and leaves the rest to you. Develop it for exactly that name: keep the BCBA's title word for word, and write the program it names (for a replacement, for its function and the outcome it gets the child), with its definition, numbered procedure, targets, measure, baseline and mastery as below. What the BCBA already filled is the BCBA's and stays as it is.
+
+The same holds for any program or caregiver goal the BCBA started: `<plan-so-far>` lists what the BCBA left empty in `emptyFields`, and you fill only those fields, building on what the BCBA wrote (a caregiver goal's procedure for the BCBA's title). A baseline is a fact: a program's from the sources, or left empty; a caregiver goal's is 0 unless the sources show earlier training, and the app marks that 0 for the BCBA's to check.
 
 ## How a program is written
 

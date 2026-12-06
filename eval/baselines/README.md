@@ -17,7 +17,16 @@ Each folder here is one accepted run of `pnpm eval` (owner's decision, 2026-11-2
 
 ## The section baselines
 
-- **`pr4-plan-only-2026-12-02`** (current, the newest; the Plan step's PR 4, accepted by the owner on 2026-12-02 with the downs below).
+- **`item157-plan-fill-empty-2026-12-05`** (current, the newest; the Plan step's PR B, item 157, accepted by the owner on 2026-12-05 with the down below).
+  - **What it is:** case B only, 3 runs, set up like `pr4-plan-only-2026-12-02` (approved map fixture, accepted plan fixture, PDFs as text, every request de-identified), now with the eleven sections of rubric v4 (Assessments Conducted and Summary and Recommendations added). Drafted at b4c1f3d (run 2026-12-05T01-45-07-item157-plan-fill-empty), judged with judge prompt v6 and checks v8 at d6474d4 after two `--from-run` fills that lost the connection (2026-12-05T04-06-43-item157-from-run, 2026-12-05T06-25-45-item157-from-run-2); compared in run 2026-12-05T23-00-28-item157-from-run-3 and accepted offline from it with no request (run 2026-12-06T02-14-51-item157-accept).
+  - **Requests:** 160 over the runs (33 drafts, 30 consistency checks, 66 judge, 0 repairs, 31 judging the baseline's drafts again).
+  - **Against `pr4-plan-only-2026-12-02`** (case B; its 27 drafts judged again under rubric v4 and judge v6): on the nine sections both have, judge 108 of 144 against 107, code 207 of 216 against 203. On all eleven: code 254 of 264, judge 133 of 176. The owner accepted this down:
+    - **MN repetition 1 → 0** (runs 1·1·1 → 0·0·1, hard): section requests carry the same accepted plan fixture, so this PR's plan drafting is barely exercised here; read as run-to-run noise.
+    - **Judge items 2 → 1:** BI ownership (1·2·1), MN thread (2·1·1), MN ownership (1·2·1), SW attribution (1·1·2), EC ownership (1·2·1), RA style (2·1·1).
+    - **Up:** code BI repetition 0 → 1, SW repetition 1 → 2, EC shape 1 → 2, MN her-wording 1 → 2, EC her-wording 1 → 2; judge MN style, MN nothing-invented, MN key-facts, DC data-explained, CP thread, CP attribution and CP structure, each 1 → 2.
+    - **New sections (no baseline):** AC thread and AC nothing-invented are 0 (0·0·0 for nothing-invented); SR is 2 everywhere but attribution and data-density (1).
+  - **Noise:** the runs disagree on 8 of 132 code item scores and 32 of 88 judge item scores.
+- **`pr4-plan-only-2026-12-02`** (the previous one; the Plan step's PR 4, accepted by the owner on 2026-12-02 with the downs below).
   - **What it is:** case B only, 3 runs, section requests carrying her accepted plan only (no part of the case map): each run's case given the approved map fixture and the accepted plan fixture (`fixtures/cases/case-b-sofia/accepted-plan.json`), PDFs as text, every request de-identified. Drafted and judged at cb97fcd (run 2026-12-02T22-14-33-pr4-plan-only-ship) with judge prompt v5, which reads her accepted plan; accepted offline from it with no request (run 2026-12-02T22-48-51-pr4-accept).
   - **Requests:** 78 (27 drafts, 24 consistency checks, 27 judge). The comparison reuses the T9 baseline's drafts as judged again under v5 in run 2026-12-02T20-17-47-pr4-plan-in-report (27 requests there).
   - **Against `t9-deid-pdf-text-2026-12-02`** (case B, both judged by judge v5): judge 105 of 144 against 107, code 204 of 216 against 205. The owner accepted these downs:

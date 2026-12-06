@@ -301,6 +301,12 @@ export interface PlanCheckContext {
   /** The BCBA's programs named but not developed, by id, with their kind: the programs request must develop each under its id, like a stub. */
   namedIds?: ReadonlyMap<string, string>;
   /**
+   * The BCBA's items this request may finish (item 157), by the key their answer item carries (a glossary entry: its strategy's id),
+   * with the fields the BCBA left empty, as the answer names them. The rules ask for those fields only, so the checks require
+   * nothing else of such an item (review of item 157, S2).
+   */
+  fillFields?: ReadonlyMap<string, readonly string[]>;
+  /**
    * A whole request (not a "Cambio"): the answer must be complete. What the BCBA already has needs
    * nothing new: "<function>:positive", "<function>:<unit key>" and "<function>:replacement"
    * for an entry or a replacement the BCBA accepted, edited or wrote.
@@ -423,8 +429,13 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
     result.problems.push(message);
     result.causes.missing = (result.causes.missing ?? 0) + 1;
   };
+  /** A field of the BCBA's item the AI was not asked for (the BCBA filled it): the app does not take it, so it is not checked. */
+  const notAsked = (key: string, field: string) => {
+    const asked = context.fillFields?.get(key);
+    return asked !== undefined && !asked.includes(field);
+  };
   const required = (text: string, list: string, index: number, key: string, field: string) => {
-    if (text === "") fail(list, index, key, field, "empty", "this text is required.");
+    if (text === "" && !notAsked(key, field)) fail(list, index, key, field, "empty", "this text is required.");
   };
 
   if (kind === "plan-interventions") {
@@ -433,7 +444,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
     found.strategies.forEach((strategy, index) => {
       uniqueKey(strategy.key);
       required(strategy.name, "strategies", index, strategy.key, "name");
-      if (strategy.kind === "antecedent" && !strategy.functions.some((fn) => blockOf(fn))) fail("strategies", index, strategy.key, "functions", "not-in-list", "an antecedent strategy names at least one function block of <plan-blocks>.");
+      if (strategy.kind === "antecedent" && !strategy.functions.some((fn) => blockOf(fn)) && !notAsked(strategy.key, "functions")) fail("strategies", index, strategy.key, "functions", "not-in-list", "an antecedent strategy names at least one function block of <plan-blocks>.");
       strategy.tracesTo.forEach((trace) => {
         const behavior = context.behaviors.get(trace.behavior);
         if (!behavior) fail("strategies", index, strategy.key, "tracesTo", "unknown-link", 'tracesTo names “ ' + cutText(trace.behavior, 60) + '”, which is not a behavior id of <case-map>.');
@@ -486,10 +497,10 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       uniqueKey(program.key);
       required(program.title, "programs", index, program.key, "title");
       required(program.definition, "programs", index, program.key, "definition");
-      if (program.procedure.length === 0) fail("programs", index, program.key, "procedure", "empty", "a program has numbered procedure steps.");
+      if (program.procedure.length === 0 && !notAsked(program.key, "procedure")) fail("programs", index, program.key, "procedure", "empty", "a program has numbered procedure steps.");
       if (program.kind === "replacement") {
-        if (!program.function || !blockOf(program.function)) fail("programs", index, program.key, "function", "not-in-list", "a replacement names the function block it serves.");
-        if (!program.outcome) fail("programs", index, program.key, "outcome", "not-in-list", "a replacement says what it gets the child, from the closed list.");
+        if ((!program.function || !blockOf(program.function)) && !notAsked(program.key, "function")) fail("programs", index, program.key, "function", "not-in-list", "a replacement names the function block it serves.");
+        if (!program.outcome && !notAsked(program.key, "outcome")) fail("programs", index, program.key, "outcome", "not-in-list", "a replacement says what it gets the child, from the closed list.");
       }
       program.answers.forEach((value) => quoted(value, "programs", index, program.key, "answers", false));
       program.baseline.sessions.forEach((session) => {
@@ -507,7 +518,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       uniqueKey(goal.key);
       required(goal.title, "caregiverGoals", index, goal.key, "title");
       required(goal.procedure, "caregiverGoals", index, goal.key, "procedure");
-      if (goal.baselinePercent !== "0" && !goal.evidence) fail("caregiverGoals", index, goal.key, "evidence", "quote-not-found", "a baseline above 0% quotes what shows the earlier training.");
+      if (goal.baselinePercent !== "0" && !goal.evidence && !notAsked(goal.key, "baselinePercent")) fail("caregiverGoals", index, goal.key, "evidence", "quote-not-found", "a baseline above 0% quotes what shows the earlier training.");
       quoted(goal.evidence, "caregiverGoals", index, goal.key, "evidence", false);
     });
   } else if (kind === "plan-abc") {
@@ -517,6 +528,8 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
       if (!context.behaviors.has(example.behavior)) fail("examples", index, example.key, "behavior", "unknown-link", 'behavior “ ' + cutText(example.behavior, 60) + '” is not a behavior id of <case-map>.');
       // Never invented (T6): each of the three parts is taken from what the BCBA recorded, with its quote; the numbers in it too.
       for (const field of ["antecedent", "response", "consequence"] as const) {
+        // A part the BCBA wrote in an example is not asked for, so neither given nor quoted (review of item 157, S2).
+        if (notAsked(example.key, field)) continue;
         if (!example[field]) fail("examples", index, example.key, field, "empty", "each part of an example is taken from a source, the BCBA's section or the BCBA's notes, with its quote.");
         else quoted(example[field], "examples", index, example.key, field, true);
       }

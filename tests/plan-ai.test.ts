@@ -9,9 +9,10 @@ import { CHATGPT_PLAN_REVIEW_TASK_PREAMBLE, CHATGPT_PLAN_TASK_PREAMBLE, response
 import { ProviderError, type GenerateEvent, type GenerateOptions, type Provider } from "../src/lib/providers/types.ts";
 import { buildPlanPrompt, buildSectionPrompt, quoteForPlanPrompt, quoteForPrompt } from "../src/lib/rules.ts";
 import { CASE_FILE_NAME, type CaseData } from "../src/main/case-file.ts";
-import { addMapItem, approveMapPart, caseMapView, decidePlanItems, planView, saveMapItem } from "../src/main/case-map.ts";
+import { addMapItem, applyPlanAnswer, approveMapPart, caseMapView, decidePlanItems, planView, saveMapItem } from "../src/main/case-map.ts";
+import { aiFilledCount, caseCopyGroups } from "../src/shared/plan-copy.ts";
 import { CaseMapService } from "../src/main/case-map-service.ts";
-import { resetPlanFormats, resetPlanReviewFormats } from "../src/main/plan-draft.ts";
+import { resetPlanFormats, resetPlanReviewFormats, ZERO_BASELINE_CHECK } from "../src/main/plan-draft.ts";
 import { PLAN_JUDGE_SCHEMA_NAME } from "../src/lib/plan-judge.ts";
 import { CaseLibrary } from "../src/main/cases.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
@@ -926,7 +927,7 @@ test("a program she named is developed by 'Proponer los programas': sent marked 
     assert.equal(skill.definition?.value, "When asked, the child does it.");
     assert.ok(skill.procedure.length > 0);
     assert.deepEqual(skill.targets.map((target) => target.value), ["A target of the AI's"]);
-    assert.equal(skill.decision, "proposed", "what the AI filled comes back proposed");
+    assert.equal(skill.decision, "accepted", "her decision on her item stays (item 157, D1): each field the AI filled is a proposal of its own");
     assert.equal(skill.by, "her", "her item stays hers");
     assert.equal(skill.measure, "task-analysis-steps", "a measure still at the blank default is filled...");
     assert.equal(skill.mastery.category, "street-crossing");
@@ -1015,7 +1016,7 @@ test("an AI stub she accepted as it was is developed too; the whole proposal dev
       { answer: programsFor(found, plan) },
       ...every((now) => {
         const answer = programsFor(found, now) as { programs: Answer[] } & Answer;
-        return { ...answer, programs: [...answer.programs, ...[stubId, namedId].map((id) => ({ ...answer.programs[0], key: id, kind: id === namedId ? "skill" : "replacement", definition: "Developed by the AI." }))] };
+        return { ...answer, programs: [...answer.programs.filter((program) => program.key !== stubId && program.key !== namedId), ...[stubId, namedId].map((id) => ({ ...answer.programs[0], key: id, kind: id === namedId ? "skill" : "replacement", definition: "Developed by the AI." }))] };
       })(plan),
     ],
   }));
@@ -1043,10 +1044,257 @@ test("an AI stub she accepted as it was is developed too; the whole proposal dev
   for (const id of [stubId, namedId]) {
     const item = plan.parts.programs.items.find((candidate) => candidate.id === id)!;
     assert.equal(item.definition?.value, "Developed by the AI.", id);
-    assert.equal(item.decision, "proposed");
+    assert.equal(item.decision, "accepted", "her decision stays (item 157, D1)");
+    assert.ok(item.aiFilled?.includes("definition"), "the definition is marked as the AI's");
   }
   assert.equal(plan.parts.programs.items.find((item) => item.id === namedId)!.title?.value, "Washing his hands");
   assert.equal(plan.parts.programs.items.find((item) => item.id === stubId)!.title?.value, stub.title?.value);
+});
+
+/* Items she started, in every kind (item 157): the AI fills only what she left empty */
+
+test("item 157: every item she started is filled only where she left it empty, her text byte for byte and her decision kept; the AI is told which fields are empty; a client name in her field is hidden", async () => {
+  const { herWaiting, stubsWaiting, fillFrom } = await import("../src/renderer/src/plan/ai-state.ts");
+  const ids = { strategy: "", entry: "", glossary: "", goal: "" };
+  const herDefinition = "With Tomás Ficticio, First/Then is shown before each task.";
+  const herStrategy = () => ({ key: ids.strategy, name: "A renamed timer", kind: "antecedent", functions: ["attention"], parameters: [param("Show the timer for", "duration", "2", "min")], tracesTo: [{ behavior: "beh-1", antecedent: "his mother set out the math worksheet" }] });
+  const { service, caseId, cases, model, read } = await setup((found) => ({
+    ...full(found),
+    interventions: [{ answer: interventionsAnswer() }, ...Array.from({ length: 3 }, () => ({ get answer() { return interventionsAnswer({ strategies: [...(interventionsAnswer().strategies as Answer[]), herStrategy()] }); } }))],
+    programs: every((plan) => {
+      const answer = programsFor(found, plan) as Answer & { caregiverGoals: Answer[] };
+      return { ...answer, caregiverGoals: [...answer.caregiverGoals, { key: ids.goal, kind: "interventions", title: "The AI's title", procedure: "The caregivers show the timer before each task.", baselinePercent: "0", evidence: none() }] };
+    }),
+  }));
+  await withEngine(async () => {
+    await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+    let plan = await read();
+    const firstThen = plan.parts.strategies.items.find((item) => item.name?.value === "First/Then")!;
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      let next = setClientSheet(data, { client: { firstName: "Tomás", lastName: "Ficticio" } } as ClientSheet, now)!;
+      // She accepts First/Then as the AI proposed it, so it keeps its id in the update.
+      const accepted = decidePlanItems(next, [{ part: "strategies", itemId: firstThen.id, decision: "accepted" }], {}, now);
+      assert.ok(accepted && accepted !== "item-not-found");
+      next = accepted.data;
+      // She names a strategy and its block, and leaves its parameters; she starts her own entry for Non-compliance with no text;
+      // she writes the first part of First/Then's glossary entry; she names a caregiver goal.
+      const strategy = addMapItem(next, "strategies", "items", { kind: "antecedent", name: claim("Visual timer"), functions: ["escape"] }, null, now);
+      const entry = addMapItem(strategy.data, "interventions", "items", { function: "escape", kind: "maladaptive", behaviorIds: ["beh-1"] }, null, now);
+      const glossary = addMapItem(entry.data, "glossary", "items", { strategyId: firstThen.id, definition: claim(herDefinition) }, null, now);
+      const goal = addMapItem(glossary.data, "caregiverGoals", "items", { kind: "extra", title: claim("Using the visual timer at home") }, null, now);
+      Object.assign(ids, { strategy: strategy.itemId, entry: entry.itemId, glossary: glossary.itemId, goal: goal.itemId });
+      next = goal.data;
+      return { save: next, value: null };
+    });
+    plan = await read();
+    assert.equal(herWaiting(plan), 3, "her entry with no text, her glossary entry with one part, her goal with no procedure wait (a strategy needs no parameters to be complete)");
+    assert.ok(stubsWaiting(plan) >= 3);
+    assert.equal(fillFrom(plan), "all", "a management entry waits: the whole proposal reaches it");
+    model.sent.length = 0;
+    const events = await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+    assert.deepEqual(events.filter((event) => event.type === "error"), [], "the run saves every request");
+    assert.equal(model.sent.filter((options) => options.prompt.task.includes("Plan request: interventions")).length, 1, model.sent.map((options) => options.prompt.task.slice(options.prompt.task.indexOf("<previous-answer>") - 1500, options.prompt.task.indexOf("<previous-answer>"))).join("\n----\n"));
+    const task = (name: string) => model.sent.find((options) => options.prompt.task.includes("Plan request: " + name))!.prompt.task;
+    const between = (text: string, tag: string) => text.slice(text.indexOf("<" + tag + ">\n"), text.indexOf("\n</" + tag + ">"));
+    const interventions = task("interventions");
+    assert.match(between(interventions, "plan-so-far"), new RegExp('"id":"' + ids.strategy + '"[^}]*"emptyFields":\\["parameters","tracesTo"\\]'), "her strategy says which of its fields are empty");
+    assert.match(between(interventions, "plan-blocks"), new RegExp('"key":"beh-1"[^}]*"fill":"' + ids.entry + '"'), "her entry with no text is named on its unit");
+    assert.match(between(task("glossary"), "plan-so-far"), new RegExp('"id":"' + ids.glossary + '"[^}]*"emptyFields":\\["implementation"\\]'));
+    assert.match(between(task("programs"), "plan-so-far"), new RegExp('"id":"' + ids.goal + '"[^}]*"emptyFields":\\["procedure","baselinePercent"\\]'));
+    for (const options of model.sent) assert.doesNotMatch(options.prompt.system + JSON.stringify(options.prompt), /Ficticio|Tomás/, "the client's name in her field is hidden before sending");
+    assert.match(task("glossary"), /First\/Then is shown before each task/, "her own words are sent, the name taken out");
+
+    plan = await read();
+    const strategy = plan.parts.strategies.items.find((item) => item.id === ids.strategy)!;
+    assert.equal(strategy.name?.value, "Visual timer", "her name of the strategy, never the AI's");
+    assert.deepEqual(strategy.functions, ["escape"], "the block she chose stays");
+    assert.deepEqual(strategy.parameters.map((parameter) => parameter.value?.value), ["2"], "the parameters she left empty are the AI's");
+    assert.deepEqual([...(strategy.aiFilled ?? [])].sort(), ["parameters", "tracesTo"]);
+    assert.equal(strategy.decision, "accepted", "her decision stays (D1)");
+    assert.equal(strategy.by, "her");
+    const entries = plan.parts.interventions.items.filter((item) => item.function === "escape" && item.behaviorIds.join() === "beh-1" && item.decision !== "rejected");
+    assert.deepEqual(entries.map((item) => item.id), [ids.entry], "one entry for her unit: hers, filled");
+    assert.equal(entries[0].text?.value, "The RBT redirects Tomás to ask for a break with the least intrusive prompt.");
+    assert.ok(entries[0].aiFilled?.includes("text"));
+    const glossary = plan.parts.glossary.items.find((item) => item.id === ids.glossary)!;
+    assert.equal(glossary.definition?.value, herDefinition, "her part of the entry, byte for byte (the name restored)");
+    assert.equal(glossary.implementation?.value, "For Tomás, it is done this way.");
+    assert.deepEqual(glossary.aiFilled, ["implementation"]);
+    assert.equal(plan.parts.glossary.items.filter((item) => item.strategyId === firstThen.id && item.decision !== "rejected").length, 1, "no second entry for her strategy");
+    const goal = plan.parts.caregiverGoals.items.find((item) => item.id === ids.goal)!;
+    assert.equal(goal.title?.value, "Using the visual timer at home");
+    assert.equal(goal.procedure?.value, "The caregivers show the timer before each task.");
+    assert.equal(goal.decision, "accepted");
+    assert.equal(herWaiting(plan), 0, "nothing of hers waits any more");
+
+    // Field by field: she keeps the entry's text, removes the glossary's second part, and rewrites the goal's procedure.
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      const decided = decidePlanItems(
+        data,
+        [
+          { part: "interventions", itemId: ids.entry, decision: "accepted", fields: ["text"] },
+          { part: "glossary", itemId: ids.glossary, decision: "rejected", fields: ["implementation"] },
+        ],
+        {},
+        now,
+      );
+      assert.ok(decided && decided !== "item-not-found");
+      const edited = saveMapItem(decided.data, "caregiverGoals", "items", ids.goal, { procedure: claim("Her own procedure.") }, null, now);
+      assert.ok(edited && typeof edited === "object");
+      return { save: edited.data, value: null };
+    });
+    plan = await read();
+    const kept = plan.parts.interventions.items.find((item) => item.id === ids.entry)!;
+    assert.deepEqual(kept.aiFilled, ["strategyIds"], "kept: the text is hers now; the strategies it names are still the AI's to review");
+    assert.equal(kept.text?.value, "The RBT redirects Tomás to ask for a break with the least intrusive prompt.");
+    const removed = plan.parts.glossary.items.find((item) => item.id === ids.glossary)!;
+    assert.equal(removed.implementation, null, "removed: back to empty");
+    assert.equal(removed.definition?.value, herDefinition);
+    assert.deepEqual(removed.aiDeclined, ["implementation"]);
+    assert.equal(removed.decision, "accepted", "her decision on the item stays");
+    const rewritten = plan.parts.caregiverGoals.items.find((item) => item.id === ids.goal)!;
+    assert.deepEqual(rewritten.aiFilled, ["baselinePercent"], "a field she edits is hers; the others stay the AI's");
+    assert.equal(herWaiting(plan), 0, "a field she removed is not waiting: the AI does not fill it again");
+  });
+});
+
+test("item 157: an entry she finishes herself while the request runs stays as she left it, and the AI's version is not added (the race re-check, beyond programs)", async () => {
+  const ids = { entry: "", goal: "" };
+  const midRun: Turn = {};
+  const ready = await setup((found) => ({ ...full(found), interventions: [{ answer: interventionsAnswer() }, midRun] }));
+  const { read, cases, caseId } = ready;
+  await drain(await ready.service.preparePlanDraft(caseId, "anthropic", "all"));
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const entry = addMapItem(data, "interventions", "items", { function: "escape", kind: "maladaptive", behaviorIds: ["beh-1"] }, null, now);
+    ids.entry = entry.itemId;
+    return { save: entry.data, value: null };
+  });
+  midRun.answer = interventionsAnswer();
+  // While the request runs, she writes her entry's text herself.
+  midRun.before = async () => {
+    await cases.changeCase(caseId, (data, _folder, now) => {
+      const written = saveMapItem(data, "interventions", "items", ids.entry, { text: claim("Her own management.") }, null, now);
+      assert.ok(written && typeof written === "object");
+      return { save: written.data, value: null };
+    });
+  };
+  await drain(await ready.service.preparePlanDraft(caseId, "anthropic", "all"));
+  const plan = await read();
+  const entries = plan.parts.interventions.items.filter((item) => item.function === "escape" && item.behaviorIds.join() === "beh-1" && item.decision !== "rejected");
+  assert.deepEqual(entries.map((item) => item.id), [ids.entry], "the AI's version is not added either");
+  assert.equal(entries[0].text?.value, "Her own management.");
+  assert.equal(entries[0].aiFilled, undefined);
+});
+
+test("item 157: which fields are empty, which items wait, and what an older answer cannot touch", async () => {
+  const { emptyFieldsOf, waitingItem, ownedByHer } = await import("../src/shared/plan.ts");
+  const hers = { decision: "accepted", by: "her" };
+  assert.equal(ownedByHer({ decision: "proposed", by: "ai" }), false, "an undecided proposal of the AI is the AI's own");
+  assert.equal(ownedByHer({ decision: "accepted", by: "ai" }), true, "accepted as it was: hers");
+  assert.equal(ownedByHer({ decision: "rejected", by: "her" }), false);
+  assert.deepEqual(emptyFieldsOf("strategies", { ...hers, kind: "teaching", name: claim("Discrete trial teaching"), functions: [], parameters: [], tracesTo: [] }), ["parameters", "tracesTo"], "a teaching procedure has no block to fill");
+  assert.deepEqual(emptyFieldsOf("strategies", { ...hers, kind: "antecedent", name: null, parameters: [] }), [], "an unnamed strategy: nothing names what to write");
+  assert.deepEqual(emptyFieldsOf("interventions", { ...hers, text: claim("  "), strategyIds: ["stg-1"] }), ["text"], "whitespace is empty; a strategy she named stays");
+  assert.deepEqual(emptyFieldsOf("abcExamples", { ...hers, antecedent: claim("Asked to clean up."), response: null, consequence: claim("") }), ["response", "consequence"]);
+  assert.equal(waitingItem("abcExamples", { ...hers, antecedent: claim("Asked to clean up."), response: null, consequence: claim("") }), true);
+  assert.deepEqual(emptyFieldsOf("glossary", { ...hers, definition: claim("Hers."), implementation: null, aiDeclined: ["implementation"] }), [], "a field she removed is never filled again");
+  assert.equal(waitingItem("glossary", { ...hers, definition: claim("Hers."), implementation: null, aiDeclined: ["implementation"] }), false);
+  assert.deepEqual(emptyFieldsOf("programs", { ...hers, kind: "skill", title: claim("Saying his name"), measure: "duration", mastery: { category: "general", override: null } }).includes("measure"), false, "a measure she chose is hers");
+  assert.equal(emptyFieldsOf("programs", { ...hers, kind: "skill", title: claim("Saying his name") }).includes("function"), false, "a skill has no function");
+  assert.equal(waitingItem("caregiverGoals", { ...hers, title: claim("Using the timer"), procedure: null }), true);
+  assert.equal(waitingItem("caregiverGoals", { ...hers, title: claim("Using the timer"), procedure: claim("Hers."), baselinePercent: null }), false, "a goal with its procedure is complete; its baseline may still be filled");
+});
+
+test("item 157 review: a partial fill costs no repair (her goal's baseline, her ABC example's missing part), and a 0 baseline the AI gives carries [CHECK] into the copy (D5)", async () => {
+  const ids = { goal: "", abc: "" };
+  const { service, caseId, cases, model, read } = await setup((found) => ({
+    ...full(found),
+    programs: every((plan) => {
+      const answer = programsFor(found, plan) as Answer & { caregiverGoals: Answer[] };
+      // Only what she left empty, as the rules ask: no title, no procedure.
+      return { ...answer, caregiverGoals: [...answer.caregiverGoals, { key: ids.goal, kind: "extra", title: "", procedure: "", baselinePercent: "0", evidence: none() }] };
+    }),
+    abc: [{ get answer() { return { examples: [{ key: ids.abc, behavior: "beh-1", antecedent: none(), response: quoted("He answered 1 of 10 trials correctly.", [ref(found.obs, "Tomás answered 1 of 10 trials correctly")]), consequence: none() }], missing: [] }; } }],
+  }));
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "all"));
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const goal = addMapItem(data, "caregiverGoals", "items", { kind: "extra", title: claim("Using the timer at home"), procedure: claim("Her own procedure.") }, null, now);
+    const abc = addMapItem(goal.data, "abcExamples", "items", { behaviorId: "beh-1", antecedent: claim("His mother asked him to say his address."), consequence: claim("She praised him.") }, null, now);
+    ids.goal = goal.itemId;
+    ids.abc = abc.itemId;
+    return { save: abc.data, value: null };
+  });
+  model.sent.length = 0;
+  await drain(await service.preparePlanDraft(caseId, "anthropic", "programs"));
+  assert.equal(model.sent.filter((options) => options.prompt.task.includes("Plan request: programs")).length, 1, "no repair for the fields she filled herself");
+  let plan = await read();
+  const goal = plan.parts.caregiverGoals.items.find((item) => item.id === ids.goal)!;
+  assert.equal(goal.procedure?.value, "Her own procedure.");
+  assert.equal(goal.title?.value, "Using the timer at home");
+  assert.equal(goal.baselinePercent?.value, "0");
+  assert.equal(goal.baselinePercent?.check, ZERO_BASELINE_CHECK, "0 plus [CHECK] (D5)");
+  assert.deepEqual(goal.aiFilled, ["baselinePercent"]);
+  const copied = await cases.changeCase(caseId, (data) => ({ save: null, value: caseCopyGroups(planView(data), caseMapView(data), null) }));
+  assert.ok(copied.kind === "unchanged" || copied.kind === "saved");
+  const field = (copied.value as ReturnType<typeof caseCopyGroups>).flatMap((group) => group.fields).find((candidate) => candidate.id === ids.goal + ":baseline")!;
+  assert.match(field.text, /A baseline of 0%\. \[CHECK: /, "it stays marked in the ABA Matrix copy");
+  assert.ok(field.markers >= 1);
+  assert.equal(aiFilledCount(plan), 1, "the copy rail counts the field the AI filled that she has not kept");
+
+  model.sent.length = 0;
+  const events = await drain(await service.preparePlanDraft(caseId, "anthropic", "abc"));
+  assert.deepEqual(events.filter((event) => event.type === "error"), []);
+  assert.equal(model.sent.length, 1, "no repair for the parts she wrote");
+  plan = await read();
+  const example = plan.parts.abcExamples.items.find((item) => item.id === ids.abc)!;
+  assert.equal(example.antecedent?.value, "His mother asked him to say his address.");
+  assert.equal(example.consequence?.value, "She praised him.");
+  assert.equal(example.response?.value, "He answered 1 of 10 trials correctly.", "the part she left empty is filled, with its quote");
+  assert.deepEqual(example.aiFilled, ["response"]);
+});
+
+const proposedText = (value: string) => ({ value, refs: [], origin: "proposed", check: null });
+
+test("item 157 review: a fill that breaks the part's limits leaves her item alone and saves the rest (S4); a Cambio keeps what she removed (S5)", async () => {
+  const { cases, caseId, read } = await setup({});
+  let goalId = "";
+  const record = { id: "rec-1", kind: "plan-programs", at: T1, run: "run-1", generation: {}, format: "json-schema", repaired: false, problems: [] };
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    const goal = addMapItem(data, "caregiverGoals", "items", { kind: "extra", title: claim("Using the timer"), procedure: claim("Hers.") }, null, now);
+    goalId = goal.itemId;
+    const applied = applyPlanAnswer(
+      goal.data,
+      {
+        caregiverGoals: { items: [{ key: goalId, kind: "extra", title: null, procedure: null, baselinePercent: { value: "0".repeat(5000), refs: [], origin: "proposed", check: null }, masteryOverride: null }, { key: "new-1", kind: "interventions", title: proposedText("Carrying out the interventions"), procedure: proposedText("The caregivers carry it out."), baselinePercent: proposedText("0"), masteryOverride: null }], fill: new Set([goalId]) },
+      },
+      record as never,
+      now,
+    );
+    assert.match(applied.problems.join("\n"), new RegExp("what the AI filled in " + goalId + " does not fit"), JSON.stringify([applied.problems, applied.written]));
+    assert.deepEqual(applied.written, ["caregiverGoals"], JSON.stringify(applied.problems));
+    return { save: applied.data, value: null };
+  });
+  let plan = await read();
+  const goal = plan.parts.caregiverGoals.items.find((item) => item.id === goalId)!;
+  assert.equal(goal.baselinePercent, null, "her item as it was");
+  assert.equal(goal.aiFilled, undefined);
+  assert.ok(plan.parts.caregiverGoals.items.some((item) => item.title?.value === "Carrying out the interventions"), "the rest of the part is saved");
+
+  await cases.changeCase(caseId, (data, _folder, now) => {
+    // As "Remove" leaves it: the baseline declined.
+    const content = data as unknown as { caseMap: { parts: Record<string, { versions: Array<{ content: { items: Array<Record<string, unknown>> } }>; currentVersion: number }> } };
+    const part = content.caseMap.parts.caregiverGoals;
+    const items = part.versions.find((version) => (version as unknown as { number: number }).number === part.currentVersion)!.content.items;
+    const at = items.findIndex((item) => item.id === goalId);
+    items[at] = { ...items[at], aiDeclined: ["baselinePercent"] };
+    const changed = applyPlanAnswer(data, { caregiverGoals: { items: [{ key: goalId, kind: "extra", title: proposedText("x"), procedure: proposedText("Changed by a Cambio."), baselinePercent: null, masteryOverride: null }], overwrite: new Set([goalId]), keepOwner: true } }, record as never, now);
+    return { save: changed.data, value: null };
+  });
+  plan = await read();
+  const changed = plan.parts.caregiverGoals.items.find((item) => item.id === goalId)!;
+  assert.equal(changed.procedure?.value, "Changed by a Cambio.");
+  assert.equal(changed.title?.value, "Using the timer", "a Cambio keeps her title");
+  assert.deepEqual(changed.aiDeclined, ["baselinePercent"], "and what she removed stays removed");
 });
 
 test("the checks treat her named program like a stub: the programs answer must develop it under its id, or the whole answer is asked again", () => {
@@ -1114,7 +1362,7 @@ test("the plan judge (pnpm eval-plan, development only): refuses what is not a p
 
 test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and 6): section 14's entries name the strategies they use by their exact names, in the rules, the interventions request and the rules' own example", async () => {
   const rules = readFileSync(path.join(process.cwd(), "rules", "plan.md"), "utf8");
-  assert.match(rules, /^version: 7$/m); // v6 (item 155): the BCBA's answers to the map's open questions; v7: what a dangerous entry says when the situation can't be made safe
+  assert.match(rules, /^version: 8$/m); // v6 (item 155): her answers to the map's open questions; v7: what a dangerous entry says when the situation can't be made safe; v8 (item 157): items she started
   assert.match(rules, /its capitals follow the sentence/);
   assert.match(rules, /Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses/);
   assert.match(rules, /never an abbreviation/);
@@ -1124,7 +1372,7 @@ test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and
   assert.match(rules, /Three of its glossary entries/, "the example's glossary is a part of it: it names strategies the three entries do not define");
   const base = { sources: [{ id: "s1", title: "Notes", kind: "text" as const, text: "x" }], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, change: null, format: "json-schema" as const, repair: null };
   const { prompt, rulesVersions } = await buildPlanPrompt({ kind: "plan-interventions", ...base });
-  assert.equal(rulesVersions.plan, "7");
+  assert.equal(rulesVersions.plan, "8");
   assert.match(prompt.task, /every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence/);
 });
 

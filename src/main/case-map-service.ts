@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Provider, ProviderCredential } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent, GetCaseMapResult, GetPlanResult, HbiIntroResult, MapSaveResult, PlanCopyResult, StartSectionResult } from "../shared/api.ts";
-import { DECIDED_PARTS, PLAN_PARTS, fingerprint, functionBlocks, isPlanPartId, isRejected, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
+import { DECIDED_PARTS, FILLABLE_FIELDS, PLAN_PARTS, fingerprint, functionBlocks, isPlanPartId, isRejected, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
 import { caseCopyGroups } from "../shared/plan-copy.ts";
 import { withoutCopyNotes } from "../shared/copy-text.ts";
 import { reviewNotes } from "../shared/section-text.ts";
@@ -65,7 +65,15 @@ function mapPartOf(value: unknown) {
 }
 
 const DecisionsSchema = z
-  .array(z.strictObject({ part: z.enum(DECIDED_PARTS), itemId: ItemIdSchema, decision: z.enum(["accepted", "rejected", "proposed"]) }))
+  .array(
+    z.strictObject({
+      part: z.enum(DECIDED_PARTS),
+      itemId: ItemIdSchema,
+      decision: z.enum(["accepted", "rejected", "proposed"]),
+      // A decision on fields the AI filled in the BCBA's item (item 157), never on the item itself.
+      fields: z.array(z.enum([...new Set(Object.values(FILLABLE_FIELDS).flat())] as [string, ...string[]])).min(1).max(12).optional(),
+    }),
+  )
   .min(1)
   .max(500);
 const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
@@ -271,7 +279,7 @@ export class CaseMapService {
     providerId: unknown,
     from: unknown,
   ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
-    if (from !== "all" && from !== "programs" && from !== "abc") refuse("not a part of the proposal.");
+    if (from !== "all" && from !== "programs" && from !== "glossary" && from !== "abc") refuse("not a part of the proposal.");
     const ready = await this.planAi(caseId, providerId, true);
     if (ready.outcome !== "ready") return ready;
     return { outcome: "ready", run: (signal) => runPlanDraft({ ...ready.base, signal, from }) };

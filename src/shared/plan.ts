@@ -111,6 +111,13 @@ export interface PlanDecisionFields {
   /** Who wrote the item: "her" (added by hand) or "ai" (proposed by the AI, from PR 2 on). */
   by: string;
   editedAt: string | null;
+  /**
+   * The fields the AI filled in an item the BCBA owns, because the BCBA left them empty (item 157, D1; schema version 13): each is a
+   * proposal of its own, which the BCBA accepts, edits or removes, while the BCBA's decision on the item stays. Absent when none.
+   */
+  aiFilled?: string[];
+  /** The AI-filled fields the BCBA removed: left empty, and never filled by the AI again (item 157). Absent when none. */
+  aiDeclined?: string[];
 }
 
 export interface PlanParameter {
@@ -172,8 +179,6 @@ export interface ProgramItem extends PlanDecisionFields {
     override: TextClaim | null;
   };
   mastery: { category: string; override: TextClaim | null };
-  /** The fields the AI filled in a program the BCBA named (2026-12-04), shown as the AI's while the program is proposed. */
-  aiFilled?: string[];
 }
 
 export interface GlossaryItem extends PlanDecisionFields {
@@ -315,17 +320,111 @@ export const isAccepted = (item: { decision: string }) => decisionOf(item) === "
 const filledText = (claim: unknown) => typeof (claim as { value?: unknown } | null)?.value === "string" && (claim as { value: string }).value.trim() !== "";
 
 /**
+ * The parts whose items the BCBA can start and leave for the AI to finish (item 157): the owner's principle that every part works
+ * all by the AI, all by hand, or mixed. In the mixed way the BCBA starts an item and the AI fills only what the BCBA left empty.
+ */
+export const FILL_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples"] as const satisfies readonly PlanPartId[];
+export type FillPart = (typeof FILL_PARTS)[number];
+
+/**
+ * The fields the AI may fill in an item the BCBA owns, by part, as stored. Never what names the item (a strategy's name, a program's
+ * or a goal's title, a management entry's block and unit, a glossary entry's strategy, an example's behavior), its kind, or
+ * what code computes. A program's function and outcome are a replacement's only; a strategy's functions an antecedent's only.
+ */
+export const FILLABLE_FIELDS: Readonly<Record<FillPart, readonly string[]>> = {
+  strategies: ["functions", "parameters", "tracesTo"],
+  interventions: ["text", "strategyIds"],
+  programs: ["function", "outcome", "area", "answers", "definition", "procedure", "targets", "measure", "parameters", "baseline", "mastery"],
+  glossary: ["definition", "implementation"],
+  caregiverGoals: ["procedure", "baselinePercent"],
+  abcExamples: ["antecedent", "response", "consequence"],
+};
+
+/** The fields an item needs before it is complete: an item of the BCBA's with one of them empty waits for the AI (`waitingItem`). */
+export const REQUIRED_FIELDS: Readonly<Record<FillPart, readonly string[]>> = {
+  strategies: [],
+  interventions: ["text"],
+  programs: ["definition", "procedure"],
+  glossary: ["definition", "implementation"],
+  caregiverGoals: ["procedure"],
+  abcExamples: ["antecedent", "response", "consequence"],
+};
+
+export function isFillPart(part: string): part is FillPart {
+  return (FILL_PARTS as readonly string[]).includes(part);
+}
+
+/**
+ * Whether a field is empty: nothing written (null, "", [], no steps, a claim with no text), or still the blank item's own
+ * value (a program's measure `percent-opportunities`, its mastery `general` with no override, a baseline with nothing in it).
+ * A parameter row or a baseline session, even an empty one, is something the BCBA wrote.
+ */
+export function emptyPlanField(field: string, value: unknown): boolean {
+  if (value === null || value === undefined || value === "") return true;
+  if (Array.isArray(value)) return value.every((entry) => emptyPlanField("", entry));
+  if (typeof value !== "object") return field === "measure" && value === "percent-opportunities";
+  const record = value as Record<string, unknown>;
+  if ("label" in record || "date" in record) return false;
+  // A trace to the map: written when it names a behavior.
+  if ("behaviorId" in record) return typeof record.behaviorId !== "string" || record.behaviorId === "";
+  if ("value" in record) return typeof record.value !== "string" || record.value.trim() === "";
+  if (field === "mastery") return (record.category === undefined || record.category === "general") && emptyPlanField("", record.override);
+  if (field === "baseline") return ["sessions", "caregiverReport", "caregiverPercent", "override"].every((key) => emptyPlanField("", record[key]));
+  return false;
+}
+
+/** An item the BCBA owns: one the BCBA added, edited or accepted, not rejected (an undecided proposal of the AI is the AI's own). */
+export function ownedByHer(item: Record<string, unknown>): boolean {
+  if (isRejected(item as { decision: string })) return false;
+  return item.by === "her" || typeof item.editedAt === "string" || isAccepted(item as { decision: string });
+}
+
+/** The fields of an item that apply to it: a replacement's function and outcome, an antecedent strategy's functions. */
+function fieldsOf(part: FillPart, item: Record<string, unknown>, list: readonly string[]): string[] {
+  return list.filter((field) => {
+    if (part === "programs" && (field === "function" || field === "outcome")) return item.kind === "replacement";
+    if (part === "strategies" && field === "functions") return item.kind === undefined || item.kind === "antecedent";
+    return true;
+  });
+}
+
+const declinedOf = (item: Record<string, unknown>) => new Set(Array.isArray(item.aiDeclined) ? (item.aiDeclined as string[]) : []);
+
+/**
+ * The fields the AI may fill in an item of the BCBA's (item 157): those of `FILLABLE_FIELDS` that apply to it and are empty, except the
+ * ones the BCBA removed after the AI filled them. Empty for an item that is not the BCBA's, and for a program or goal with no title (nothing
+ * names what to write) or an entry of the glossary or an example with nothing to name it.
+ */
+export function emptyFieldsOf(part: FillPart, item: Record<string, unknown>): string[] {
+  if (!ownedByHer(item)) return [];
+  if ((part === "programs" || part === "caregiverGoals") && !filledText(item.title)) return [];
+  if (part === "strategies" && !filledText(item.name)) return [];
+  const declined = declinedOf(item);
+  return fieldsOf(part, item, FILLABLE_FIELDS[part]).filter((field) => !declined.has(field) && emptyPlanField(field, item[field]));
+}
+
+/**
+ * An item of the BCBA's that waits for the AI (item 157): one of its required fields is empty, and the BCBA has not removed what the AI
+ * filled there. "Fill what you left empty" is offered while one waits.
+ */
+export function waitingItem(part: FillPart, item: Record<string, unknown>): boolean {
+  const empty = new Set(emptyFieldsOf(part, item));
+  if (part === "programs") {
+    // A program waits until it has a definition or a procedure: either is the BCBA's start of it (2026-12-04).
+    const procedure = Array.isArray(item.procedure) ? (item.procedure as unknown[]) : [];
+    return (item.kind === "replacement" || item.kind === "skill") && empty.has("definition") && !procedure.some(filledText) && !declinedOf(item).has("procedure");
+  }
+  return REQUIRED_FIELDS[part].some((field) => empty.has(field));
+}
+
+/**
  * A program the BCBA added, edited or accepted that waits to be developed (the owner's decision of 2026-12-04): a replacement or a
  * skill, not rejected, whose name is filled in and whose definition and procedure are empty (an AI stub the BCBA accepted as it was
  * counts too: accepting it is naming it). "Proponer los programas" develops it,
  * filling only its empty fields; the BCBA's title and every field the BCBA filled stay as the BCBA wrote them.
  */
 export function namedProgramWaiting(item: Record<string, unknown>): boolean {
-  if (item.kind !== "replacement" && item.kind !== "skill") return false;
-  if (isRejected(item as { decision: string })) return false;
-  if (item.by !== "her" && typeof item.editedAt !== "string" && !isAccepted(item as { decision: string })) return false;
-  const procedure = Array.isArray(item.procedure) ? (item.procedure as unknown[]) : [];
-  return filledText(item.title) && !filledText(item.definition) && !procedure.some(filledText);
+  return waitingItem("programs", item);
 }
 
 /** FNV-1a, 32 bits, as hex: a short fingerprint of a text (the same in both processes). */

@@ -6,7 +6,7 @@ import { FUNCTION_NAMES, type ClientItem, type FunctionName } from "../../../sha
 import { planOutOfDate } from "../../../shared/plan-marks.ts";
 import { FINDING_GROUPS, findingItems, groupOf, planChecks, reviewFindings, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
 import { ageInYears, byName, caregiverBaseline, caregiverMastery, masteryPercent, programTarget, skillBaseline } from "../../../shared/plan-compute.ts";
-import { baselineSentence, caseCopyGroups, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
+import { aiFilledCount, baselineSentence, caseCopyGroups, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
 import {
   DECIDED_PARTS,
   HBI_INTRO_DRAFT,
@@ -199,7 +199,7 @@ export function PlanScreen() {
       {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail instructions={instructions} onSaved={data.setInstructions} /> : null}
       {view === "start" || view.startsWith("fn:") ? <PlanInstructionsRail caseId={caseId} text={instructions.text} onSaved={(text) => data.setInstructions({ ...instructions, text })} /> : null}
       {view === "checks" ? <ChecksRail /> : null}
-      {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} /> : null}
+      {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} aiFilled={aiFilledCount(plan)} /> : null}
       <NextStepCard name={next.name} nameLang={next.nameLang} body={next.body} to={next.to ? (next.to === "/report" ? casePath(caseId, "report") : `${casePath(caseId, "interventions")}?view=${next.to}`) : undefined} action={next.action} primary={next.primary} />
     </>
   );
@@ -452,6 +452,7 @@ function FunctionView({ fn, block, behaviorsApproved, onOpenProgram, ...props }:
           <PlanChangeButton caseId={caseId} target={{ function: fn }} name={FUNCTION_TITLES[fn]} block disabled={!behaviorsApproved} />
         </div>
       ) : null}
+      <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
       <div className="grid items-start gap-4 @4xl:grid-cols-3">
         <Column title={t("planStep.columns.preventive")}>
           {content.preventive.map((item) => card({ part: "strategies", item }, <Params parameters={item.parameters} />, strategyName(item)))}
@@ -534,26 +535,16 @@ function FunctionView({ fn, block, behaviorsApproved, onOpenProgram, ...props }:
   );
 }
 
-/** The fields the AI can fill in a program you named, by their form labels (planStep.field). */
-const AI_FILLED_LABELS: Record<string, string> = { area: "area", definition: "definition", procedure: "procedure", targets: "targets", measure: "measure", baseline: "baselinePercent", mastery: "masteryCategory", function: "function", outcome: "outcome" };
-
 /** A program in full: what it is, its definition, numbered procedure, targets, baseline and mastery, computed by the app. */
 function ProgramBody({ program }: { program: PlanItemByPart["programs"] }) {
   const { t } = useTranslation();
   const baseline = skillBaseline(program.baseline);
   const mastery = masteryPercent(program.mastery.category, program.mastery.override?.value);
   const steps = program.procedure.filter((step) => step.value.trim() !== "");
-  // What the AI filled in a program you named, shown as the AI's while it is proposed (2026-12-04).
-  const aiFilled = program.decision === "proposed" ? new Set(program.aiFilled ?? []) : new Set<string>();
-  const filledLabels = [...aiFilled].flatMap((field) => (AI_FILLED_LABELS[field] ? [t(`planStep.field.${AI_FILLED_LABELS[field]}` as "planStep.field.definition")] : []));
+  // What the AI filled in a program of yours, until you keep or remove it (item 157; the card lists the fields).
+  const aiFilled = new Set(program.aiFilled ?? []);
   return (
     <div className="flex flex-col gap-2 text-sm">
-      {filledLabels.length > 0 ? (
-        <p data-testid="plan-ai-filled" className="flex items-center gap-1.5 rounded-md border border-accent bg-mark px-2.5 py-1.5 text-xs">
-          <Icon name="sparkle" />
-          {t("planStep.aiFilled", { fields: filledLabels.join(", ") })}
-        </p>
-      ) : null}
       <p className="flex flex-wrap gap-1.5">
         <StatusBadge>{t(`planStep.programKind.${program.kind === "replacement" ? "replacement" : "skill"}`)}</StatusBadge>
         {program.function ? (
@@ -711,6 +702,7 @@ function GlossaryView(props: ViewProps) {
   return (
     <>
       <p className="max-w-reading text-sm text-fg-muted">{t("planStep.glossaryNote")}</p>
+      <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
       {missing.length > 0 ? (
         <section className="flex flex-col gap-1.5 rounded-md border border-dashed border-border-control p-3" data-testid="plan-glossary-missing">
           <Eyebrow className="text-fg-muted">{t("planStep.glossaryMissing", { count: missing.length })}</Eyebrow>
@@ -783,6 +775,7 @@ function GoalsView(props: ViewProps) {
   return (
     <>
       <p className="max-w-reading text-sm text-fg-muted">{t("planStep.goalsNote")}</p>
+      <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
       <div className="flex flex-col gap-2">
         {goals
           .filter((goal) => !isRejected(goal))
@@ -861,6 +854,7 @@ function AbcView(props: ViewProps & { behaviorsApproved: boolean }) {
     <>
       <p className="max-w-reading text-sm text-fg-muted">{t("planStep.abc.note")}</p>
       <AbcAiButton caseId={caseId} hasExamples={examples.length > 0} behaviorsApproved={behaviorsApproved} />
+      <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
       {behaviors.length === 0 ? <p className="text-md text-fg-muted">{t("planStep.abc.noBehaviors")}</p> : null}
       {behaviors.map((behavior) => {
         const own = examples.filter((example) => example.behaviorId === behavior.id && !isRejected(example));
@@ -1218,7 +1212,7 @@ function ChecksRail() {
   );
 }
 
-function CopyRail({ undecided, findings, markers, reviews }: { undecided: number; findings: number; markers: number; reviews: number }) {
+function CopyRail({ undecided, findings, markers, reviews, aiFilled }: { undecided: number; findings: number; markers: number; reviews: number; aiFilled: number }) {
   const { t } = useTranslation();
   return (
     <>
@@ -1228,6 +1222,12 @@ function CopyRail({ undecided, findings, markers, reviews }: { undecided: number
           <li>{findings > 0 ? t("planStep.copy.findings", { count: findings }) : t("planStep.copy.noFindings")}</li>
           <li>{markers > 0 ? t("planStep.copy.markersLeft", { count: markers }) : t("planStep.copy.noMarkers")}</li>
           {reviews > 0 ? <li data-testid="copy-reviews">{t("reviewMark.fieldsMarked", { count: reviews })}</li> : null}
+          {/* What the AI filled in an item you accepted is copied, as your decision stands: counted until you keep or remove it (item 157). */}
+          {aiFilled > 0 ? (
+            <li data-testid="copy-ai-filled" className="font-medium text-warning">
+              {t("planStep.copy.aiFilled", { count: aiFilled })}
+            </li>
+          ) : null}
         </ul>
       </RailSection>
       <RailSection title={t("planStep.copy.notHereHeading")}>

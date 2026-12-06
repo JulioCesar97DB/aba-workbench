@@ -190,7 +190,7 @@ test("case: a .docx dropped is copied as it is, read once, kept in the case, and
     assert.equal(reads.count, 1);
     const stored = readCaseFile(readFileSync(path.join(caseFolder, CASE_FILE_NAME), "utf8"));
     assert.ok(stored.ok);
-    assert.equal(stored.data.schemaVersion, 12);
+    assert.equal(stored.data.schemaVersion, 13);
     assert.deepEqual(stored.data.files.map((f) => f.name), ["CDE intake.docx"]);
     const source = stored.data.sources[0] as StoredDocxSource;
     assert.equal(source.kind, "docx");
@@ -240,5 +240,5 @@ test("case: a Word document not read yet stops a request (nothing is sent), as a
 
 test("schema 12: a version 11 case reads with no Word documents; an older app (version 11) refuses a version 12 file", () => {
   assert.deepEqual(migrateCaseData({ schemaVersion: 12, sources: [] }, 11), { ok: false, problem: "newer-version" });
-  assert.deepEqual(migrateCaseData({ schemaVersion: 11, sources: [] }), { ok: true, data: { schemaVersion: 12, sources: [] }, migratedFrom: 11 });
+  assert.deepEqual(migrateCaseData({ schemaVersion: 11, sources: [] }), { ok: true, data: { schemaVersion: 13, sources: [] }, migratedFrom: 11 });
 });

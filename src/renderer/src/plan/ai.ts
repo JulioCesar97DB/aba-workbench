@@ -71,7 +71,7 @@ async function start(caseId: string, provider: DraftingProvider, kind: PlanAiKin
 }
 
 /** "Proponer el plan con la IA" (or "Proponer los programas" with from "programs"). */
-export function startPlanDraft(caseId: string, provider: DraftingProvider, from: "all" | "programs" = "all") {
+export function startPlanDraft(caseId: string, provider: DraftingProvider, from: "all" | "programs" | "glossary" = "all") {
   return start(caseId, provider, "draft", null, (id) => window.aba.startPlanDraft(caseId, id, provider, from));
 }
 

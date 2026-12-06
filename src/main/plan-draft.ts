@@ -35,7 +35,7 @@ import type { ClientItem } from "../shared/case-map.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { stepWithoutNumber } from "../shared/copy-text.ts";
 import { reviewFingerprints, type PlanReviewFinding } from "../shared/plan-review.ts";
-import { functionBlocks, isRejected, namedProgramWaiting, planMapInputOf, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
+import { emptyFieldsOf, functionBlocks, isRejected, namedProgramWaiting, planMapInputOf, type FillPart, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
 import type { CaseData } from "./case-file.ts";
 import {
   appendMapExtraction,
@@ -160,6 +160,8 @@ const OWNS: Record<PlanRequestKind, Partial<Record<PlanPartId, (item: Item) => b
 interface RequestContext {
   blocks: FunctionBlock[];
   check: PlanCheckContext;
+  /** The BCBA's items with empty fields this request may fill (item 157), by id, with their parts: as they were when it started. */
+  fill: ReadonlyMap<string, FillPart>;
   prompt: {
     herSections: Array<{ id: string; title: string; text: string }>;
     caseMap: string;
@@ -222,15 +224,46 @@ function coveredOf(plan: PlanView, blocks: readonly FunctionBlock[]): Set<string
 /** A replacement stub: no definition and no procedure yet. */
 const isStub = (program: Item) => program.kind === "replacement" && program.definition === null && Array.isArray(program.procedure) && program.procedure.length === 0;
 
+/** The parts whose items of the BCBA's each request may finish (item 157): the parts it answers. */
+const FILLS: Record<PlanRequestKind, readonly FillPart[]> = {
+  "plan-interventions": ["strategies", "interventions"],
+  "plan-programs": ["programs", "caregiverGoals", "strategies"],
+  "plan-glossary": ["glossary"],
+  "plan-abc": ["abcExamples"],
+};
+
+/** A stored field's name in the answer, where they differ: a management entry's strategies go by keys. */
+const ANSWER_FIELD: Readonly<Record<string, string>> = { strategyIds: "strategyKeys" };
+
+/** The BCBA's items this request may fill (item 157): in the parts it answers, with an empty field the AI may fill. */
+function fillOf(plan: PlanView, kind: PlanRequestKind): Map<string, FillPart> {
+  const out = new Map<string, FillPart>();
+  for (const part of FILLS[kind]) {
+    // A strategy of the programs request is a teaching procedure: its parameters only.
+    for (const item of plan.parts[part].items as unknown as Item[]) {
+      if (part === "strategies" && kind === "plan-programs" && item.kind !== "teaching") continue;
+      if (part === "strategies" && kind === "plan-interventions" && item.kind === "teaching") continue;
+      if (emptyFieldsOf(part, item).length > 0) out.set(String(item.id), part);
+    }
+  }
+  return out;
+}
+
 /** The plan's items a request sends as the plan so far: every item not rejected, except the AI's undecided ones it is about to replace (unless this run wrote them). */
-function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>): string | null {
+function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>, fill: ReadonlyMap<string, FillPart> = new Map()): string | null {
   const out: Record<string, unknown[]> = {};
   for (const part of partsSent(kind)) {
     const owns = OWNS[kind][part];
     const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && !(owns && isUndecidedAi(item) && owns(item) && !writtenThisRun.has(String(item.id))));
     // The programs request develops the BCBA's programs named but not developed (2026-12-04): each is marked, under its id.
     const develop = kind === "plan-programs" && part === "programs";
-    if (items.length > 0) out[part] = planItemsForPrompt(items).map((sent, index) => (develop && namedProgramWaiting(items[index]) ? { ...(sent as Item), develop: true } : sent));
+    // The BCBA's items this request may finish (item 157) say which of their fields are empty: only those may be filled.
+    if (items.length > 0)
+      out[part] = planItemsForPrompt(items).map((sent, index) => {
+        const item = items[index];
+        const empty = fill.get(String(item.id)) === part ? emptyFieldsOf(part as FillPart, item).map((field) => ANSWER_FIELD[field] ?? field) : [];
+        return { ...(sent as Item), ...(develop && namedProgramWaiting(item) ? { develop: true } : {}), ...(empty.length > 0 ? { emptyFields: empty } : {}) };
+      });
   }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
 }
@@ -277,9 +310,18 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
   const inputs = plan.parts.planInputs.items[0];
   const target = programTarget({ ageYears: ageInYears(client?.age?.value, data.clientAge ?? null), hoursText: inputs?.weeklyHours?.value, overrideText: inputs?.targetOverride?.value });
   const covered = mode === "full" ? coveredOf(plan, blocks) : new Set<string>();
+  const fill = mode === "full" ? fillOf(plan, kind) : new Map<string, FillPart>();
+  // The BCBA's entries with no text yet (item 157), by where they stand: "<function>:positive" or "<function>:<unit key>".
+  const toFill = new Map<string, string>();
+  for (const entry of plan.parts.interventions.items as unknown as Item[]) {
+    if (fill.get(String(entry.id)) !== "interventions" || !emptyFieldsOf("interventions", entry).includes("text")) continue;
+    const place = entry.kind === "positive" ? "positive" : unitKeyOf(blocks, entry);
+    if (place) toFill.set(entry.function + ":" + place, String(entry.id));
+  }
   return {
     blocks,
     plan,
+    fill,
     sources,
     data,
     sourcesFailure,
@@ -294,6 +336,13 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
       behaviors: new Map(behaviors.map((behavior) => [behavior.id, { name: behavior.name?.value ?? behavior.id, antecedents: (behavior.antecedents ?? []).map((claim) => claim.value) }])),
       strategyIds: new Set(live(plan.parts.strategies.items).map((item) => item.id)),
       stubIds: new Set((plan.parts.programs.items as unknown as Item[]).filter((item) => isUndecidedAi(item) && isStub(item)).map((item) => String(item.id))),
+      // The BCBA's items this request may finish (item 157), by the key their answer carries, with what the BCBA left empty.
+      fillFields: new Map(
+        [...fill].map(([id, part]) => {
+          const item = (plan.parts[part].items as unknown as Item[]).find((candidate) => candidate.id === id)!;
+          return [part === "glossary" ? String(item.strategyId) : id, emptyFieldsOf(part, item).map((field) => ANSWER_FIELD[field] ?? field)] as const;
+        }),
+      ),
       // The BCBA's programs named but not developed (2026-12-04): the programs request develops them like stubs.
       namedIds: new Map((plan.parts.programs.items as unknown as Item[]).filter((item) => namedProgramWaiting(item)).map((item) => [String(item.id), String(item.kind)])),
       // A whole request is complete; a "Cambio" returns only what it changes.
@@ -306,12 +355,20 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
         blocks.map((block) => ({
           function: block.function,
           behaviors: block.behaviors.map((behavior) => ({ id: behavior.id, name: behavior.name, dangerous: behavior.dangerous })),
-          units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous, ...(covered.has(block.function + ":" + unit.key) ? { hers: true } : {}) })),
-          ...(covered.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          units: block.units.map((unit) => ({
+            key: unit.key,
+            name: unit.name,
+            behaviorIds: unit.behaviorIds,
+            dangerous: unit.dangerous,
+            // The BCBA's entry with no text yet is named to fill, not marked "hers", which means "return nothing for it" (review of item 157, N1).
+            ...(toFill.has(block.function + ":" + unit.key) ? { fill: toFill.get(block.function + ":" + unit.key) } : covered.has(block.function + ":" + unit.key) ? { hers: true } : {}),
+          })),
+          ...(covered.has(block.function + ":positive") && !toFill.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          ...(toFill.has(block.function + ":positive") ? { positiveFill: toFill.get(block.function + ":positive") } : {}),
           ...(covered.has(block.function + ":replacement") ? { replacementHers: true } : {}),
         })),
       ),
-      planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun) : null,
+      planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun, fill) : null,
       doNotPropose: doNotProposeOf(plan, mode === "full" ? kind : "change"),
       notes,
       target:
@@ -564,6 +621,8 @@ function previewOf(kind: PlanRequestKind, list: string, index: number | null, te
 /* From an answer to the plan's stored shape */
 
 const CUT_CHECK = "This text was longer than the plan allows, so it was cut: check it.";
+/** A caregiver goal's baseline of 0 the sources give no evidence for (D5): kept, marked for the BCBA to check. */
+export const ZERO_BASELINE_CHECK = "No earlier training of the caregivers was found in the sources: check the baseline.";
 const UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
 const NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
 const TRACE_CHECK = "This antecedent was not found among the behavior's antecedents in the map: check it.";
@@ -703,7 +762,13 @@ export function programsParts(answer: ProgramsAnswer, checks: PlanCheckResult, c
     title: proposedClaim(goal.title, T.name),
     procedure: proposedClaim(goal.procedure, T.definition),
     // 0%, or 10% or 20% with what shows the earlier training, marked for the BCBA (programs.md).
-    baselinePercent: { value: goal.baselinePercent, refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [], origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted", check: goal.baselinePercent === "0" ? null : "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." },
+    // A 0 with no evidence is still a number the sources did not give: 0 plus [CHECK] (D5; review of item 157, M1).
+    baselinePercent: {
+      value: goal.baselinePercent,
+      refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [],
+      origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted",
+      check: goal.baselinePercent !== "0" ? "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." : goal.evidence?.value ? null : ZERO_BASELINE_CHECK,
+    },
     masteryOverride: null,
   }));
   return { programs, strategies: procedures, caregiverGoals: goals };
@@ -715,11 +780,13 @@ export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, f
   const entries = answer.entries
     .filter((entry) => context.check.strategyIds.has(entry.strategy))
     .map((entry, index) => {
+      // The BCBA's entry with an empty field (item 157) takes the AI's under its id; only what the BCBA left empty is filled.
+      const hers = forChange ? undefined : existing.find((item) => item.strategyId === entry.strategy && context.fill.get(item.id) === "glossary");
       const previous = existing.find((item) => item.strategyId === entry.strategy && isUndecidedAi(item as unknown as Item));
-      return { key: previous?.id ?? "new-g" + (index + 1), strategyId: entry.strategy, definition: proposedClaim(entry.definition, T.text), implementation: proposedClaim(entry.implementation, T.definition) };
+      return { key: hers?.id ?? previous?.id ?? "new-g" + (index + 1), strategyId: entry.strategy, definition: proposedClaim(entry.definition, T.text), implementation: proposedClaim(entry.implementation, T.definition) };
     })
-    // An entry for a strategy that already has one the BCBA decided or wrote is left out: the BCBA's stays.
-    .filter((entry) => forChange || !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
+    // An entry for a strategy that already has one the BCBA decided or wrote is left out, unless it is the BCBA's to finish: the BCBA's entry stays.
+    .filter((entry) => forChange || context.fill.get(entry.key) === "glossary" || !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
   return { glossary: entries };
 }
 
@@ -727,7 +794,8 @@ export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, f
 export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
   const claims = storedClaims(converterOf(checks, context));
   const examples = answer.examples
-    .filter((example) => context.check.behaviors.has(example.behavior) && example.antecedent && example.response && example.consequence)
+    // An example of the BCBA's to finish keeps only the parts it was asked for: the parts the BCBA wrote stay (review of item 157, S2).
+    .filter((example) => context.check.behaviors.has(example.behavior) && ((example.antecedent && example.response && example.consequence) || context.fill.get(example.key) === "abcExamples"))
     .map((example) => ({
       key: example.key,
       behaviorId: example.behavior,
@@ -756,10 +824,10 @@ const KINDS: readonly PlanRequestKind[] = ["plan-interventions", "plan-programs"
  * The whole proposal (D8): the three requests, each saved as soon as it passes, then the review. \`from\` "programs" starts at
  * the programs request; "abc" is "Proponer ejemplos ABC" (T6), its own request outside the proposal, with no review.
  */
-export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" | "abc" }): AsyncGenerator<RunEvent> {
+export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" | "glossary" | "abc" }): AsyncGenerator<RunEvent> {
   const run = randomUUID();
   const written = new Set<string>();
-  const kinds: readonly PlanRequestKind[] = options.from === "abc" ? ["plan-abc"] : options.from === "programs" ? KINDS.slice(1) : KINDS;
+  const kinds: readonly PlanRequestKind[] = options.from === "abc" ? ["plan-abc"] : options.from === "programs" ? KINDS.slice(1) : options.from === "glossary" ? KINDS.slice(2) : KINDS;
   for (const kind of kinds) {
     const current = await readCase(options);
     if (!current) return void (yield unavailable);
@@ -782,19 +850,27 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
       // A part written earlier in this run is joined, never replaced (the programs fill the interventions' stubs).
       parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item) };
     }
-    // The BCBA's programs named but not developed, as they were when the request started (2026-12-04): checked again when it saves.
-    const named = new Map((context.plan.parts.programs.items as unknown as Item[]).filter((item) => context.check.namedIds?.has(String(item.id))).map((item) => [String(item.id), JSON.stringify(item)]));
+    // The BCBA's items with empty fields, as they were when the request started (item 157; 2026-12-04's named programs): checked again when it saves.
+    const fillable = new Map(
+      [...context.fill].map(([id, part]) => [id, { part, before: JSON.stringify((context.plan.parts[part].items as unknown as Item[]).find((item) => item.id === id)) }] as const),
+    );
     const shortfall = kind === "plan-programs" ? (outcome.answer as ProgramsAnswer).shortfall : "";
     const record: MapExtractionRecord = { id: randomUUID(), kind, at: "", run, ...outcome.record, ...(shortfall ? { shortfall: cutText(shortfall, T.text) } : {}) };
     let writtenParts: PlanPartId[] = [];
     let problems = 0;
     const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
-      let toApply = parts;
-      if (named.size > 0 && parts.programs) {
-        // Only a named program still exactly as it was is filled: one the BCBA rejected, removed, edited, accepted or developed meanwhile stays as the BCBA left it.
-        const stored = planView(data).parts.programs.items as unknown as Item[];
-        const fill = new Set([...named].filter(([id, before]) => JSON.stringify(stored.find((item) => item.id === id)) === before).map(([id]) => id));
-        toApply = { ...parts, programs: { ...parts.programs, items: parts.programs.items.filter((item) => !named.has(String(item.key)) || fill.has(String(item.key))), fill } };
+      const toApply = { ...parts };
+      if (fillable.size > 0) {
+        // Only an item of the BCBA's still exactly as it was is filled: one the BCBA rejected, removed, edited, decided or finished meanwhile
+        // stays as the BCBA left it, and the AI's version of it is not added either (review of item 156, M1; item 157, every kind).
+        const stored = planView(data);
+        for (const [part, answer] of Object.entries(toApply) as Array<[PlanPartId, PlanAnswerPart]>) {
+          const mine = [...fillable].filter(([, entry]) => entry.part === part);
+          if (mine.length === 0) continue;
+          const now = stored.parts[part].items as unknown as Item[];
+          const fill = new Set(mine.filter(([id, entry]) => JSON.stringify(now.find((item) => item.id === id)) === entry.before).map(([id]) => id));
+          toApply[part] = { ...answer, items: answer.items.filter((item) => !fillable.has(String(item.key)) || fill.has(String(item.key))), fill };
+        }
       }
       const applied = applyPlanAnswer(data, toApply, { ...record, at: now }, now);
       writtenParts = applied.written;
