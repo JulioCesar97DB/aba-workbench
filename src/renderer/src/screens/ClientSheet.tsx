@@ -132,7 +132,7 @@ function SheetEditor({ caseId, sheet, header }: { caseId: string; sheet: ClientS
               <strong className="font-semibold">{t("clientSheet.privacy")}</strong> {t("clientSheet.beforeSending")}
             </span>
           </p>
-          <TwoWays layout="bar" active="hand" hand={{ body: t("clientSheet.handBar") }} ai={{ body: t("clientSheet.aiBar") }} />
+          <TwoWays layout="bar" hand={{ body: t("clientSheet.handBar") }} ai={{ body: t("clientSheet.aiBar") }} />
         </div>
         {box.status === "failed" || kept ? (
           <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-danger px-3.5 py-2 text-md font-medium text-danger">

@@ -476,6 +476,8 @@ export class SectionService {
         if (request.kind === "change" && !keepsHerParagraphs(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
         // The guard of "Complete": a paragraph of the BCBA's changed, dropped or moved, and nothing is saved.
         if (request.kind === "complete" && !keepsHerParagraphsInOrder(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
+        // A "Complete" that found nothing missing (review of PR 4, M2): no duplicate version, no lost approval, no second check.
+        if (request.kind === "complete" && finalText === tidySectionText(baseText ?? "")) return { outcome: "unchanged" };
         let stopped = false;
         const result = await this.options.cases.changeCase(args.caseId, (data, _folder, now) => {
           // The last moment before the write, in the case's save queue: a Stop here still writes nothing.

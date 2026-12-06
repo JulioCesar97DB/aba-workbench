@@ -271,7 +271,9 @@ export type SectionSaveFailure =
   /** A paragraph change answered with more than the paragraph (the whole section, say): nothing was saved. */
   | { outcome: "not-one-paragraph" }
   /** A "Correct" changed a paragraph of the BCBA's own words (item 157): nothing was saved. */
-  | { outcome: "her-text-changed" };
+  | { outcome: "her-text-changed" }
+  /** A "Complete" that found nothing missing came back with her text as it was (item 157, PR 4): nothing saved, the approval kept. */
+  | { outcome: "unchanged" };
 
 /** A change to a section, saved: the section as saved, and every section's summary for the sidebar. */
 export type SectionSaveResult = { outcome: "saved"; section: SectionDetail; sections: SectionSummary[] } | SectionSaveFailure;

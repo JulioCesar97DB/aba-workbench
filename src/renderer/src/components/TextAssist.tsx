@@ -16,7 +16,7 @@ import { ButtonLink } from "./Link.tsx";
  * never stored.
  */
 
-type Outcome = "ready" | "her-text-changed" | "not-saved" | "failed" | "stopped";
+type Outcome = "ready" | "her-text-changed" | "number-not-hers" | "changed-meanwhile" | "not-saved" | "failed" | "stopped";
 
 export function TextAssist({
   caseId,
@@ -39,6 +39,20 @@ export function TextAssist({
   const [running, setRunning] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ kind: Outcome; failure?: string } | null>(null);
   const before = useRef<{ text: string; lines: Set<string> }>({ text: "", lines: new Set() });
+  // What the box holds now (review of PR 4, M1): an answer never replaces what she typed while the AI worked.
+  const current = useRef(text);
+  // The request under way, stopped when the box closes (review of PR 4, S4): no answer is paid for that nobody will see.
+  const runningRef = useRef<string | null>(null);
+  useEffect(() => {
+    current.current = text;
+    runningRef.current = running;
+  }, [text, running]);
+  useEffect(
+    () => () => {
+      if (runningRef.current) void window.aba.cancelGeneration(runningRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (running === null) return;
@@ -46,6 +60,11 @@ export function TextAssist({
       if (update.generationId !== running) return;
       const event = update.event;
       if (event.type === "assist") {
+        if (event.result.outcome === "ready" && current.current !== before.current.text) {
+          // She changed the box while the AI worked: her text stays, the answer is not used.
+          setOutcome({ kind: "changed-meanwhile" });
+          return;
+        }
         if (event.result.outcome === "ready") {
           const answer = event.result.text;
           // What the AI added or changed is the AI's; what it kept of the box stays what it was.
@@ -120,6 +139,10 @@ export function TextAssist({
         <p role="alert" className="text-sm font-medium text-danger">
           {outcome.kind === "her-text-changed"
             ? t("textAssist.herTextChanged")
+            : outcome.kind === "changed-meanwhile"
+              ? t("textAssist.changedMeanwhile")
+              : outcome.kind === "number-not-hers"
+                ? t("textAssist.numberNotHers")
             : outcome.kind === "stopped"
               ? t("textAssist.stopped")
               : failedLine(t("textAssist.failed"), outcome.failure, t)}

@@ -24,9 +24,10 @@ export interface TextAssistInput {
  * What came back, never saved by the app:
  * - "ready": the text for the box;
  * - "her-text-changed": a line of hers was changed, dropped or moved, so the answer is not used;
+ * - "number-not-hers": a threshold line the AI wrote gives a number none of her lines gives (D5: it stays [MISSING]), so the answer is not used;
  * - "not-saved": no usable text came back.
  */
-export type TextAssistResult = { outcome: "ready"; text: string } | { outcome: "her-text-changed" } | { outcome: "not-saved" };
+export type TextAssistResult = { outcome: "ready"; text: string } | { outcome: "her-text-changed" } | { outcome: "number-not-hers" } | { outcome: "not-saved" };
 
 export const MAX_ASSIST_TEXT_LENGTH = 8000;
 
@@ -39,7 +40,24 @@ export function assistLines(text: string): string[] {
     .filter((line) => line !== "");
 }
 
-/** The lines of a text that are hers: every line but those in `notHers` (the app's draft, what the AI wrote). */
+/**
+ * D5 on the thresholds (review of PR 4, S3): every number in a line the AI wrote must be one her lines already give; a number nothing
+ * of hers gives stays [MISSING: ...]. Her own lines are not checked: they are hers.
+ */
+export function numbersAreHers(before: string, hers: readonly number[], after: string): boolean {
+  const lines = assistLines(before);
+  const herLines = hers.flatMap((index) => (lines[index] === undefined ? [] : [lines[index]]));
+  const herSet = new Set(herLines);
+  const herNumbers = new Set(herLines.flatMap((line) => line.match(/\d+(?:\.\d+)?/gu) ?? []));
+  return assistLines(after)
+    .filter((line) => !herSet.has(line))
+    .every((line) => (line.match(/\d+(?:\.\d+)?/gu) ?? []).every((number) => herNumbers.has(number)));
+}
+
+/**
+ * The lines of a text that are hers: every line but those in `notHers` (the app's draft, what the AI wrote). A line she types that is
+ * word for word a line the AI wrote earlier counts as the AI's (review of PR 4, N5): unlikely, and a Correct could then change it.
+ */
 export function herLineIndexes(text: string, notHers: ReadonlySet<string>): number[] {
   return assistLines(text).flatMap((line, index) => (notHers.has(line) ? [] : [index]));
 }

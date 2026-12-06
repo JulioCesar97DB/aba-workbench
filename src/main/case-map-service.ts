@@ -33,7 +33,7 @@ import { PLAN_JUDGE_SCHEMA_NAME, PlanJudgeInputSchema, planJudgeAnswerSchema } f
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { preparePlanJudgeRequest, prepareTextAssistRequest, privacyFor, type PreparedRequest } from "./outgoing.ts";
-import { keepsHerLines, assistLines, MAX_ASSIST_TEXT_LENGTH, type TextAssistInput, type TextAssistResult } from "../shared/text-assist.ts";
+import { keepsHerLines, numbersAreHers, assistLines, MAX_ASSIST_TEXT_LENGTH, type TextAssistInput, type TextAssistResult } from "../shared/text-assist.ts";
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
@@ -114,7 +114,6 @@ const DecisionsSchema = z
 const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
 const FieldIdsSchema = z.array(z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/)).min(1).max(10);
 const IntroSchema = z.string().min(1).max(5_000);
-/** Complete or Correct on a field, an item or a view's AI result of the plan (item 157, PR 3), as the interface asks for it. */
 /** Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4). */
 const TextAssistSchema = z.strictObject({
   target: z.enum(["hbi-intro", "map-thresholds"]),
@@ -124,6 +123,7 @@ const TextAssistSchema = z.strictObject({
   correction: z.string().trim().min(1).max(MAX_REQUEST_LENGTH).nullable(),
 });
 
+/** Complete or Correct on a field, an item or a view's AI result of the plan (item 157, PR 3), as the interface asks for it. */
 const PlanFocusSchema = z.strictObject({
   part: z.enum(FILL_PARTS).nullable(),
   itemId: ItemIdSchema.nullable(),
@@ -408,7 +408,10 @@ export class CaseMapService {
           if (signal.aborted) return null;
           const answer = text.trim();
           if (answer === "" || answer.length > MAX_ASSIST_TEXT_LENGTH) return { outcome: "not-saved" };
-          return keepsHerLines(assist.text, assist.hers, answer) ? { outcome: "ready", text: answer } : { outcome: "her-text-changed" };
+          if (!keepsHerLines(assist.text, assist.hers, answer)) return { outcome: "her-text-changed" };
+          // D5 by code on the thresholds (review of PR 4, S3): a number none of her lines gives is not used.
+          if (assist.target === "map-thresholds" && !numbersAreHers(assist.text, assist.hers, answer)) return { outcome: "number-not-hers" };
+          return { outcome: "ready", text: answer };
         },
       });
       for await (const event of events) yield event.type === "saved" ? { type: "assist", result: event.result } : event;

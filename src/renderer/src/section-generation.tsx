@@ -20,6 +20,8 @@ export type GenerationOutcome =
   | { kind: "not-one-paragraph" }
   /** A "Correct" changed a paragraph of hers: nothing was saved (item 157). */
   | { kind: "her-text-changed" }
+  /** A Complete that found nothing missing: nothing saved (review of PR 4, M2). */
+  | { kind: "unchanged" }
   /** The answer was longer than a section can be: nothing was saved. */
   | { kind: "too-long" }
   | { kind: "stopped" }
@@ -98,7 +100,7 @@ function apply(update: GenerationUpdate) {
         set({ ...current, phase: "checking", outcome: { kind: "saved" } });
       } else {
         const outcome = event.result.outcome;
-        set({ ...current, outcome: outcome === "not-one-paragraph" || outcome === "too-long" || outcome === "her-text-changed" ? { kind: outcome } : { kind: "not-saved" } });
+        set({ ...current, outcome: outcome === "not-one-paragraph" || outcome === "too-long" || outcome === "her-text-changed" || outcome === "unchanged" ? { kind: outcome } : { kind: "not-saved" } });
       }
       return;
     case "checked":

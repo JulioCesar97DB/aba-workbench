@@ -13,7 +13,7 @@ import { prepareTextAssistRequest } from "../src/main/outgoing.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { HBI_INTRO_DRAFT } from "../src/shared/plan.ts";
 import { THRESHOLDS_DRAFT } from "../src/shared/case-map-thresholds.ts";
-import { assistLines, herLineIndexes, keepsHerLines } from "../src/shared/text-assist.ts";
+import { assistLines, herLineIndexes, keepsHerLines, numbersAreHers } from "../src/shared/text-assist.ts";
 import { testPrivacy, withEngine } from "./privacy-helpers.ts";
 
 /*
@@ -132,5 +132,17 @@ test("an answer that changes a line of hers is not used; a Correct needs her wor
     await assert.rejects(service.prepareTextAssist(caseId, "anthropic", { target: "hbi-intro", action: "complete", text: "x", hers: [], correction: "shorter" }), /Refused/);
     await assert.rejects(service.prepareTextAssist(caseId, "anthropic", { target: "hbi-intro", action: "complete", text: "x", hers: [3], correction: null }), /Refused/);
     await assert.rejects(service.prepareTextAssist(caseId, "anthropic", { target: "plan-instructions", action: "complete", text: "x", hers: [], correction: null }), /Refused/, "her plan instructions stay hers only");
+  });
+});
+
+test("D5 by code on the thresholds (review of PR 4, S3): a number in a line the AI wrote must be one of hers", async () => {
+  const her = "Following an instruction: within 5 seconds.";
+  assert.equal(numbersAreHers(her, [0], her + "\nAggression: any forceful contact [REVIEW: confirm], counted after [MISSING: the number the BCBA uses] seconds."), true);
+  assert.equal(numbersAreHers(her, [0], her + "\nTask refusal: no start within 5 seconds [REVIEW: confirm]."), true, "her own number");
+  assert.equal(numbersAreHers(her, [0], her + "\nAggression: episodes 10 seconds apart [REVIEW: confirm]."), false);
+  await withEngine(async () => {
+    const { service, caseId } = await setup(her + "\nAggression: episodes 10 seconds apart [REVIEW: confirm].");
+    const events = await drain(await service.prepareTextAssist(caseId, "anthropic", { target: "map-thresholds", action: "complete", text: her, hers: [0], correction: null }));
+    assert.deepEqual(events.find((event) => event.type === "assist"), { type: "assist", result: { outcome: "number-not-hers" } });
   });
 });

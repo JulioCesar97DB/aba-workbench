@@ -1469,3 +1469,18 @@ test("Complete (item 157, PR 4): refused for a version that does not exist", asy
   assert.deepEqual(await service.prepareGeneration(caseId, "crisis-plan", "anthropic", { kind: "complete", fromVersion: 3 }), { outcome: "version-not-found" });
   await assert.rejects(service.prepareGeneration(caseId, "crisis-plan", "anthropic", { kind: "complete", fromVersion: 1, request: "more" }), /Refused/);
 });
+
+test("Complete (review of PR 4, M2): an answer with nothing added saves nothing, keeps the approval and runs no check", async () => {
+  const her = "Her first invented paragraph.\n\nHer second invented paragraph.";
+  const { service, caseId, model } = await setup({ complete: her + "\n" });
+  saved(await service.saveText(caseId, "crisis-plan", her, null));
+  saved(await service.approve(caseId, "crisis-plan", 1));
+  const events = await generate(service, caseId, "crisis-plan", { kind: "complete", fromVersion: 1 });
+  assert.deepEqual(events.find((event) => event.type === "saved"), { type: "saved", result: { outcome: "unchanged" } });
+  assert.ok(!events.some((event) => event.type === "checked"), "no consistency check");
+  assert.ok(!model.prompts.some((prompt) => prompt.task.includes("Consistency check")));
+  const after = await service.get(caseId, "crisis-plan");
+  assert.ok(after.outcome === "read");
+  assert.equal(after.section.versions.length, 1, "no duplicate version");
+  assert.equal(after.section.approvedVersion, 1, "the approval is kept");
+});

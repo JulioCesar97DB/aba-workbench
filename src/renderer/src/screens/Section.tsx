@@ -1389,6 +1389,13 @@ function GenerationOutcomeMessage({ generation, providers }: { generation: Secti
   const { t } = useTranslation();
   const outcome = generation.outcome;
   if (!outcome || outcome.kind === "saved" || outcome.kind === "checked") return null;
+  if (outcome.kind === "unchanged") {
+    return (
+      <p role="status" data-testid="complete-unchanged" className="max-w-reading rounded-md border border-border px-3.5 py-2 text-sm font-medium text-fg">
+        {t("section.completeUnchanged")}
+      </p>
+    );
+  }
   if (outcome.kind === "saved-before-stop") {
     return (
       <p role="status" className="max-w-reading rounded-md border border-border px-3.5 py-2 text-sm font-medium text-fg">
