@@ -68,6 +68,7 @@ export const AI_ERROR_CODES: Record<string, AiErrorKind> = {
   item_not_found: "caseFiles",
   // A "Cambio" on an item she edited or decided while it ran (her edit wins), and a review of an empty plan: the plan screen says these in its own words.
   item_changed: "other",
+  accepted_meanwhile: "other",
   nothing_to_review: "other",
   // The app's own writing rules could not be loaded.
   rules_error: "appFiles",

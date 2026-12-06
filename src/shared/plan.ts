@@ -427,6 +427,113 @@ export function namedProgramWaiting(item: Record<string, unknown>): boolean {
   return waitingItem("programs", item);
 }
 
+/* Complete and Correct on the plan (item 157, PR 3; the owner's decisions of 5 and 6 Dec 2026: one mode, she and the AI work together) */
+
+/**
+ * One field, one item, or one view's AI result:
+ * - a field of an item (`itemId` and one field), "Complete this item" (`itemId`, no fields: every field the AI may fill), or the
+ *   AI result of one view of the plan (`itemId` null and `view`: a function's block, "programs", "glossary", "goals" or "abc";
+ *   Correct only);
+ * - "complete" fills empty fields; "correct" applies her correction to the fields the AI wrote, pending or kept, and keeps the rest;
+ * - never a field of hers, and never hours, units or the estimated date of mastery (in no list the AI fills).
+ * Her correction is sent, de-identified, and never stored.
+ */
+export interface PlanFocus {
+  /** The item's part; null for a view. */
+  part: FillPart | null;
+  itemId: string | null;
+  view: string | null;
+  fields: string[];
+  action: "complete" | "correct";
+  correction: string | null;
+  /** She confirmed a request on an item of the AI's she accepted as it was (D3): what the AI changes in it is a proposal again. */
+  acceptedConfirmed: boolean;
+}
+
+/** The views a correction of the AI's result works on (the per-part Correct): each function's block, and the plan's other lists. */
+export const PLAN_FOCUS_VIEWS = [...FUNCTION_NAMES.map((fn) => `fn:${fn}`), "programs", "glossary", "goals", "abc"] as const;
+
+/** What names an item, which "Correct" may change in an item of the AI's (never in one of hers: she edits it). */
+export const PLAN_NAME_FIELD: Readonly<Partial<Record<FillPart, string>>> = { strategies: "name", programs: "title", caregiverGoals: "title" };
+
+/** An item she wrote or edited (shown "Written by you" or "Corrected by you"): the AI changes only its empty fields or its own. */
+export function isHerPlanItem(item: Record<string, unknown>): boolean {
+  return item.by === "her" || typeof item.editedAt === "string";
+}
+
+/**
+ * An item of the AI's she accepted as it was (shown "Accepted"): Complete or Correct on it asks first, and what the AI then changes
+ * makes the item a proposal again (D3; coordinator's answer of 6 Dec 2026).
+ */
+export function acceptedAsItWas(item: Record<string, unknown>): boolean {
+  return isAccepted(item as { decision: string }) && !isHerPlanItem(item);
+}
+
+/** Whether an item holds what names it, so the AI knows what to write (a strategy's name, a program's or a goal's title). */
+function namedPlanItem(part: FillPart, item: Record<string, unknown>): boolean {
+  if (part === "programs" || part === "caregiverGoals") return filledText(item.title);
+  if (part === "strategies") return filledText(item.name);
+  return true;
+}
+
+/**
+ * The fields "Complete" may fill in an item now: in an item of hers, the fields she left empty (`emptyFieldsOf`; with `explicit`,
+ * a field she asked for by name also when she once removed the AI's value there); in an item of the AI's, every fillable field that
+ * is empty. Never in a rejected item.
+ */
+export function planCompletableFields(part: FillPart, item: Record<string, unknown>, explicit = false): string[] {
+  if (isRejected(item as { decision: string }) || !namedPlanItem(part, item)) return [];
+  const declined = explicit ? new Set<string>() : declinedOf(item);
+  return fieldsOf(part, item, FILLABLE_FIELDS[part]).filter((field) => !declined.has(field) && emptyPlanField(field, item[field]));
+}
+
+/** Whether a value holds a claim the AI took from her own text (origin her): hers, never offered for Correct. */
+function holdsHerValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(holdsHerValue);
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  if (record.origin === "her" && filledText(record)) return true;
+  return Object.values(record).some(holdsHerValue);
+}
+
+/**
+ * The fields "Correct" may change in an item: those the AI wrote. In an item of hers, the AI's fields, pending or kept
+ * (`aiFilled`); in an item of the AI's, what names it and every fillable field that holds something, but a value taken from her text.
+ */
+export function planCorrectableFields(part: FillPart, item: Record<string, unknown>): string[] {
+  if (isRejected(item as { decision: string })) return [];
+  const has = (field: string) => !emptyPlanField(field, item[field]);
+  if (isHerPlanItem(item)) {
+    const filled = new Set(Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : []);
+    return fieldsOf(part, item, FILLABLE_FIELDS[part]).filter((field) => filled.has(field) && has(field));
+  }
+  const name = PLAN_NAME_FIELD[part];
+  return [...(name ? [name] : []), ...fieldsOf(part, item, FILLABLE_FIELDS[part])].filter((field) => has(field) && !holdsHerValue(item[field]));
+}
+
+/**
+ * The items of a view a correction of its AI result can change: those of the parts the AI fills, not rejected. In a function's block, a
+ * preventive strategy shared with another block is left out (a correction of one block never reaches another); in the glossary, only
+ * the entries (the strategies in no block it lists are corrected where they are). Review of PR 3, S4 and S5.
+ */
+export function planFocusItems(plan: PlanView, view: string): Array<{ part: FillPart; item: Record<string, unknown> & { id: string } }> {
+  const fn = view.startsWith("fn:") ? view.slice(3) : null;
+  return viewItems(plan, view)
+    .filter((entry) => isFillPart(entry.part) && !isRejected(entry.item))
+    .filter((entry) => (fn === null || entry.part !== "strategies" || (entry.item as { functions: string[] }).functions.every((name) => name === fn)) && (view !== "glossary" || entry.part === "glossary"))
+    .map((entry) => ({ part: entry.part as FillPart, item: entry.item as unknown as Record<string, unknown> & { id: string } }));
+}
+
+/** Whether a view holds an AI result Correct can work on: an item of the AI's, or an AI field in an item of hers. */
+export function planViewHasAiResult(plan: PlanView, view: string): boolean {
+  return planFocusItems(plan, view).some(({ part, item }) => planCorrectableFields(part, item).length > 0);
+}
+
+/** Whether a view's AI result holds an item of the AI's she accepted as it was: a correction there asks first (D3). */
+export function planViewHasAccepted(plan: PlanView, view: string): boolean {
+  return planFocusItems(plan, view).some(({ part, item }) => acceptedAsItWas(item) && planCorrectableFields(part, item).length > 0);
+}
+
 /** FNV-1a, 32 bits, as hex: a short fingerprint of a text (the same in both processes). */
 export function fingerprint(text: string): string {
   let hash = 0x811c9dc5;

@@ -73,8 +73,8 @@ export const SWEEP_KINDS = {
   "plan-interventions": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "assessment"],
   "plan-programs": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target", "assessment"],
   "plan-glossary": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "assessment"],
-  "plan-change-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "changed-item", "assessment"],
-  "plan-change-block": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "bcba-change", "assessment"],
+  "plan-focus-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "bcba-request", "focus-item", "assessment"],
+  "plan-focus-view": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "bcba-request", "assessment"],
   "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems", "assessment"],
   "plan-review": ["behaviors", "plan"],
   judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "payer-facts", "repair-answer", "repair-problems"],
@@ -137,7 +137,7 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       instructions: t("instructions"),
       notes: t("notes"),
       target: kind === "plan-programs" ? JSON.stringify({ programs: 30, rule: t("target"), ageYears: 6, weeklyHours: null, programsHers: 0 }) : null,
-      change: null,
+      focus: null,
       format: "plain-json",
       repair: null,
       assessment,
@@ -177,10 +177,10 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
     case "plan-programs":
     case "plan-glossary":
       return plan(kind);
-    case "plan-change-item":
-      return plan("plan-interventions", { planSoFar: null, change: { request: t("bcba-change"), item: JSON.stringify({ id: ID.strategy, name: t("changed-item"), steps: [t("changed-item")] }), function: null } });
-    case "plan-change-block":
-      return plan("plan-interventions", { planSoFar: null, change: { request: t("bcba-change"), item: null, function: "escape" } });
+    case "plan-focus-item":
+      return plan("plan-interventions", { focus: { action: "correct", item: JSON.stringify({ part: "strategies", id: ID.strategy, name: t("focus-item"), hers: true, aiFields: ["parameters"], parameters: [{ label: t("focus-item"), value: t("focus-item") }] }), view: null, fields: [], correction: t("bcba-request") } });
+    case "plan-focus-view":
+      return plan("plan-interventions", { focus: { action: "correct", item: null, view: "the escape block", fields: [], correction: t("bcba-request") } });
     case "plan-repair":
       return plan("plan-programs", {
         repair: { previousAnswer: JSON.stringify({ programs: [{ key: "new-1", title: t("repair-answer"), answers: [{ value: t("repair-answer"), refs: [] }] }] }), problems: ["programs[0].answers: the quote “ " + t("repair-problems") + "” is not word for word in what it cites. (item “ new-1”)"], whole: false },

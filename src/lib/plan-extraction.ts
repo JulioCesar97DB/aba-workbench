@@ -306,6 +306,8 @@ export interface PlanCheckContext {
    * nothing else of such an item (review of item 157, S2).
    */
   fillFields?: ReadonlyMap<string, readonly string[]>;
+  /** A request on one item (item 157, PR 3): the fields asked for, also when the answer's only item comes under another key (review of PR 3). */
+  focusFields?: readonly string[];
   /**
    * A whole request (not a "Cambio"): the answer must be complete. What the BCBA already has needs
    * nothing new: "<function>:positive", "<function>:<unit key>" and "<function>:replacement"
@@ -431,7 +433,7 @@ export function checkPlanAnswer(kind: PlanRequestKind, answer: PlanAnswer, conte
   };
   /** A field of the BCBA's item the AI was not asked for (the BCBA filled it): the app does not take it, so it is not checked. */
   const notAsked = (key: string, field: string) => {
-    const asked = context.fillFields?.get(key);
+    const asked = context.fillFields?.get(key) ?? context.focusFields;
     return asked !== undefined && !asked.includes(field);
   };
   const required = (text: string, list: string, index: number, key: string, field: string) => {

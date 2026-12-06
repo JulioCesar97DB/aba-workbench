@@ -656,14 +656,14 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.caseMap.prepareReview(caseId, provider));
   });
 
-  ipcMain.handle(IPC_CHANNELS.startPlanDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, from: unknown): Promise<StartSectionResult> => {
+  ipcMain.handle(IPC_CHANNELS.startPlanDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, from: unknown, behaviorId: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
-    return startSectionRun(event, generationId, () => options.caseMap.preparePlanDraft(caseId, provider, from));
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanDraft(caseId, provider, from, behaviorId));
   });
 
-  ipcMain.handle(IPC_CHANNELS.startPlanChange, (event, caseId: unknown, generationId: unknown, provider: unknown, target: unknown, request: unknown): Promise<StartSectionResult> => {
+  ipcMain.handle(IPC_CHANNELS.startPlanFocus, (event, caseId: unknown, generationId: unknown, provider: unknown, focus: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
-    return startSectionRun(event, generationId, () => options.caseMap.preparePlanChange(caseId, provider, target, request));
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanFocus(caseId, provider, focus));
   });
 
   ipcMain.handle(IPC_CHANNELS.startPlanReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {

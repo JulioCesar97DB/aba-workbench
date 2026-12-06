@@ -1,8 +1,8 @@
 ---
 id: abc
-version: 2
-updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (p2q11: the narrative ABC data is written from all the inputs, at least one example of what happens before and after each behavior, as faithful as possible to the context and to what the child does; p8q11: one hypothesis statement per behavior, in Assessments Conducted), and the owner's decision of 2026-12-02 on how the examples are proposed (T6: proposed for the BCBA's approval, never invented, each with where it came from). In our own words.
+version: 3
+updated: 2026-12-06
+sources: The BCBA's questionnaire answers of 2026-11-27 (p2q11: the narrative ABC data is written from all the inputs, at least one example of what happens before and after each behavior, as faithful as possible to the context and to what the child does; p8q11: one hypothesis statement per behavior, in Assessments Conducted), and the owner's decision of 2026-12-02 on how the examples are proposed (T6: proposed for the BCBA's approval, never invented, each with where it came from), and the owner's decision of 2026-12-05 that the BCBA can ask for one behavior's examples, or complete or correct one example (item 157, one mode). In our own words.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -28,3 +28,11 @@ Short, plain, observable English, in the past tense, about this child: what was 
 ## What is not asked here
 
 No hypothesis statements, functions or interpretations: the section writes the hypothesis statement for each behavior from the BCBA's approved functions. No FAST or MAS results: they are checkboxes in ABA Matrix.
+
+## One behavior, one example or one field
+
+The BCBA and you work on the examples together: the BCBA edits any example by hand, and at any time asks you for one of these small requests. Each is asked again as many times as the BCBA wants.
+
+- **The examples of one behavior.** The request names one behavior of the behaviors part: return examples for it alone (or its id in `missing`), as for a whole request, and none for any other behavior.
+- **Complete one example, or one of its parts.** `<focus-item>` holds the example, with its id and behavior. Give the part asked for (for the whole example, every part it lists in `emptyFields`), quoted from the same recorded episode its other parts describe. Return it whole, under its id as its key, with its behavior and its other parts as `<focus-item>` gives them. When no record tells that episode, give nothing for the part: never complete it from another episode or from the definition.
+- **Correct.** `<bcba-request>` holds the BCBA's correction of an example you wrote (`<focus-item>`), or of the examples you wrote (none named: every example of `<plan-so-far>` not marked hers). Apply it and keep everything else as it is, word for word, each part still taken from what the records tell of one episode. Return the example whole under its id (for all of them, only the examples the correction changes). Never a part of the BCBA's (an example marked hers, but the parts it lists in `aiFields`): the app keeps it whatever the answer says. The BCBA's words are the BCBA's correction, never a source.

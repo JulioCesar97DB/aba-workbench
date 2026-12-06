@@ -85,7 +85,7 @@ test("privacy: a client name in another section's text is hidden in the summary 
     const sent = [
       (await prepareOutgoingRequest({ section: "crisis-plan", request: { kind: "draft" }, sources: [], herSections: [], instructions: null, notes: null, assessment: source, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
       (await prepareMapRequest({ kind: "map-facts", sources: [], herSections: [], herMap: null, instructions: null, notes: null, mapFacts: null, unit: "client", mapSoFar: null, assessment: source, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
-      (await preparePlanRequest({ kind: "plan-glossary", sources: [], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, assessment: source, change: null, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
+      (await preparePlanRequest({ kind: "plan-glossary", sources: [], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, assessment: source, focus: null, format: "json-schema", repair: null, rulesDir: "rules", privacy: testPrivacy(sheet) })).prompt.task,
     ];
     for (const task of sent) {
       assert.match(task, /<assessment-so-far>/);
@@ -111,7 +111,6 @@ test("the summary's block: context, never content; its text cannot break out of 
 
 test("Correct: the shared request applies her correction, keeps the rest, and names her own paragraphs to keep word for word", async () => {
   assert.match(correctionAsk("the item"), /^Correct request for the item\. <bcba-request> holds the BCBA's correction/);
-  assert.match(correctionAsk("the item", null, "bcba-change"), /<bcba-change> holds/);
   const { prompt } = await buildSectionPrompt({ section: "crisis-plan", sources: [], herSections: [], instructions: null, notes: null, request: { kind: "change", currentText: "One.\n\nTwo.\n\nThree.", request: "shorter", hers: [0, 2] } });
   assert.match(prompt.task, /Correct request for the "Crisis Plan" section/);
   assert.match(prompt.task, /Paragraphs 1 and 3 of <current-text> are the BCBA's own text[^\n]*return each word for word, in its place/);

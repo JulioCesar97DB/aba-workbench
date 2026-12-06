@@ -10,8 +10,8 @@ import { PLAN_CASE, planCaseData, planCaseText } from "./plan-fixture.ts";
 /*
  * The plan with the AI (the Plan step, PR 2), in the app window with a fake Claude inside
  * the app's main process: "Propose the plan with the AI" (Beta) runs the three requests and
- * the review, every item arrives proposed; "Change" on one item comes back as a new proposed
- * version; the AI review's warning shows in "Before QA", marked as the AI's. Invented case
+ * the review, every item arrives proposed; "Correct" on one item she accepted asks first and
+ * comes back as a proposal; the AI review's warning shows in "Before QA", marked as the AI's. Invented case
  * only (plan-fixture.ts); no request leaves the computer.
  */
 
@@ -30,8 +30,8 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
         const id = /"id":"(stg-\d+)","name":"Redirection/.exec(task)?.[1] ?? "stg-2";
         return { clashes: [], notEquivalent: [], aversive: [{ item: id, procedure: "escape extinction", why: "The entry keeps presenting the task until Tomás complies." }], safetyMissing: [] };
       }
-      if (task.includes("Correct request for the item")) {
-        const id = /<changed-item>\n\{"part":"interventions","id":"(hbi-\d+)"/.exec(task)?.[1] ?? "hbi-1";
+      if (task.includes("Correct request for the fields of the item")) {
+        const id = /<focus-item>\n\{"part":"interventions","id":"(hbi-\d+)"/.exec(task)?.[1] ?? "hbi-1";
         return { strategies: [], management: [{ key: id, function: "escape", kind: "positive", unit: "", text: "Shorter: the RBT honors each break request at once.", strategyKeys: [], safetyFirst: false }], replacements: [] };
       }
       if (task.includes("Plan request: interventions")) {
@@ -106,7 +106,7 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
 const PLAN = "/cases/" + PLAN_CASE.id + "/interventions";
 const card = (page: Page, id: string) => page.locator('[data-testid="plan-item"][data-item="' + id + '"]');
 
-test("the plan with the AI: propose it (Beta), every item proposed; Change one item; the AI review's warning in Before QA", async ({ launch, home }) => {
+test("the plan with the AI: propose it (Beta), every item proposed; Correct one item; the AI review's warning in Before QA", async ({ launch, home }) => {
   const folder = path.join(defaultCasesFolder(home), PLAN_CASE.label);
   mkdirSync(folder, { recursive: true });
   const caseFile = path.join(folder, "aba-case.json");
@@ -136,16 +136,19 @@ test("the plan with the AI: propose it (Beta), every item proposed; Change one i
     }
   }
 
-  // Change one item: one small request; it comes back as a new proposed version of itself.
+  // Correct one item (item 157, PR 3): one small request; an item she accepted asks first, then comes back a proposal.
   await goTo(page, PLAN + "?view=fn:escape");
   const positive = plan().interventions.versions.at(-1)!.content.items.find((item) => item.kind === "positive" && item.function === "escape")!;
   const id = String(positive.id);
   await card(page, id).getByRole("button", { name: "Accept", exact: true }).click();
   await expect(card(page, id)).toHaveAttribute("data-decision", "accepted");
-  await card(page, id).getByRole("button", { name: "Change", exact: true }).click();
-  await page.getByLabel("What should change?").fill("Shorter.");
-  await page.getByRole("button", { name: "Ask for the change" }).click();
-  await expect(page.getByTestId("plan-ai-outcome")).toHaveText("Your change is saved as a new proposed version.", { timeout: 30_000 });
+  await card(page, id).getByTestId("plan-item-correct").click();
+  const box = card(page, id).getByTestId("plan-item-correct-box");
+  await box.getByLabel("What do you want to change?").fill("Shorter.");
+  await box.getByRole("button", { name: "Correct", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("You accepted this item");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByTestId("plan-ai-outcome")).toHaveText("Done: the result is in the plan. Keep it, correct it again, or edit it by hand.", { timeout: 30_000 });
   await expect(card(page, id)).toHaveAttribute("data-decision", "proposed");
   await expect(card(page, id)).toContainText("Shorter: the RBT honors each break request at once.");
 

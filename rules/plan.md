@@ -1,9 +1,9 @@
 ---
 id: plan
-version: 8
-updated: 2026-12-05
+version: 9
+updated: 2026-12-06
 sources: The owner's decisions D1 to D32 on the Plan step (2026-11-28), the BCBA's questionnaire answers of 2026-11-27 (parts 7, 9 and 10, in our own words) and the owner's notes on the BCBA's patterns (2026-11-23; patterns only, in our own words). The examples are invented. No text from any real assessment.
-confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (what the BCBA uses and never uses, replacements, counts, baselines, mastery, caregiver goals, the glossary's format); how the requests are laid out is the owner's decision of 2026-11-28
+confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (what the BCBA uses and never uses, replacements, counts, baselines, mastery, caregiver goals, the glossary's format); how the requests are laid out is the owner's decision of 2026-11-28; completing or correcting one field, one item or a view's AI result is the owner's decision of 2026-12-05 (item 157, one mode)
 ---
 
 # Proposing the plan
@@ -93,9 +93,15 @@ The BCBA works three ways: the BCBA leaves a part to you, the BCBA writes it all
 
 `<plan-so-far>`, `<case-map>` and `<plan-blocks>` give ids ("stg-3", "beh-2") and unit keys. An item you return that is one of them keeps its id as its key. A new item gets a new key of your own, "new-1", "new-2", and so on, unique within the answer. Links (an entry's strategies, a trace's behavior) use these keys and ids.
 
-## A change the BCBA asks for
+## One field or one item
 
-When the request carries `<bcba-change>`, the BCBA asks for a change to one item (`<changed-item>`) or to one block. Do what the BCBA asks, within these rules, and return only what the request names, under the same ids. What the BCBA did not ask to change stays as it was. For a block, return only the items you change or add: an item you leave out stays exactly as it is, and an item the BCBA accepted, edited or wrote is never returned.
+The BCBA and you work on the plan together: the BCBA edits anything by hand, and at any time asks you to complete or correct one field, one item, or what you wrote in one view of the plan (a function's block, the programs, the glossary, the caregiver goals). Such a request is small. `<focus-item>` holds the item it is about, with its id and part; `<plan-so-far>` holds the rest of the plan, and everything there holds as it does for a whole request. An item marked `"hers": true` is the BCBA's: only the fields it lists in `"aiFields"` are yours.
+
+- **Complete one field, or one item.** Write the field asked for (for the whole item, every field `<focus-item>` lists in `emptyFields`), as these rules say for that kind of item, building on everything the item, the plan and the assessment already hold and never contradicting them. Return the item whole, under its id as its key, with what names it exactly as it is and every other field as `<focus-item>` gives it: the app takes only what was asked for. Clinical content nothing gives ends with [REVIEW: ...]; a fact or a number nothing gives (a parameter's value, a period, a count) is written [MISSING: what is missing] (D5), never invented; a baseline the sources do not give is left out, as for a whole request, and the app marks it.
+- **Correct.** `<bcba-request>` holds the BCBA's correction of what you wrote. Apply it to the field asked for (for an item, to the fields you wrote in it; for a view, to everything you wrote there), and keep everything else as it is, word for word. For an item, return it whole, under its id. For a view, return only the items the correction changes, each whole under its id; an item the correction asks for that the plan does not hold yet goes under a new key, as a proposal. What you wrote is: an item not marked hers, and the fields an item marked hers lists in `aiFields`. Never a field of the BCBA's: the app keeps it whatever the answer says. The BCBA's words are the BCBA's correction, never a source.
+- Never the hours, the units or the estimated date of mastery: the app never proposes them.
+
+The same request is asked again as many times as the BCBA wants: each time, `<focus-item>` and `<plan-so-far>` hold what the plan holds now.
 
 ## An example
 

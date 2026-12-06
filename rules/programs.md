@@ -1,8 +1,8 @@
 ---
 id: programs
-version: 4
-updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that the BCBA's confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs the BCBA names. No text from any real assessment.
+version: 5
+updated: 2026-12-06
+sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that the BCBA's confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs the BCBA names. Completing or correcting one field or one item is the owner's decision of 2026-12-05 (item 157, one mode). No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -60,3 +60,7 @@ The same holds for any program or caregiver goal the BCBA started: `<plan-so-far
 - A fourth goal when the case needs it: a safety plan the caregivers carry out, or a skill that can only be taught at home or belongs to home, such as a toileting goal.
 - Baselines start at 0%, since the caregivers have not been trained yet. When the sources show that the caregivers already apply some of the strategies on their own, because the child received services before and they were trained then, the baseline is 10% or 20%, by how much of that goal's strategies they already use; mark the choice [CHECK: ...] for the BCBA.
 - Caregiver training is never by telehealth.
+
+## One field or one item
+
+The BCBA may ask you to complete or correct one field of a program or a caregiver goal, or the item whole ("One field or one item", in the plan's rules). Write it as these rules say for that kind of program, building on its title and on what the BCBA wrote; correct only what you wrote, as the BCBA asks. A fact or a number nothing gives is `[MISSING: …]` (a baseline: as "Baselines" says, never estimated), and a caregiver goal's baseline is 0 unless the sources show earlier training. Never the hours, the units or the estimated date of mastery: the app never proposes them.

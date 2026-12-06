@@ -33,12 +33,12 @@ import { TextLink } from "../components/Link.tsx";
 import { NextStepCard } from "../components/NextStepCard.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import { TransWithTerms } from "../components/Trans.tsx";
-import { TwoWays } from "../components/TwoWays.tsx";
 import { useOpenedCase } from "../open-case.tsx";
 import { CopyList, CopyPreview, useCopyFields } from "../plan/copy.tsx";
 import { usePlanData, type PlanData } from "../plan/data.ts";
 import { useOnPlanSaved } from "../plan/ai.ts";
-import { AbcAiButton, PlanAiButton, PlanAiPanel, PlanChangeButton, PlanEntryUpdateButton, PlanReviewLine, ProposeProgramsOffer } from "../plan/PlanAi.tsx";
+import { AbcAiButton, PlanAiButton, PlanAiPanel, PlanEntryUpdateButton, PlanReviewLine, ProposeProgramsOffer } from "../plan/PlanAi.tsx";
+import { AbcBehaviorPropose, PlanViewCorrect } from "../plan/PlanAiActions.tsx";
 import { planInput, type PlanFormContext } from "../plan/forms.tsx";
 import { BaselineView } from "../plan/baseline.tsx";
 import { DecisionChip, findingText, ItemCard, parameterLine, RejectedList } from "../plan/items.tsx";
@@ -227,7 +227,11 @@ export function PlanScreen() {
           />
         ) : (
           <>
-            <TwoWays layout="bar" active="hand" hand={{ body: t(`planStep.hand.${view.startsWith("fn:") ? "function" : (view as "programs")}`) }} ai={{ body: t("planStep.aiBar"), actions: <PlanAiButton caseId={caseId} hasPlan behaviorsApproved={behaviorsApproved} /> }} />
+            {/* One mode (item 157, PR 3): what this view is for, and the AI's proposal beside it; no "By hand / With the AI" choice. */}
+            <div data-testid="plan-view-bar" className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2.5">
+              <p className="max-w-reading min-w-0 flex-1 text-sm text-fg-muted">{t(`planStep.viewNote.${view.startsWith("fn:") ? "function" : (view as "programs")}`)}</p>
+              <PlanAiButton caseId={caseId} hasPlan behaviorsApproved={behaviorsApproved} />
+            </div>
             <ViewTabs t={t} plan={plan} blocks={blocks} view={view} findings={findings.length} copied={copiedCount} fields={fieldCount} onGo={(next) => go(next)} />
             {!behaviorsApproved && view.startsWith("fn:") ? <p className="text-sm text-warning">{t("planStep.behaviorsNotApproved")}</p> : null}
             {planOutOfDate(map.parts, plan.parts).map(({ part, changed }) => (
@@ -328,29 +332,38 @@ function ViewTabs({ t, plan, blocks, view, findings, copied, fields, onGo }: { t
   );
 }
 
-/** The plan empty: the two ways as cards, and what the plan will use from her map. */
+/**
+ * The plan empty (item 157, PR 3; the owner's decision of 5 Dec 2026: one mode, she and the AI work together, so no "By hand / With
+ * the AI" choice): one panel with a function to start with, a program, and the AI's proposal side by side, as the map's start panel.
+ */
 function StartView({ t, caseId, blocks, behaviorsApproved, aiSoon, onStart, onProgram }: { t: TFunction; caseId: string; blocks: readonly FunctionBlock[]; behaviorsApproved: boolean; aiSoon: ReactNode; onStart: (fn: FunctionName) => void; onProgram: () => void }) {
   const headingId = useId();
+  const startId = useId();
   const first = blocks[0]?.function ?? null;
   return (
     <>
       <p className="max-w-reading text-md">
         <TransWithTerms i18nKey="planStep.intro" />
       </p>
-      <TwoWays
-        layout="cards"
-        hand={{
-          title: t("planStep.handTitle"),
-          body: t("planStep.handBody"),
-          actions: (
-            <>
-              {first ? <Button onClick={() => onStart(first)}>{t("planStep.startWith", { name: FUNCTION_TITLES[first] })}</Button> : null}
-              <Button onClick={onProgram}>{t("planStep.addProgram")}</Button>
-            </>
-          ),
-        }}
-        ai={{ title: t("planStep.aiTitle"), body: t("planStep.aiBody"), actions: aiSoon }}
-      />
+      <section data-testid="plan-start" aria-labelledby={startId} className="flex flex-col items-start gap-3 rounded-lg border border-border-control bg-surface p-4.5">
+        <h2 id={startId} className="text-md font-semibold">
+          {t("planStep.start.title")}
+        </h2>
+        <p className="max-w-measure text-sm text-fg-muted">{t("planStep.start.body")}</p>
+        <div className="flex flex-wrap items-start gap-2">
+          {first ? (
+            <Button variant="primary" onClick={() => onStart(first)}>
+              <Icon name="pencil" />
+              {t("planStep.startWith", { name: FUNCTION_TITLES[first] })}
+            </Button>
+          ) : null}
+          <Button onClick={onProgram}>
+            <Icon name="pencil" />
+            {t("planStep.addProgram")}
+          </Button>
+          {aiSoon}
+        </div>
+      </section>
       <section aria-labelledby={headingId} className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
         <h2 id={headingId} className="text-md font-semibold">
           {t("planStep.fromMap")}
@@ -447,11 +460,8 @@ function FunctionView({ fn, block, behaviorsApproved, onOpenProgram, ...props }:
         )}{" "}
         <span className="text-fg-muted">{t("planStep.fromYourMap")}</span>
       </p>
-      {block ? (
-        <div>
-          <PlanChangeButton caseId={caseId} target={{ function: fn }} name={FUNCTION_TITLES[fn]} block disabled={!behaviorsApproved} />
-        </div>
-      ) : null}
+      {/* Correct on what the AI wrote in this block (item 157, PR 3): it replaces the block's "Cambio", and never changes her fields. */}
+      {block && behaviorsApproved ? <PlanViewCorrect caseId={caseId} plan={plan} view={`fn:${fn}`} /> : null}
       <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
       <div className="grid items-start gap-4 @4xl:grid-cols-3">
         <Column title={t("planStep.columns.preventive")}>
@@ -655,6 +665,7 @@ function ProgramsView({ selected, target, onSelect, ...props }: ViewProps & { se
           {t("planStep.programsCount", { count: live.length, target })}
         </p>
         <ProposeProgramsOffer caseId={caseId} plan={plan} />
+        <PlanViewCorrect caseId={caseId} plan={plan} view="programs" />
         {list("replacement")}
         {list("skill")}
         <div className="flex flex-wrap gap-1.5">
@@ -703,6 +714,7 @@ function GlossaryView(props: ViewProps) {
     <>
       <p className="max-w-reading text-sm text-fg-muted">{t("planStep.glossaryNote")}</p>
       <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
+      <PlanViewCorrect caseId={caseId} plan={plan} view="glossary" />
       {missing.length > 0 ? (
         <section className="flex flex-col gap-1.5 rounded-md border border-dashed border-border-control p-3" data-testid="plan-glossary-missing">
           <Eyebrow className="text-fg-muted">{t("planStep.glossaryMissing", { count: missing.length })}</Eyebrow>
@@ -732,7 +744,7 @@ function GlossaryView(props: ViewProps) {
             data={data}
             context={context}
             startEditing={fresh === entry.id}
-            extraActions={findingsOf(entry.id).some((finding) => finding.kind === "glossary-stale") ? <PlanEntryUpdateButton caseId={caseId} itemId={entry.id} /> : undefined}
+            extraActions={findingsOf(entry.id).some((finding) => finding.kind === "glossary-stale") ? <PlanEntryUpdateButton caseId={caseId} item={entry} /> : undefined}
           >
             <p lang="en" className="text-sm">
               {[entry.definition?.value, entry.implementation?.value].filter(Boolean).join(" ")}
@@ -776,6 +788,7 @@ function GoalsView(props: ViewProps) {
     <>
       <p className="max-w-reading text-sm text-fg-muted">{t("planStep.goalsNote")}</p>
       <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
+      <PlanViewCorrect caseId={caseId} plan={plan} view="goals" />
       <div className="flex flex-col gap-2">
         {goals
           .filter((goal) => !isRejected(goal))
@@ -853,7 +866,9 @@ function AbcView(props: ViewProps & { behaviorsApproved: boolean }) {
   return (
     <>
       <p className="max-w-reading text-sm text-fg-muted">{t("planStep.abc.note")}</p>
-      <AbcAiButton caseId={caseId} hasExamples={examples.length > 0} behaviorsApproved={behaviorsApproved} />
+      <PlanViewCorrect caseId={caseId} plan={plan} view="abc">
+        <AbcAiButton caseId={caseId} hasExamples={examples.length > 0} behaviorsApproved={behaviorsApproved} />
+      </PlanViewCorrect>
       <ProposeProgramsOffer caseId={caseId} plan={plan} fillOnly />
       {behaviors.length === 0 ? <p className="text-md text-fg-muted">{t("planStep.abc.noBehaviors")}</p> : null}
       {behaviors.map((behavior) => {
@@ -865,10 +880,12 @@ function AbcView(props: ViewProps & { behaviorsApproved: boolean }) {
             </h2>
             {own.map((example) => card(example, behavior.label))}
             {own.length === 0 ? <p className="text-sm text-warning">{t("planStep.abc.none")}</p> : null}
-            <div>
+            <div className="flex flex-wrap items-start gap-2">
               <Button size="sm" onClick={() => void onAdd("abcExamples", { behaviorId: behavior.id })}>
+                <Icon name="pencil" />
                 {t("planStep.abc.add")}
               </Button>
+              <AbcBehaviorPropose caseId={caseId} behaviorId={behavior.id} behaviorsApproved={behaviorsApproved} hasExamples={own.length > 0} />
             </div>
           </section>
         );

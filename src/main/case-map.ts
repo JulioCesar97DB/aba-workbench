@@ -58,6 +58,8 @@ import {
   emptyFieldsOf,
   emptyPlanField,
   isFillPart,
+  isHerPlanItem,
+  acceptedAsItWas,
   type FillPart,
 } from "../shared/plan.ts";
 import { weeklyHours } from "../shared/plan-compute.ts";
@@ -1386,8 +1388,11 @@ export interface MapExtractionRecord {
   review?: Omit<DefinitionReviewView, "at"> | Omit<PlanReviewView, "at">;
   /** A programs proposal (the Plan step, PR 2): why it proposed fewer programs than the target, as the AI said. */
   shortfall?: string;
-  /** A focused request (item 157, PR 2): what it was asked to complete or correct; never her correction's words. */
-  focus?: { part: string; collection: string; itemId: string | null; fields: string[]; action: string };
+  /**
+   * A focused request (item 157, PR 2 on the map, PR 3 on the plan): what it was asked to complete or correct; never her correction's
+   * words. On the plan, the item's part (null for a view) and the view whose AI result was corrected.
+   */
+  focus?: { part: string | null; collection?: string; itemId: string | null; view?: string | null; fields: string[]; action: string };
 }
 
 /** An item as the AI's answer gives it, already in the stored shape, with its key instead of an id. */
@@ -2217,6 +2222,157 @@ export function applyPlanAnswer<D extends WithCaseMap>(
   }
   next = appendMapExtraction(next, { ...record, problems });
   return { data: next, written, ids, problems };
+}
+
+/**
+ * One part of a focused plan answer (item 157, PR 3): its items with their keys, and the items the request may change, each with the
+ * fields its action may touch and the item as it was when the request started. `addNew`: a view's correction may add an item the
+ * BCBA's correction asks for, a proposal of the AI's (null: an item request, which adds nothing).
+ */
+export interface PlanFocusPart {
+  items: AnswerItem[];
+  targets: ReadonlyMap<string, { fields: readonly string[]; before: string }>;
+  addNew: ((item: Record<string, unknown>) => boolean) | null;
+}
+
+/**
+ * Saves a focused plan answer (Complete or Correct; item 157, PR 3) as new versions of its parts:
+ * - an incoming item under the id of a target (or named as one, or, in the glossary, for its strategy) changes only that item's
+ *   fields the action may touch, and only while the item is exactly as it was when the request started (her edit or decision wins);
+ * - in an item of hers, each field changed joins `aiFilled` again, for her to keep or remove, and her decision stays (D1); an item of
+ *   the AI's she accepted as it was is a proposal again (D3, confirmed before the request started);
+ * - a view's correction adds what it asks for as new proposals of the AI's; an item named as one she rejected is left out (D4).
+ */
+export function applyPlanFocus<D extends WithCaseMap>(data: D, parts: Partial<Record<PlanPartId, PlanFocusPart>>, record: MapExtractionRecord, now: string): { data: D; written: PlanPartId[]; changed: number; problems: string[] } {
+  let next = data;
+  const written: PlanPartId[] = [];
+  const ids = new Map<string, string>();
+  const problems = [...record.problems];
+  let changedCount = 0;
+  for (const part of PLAN_SAVE_ORDER) {
+    const answer = parts[part];
+    if (!answer || !isFillPart(part)) continue;
+    const stored = storedPart(next, part);
+    const content = currentContent(stored);
+    const items: StoredItem[] = [...content.items];
+    let max = 0;
+    for (const version of stored.versions)
+      for (const item of version.content.items) {
+        const match = new RegExp("^" + PLAN_ID_PREFIX[part] + "-(\\d+)$").exec(item.id);
+        if (match) max = Math.max(max, Number(match[1]));
+      }
+    const rejectedNames = new Set(part === "interventions" ? [] : content.items.filter((item) => item.decision === "rejected").map((item) => nameOfPlanItem(part, item)));
+    rejectedNames.delete("");
+    const strategies = part === "glossary" ? currentContent(storedPart(next, "strategies")).items : [];
+    // The snapshots were taken from the plan as shown (planView), so each target is compared in that same shape.
+    const shown = planView(next).parts[part].items as unknown as Array<{ id: string }>;
+    for (const raw of answer.items) {
+      const { key, strategyKeys, ...rest } = raw as AnswerItem & { strategyKeys?: unknown };
+      const incoming: Record<string, unknown> = { ...(rest as Record<string, unknown>) };
+      if (Array.isArray(strategyKeys)) incoming.strategyIds = [...new Set(strategyKeys.map((strategyKey) => ids.get("strategies:" + String(strategyKey)) ?? String(strategyKey)))].filter((id) => MAP_ITEM_ID.test(id));
+      const name = nameOfPlanItem(part, incoming);
+      const targetId = answer.targets.has(String(key))
+        ? String(key)
+        : [...answer.targets.keys()].find((id) => {
+            const held = items.find((item) => item.id === id);
+            if (!held) return false;
+            if (part === "glossary") return held.strategyId === incoming.strategyId;
+            return name !== "" && nameOfPlanItem(part, held) === name;
+          });
+      if (targetId !== undefined) {
+        ids.set(part + ":" + key, targetId);
+        const at = items.findIndex((item) => item.id === targetId);
+        const target = answer.targets.get(targetId)!;
+        if (at < 0 || JSON.stringify(shown.find((item) => item.id === targetId)) !== target.before) {
+          problems.push(part + ": " + targetId + " changed while the AI worked, so it was left as you left it.");
+          continue;
+        }
+        const original = items[at];
+        const updated: StoredItem = { ...original };
+        const changed: string[] = [];
+        for (const field of target.fields) {
+          const value = incoming[field];
+          if (!(field in incoming) || emptyPlanField(field, value)) continue;
+          if (JSON.stringify(valuesOnly(value)) === JSON.stringify(valuesOnly(original[field]))) continue;
+          updated[field] = value;
+          changed.push(field);
+        }
+        if (changed.length === 0) continue;
+        if (isHerPlanItem(original as Record<string, unknown>)) {
+          const filled = Array.isArray(original.aiFilled) ? (original.aiFilled as string[]) : [];
+          const declined = (Array.isArray(original.aiDeclined) ? (original.aiDeclined as string[]) : []).filter((field) => !changed.includes(field));
+          updated.aiFilled = [...new Set([...filled, ...changed])];
+          if (declined.length > 0) updated.aiDeclined = declined;
+          else delete updated.aiDeclined;
+        } else if (acceptedAsItWas(original as Record<string, unknown>)) {
+          // Confirmed before the request started (D3): what the AI changed makes the item its proposal again.
+          updated.decision = "proposed";
+          updated.decidedAt = null;
+        }
+        if (part === "glossary") {
+          const strategy = strategies.find((candidate) => candidate.id === updated.strategyId);
+          updated.writtenFrom = strategy ? strategyFingerprint(strategy as Parameters<typeof strategyFingerprint>[0]) : null;
+        }
+        if (!ITEM_SCHEMAS[part].safeParse(updated).success) {
+          problems.push(part + ": what the AI wrote in " + targetId + " does not fit the plan's limits, so that item was left as it was.");
+          continue;
+        }
+        items[at] = updated;
+        changedCount++;
+        continue;
+      }
+      // An item the plan already holds by that name (a shared strategy of another block, say) keeps its id, and is left as it is.
+      const named = name === "" ? undefined : content.items.find((item) => item.decision !== "rejected" && nameOfPlanItem(part, item) === name);
+      if (named) {
+        ids.set(part + ":" + key, named.id);
+        continue;
+      }
+      if (!answer.addNew || content.items.some((item) => item.id === key) || !answer.addNew(incoming)) {
+        problems.push(part + ": the answer returned an item that was not asked for, and it was left out.");
+        continue;
+      }
+      if (name !== "" && content.items.some((item) => item.decision !== "rejected" && nameOfPlanItem(part, item) === name)) {
+        problems.push(part + ': "' + name + '" is already in the plan, so it was not added again.');
+        continue;
+      }
+      if (name !== "" && rejectedNames.has(name)) {
+        problems.push(part + ': "' + name + '" was proposed again though the BCBA rejected it, and was left out.');
+        continue;
+      }
+      const id = PLAN_ID_PREFIX[part] + "-" + ++max;
+      ids.set(part + ":" + key, id);
+      const added: Record<string, unknown> = { id, ...incoming, decision: "proposed", decidedAt: null, by: "ai" };
+      if (part === "glossary") {
+        const strategy = strategies.find((candidate) => candidate.id === added.strategyId);
+        added.writtenFrom = strategy ? strategyFingerprint(strategy as Parameters<typeof strategyFingerprint>[0]) : null;
+      }
+      if (!ITEM_SCHEMAS[part].safeParse(added).success) {
+        problems.push(part + ": an item the AI added does not fit the plan's limits and was left out.");
+        continue;
+      }
+      items.push(added as StoredItem);
+      changedCount++;
+    }
+    const nextContent: Content = { ...content, items };
+    if (JSON.stringify(nextContent) === JSON.stringify(content)) continue;
+    if (!CONTENT_SCHEMAS[part].safeParse(nextContent).success) {
+      problems.push(part + ": the AI's content does not fit the plan's limits, so this part was left as it was.");
+      continue;
+    }
+    const number = nextNumber(stored);
+    const version: StoredMapVersion = {
+      number,
+      kind: stored.versions.length > 0 ? "update" : "ai",
+      createdAt: now,
+      ...(currentPartVersion(stored) ? { basedOn: currentPartVersion(stored)!.number } : {}),
+      extraction: record.id,
+      content: nextContent,
+    };
+    next = withPart(next, part, { ...stored, versions: [...stored.versions, version], currentVersion: number });
+    written.push(part);
+  }
+  next = appendMapExtraction(next, { ...record, problems });
+  return { data: next, written, changed: changedCount, problems };
 }
 
 const PlanFindingSchema = z.union([

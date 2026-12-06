@@ -24,7 +24,7 @@ export interface PlanAiRun {
   caseId: string;
   provider: DraftingProvider;
   kind: PlanAiKind;
-  /** What a "Cambio" is about: an item id, or "fn:<function>". */
+  /** What a Complete or a Correct is about (`planFocusKey`), or the behavior of an ABC request for one behavior. */
   target: string | null;
   phase: "running" | "done";
   step: PlanStep | null;
@@ -38,6 +38,8 @@ export interface PlanAiRun {
   review: "done" | "failed" | null;
   findings: number;
   problems: number;
+  /** The parts a save wrote, all steps together: none after a focused request means nothing changed. */
+  written: number;
   shortfall: string | null;
   startedAt: number;
   stepStartedAt: number;
@@ -65,6 +67,7 @@ export function freshPlanRun(id: string, caseId: string, provider: DraftingProvi
     review: null,
     findings: 0,
     problems: 0,
+    written: 0,
     shortfall: null,
     startedAt: now,
     stepStartedAt: now,
@@ -88,7 +91,7 @@ export function reducePlanRun(run: PlanAiRun, event: GenerationUpdateEvent, now:
       return { next: { ...run, previews: [...run.previews, { step: event.step, part: event.part, id: event.id, title: event.title }] }, saved: null };
     case "plan-saved":
       return {
-        next: { ...run, saved: [...run.saved, event.step], previews: run.previews.filter((preview) => preview.step !== event.step), problems: run.problems + event.problems, shortfall: event.shortfall !== undefined ? event.shortfall : run.shortfall },
+        next: { ...run, saved: [...run.saved, event.step], previews: run.previews.filter((preview) => preview.step !== event.step), problems: run.problems + event.problems, written: run.written + event.written.length, shortfall: event.shortfall !== undefined ? event.shortfall : run.shortfall },
         saved: event.result.outcome === "saved" ? event.result : null,
       };
     case "plan-review":
@@ -112,7 +115,7 @@ export function reducePlanRun(run: PlanAiRun, event: GenerationUpdateEvent, now:
   }
 }
 
-/** The request "Actualizar la entrada" sends (D14), as a "Cambio" on the entry: the AI's requests are in English. */
+/** The correction "Actualizar la entrada" sends (D14), as a Correct on the entry: the AI's requests are in English. */
 export const UPDATE_ENTRY_REQUEST = "Bring this entry in line with its strategy's current name and parameters, and keep the rest as it is.";
 
 /** The AI's replacement stubs still waiting: proposed, untouched, with no definition and no procedure. */
