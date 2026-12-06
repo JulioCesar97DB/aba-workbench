@@ -36,6 +36,7 @@ import { preparePlanJudgeRequest, prepareTextAssistRequest, privacyFor, type Pre
 import { keepsHerLines, numbersAreHers, assistLines, MAX_ASSIST_TEXT_LENGTH, type TextAssistInput, type TextAssistResult } from "../shared/text-assist.ts";
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
+import { runAiReview } from "./ai-review.ts";
 import type { InstructionsStore } from "./instructions.ts";
 import { isMapPartId, isMapUnitId, MAP_FILLABLE_FIELDS, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, MAX_MAP_CORRECTION, mapCompletableFields, mapCorrectableFields, mapFillListOf, type ClientItem, type MapCollection, type MapFocus, type MapRunRequest } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
@@ -417,6 +418,19 @@ export class CaseMapService {
       for await (const event of events) yield event.type === "saved" ? { type: "assist", result: event.result } : event;
     };
     return { outcome: "ready", run };
+  }
+
+  /**
+   * "Review the whole assessment with the AI" (item 157, PR 5): no gate (it reads what there is), one request or a few; nothing saved.
+   */
+  async prepareAiReview(
+    caseId: unknown,
+    providerId: unknown,
+  ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
+    const ready = await this.planAi(caseId, providerId, false);
+    if (ready.outcome !== "ready") return ready;
+    const { base } = ready;
+    return { outcome: "ready", run: (signal) => runAiReview({ cases: base.cases, caseId: base.caseId, rulesDir: base.rulesDir, providerId: base.providerId, provider: base.provider, credential: base.credential, model: base.model, log: base.log, signal }) };
   }
 
   /** "Revisar el plan otra vez" (D19): the review on its own, one request. */

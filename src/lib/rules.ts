@@ -51,6 +51,12 @@ export const SECTIONS = {
 
 export type SectionId = keyof typeof SECTIONS;
 
+/** The system text of the section workspace's requests (the cached prefix), and its rules' versions: the whole-assessment review sends it too (item 157, PR 5). */
+export async function sectionRequestSystem(rulesDir: string = DEFAULT_RULES_DIR): Promise<{ system: string; rulesVersions: Record<string, string> }> {
+  const files = await Promise.all(SECTION_REQUEST_SYSTEM_FILES.map((file) => loadRulesFile(rulesDir, file)));
+  return { system: files.map((f) => f.body).join("\n\n---\n\n"), rulesVersions: Object.fromEntries(files.map((f) => [f.id, f.version])) };
+}
+
 export function isSectionId(value: unknown): value is SectionId {
   return typeof value === "string" && Object.hasOwn(SECTIONS, value);
 }

@@ -30,6 +30,7 @@ import {
   preparePlanJudgeRequest,
   preparePlanRequest,
   preparePlanReviewRequest,
+  prepareAiReviewRequest,
   type OutgoingSource,
   type PreparedRequest,
 } from "../src/main/outgoing.ts";
@@ -78,6 +79,7 @@ export const SWEEP_KINDS = {
   "plan-focus-view": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "bcba-request", "assessment"],
   "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems", "assessment"],
   "plan-review": ["behaviors", "plan"],
+  "ai-review": ["source-text", "source-title", "sections", "plan", "notes", "assessment"],
   judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "payer-facts", "repair-answer", "repair-problems"],
   "plan-judge": ["case-map", "plan", "case-notes", "expectations", "repair-answer", "repair-problems"],
   prewarm: ["source-text", "source-title"],
@@ -190,6 +192,18 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       });
     case "plan-review":
       return preparePlanReviewRequest({ behaviors: [{ id: ID.behavior, name: t("behaviors"), definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), functions: { primary: ["escape"], secondary: [] }, dangerous: false }], plan: { strategies: [{ id: ID.strategy, name: t("plan"), text: t("plan") }], programs: [{ id: ID.item, title: t("plan"), procedure: [t("plan")] }] }, format: "plain-json", rulesDir: RULES_DIR, privacy });
+    case "ai-review":
+      return prepareAiReviewRequest({
+        sources,
+        sections: [{ id: "medical-necessity", title: "Medical Necessity Criteria", number: 4, state: "hers", hers: [1], text: NEUTRAL + "\n\n" + t("sections") }],
+        plan: JSON.stringify({ strategies: [{ id: ID.strategy, name: t("plan"), status: "accepted" }] }),
+        notes: t("notes"),
+        assessment,
+        part: { index: 1, of: 1 },
+        format: "plain-json",
+        rulesDir: RULES_DIR,
+        privacy,
+      });
     case "judge": {
       const judge: JudgeInput = {
         rubricVersion: "1",

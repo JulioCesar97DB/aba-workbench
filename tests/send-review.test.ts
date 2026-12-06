@@ -565,7 +565,7 @@ test("every IPC start of a request about a case goes through the screen: generat
   const wrapper = source.slice(source.indexOf("const startSectionRun = async"), starts[1].index!);
   assert.ok(wrapper.includes("reviews.run({"));
   // Every handler that starts a request about a case calls it.
-  for (const channel of ["startSectionGeneration", "checkSection", "startMapDraft", "startMapReview", "startPlanDraft", "startPlanFocus", "startTextAssist", "startPlanReview", "judgeSection", "judgePlan"]) {
+  for (const channel of ["startSectionGeneration", "checkSection", "startMapDraft", "startMapReview", "startPlanDraft", "startPlanFocus", "startTextAssist", "startPlanReview", "startAiReview", "judgeSection", "judgePlan"]) {
     const at = source.indexOf(`IPC_CHANNELS.${channel}, (event`);
     assert.ok(at !== -1, channel);
     assert.ok(source.slice(at, source.indexOf("});", at)).includes("startSectionRun("), channel);

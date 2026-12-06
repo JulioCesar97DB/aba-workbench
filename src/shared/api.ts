@@ -4,6 +4,7 @@ import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResu
 import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRunRequest, MapUnitId } from "./case-map.ts";
 import type { DecidedPart, PlanFocus, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
 import type { ReportSectionId } from "./report-sections.ts";
+import type { AiReviewFinding } from "./ai-review.ts";
 import type { SendReviewAnswer, SendReviewAnswerResult, SendReviewUpdate, SentSourceResult } from "./send-review.ts";
 import type { SectionDetail, SectionRequestInput, SectionSummary } from "./sections.ts";
 import type { AddPdfsResult, CaseSources, DroppedPdf, FailedSave, NewTextSource, ReadDocumentTablesResult, ReadSourceTextResult, SourceChange, SourceSaveResult } from "./sources.ts";
@@ -437,6 +438,10 @@ export type GenerationUpdateEvent =
   | { type: "plan-review"; phase: "reviewing" | "plain-json" }
   /** The review's record saved (done, or failed: it could not run), and how many findings it has. */
   | { type: "plan-review-saved"; result: MapSaveResult; status: "done" | "failed"; findings: number }
+  /** The review of the whole assessment at work (item 157, PR 5): how many requests it takes, and how many have ended. */
+  | { type: "ai-review"; phase: "reviewing" | "plain-json"; requests: number; done: number }
+  /** Its findings, never saved; `failed` requests found nothing (`failure`: the first one's code). */
+  | { type: "ai-review-done"; findings: AiReviewFinding[]; requests: number; failed: number; failure: string | null }
   | { type: "finished"; cancelled: boolean };
 
 /** A request of the plan's AI: the three of the proposal, the ABC examples, or a Complete or a Correct (item 157, PR 3). */
@@ -822,6 +827,11 @@ export interface AbaApi {
   startTextAssist(caseId: string, generationId: string, provider: DraftingProvider, input: TextAssistInput): Promise<StartSectionResult>;
   /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */
   startPlanReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
+  /**
+   * "Review the whole assessment with the AI" (item 157, PR 5): every section with text, the accepted Plan, the documents and the
+   * shared context, in one request or a few. Progress arrives as "ai-review", the findings as "ai-review-done"; nothing is saved.
+   */
+  startAiReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
 
   /*
    * The screen before each send (src/shared/send-review.ts; T9, PR 5). A request with something new waits for the BCBA's answer;
@@ -919,6 +929,7 @@ export const IPC_CHANNELS = {
   startPlanFocus: "plan:focus",
   startTextAssist: "text:assist",
   startPlanReview: "plan:review",
+  startAiReview: "review:assessment",
   getAiPreferences: "settings:get-ai",
   setModel: "settings:set-model",
   sendReviewUpdate: "send-review:update",

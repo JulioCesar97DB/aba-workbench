@@ -2,7 +2,7 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useParams, useSearchParams } from "react-router";
 import type { DraftingProvider } from "../../../shared/api.ts";
 import { modelLabel } from "../../../shared/models.ts";
 import { findReportSection, REPORT_SECTIONS, type ReportSection } from "../../../shared/report-sections.ts";
@@ -196,6 +196,18 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   /** After a copy that finished the section, the focus goes to what is now the primary (review round 1, S3). */
   const focusAfterCopy = useRef(false);
   const editorFlush = useRef<() => Promise<boolean>>(async () => true);
+  // "Go there" from a finding of the AI's review (item 157, PR 5): ?paragraph=N brings that paragraph into view and puts the focus on it.
+  const [params] = useSearchParams();
+  const goToParagraph = params.get("paragraph");
+  useEffect(() => {
+    if (!goToParagraph) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById("paragraph-" + goToParagraph);
+      target?.scrollIntoView({ block: "center" });
+      target?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [goToParagraph]);
   /** The version whose changed paragraphs are marked ("ver qué cambió"); another version shown starts with none. */
   const [changesFor, setChangesFor] = useState<number | null>(null);
 

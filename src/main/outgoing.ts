@@ -5,8 +5,9 @@ import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type Revi
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
 import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
+import { AI_REVIEW_RULES_FILE, buildAiReviewPrompt, type AiReviewFormat, type ReviewedSection } from "../lib/ai-review.ts";
 import { splitParagraphs } from "../shared/section-text.ts";
-import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, buildTextAssistPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, buildTextAssistPrompt, loadRulesFile, sectionRequestSystem, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
 import type { AssessmentSummarySource } from "./assessment-context.ts";
@@ -631,6 +632,43 @@ export async function preparePlanReviewRequest(input: { behaviors: unknown; plan
     prompt: buildPlanReviewPrompt(rules.body, { behaviors, plan }, input.format),
     rulesVersions: { [rules.id]: rules.version },
     sourcesUsed: [],
+    sent: null,
+  });
+}
+
+/**
+ * The review of the whole assessment (item 157, PR 5): the section workspace's system text, the case's documents, then its own rules,
+ * the rules of each section it reads, the sections (each paragraph numbered: a text whose paragraphs a hidden value would merge is not
+ * sent, as for a paragraph change), the accepted plan, the BCBA's notes and the summary of the rest, every text de-identified.
+ */
+export async function prepareAiReviewRequest(input: {
+  sources: OutgoingSource[];
+  sections: ReadonlyArray<Omit<ReviewedSection, "rules">>;
+  plan: string | null;
+  notes: string | null;
+  assessment?: AssessmentSummarySource | null;
+  part: { index: number; of: number };
+  format: AiReviewFormat;
+  rulesDir: string;
+  privacy: OutgoingPrivacy;
+}): Promise<PreparedRequest> {
+  const { privacy } = input;
+  const [base, reviewRules, sectionRules] = await Promise.all([
+    sectionRequestSystem(input.rulesDir),
+    loadRulesFile(input.rulesDir, AI_REVIEW_RULES_FILE),
+    Promise.all(input.sections.map((section) => loadRulesFile(input.rulesDir, SECTIONS[section.id].file))),
+  ]);
+  const sources = await loadSources(privacy, input.sources);
+  const sections: ReviewedSection[] = [];
+  for (const [index, section] of input.sections.entries()) sections.push({ ...section, text: await paragraphsSent(privacy, section.text), rules: sectionRules[index].body });
+  const plan = await privacy.optionalJson(input.plan, "Your accepted plan");
+  const notes = await privacy.optional(input.notes, "Your session notes");
+  const assessment = await assessmentSent(privacy, input.assessment);
+  const rulesVersions = { ...base.rulesVersions, [reviewRules.id]: reviewRules.version, ...Object.fromEntries(sectionRules.map((rules) => [rules.id, rules.version])) };
+  return preparedOf(privacy, {
+    prompt: buildAiReviewPrompt({ system: base.system, reviewRules: reviewRules.body, sources, sections, plan, notes, assessment, part: input.part, format: input.format }),
+    rulesVersions,
+    sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })),
     sent: null,
   });
 }

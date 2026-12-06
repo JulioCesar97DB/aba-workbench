@@ -427,6 +427,16 @@ export async function stubDrafting(app: ElectronApplication, options: { claudeKe
       "In communication, the CDE describes single-word requests. His mother reports that he pulls an adult to the refrigerator instead of asking. ABA will teach functional communication requests to replace crying.",
     ];
     const answerFor = (task: string): string => {
+      // The whole assessment's review (item 157, PR 5): a contradiction in the first section's first paragraph, and a missing part of it.
+      if (task.includes("Review request: review the sections in <report>")) {
+        const where = /<report-section id="([^"]+)"/u.exec(task)?.[1] ?? "";
+        return JSON.stringify({
+          findings: [
+            { kind: "contradiction", where, paragraph: 1, item: "", field: "", problem: "It says the composite is 68; the score report says 66.", fix: "Give the Adaptive Behavior Composite as the score report does." },
+            { kind: "missing-part", where, paragraph: 0, item: "", field: "", problem: "No paragraph on daily living skills.", fix: "Add a paragraph on daily living skills." },
+          ],
+        });
+      }
       if (task.includes("Consistency check")) return consistency ?? "NO CONTRADICTIONS";
       if (task.includes("Paragraph change request")) return "On the Vineland-3, the child obtained an Adaptive Behavior Composite of 68, which means that his everyday skills are well below those of most children his age [MISSING: percentile rank, not on the score report].";
       if (task.includes("Correct request")) return [DRAFT[0], DRAFT[1], `${DRAFT[2]} The school reports that his communication plan is now in place.`].join("\n\n");

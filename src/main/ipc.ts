@@ -676,6 +676,11 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.caseMap.preparePlanReview(caseId, provider));
   });
 
+  ipcMain.handle(IPC_CHANNELS.startAiReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.prepareAiReview(caseId, provider));
+  });
+
   if (options.judgeEnabled) {
     ipcMain.handle(IPC_CHANNELS.judgeSection, (event, caseId: unknown, sectionId: unknown, generationId: unknown, provider: unknown, input: unknown): Promise<StartSectionResult> => {
       assertTrusted(event);
