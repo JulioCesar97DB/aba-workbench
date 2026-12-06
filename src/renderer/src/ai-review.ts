@@ -45,7 +45,7 @@ const subscribe = (listener: () => void) => {
 };
 
 function fresh(id: string, caseId: string, provider: DraftingProvider): AiReviewRun {
-  return { id, caseId, provider, phase: "running", requests: 1, done: 0, plainJson: false, findings: null, failed: 0, failure: null, error: null, outcome: null, dismissed: new Set(), fixes: new Map() };
+  return { id, caseId, provider, phase: "running", requests: 1, done: 0, plainJson: false, findings: null, failed: 0, failure: null, unreviewed: [], error: null, outcome: null, dismissed: new Set(), fixes: new Map() };
 }
 
 /** Starts a review of the case; a new one replaces the last one's findings once it starts. */

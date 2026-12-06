@@ -16,7 +16,9 @@ import { CaseLibrary } from "../src/main/cases.ts";
 import { setClientSheet } from "../src/main/client-sheet.ts";
 import type { ClientSheet } from "../src/main/deidentify/sheet.ts";
 import { prepareAiReviewRequest } from "../src/main/outgoing.ts";
-import { AI_REVIEW_BUDGET, reduceAiReview, reviewGroups, type AiReviewFinding, type AiReviewRun } from "../src/shared/ai-review.ts";
+import { AI_REVIEW_BUDGET, AI_REVIEW_MAX_REQUESTS, findingFixOf, reduceAiReview, reviewGroups, type AiReviewFinding, type AiReviewRun } from "../src/shared/ai-review.ts";
+import { planView } from "../src/main/case-map.ts";
+import { sectionSummary } from "../src/main/case-sections.ts";
 import type { GenerationUpdateEvent } from "../src/shared/api.ts";
 import { testPrivacy, withEngine } from "./privacy-helpers.ts";
 
@@ -43,9 +45,15 @@ after(() => {
 test("the split: one request while everything fits; past the budget, groups in order, the documents counted in each, a large section alone", () => {
   const sections = [{ id: "a", size: 10_000 }, { id: "b", size: 20_000 }, { id: "c", size: 30_000 }];
   assert.deepEqual(reviewGroups(sections, 5_000).map((group) => group.map((s) => s.id)), [["a", "b", "c"]]);
-  assert.deepEqual(reviewGroups(sections, 70_000).map((group) => group.map((s) => s.id)), [["a", "b"], ["c"]]);
+  assert.deepEqual(reviewGroups(sections, 150_000).map((group) => group.map((s) => s.id)), [["a", "b"], ["c"]]);
   assert.deepEqual(reviewGroups(sections, AI_REVIEW_BUDGET).map((group) => group.map((s) => s.id)), [["a"], ["b"], ["c"]], "documents over the budget: each section alone");
   assert.deepEqual(reviewGroups([], 0), []);
+  // Never more than six requests: past that, the sections are packed evenly, in order (the coordinator's decision, S5).
+  const ten = Array.from({ length: 10 }, (_x, n) => ({ id: "s" + n, size: 10_000 }));
+  const packed = reviewGroups(ten, AI_REVIEW_BUDGET);
+  assert.equal(packed.length, AI_REVIEW_MAX_REQUESTS);
+  assert.deepEqual(packed.flat().map((s) => s.id), ten.map((s) => s.id));
+  assert.ok(packed.every((group) => group.length <= 2));
 });
 
 test("the answer: placed on a section's paragraph or a Plan item's field; an unknown place left out, an unknown paragraph or field widened", () => {
@@ -79,7 +87,16 @@ test("the answer: placed on a section's paragraph or a Plan item's field; an unk
   );
   assert.equal(parsed.dropped, 4, "not sent, unknown item, empty fix, repeated");
   assert.deepEqual(parseAiReviewAnswer("not json", sent), { ok: false, problems: ["The answer is not JSON."] });
-  assert.equal(parseAiReviewAnswer(JSON.stringify({ findings: [{ ...finding({}), kind: "style" }] }), sent).ok, false, "an unknown kind");
+  // One malformed entry (an unknown kind, a missing key) is left out; the others are kept (the review of PR 5, S1).
+  const noFix: Record<string, unknown> = finding({ problem: "No fix key." });
+  delete noFix.fix;
+  const mixed = parseAiReviewAnswer(JSON.stringify({ findings: [{ ...finding({}), kind: "style" }, noFix, finding({ extra: "kept" })] }), sent);
+  assert.ok(mixed.ok);
+  assert.deepEqual([mixed.findings.length, mixed.dropped], [1, 2]);
+  // Past 80 findings, the first 80 are kept.
+  const many = parseAiReviewAnswer(JSON.stringify({ findings: Array.from({ length: 85 }, (_x, n) => finding({ problem: "Problem " + n + "." })) }), sent);
+  assert.ok(many.ok);
+  assert.deepEqual([many.findings.length, many.dropped], [80, 5]);
 });
 
 test("the request: de-identified; the documents, the rules, numbered paragraphs, her paragraphs, the Plan with its ids and the summary", async () => {
@@ -255,13 +272,86 @@ test("a report too large for one request: its sections in a few requests, up to 
 });
 
 test("the window's store: progress, the findings, a stop, a failure", () => {
-  const run: AiReviewRun = { id: "r", caseId: "c", provider: "anthropic", phase: "running", requests: 1, done: 0, plainJson: false, findings: null, failed: 0, failure: null, error: null, outcome: null, dismissed: new Set(), fixes: new Map() };
+  const run: AiReviewRun = { id: "r", caseId: "c", provider: "anthropic", phase: "running", requests: 1, done: 0, plainJson: false, findings: null, failed: 0, failure: null, unreviewed: [], error: null, outcome: null, dismissed: new Set(), fixes: new Map() };
   const progress = reduceAiReview(run, { type: "ai-review", phase: "plain-json", requests: 3, done: 1 });
   assert.deepEqual([progress.requests, progress.done, progress.plainJson], [3, 1, true]);
   const finding = { id: "f", kind: "writing", target: { kind: "section", sectionId: "crisis-plan", paragraph: 0 }, problem: "p", fix: "f", version: 1, paragraphText: "t", hers: false } satisfies AiReviewFinding;
-  const done = reduceAiReview(reduceAiReview(progress, { type: "ai-review-done", findings: [finding], requests: 3, failed: 1, failure: "rate_limited" }), { type: "finished", cancelled: false });
+  const done = reduceAiReview(reduceAiReview(progress, { type: "ai-review-done", findings: [finding], requests: 3, failed: 1, failure: "rate_limited", unreviewed: ["crisis-plan"] }), { type: "finished", cancelled: false });
   assert.deepEqual([done.phase, done.outcome, done.findings?.length, done.failed], ["done", { kind: "done" }, 1, 1]);
   assert.deepEqual(reduceAiReview(run, { type: "finished", cancelled: true }).outcome, { kind: "stopped" });
   const failed = reduceAiReview(reduceAiReview(run, { type: "error", code: "nothing_to_review", message: "No section.", status: null }), { type: "finished", cancelled: false });
   assert.deepEqual(failed.outcome, { kind: "failed", code: "nothing_to_review", message: "No section." });
+});
+
+test("a review whose every request failed is a failure, never \"nothing to fix\"; a Cancel on the screen is a stop (the review of PR 5, M2)", () => {
+  const run: AiReviewRun = { id: "r", caseId: "c", provider: "anthropic", phase: "running", requests: 2, done: 0, plainJson: false, findings: null, failed: 0, failure: null, unreviewed: [], error: null, outcome: null, dismissed: new Set(), fixes: new Map() };
+  const end = (failed: number, failure: string | null) => reduceAiReview(reduceAiReview(run, { type: "ai-review-done", findings: [], requests: 2, failed, failure, unreviewed: [] }), { type: "finished", cancelled: false }).outcome;
+  assert.deepEqual(end(2, "rate_limited"), { kind: "failed", code: "rate_limited", message: "" });
+  assert.deepEqual(end(2, "send_cancelled"), { kind: "stopped" });
+  assert.deepEqual(end(1, "rate_limited"), { kind: "done" }, "one part of two: done, and the window names the sections not reviewed");
+  assert.deepEqual(end(0, null), { kind: "done" });
+});
+
+test("a review whose only request gives an unreadable answer: no findings, the request failed, its sections named as not reviewed", async () => {
+  await withEngine(async () => {
+    const { cases, service, caseId } = await setup(() => "I cannot answer in JSON today.");
+    for (const id of ["background-information", "crisis-plan"] as const) await cases.changeCase(caseId, (data, _folder, now) => ({ save: saveOwnText(data, id, "Invented text of " + id + ".", null, now)!.data, value: null }));
+    const events = await drain(await service.prepareAiReview(caseId, "anthropic"));
+    const done = events.find((event) => event.type === "ai-review-done");
+    assert.ok(done && done.type === "ai-review-done");
+    assert.deepEqual([done.findings.length, done.requests, done.failed, done.failure, done.unreviewed], [0, 1, 1, "unreadable_answer", ["background-information", "crisis-plan"]]);
+  });
+});
+
+test("a split review with one part failing: the other parts' findings are kept, the failed part's section named", async () => {
+  await withEngine(async () => {
+    const ids = ["background-information", "medical-necessity", "crisis-plan"];
+    const reply = (prompt: GenerateOptions["prompt"]) => {
+      const id = /<report-section id="([^"]+)"/u.exec(prompt.task)![1];
+      if (id === "medical-necessity") return "not json";
+      return JSON.stringify({ findings: [{ kind: "writing", where: id, paragraph: 1, item: "", field: "", problem: "In " + id + ".", fix: "Fix " + id + "." }] });
+    };
+    const { cases, service, caseId, prompts } = await setup(reply, ["Invented long notes. ".repeat(Math.ceil(AI_REVIEW_BUDGET / 20))]);
+    for (const id of ids) await cases.changeCase(caseId, (data, _folder, now) => ({ save: saveOwnText(data, id as "crisis-plan", "Invented text of " + id + ".", null, now)!.data, value: null }));
+    const events = await drain(await service.prepareAiReview(caseId, "anthropic"));
+    assert.equal(prompts.length, 3);
+    const done = events.find((event) => event.type === "ai-review-done");
+    assert.ok(done && done.type === "ai-review-done");
+    assert.deepEqual(done.findings.map((f) => (f.target as { sectionId: string }).sectionId), ["background-information", "crisis-plan"]);
+    assert.deepEqual([done.failed, done.unreviewed], [1, ["medical-necessity"]]);
+  });
+});
+
+test("Stop in a split review: no further request is prepared or sent, and no findings are given (the review of PR 5, S3)", async () => {
+  await withEngine(async () => {
+    const ids = ["background-information", "medical-necessity", "strengths-and-weaknesses", "environmental-changes", "crisis-plan"];
+    const controller = new AbortController();
+    const reply = () => {
+      controller.abort();
+      return JSON.stringify({ findings: [] });
+    };
+    const { cases, service, caseId, prompts } = await setup(reply, ["Invented long notes. ".repeat(Math.ceil(AI_REVIEW_BUDGET / 20))]);
+    for (const id of ids) await cases.changeCase(caseId, (data, _folder, now) => ({ save: saveOwnText(data, id as "crisis-plan", "Invented text of " + id + ".", null, now)!.data, value: null }));
+    const ready = await service.prepareAiReview(caseId, "anthropic");
+    assert.ok(ready.outcome === "ready");
+    const events: RunEvent[] = [];
+    for await (const event of ready.run(controller.signal)) events.push(event);
+    assert.ok(prompts.length <= 3, "the first, and at most the two started beside it: " + prompts.length);
+    assert.ok(!events.some((event) => event.type === "ai-review-done"));
+  });
+});
+
+test("Fix with the AI: only while the section is as the review read it; never on a Plan item gone or a field of hers", () => {
+  let data = newCaseData({ id: "6b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", label: "Invented", clientAge: { years: 5, months: 2 }, now: new Date(T1) });
+  data = saveOwnText(data, "crisis-plan", "Invented first paragraph.", null, T1)!.data;
+  const summary = sectionSummary(data, "crisis-plan");
+  const onSection = (version: number | null) => findingFixOf({ target: { kind: "section", sectionId: "crisis-plan", paragraph: 0 }, version }, summary, undefined);
+  assert.deepEqual(onSection(1), { canFix: true, planFields: [], why: null });
+  assert.deepEqual(onSection(2).why, "section-changed", "a version the review did not read");
+  assert.deepEqual(findingFixOf({ target: { kind: "section", sectionId: "crisis-plan", paragraph: 0 }, version: 1 }, undefined, undefined).why, "section-changed");
+  data = addMapItem(data, "strategies", "items", { name: claim("Invented first/then board"), kind: "antecedent", functions: ["escape"] }, null, T1).data;
+  const item = planView(data).parts.strategies.items[0] as unknown as Record<string, unknown> & { id: string };
+  const onPlan = (found: Record<string, unknown> | undefined) => findingFixOf({ target: { kind: "plan", part: "strategies", itemId: item.id, field: "name" }, version: null }, undefined, found);
+  assert.deepEqual(onPlan(item), { canFix: false, planFields: [], why: "plan-hers" }, "her own item: Go there and Dismiss only");
+  assert.deepEqual(onPlan(undefined).why, "item-gone");
 });

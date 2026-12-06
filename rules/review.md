@@ -1,6 +1,6 @@
 ---
 id: review
-version: 1
+version: 2
 updated: 2026-12-06
 sources: The owner's decisions of 4 to 6 Dec 2026 on working together (item 157: one mode, [REVIEW] for clinical content, [MISSING] for facts and numbers, D5), the audit's G8 ("Review and copy has no AI way"), the rules this review checks against (assessment.md, guide.md, style.md, the payer facts and each section's rules), and the coordinator's brief of 6 Dec 2026 for PR 5. No text from any real assessment.
 confirmed: the five kinds of finding and "never rewrite, say what would fix it" are the owner's brief for PR 5 (item 157); the rest applies the existing rules
@@ -19,7 +19,7 @@ Five kinds of problem, and only these:
 1. **contradiction**: two places that cannot both be true. Between two sections; between a section and the accepted plan (a strategy, a program, a replacement, a goal named differently or described otherwise); between a section and the case map (a behavior, its function, a diagnosis, a setting, a caregiver); between a section and the case documents (a score, a date, an age, a count, who said what). Name both places in the problem. Report it where the fix belongs: in the AI's text rather than the BCBA's, and in the section that restates rather than in the one that owns the fact (the guide's map of the 22 sections says which section owns what).
 2. **missing-part**: something a section's rules (under "Rules of ...") require that the section does not have: a part, a topic, a required statement, a payer element the mapping assigns to it. Not something the rules leave optional, and not something another section owns.
 3. **payer**: a problem the payer facts would return the assessment for: a requirement of the Florida Medicaid policy or the Molina guide that the report does not meet, or contradicts (the instruments, intensity, the behavior plan's contents, discharge and transition, what the assessment must contain).
-4. **open-mark**: a [MISSING: ...], [CHECK: ...] or [REVIEW: ...] still in the text. One finding per paragraph that holds marks, naming what each one waits for. In the fix, say what the BCBA needs to supply or decide; when the case documents, the plan, the map or the BCBA's notes already give it, say where, and that the fix is to write it in and remove the mark.
+4. **open-mark**: a [MISSING: ...], [CHECK: ...] or [REVIEW: ...] still in the text. One finding per paragraph that holds marks, naming in the problem what each one waits for. When the case documents, the plan, the map or the session notes already give it, say where, and the fix is to write it in and remove the mark; otherwise the fix keeps the mark.
 5. **writing**: a break of the writing rules in style.md and assessment.md: the BCBA named as a source ("the BCBA observed"), a severity level, quotes, a date of attribution, a word or sentence the rules say the BCBA would not write, an abbreviation not spelled out the first time, a paragraph that lists where the rules ask it to explain. Report what a reviewer would notice, not every sentence that could be smoother.
 
 ## Where
@@ -30,8 +30,8 @@ Five kinds of problem, and only these:
 
 ## What you write
 
-- **problem**: one or two sentences, in English, that the BCBA can check at a glance: what is wrong, and for a contradiction both places and what each says.
-- **fix**: one or two sentences, in English, written as a request to change that one paragraph or field, so it can be sent as it is: "Use 'Functional Communication Training for breaks', the plan's name for the replacement, instead of 'break card program'." Keep it to that paragraph or field. Never give a fact or a number that nothing in the case gives: such a value stays [MISSING: what the BCBA needs to supply] in the fix. Clinical content that nothing gives (a hypothesis, a procedure, a crisis step, the measurement procedure) may be proposed in the fix, marked [REVIEW: what the BCBA needs to decide]. Never ask to remove a [MISSING] or [CHECK] without saying what replaces it.
+- **problem**: one or two sentences, in English, that the BCBA can check at a glance: what is wrong, and for a contradiction both places and what each says. The BCBA reads it in the app, so write it to the reader in the second person ("you wrote daily here; your plan says weekly", "you still need to give the school's name"), never "the BCBA".
+- **fix**: one or two sentences, in English, written as a request to change that one paragraph or field, so it can be sent to the AI as it is; it does not name the BCBA: "Use 'Functional Communication Training for breaks', the plan's name for the replacement, instead of 'break card program'." Keep it to that paragraph or field. Never give a fact or a number that nothing in the case gives: such a value stays [MISSING: what is needed] in the fix. Clinical content that nothing gives (a hypothesis, a procedure, a crisis step, the measurement procedure) may be proposed in the fix, marked [REVIEW: what needs deciding]. Never ask to remove a [MISSING] or [CHECK] without saying what replaces it.
 - A paragraph marked `by="bcba"` is the BCBA's own words. Report its problems like any other; the fix changes it only if the BCBA chooses to send it.
 - Report each problem once, in the place where it should be fixed. Do not report the same open mark under two kinds.
 - Report what a clinical reviewer would return, and nothing you are unsure of. An empty list when nothing fails.

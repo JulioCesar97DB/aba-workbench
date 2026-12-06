@@ -441,7 +441,7 @@ export type GenerationUpdateEvent =
   /** The review of the whole assessment at work (item 157, PR 5): how many requests it takes, and how many have ended. */
   | { type: "ai-review"; phase: "reviewing" | "plain-json"; requests: number; done: number }
   /** Its findings, never saved; `failed` requests found nothing (`failure`: the first one's code). */
-  | { type: "ai-review-done"; findings: AiReviewFinding[]; requests: number; failed: number; failure: string | null }
+  | { type: "ai-review-done"; findings: AiReviewFinding[]; requests: number; failed: number; failure: string | null; unreviewed: ReportSectionId[] }
   | { type: "finished"; cancelled: boolean };
 
 /** A request of the plan's AI: the three of the proposal, the ABC examples, or a Complete or a Correct (item 157, PR 3). */

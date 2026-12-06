@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AiReviewFinding, AiReviewKind } from "../../../shared/ai-review.ts";
-import { acceptedAsItWas, DECIDING_VIEWS, planCorrectableFields, viewItems, type PlanView } from "../../../shared/plan.ts";
+import { findingFixOf, type AiReviewFinding, type AiReviewKind } from "../../../shared/ai-review.ts";
+import { acceptedAsItWas, DECIDING_VIEWS, viewItems, type PlanView } from "../../../shared/plan.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../../../shared/report-sections.ts";
-import { versionToCopy, type SectionSummary } from "../../../shared/sections.ts";
+import type { SectionSummary } from "../../../shared/sections.ts";
 import { aiErrorKind } from "../ai-errors.ts";
 import { failedLine } from "../ai-errors-line.ts";
 import { dismissFinding, markFixing, startAiReview, stopAiReview, useAiReview, type AiReviewRun } from "../ai-review.ts";
@@ -91,13 +91,20 @@ function RunStatus({ run, refused }: { run: AiReviewRun | null; refused: string 
   const findings = run.findings ?? [];
   const open = findings.filter((finding) => !run.dismissed.has(finding.id));
   const sections = new Set(open.map((finding) => (finding.target.kind === "section" ? finding.target.sectionId : "plan")));
+  // A part failed: "nothing to fix" would say the whole assessment is clean (the review of PR 5, M2).
+  const partial = run.failed > 0;
+  const unreviewed = run.unreviewed.map((id) => REPORT_SECTIONS.find((section) => section.id === id)?.title ?? id).join(", ");
   return (
     <span data-testid="ai-review-done" className="mt-2 flex flex-col gap-1 text-sm">
-      <span className={open.length > 0 ? "font-medium text-warning" : "font-medium text-success"}>
-        {findings.length === 0 ? t("review.ai.noFindings") : open.length === 0 ? t("review.ai.allHandled") : t("review.ai.found", { count: open.length, places: sections.size })}
+      <span className={open.length > 0 ? "font-medium text-warning" : partial ? "font-medium text-fg-muted" : "font-medium text-success"}>
+        {findings.length === 0 ? (partial ? t("review.ai.noFindingsPartial") : t("review.ai.noFindings")) : open.length === 0 ? t("review.ai.allHandled") : t("review.ai.found", { count: open.length, places: sections.size })}
       </span>
       {open.length > 0 ? <KindCounts findings={open} /> : null}
-      {run.failed > 0 ? <span className="text-danger">{failedLine(t("review.ai.partFailed", { count: run.failed, total: run.requests }), run.failure, t)}</span> : null}
+      {partial ? (
+        <span role="alert" data-testid="ai-review-part-failed" className="text-danger">
+          {failedLine(t("review.ai.partFailed", { count: run.failed, total: run.requests, sections: unreviewed }), run.failure, t)}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -199,10 +206,7 @@ function FindingCard({ caseId, finding, sections, plan }: { caseId: string; find
   const item = target.kind === "plan" ? planItemOf(plan, target.part, target.itemId) : undefined;
   const summary = target.kind === "section" ? sections.find((section) => section.id === target.sectionId) : undefined;
   // What "Fix with the AI" can do now: a section changed since the review, a Plan item gone or holding no field of the AI's, cannot.
-  const stale = target.kind === "section" ? !summary || versionToCopy(summary) !== finding.version : !item;
-  const correctable = target.kind === "plan" && item ? planCorrectableFields(target.part, item) : [];
-  const planFields = target.kind === "plan" ? (target.field === null ? correctable : correctable.includes(target.field) ? [target.field] : []) : [];
-  const canFix = !stale && (target.kind === "section" || planFields.length > 0);
+  const { canFix, planFields, why } = findingFixOf(finding, summary, item);
 
   async function fix(confirmed: boolean) {
     if (!providers.provider) return;
@@ -282,8 +286,7 @@ function FindingCard({ caseId, finding, sections, plan }: { caseId: string; find
         </Button>
       </div>
       <FixStatus caseId={caseId} finding={finding} fix={fixState} />
-      {!fixId && stale ? <p className="text-sm text-fg-muted">{target.kind === "section" ? t("review.ai.sectionChanged") : t("review.ai.itemGone")}</p> : null}
-      {!fixId && !stale && target.kind === "plan" && planFields.length === 0 ? <p className="text-sm text-fg-muted">{t("review.ai.planHers")}</p> : null}
+      {!fixId && why ? <p className="text-sm text-fg-muted">{why === "section-changed" ? t("review.ai.sectionChanged") : why === "item-gone" ? t("review.ai.itemGone") : t("review.ai.planHers")}</p> : null}
       {refused ? (
         <p role="alert" className="text-sm font-medium text-danger">
           {refused === "busy" ? t("review.ai.busy") : refused === "not-connected" ? t("review.ai.notConnected") : t("review.ai.notStarted")}

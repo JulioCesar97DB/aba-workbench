@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { aiReviewSchema, AI_REVIEW_SCHEMA_NAME, parseAiReviewAnswer, type AiReviewFormat, type AiReviewSent, type ParsedFinding } from "../lib/ai-review.ts";
+import { aiReviewSchema, AI_REVIEW_RULES_FILE, AI_REVIEW_SCHEMA_NAME, parseAiReviewAnswer, type AiReviewFormat, type AiReviewSent, type ParsedFinding } from "../lib/ai-review.ts";
 import { refusedFormat } from "../lib/case-map-extraction.ts";
-import { loadRulesFile, SECTIONS } from "../lib/rules.ts";
+import { loadRulesFile, SECTIONS, sectionRequestSystem } from "../lib/rules.ts";
 import type { Effort, Provider, ProviderCredential } from "../lib/providers/types.ts";
 import { AI_REVIEW_CONCURRENCY, reviewGroups, type AiReviewFinding } from "../shared/ai-review.ts";
 import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
@@ -22,11 +22,12 @@ import { runSectionGeneration, type FinishedText } from "./section-generation.ts
 /*
  * "Review the whole assessment with the AI" in Review and copy (item 157, PR 5; the audit's G8). One request over every section with
  * text (the version she would copy), the accepted Plan, the case documents and the shared context; when the report is too large for
- * one request (AI_REVIEW_BUDGET, the documents counted too), its sections go in a few requests, up to three at a time as the map's
- * parts, each with the documents, the Plan and the summary, and their findings are merged in the report's order.
+ * one request (AI_REVIEW_BUDGET, everything the request carries counted), its sections go in a few requests (AI_REVIEW_MAX_REQUESTS
+ * at most), up to three at a time as the map's parts, each with the documents, the Plan and the summary, and their findings are merged in the report's order.
  *
  * Until the first request has passed the screen before sending, it goes alone: she answers one screen, and a Cancel there stops the
- * review. Nothing is saved in the case: the findings go back to the window ("ai-review-done") and live there until the next review.
+ * review. In a split review, a contradiction between two sections in different requests may be reported once by each request, each
+ * in its own section: the findings are only deduplicated within one request. Nothing is saved in the case: the findings go back to the window ("ai-review-done") and live there until the next review.
  */
 
 type RunEvent = Exclude<GenerationUpdateEvent, { type: "finished" }>;
@@ -98,13 +99,23 @@ function reviewedSections(data: CaseData): Omit<Reviewed, "size">[] {
   });
 }
 
-/** Every request of a review, in order: the documents' size counts in each (the coordinator's decision of 6 Dec 2026). */
-export async function reviewPlanOf(data: CaseData, rulesDir: string): Promise<{ sections: Reviewed[]; groups: Reviewed[][]; sources: OutgoingSource[] }> {
+/**
+ * Every request of a review, in order. What each request carries counts in each (the coordinator's decisions of 6 Dec 2026, the
+ * second after the review of PR 5, S5): the cached system rules, the review's rules, the documents, the Plan, the notes and the
+ * summary (measured with no section sent in full, its largest), then each section's text and rules.
+ */
+export async function reviewPlanOf(data: CaseData, rulesDir: string, plan: string | null = acceptedPlanForReview(data).json): Promise<{ sections: Reviewed[]; groups: Reviewed[][]; sources: OutgoingSource[] }> {
   const sources = outgoingSourcesOf(data);
   const listed = reviewedSections(data);
-  const rules = await Promise.all(listed.map((section) => loadRulesFile(rulesDir, SECTIONS[section.id].file)));
+  const [rules, system, review] = await Promise.all([
+    Promise.all(listed.map((section) => loadRulesFile(rulesDir, SECTIONS[section.id].file))),
+    sectionRequestSystem(rulesDir),
+    loadRulesFile(rulesDir, AI_REVIEW_RULES_FILE),
+  ]);
   const sections = listed.map((section, index) => ({ ...section, size: section.text.length + rules[index].body.length }));
-  const base = sources.reduce((sum, source) => sum + source.text.length + source.title.length, 0);
+  const documents = sources.reduce((sum, source) => sum + source.text.length + source.title.length, 0);
+  const summary = assessmentContextOf(data, { kind: "plan", parts: FILL_PARTS }, { sections: [] }).summary ?? "";
+  const base = system.system.length + review.body.length + documents + (plan?.length ?? 0) + (sessionNotes(data)?.length ?? 0) + summary.length;
   return { sections, groups: reviewGroups(sections, base), sources };
 }
 
@@ -131,12 +142,12 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
     yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
     return;
   }
-  const { groups, sources } = await reviewPlanOf(data, options.rulesDir);
+  const plan = acceptedPlanForReview(data);
+  const { groups, sources } = await reviewPlanOf(data, options.rulesDir, plan.json);
   if (groups.length === 0) {
     yield { type: "error", code: "nothing_to_review", message: "No section has text to review yet.", status: null };
     return;
   }
-  const plan = acceptedPlanForReview(data);
   const notes = sessionNotes(data);
   const total = groups.length;
   const queue: RunEvent[] = [];
@@ -153,7 +164,13 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
   let stopped: string | null = null;
   const findings: AiReviewFinding[] = [];
   const failures: string[] = [];
+  const unreviewed = new Set<ReportSectionId>();
   let dropped = 0;
+  /** A request that found nothing: its reason, and its sections, which the window names as not reviewed. */
+  const fail = (index: number, code: string) => {
+    failures.push(code);
+    for (const section of groups[index]) unreviewed.add(section.id);
+  };
 
   const runUnit = async (index: number): Promise<void> => {
     const group = groups[index];
@@ -181,7 +198,7 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
         } catch (error) {
           options.log("The review of the assessment could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
           // Not de-identified, so not sent (fail closed).
-          failures.push(privacyFailureEvent(error)?.code ?? "prepare_failed");
+          fail(index, privacyFailureEvent(error)?.code ?? "prepare_failed");
           return;
         }
         let answer: FinishedText | null = null;
@@ -218,7 +235,7 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
         }
         if (error || refused || !answer) {
           const code = error?.code || (refused ? "refused" : "incomplete");
-          failures.push(code);
+          fail(index, code);
           // Cancelled on the screen before sending, before any request went: the review stops there.
           if (!cleared) stopped = code;
           return;
@@ -226,7 +243,7 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
         const parsed = parseAiReviewAnswer(answer.text, sent);
         if (!parsed.ok) {
           options.log("The review's answer could not be read: " + parsed.problems.slice(0, 3).join(" "));
-          failures.push("unreadable_answer");
+          fail(index, "unreadable_answer");
           return;
         }
         dropped += parsed.dropped;
@@ -241,25 +258,25 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
   };
 
   const launch = () => {
-    while (stopped === null && started < total && running < (cleared ? AI_REVIEW_CONCURRENCY : 1)) {
+    // Stop (the signal) or a Cancel on the screen before sending: no further request is prepared (the review of PR 5, S3).
+    while (stopped === null && !options.signal.aborted && started < total && running < (cleared ? AI_REVIEW_CONCURRENCY : 1)) {
       const index = started++;
       running++;
       void runUnit(index)
         .catch((error: unknown) => {
           options.log("A request of the review failed (" + ((error as Error).name ?? "error") + ").");
-          failures.push("internal_error");
+          fail(index, "internal_error");
         })
         .finally(() => {
           running--;
           finished++;
           if (!options.signal.aborted && finished < total) push({ type: "ai-review", phase: "reviewing", requests: total, done: finished });
           launch();
-          // The requests that never started (the review was stopped on the screen before sending) count as done too.
-          if (stopped !== null && running === 0) {
-            const skipped = total - started;
+          // The requests that never started (the review was stopped, or cancelled on the screen before sending) count as done too.
+          if ((stopped !== null || options.signal.aborted) && running === 0 && started < total) {
+            for (let index = started; index < total; index++) fail(index, stopped ?? "stopped");
+            finished += total - started;
             started = total;
-            finished += skipped;
-            for (let n = 0; n < skipped; n++) failures.push(stopped);
           }
           wake?.();
           wake = null;
@@ -277,7 +294,7 @@ export async function* runAiReview(options: AiReviewOptions): AsyncGenerator<Run
   }
   if (options.signal.aborted) return;
   if (dropped > 0) options.log(dropped + " findings of the review named a place it was not sent, or repeated one, and were left out.");
-  yield { type: "ai-review-done", findings: inOrder(findings), requests: total, failed: failures.length, failure: failures[0] ?? null };
+  yield { type: "ai-review-done", findings: inOrder(findings), requests: total, failed: failures.length, failure: failures[0] ?? null, unreviewed: REPORT_SECTIONS.map((section) => section.id).filter((id) => unreviewed.has(id)) };
 }
 
 /** A finding as the window shows it: where, the version the review read, the paragraph as it read it, and whether it is hers. */

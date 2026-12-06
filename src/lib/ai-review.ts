@@ -42,11 +42,9 @@ const MAX_TEXT = 1_500;
 const Text = z.string().transform((text) => cutText(text.trim(), MAX_TEXT));
 const Key = z.string().transform((key) => key.trim().slice(0, 200));
 
-export const AiReviewAnswerSchema = z.strictObject({
-  findings: z
-    .array(z.strictObject({ kind: z.enum(AI_REVIEW_KINDS), where: Key, paragraph: z.number().int(), item: Key, field: Key, problem: Text, fix: Text }))
-    .max(MAX_FINDINGS),
-});
+/** One finding of the answer. Read entry by entry: one malformed entry is left out, not the whole answer (the review of PR 5, S1). */
+export const AiReviewEntrySchema = z.object({ kind: z.enum(AI_REVIEW_KINDS), where: Key, paragraph: z.number().int(), item: Key, field: Key, problem: Text, fix: Text });
+export const AiReviewAnswerSchema = z.object({ findings: z.array(z.unknown()) });
 
 /** What a request sent, so a finding can be placed: each section's paragraph count, and each Plan item's part and fields. */
 export interface AiReviewSent {
@@ -72,8 +70,8 @@ function jsonOf(text: string): string {
 
 /**
  * The review's answer as findings. A paragraph number the section does not have places the finding on the whole section; a field
- * the item does not have, on the whole item. A section or an item the request did not send, an empty problem or fix, or the same
- * place and problem twice is left out and counted in dropped.
+ * the item does not have, on the whole item. A malformed entry, a section or an item the request did not send, an empty problem or
+ * fix, the same place and problem twice, or a finding past the first MAX_FINDINGS is left out and counted in dropped.
  */
 export function parseAiReviewAnswer(text: string, sent: AiReviewSent): { ok: true; findings: ParsedFinding[]; dropped: number } | { ok: false; problems: string[] } {
   let json: unknown;
@@ -87,7 +85,13 @@ export function parseAiReviewAnswer(text: string, sent: AiReviewSent): { ok: tru
   const findings: ParsedFinding[] = [];
   const seen = new Set<string>();
   let dropped = 0;
-  for (const entry of parsed.data.findings) {
+  for (const raw of parsed.data.findings) {
+    const read = AiReviewEntrySchema.safeParse(raw);
+    if (!read.success || findings.length >= MAX_FINDINGS) {
+      dropped++;
+      continue;
+    }
+    const entry = read.data;
     let target: AiReviewTarget | null = null;
     if (entry.where === PLAN_WHERE) {
       const item = sent.items.get(entry.item);

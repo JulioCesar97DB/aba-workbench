@@ -30,7 +30,7 @@ test("the AI's review: findings under their section, Go there, Dismiss, and Fix 
   const findings = row.getByTestId("ai-finding");
   await expect(findings).toHaveCount(2);
   const contradiction = row.locator('[data-kind="contradiction"]');
-  await expect(contradiction).toContainText("Paragraph 1");
+  await expect(contradiction).toContainText("paragraph 1");
   await expect(contradiction).toContainText("Your text");
   await expect(contradiction.getByTestId("ai-finding-go")).toHaveAttribute("href", new RegExp(`/cases/${SAMPLE_CASE.id}/report/medical-necessity\\?paragraph=1$`));
 
