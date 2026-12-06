@@ -30,7 +30,7 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
         const id = /"id":"(stg-\d+)","name":"Redirection/.exec(task)?.[1] ?? "stg-2";
         return { clashes: [], notEquivalent: [], aversive: [{ item: id, procedure: "escape extinction", why: "The entry keeps presenting the task until Tomás complies." }], safetyMissing: [] };
       }
-      if (task.includes("Change request for one item")) {
+      if (task.includes("Correct request for the item")) {
         const id = /<changed-item>\n\{"part":"interventions","id":"(hbi-\d+)"/.exec(task)?.[1] ?? "hbi-1";
         return { strategies: [], management: [{ key: id, function: "escape", kind: "positive", unit: "", text: "Shorter: the RBT honors each break request at once.", strategyKeys: [], safetyFirst: false }], replacements: [] };
       }

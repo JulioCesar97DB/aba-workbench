@@ -15,6 +15,7 @@ import { useAutosave, useKeptText, type AutosaveStatus } from "../autosave.tsx";
 import { onRetried, retry, useFailedSavesLoaded, useSectionFailures } from "../case-saves.tsx";
 import { casePath } from "../case-steps.tsx";
 import { Button } from "../components/Button.tsx";
+import { CorrectBox } from "../components/CorrectBox.tsx";
 import { reviewChipClass } from "../components/ReviewMark.tsx";
 import { cn } from "../components/cn.ts";
 import { Icon } from "../components/Icon.tsx";
@@ -259,7 +260,6 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   }
 
   const current = detail.versions.find((version) => version.number === viewed) ?? detail.versions.at(-1) ?? null;
-  const nextNumber = detail.versions.reduce((max, v) => Math.max(max, v.number), 0) + 1;
 
   async function run(request: SectionRequestInput) {
     if (!providers.provider) return;
@@ -525,7 +525,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     );
   } else if (display === "writing" && generation) {
     body = <WritingView generation={generation} base={current} />;
-    footer = <WaitingComposer nextNumber={nextNumber} />;
+    footer = <WaitingComposer />;
   } else if (display === "paste" || (display === "edit" && current)) {
     // A kept text pasted in "Pegar lo que ya escribiste" is saved as hers, not as a correction (review round 2, S1).
     const correcting = display === "edit" && current !== null && keptOpen?.pasted !== true && (isAiVersion(current) || isCorrection(detail.versions, current));
@@ -588,7 +588,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
         onTreatLines={() => void linesToParagraphs(current.text)}
       />
     );
-    footer = <Composer key={current.number} version={current} nextNumber={nextNumber} providers={providers} onRequest={(request) => void run(request)} onEdit={() => startEditing("edit")} />;
+    footer = <Composer key={current.number} version={current} providers={providers} onRequest={(request) => void run(request)} onEdit={() => startEditing("edit")} />;
   }
 
   return (
@@ -1130,19 +1130,20 @@ function bandTitle(t: TFunction, generation: SectionGeneration): string {
   return t("section.bandReading");
 }
 
-/** The request box while the AI writes: visible, waiting. */
-function WaitingComposer({ nextNumber }: { nextNumber: number }) {
+/** The "Correct" box while the AI writes: visible, waiting. */
+function WaitingComposer() {
   const { t } = useTranslation();
   return (
     <div className="flex max-w-list items-center gap-2">
       <input
         disabled
-        aria-label={t("section.askLabel")}
+        aria-label={t("correct.label")}
         placeholder={t("section.composerWaiting")}
         className="min-h-control min-w-0 flex-1 rounded-md border border-border-control bg-surface px-3 text-base disabled:cursor-not-allowed disabled:opacity-60"
       />
       <Button variant="ai" disabled>
-        {t("section.createVersion", { number: nextNumber })}
+        <Icon name="sparkle" />
+        {t("correct.button")}
       </Button>
     </div>
   );
@@ -1286,57 +1287,27 @@ function SectionText({
   );
 }
 
-/** The request box, docked at the foot of the pane (layout rule 3): Edit by hand on the left, the AI request on the right. */
-function Composer({ version, nextNumber, providers, onRequest, onEdit }: { version: SectionVersion; nextNumber: number; providers: Providers; onRequest: (request: SectionRequestInput) => void; onEdit: () => void }) {
+/**
+ * The foot of the pane (layout rule 3): Edit by hand on the left, and the shared "Correct" box (item 157): her correction of the
+ * text, applied as a new version that keeps everything else and her own paragraphs word for word. It stays under each new version.
+ */
+function Composer({ version, providers, onRequest, onEdit }: { version: SectionVersion; providers: Providers; onRequest: (request: SectionRequestInput) => void; onEdit: () => void }) {
   const { t } = useTranslation();
-  const [request, setRequest] = useState("");
-  const askId = useId();
-  const hintId = useId();
   return (
-    <form
-      data-testid="composer"
-      className="flex max-w-list flex-col gap-1.5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const asked = request.trim();
-        if (!asked || !providers.provider) return;
-        onRequest({ kind: "change", fromVersion: version.number, request: asked });
-        setRequest("");
-      }}
-    >
-      {/* One row beside the rail (mockup 09): the request box gives way, the two buttons keep their width. */}
-      <div className="flex flex-wrap items-center gap-2 @split:flex-nowrap">
+    <CorrectBox
+      testId="composer"
+      // A text all hers: the AI changes her text as she asks (review of PR 1, S1); otherwise her paragraphs stay word for word.
+      hint={t(version.allHers ? "correct.hintHers" : "correct.hint") + " " + t("section.paragraphTip")}
+      disabled={providers.provider === null}
+      onCorrect={(correction) => onRequest({ kind: "change", fromVersion: version.number, request: correction })}
+      before={
         <Button onClick={onEdit} className="shrink-0">
           <Icon name="pencil" />
           {t("section.editByHand")}
         </Button>
-        <div className="relative min-w-48 flex-1 @split:min-w-0">
-          <Icon name="sparkle" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-on-accent-subtle" />
-          <label htmlFor={askId} className="sr-only">
-            {t("section.askLabel")}
-          </label>
-          <input
-            id={askId}
-            aria-describedby={hintId}
-            value={request}
-            maxLength={MAX_REQUEST_LENGTH}
-            placeholder={t("section.askPlaceholder")}
-            onChange={(event) => setRequest(event.target.value)}
-            className="min-h-control w-full rounded-md border border-border-control bg-surface pr-3 pl-9 text-base"
-          />
-        </div>
-        {providers.provider === null && !providers.loading ? (
-          <ConnectButton />
-        ) : (
-          <Button type="submit" variant="ai" disabled={request.trim() === "" || providers.provider === null} className="shrink-0">
-            {t("section.createVersion", { number: nextNumber })}
-          </Button>
-        )}
-      </div>
-      <p id={hintId} className="text-xs text-fg-muted">
-        {t("section.askHint")}
-      </p>
-    </form>
+      }
+      after={providers.provider === null && !providers.loading ? <ConnectButton /> : undefined}
+    />
   );
 }
 
@@ -1389,6 +1360,8 @@ function GenerationOutcomeMessage({ generation, providers }: { generation: Secti
             ? t("section.saveFailed")
             : outcome.kind === "not-one-paragraph"
               ? t("section.notOneParagraph")
+              : outcome.kind === "her-text-changed"
+                ? t("section.herTextChanged")
               : outcome.kind === "too-long"
                 ? t("section.tooLong")
                 : t("section.failed");

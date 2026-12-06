@@ -95,7 +95,7 @@ async function expectInMenu(page: Page, line: RegExp) {
 const pasteOrType = (page: Page) => page.getByRole("button", { name: /^(Paste or type|Pegar o escribir)$/ });
 const draftWithAi = (page: Page) => page.getByRole("button", { name: /^(Draft with the AI|Redactar con la IA)$/ });
 const done = (page: Page) => page.getByTestId("section-done");
-const ASK = "Ask the AI for changes in your own words";
+const ASK = "What do you want to change?";
 
 const sidebarItem = (page: Page, title: string, language: "en" | "es" = "en") => page.getByRole("navigation", { name: language === "en" ? "Sections" : "Secciones" }).getByRole("link", { name: new RegExp(title.replace("/", "\\/")) });
 
@@ -145,7 +145,7 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
 
   // Ask for changes in her own words.
   await page.getByLabel(ASK).fill("mention that the school started the communication plan");
-  await page.getByRole("button", { name: "Create version 3" }).click();
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
   await expectVersion(page, 3, { timeout: 20_000 });
   await expect(view).toContainText("The school reports that his communication plan is now in place.");
   await screenshot(page, "section-4-versions-en");
@@ -228,8 +228,8 @@ test("pick up a section she already wrote, improve it, and draft another that bu
   // Improve hers: a new version beside it; hers stays.
   await goTo(page, `/cases/${SAMPLE_CASE.id}/report/background-information`);
   await expect(page.getByTestId("section-view")).toContainText("Spanish and English are spoken at home.");
-  await page.getByLabel("Pide cambios a la IA con tus palabras").fill("más formal");
-  await page.getByRole("button", { name: "Crear versión 2" }).click();
+  await page.getByLabel("¿Qué quieres cambiar?").fill("más formal");
+  await page.getByRole("button", { name: "Corregir", exact: true }).click();
   await expectVersion(page, 2, { timeout: 20_000, language: "es" });
   await screenshot(page, "section-8-versions-es");
   const versions = sectionData(caseFile, "background-information").versions;
@@ -596,7 +596,7 @@ test("out of order: version 1, then ask for changes; the version's answer after 
   const release = await holdAnswers(app, "sections:set-current");
   await showVersion(page, 1);
   await page.getByLabel(ASK).fill("mention that the school started the communication plan");
-  await page.getByRole("button", { name: "Create version 3" }).click();
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
   await expectVersion(page, 3, { timeout: 20_000 });
   expect(sectionData(caseFile, "environmental-changes")).toMatchObject({ currentVersion: 3 });
 
@@ -631,7 +631,7 @@ async function checkingAgain(launch: Parameters<typeof openSection>[0], home: st
   await page.getByRole("button", { name: "Treat each line as a paragraph" }).click();
   await expectVersion(page, 2);
   await page.getByLabel(ASK).fill("mention that the school started the communication plan");
-  await page.getByRole("button", { name: "Create version 3" }).click();
+  await page.getByRole("button", { name: "Correct", exact: true }).click();
   await expect(page.getByTestId("section-checks")).toContainText("Could not be checked", { timeout: 20_000 });
 
   const finishCheck = await pauseDrafting(app);
@@ -898,7 +898,7 @@ test("R4-1: Stop pressed at once, 25 rounds on one screen: the screen and the fi
       type Button = { textContent: string | null; click(): void };
       const buttons = () => [...(globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<Button> } }).document.querySelectorAll("button")];
       buttons()
-        .find((button) => /^(Draft with the AI|Create version \d+)$/.test((button.textContent ?? "").trim()))
+        .find((button) => /^(Draft with the AI|Correct)$/.test((button.textContent ?? "").trim()))
         ?.click();
       await new Promise((resolve) => setTimeout(resolve, delay));
       for (let tries = 0; tries < 200; tries++) {

@@ -33,7 +33,7 @@ export async function installPlanRehearsal(app: ElectronApplication): Promise<vo
       }
       const blocks = JSON.parse(between(task, "plan-blocks") || "[]") as Array<{ function: string; units: Array<{ key: string; dangerous: boolean }> }>;
       const soFar = between(task, "plan-so-far");
-      if (task.includes("Change request for one item")) {
+      if (task.includes("Correct request for the item")) {
         const item = JSON.parse(between(task, "changed-item") || "{}") as Record<string, unknown>;
         if (item.part === "interventions") return { strategies: [], management: [{ key: item.id, function: item.function, kind: item.kind, unit: (item.groupId as string | null) ?? ((item.behaviorIds as string[])[0] ?? ""), text: "Rehearsal: rewritten as asked.", strategyKeys: [], safetyFirst: Boolean(item.safetyFirst) }], replacements: [] };
         return { strategies: [], management: [], replacements: [] };

@@ -305,7 +305,7 @@ test("at 1366x690 (a maximized window on a 1366x768 laptop) a section shows its 
     return { footer: footer.top >= 0 && footer.bottom <= height + 0.5, paragraphs: [1, 2].every((n) => bottom(n) <= content.bottom + 0.5) };
   });
   expect(inView).toEqual({ footer: true, paragraphs: true });
-  await expect(page.getByRole("textbox", { name: /Pide cambios a la IA/ })).toBeInViewport();
+  await expect(page.getByRole("textbox", { name: /¿Qué quieres cambiar\?/ })).toBeInViewport();
 });
 
 test("the version menu works from the keyboard alone", async ({ launch, home }) => {

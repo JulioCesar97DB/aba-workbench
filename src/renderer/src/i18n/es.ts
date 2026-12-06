@@ -1278,9 +1278,6 @@ export const es: Messages = {
     changeParagraphPlaceholder: "¿Qué debe cambiar?",
     changeButton: "Cambiar",
     cancel: "Cancelar",
-    askPlaceholder: "Pide cambios a la IA con tus palabras…",
-    createVersion: "Crear versión {{number}}",
-    askHint: "Por ejemplo: «menos técnico», «añade lo que dijo la maestra sobre el recreo». O haz clic en un párrafo para cambiar solo ese. Cada cambio es una versión nueva.",
     doneEditing: "Listo",
     stop: "Detener",
     savedBeforeStop: "El texto de la IA ya estaba terminado y guardándose cuando pulsaste Detener, así que esta versión se guardó.",
@@ -1338,6 +1335,8 @@ export const es: Messages = {
     treatLines: "Tratar cada línea como un párrafo",
     skipCheck: "Omitir la comprobación",
     notOneParagraph: "La IA devolvió más que el párrafo, así que no se guardó nada. Tus versiones siguen igual; vuelve a pedirlo.",
+    paragraphTip: "O haz clic en un párrafo para cambiar solo ese.",
+    herTextChanged: "La IA cambió un párrafo que escribiste tú, así que no se guardó nada. Tu texto sigue igual; vuelve a pedirlo o edítalo a mano.",
     tooLong: "La respuesta de la IA era más larga de lo que puede ser una sección, así que no se guardó nada. Tus versiones siguen igual.",
     consistencyStale: "Tus otras secciones cambiaron desde esta comprobación.",
     planChanged: "Tu plan cambió después de esta versión: {{parts}}. Puede nombrar algo que ya no está aceptado.",
@@ -1415,7 +1414,6 @@ export const es: Messages = {
     hideChanges: "ocultar los cambios",
     changedSr: "Cambió en esta versión.",
     editByHand: "Editar a mano",
-    askLabel: "Pide cambios a la IA con tus palabras",
     copyShort: "Copiar",
     copyAgain: "Copiar otra vez",
     beforeApproveHeading: "Antes de aprobar",
@@ -2261,6 +2259,14 @@ export const es: Messages = {
     title: "Esta pantalla no existe",
     body: "Puede que el enlace esté desactualizado.",
     backToCases: "Ir a los casos",
+  },
+  /** "Corregir" (ítem 157): el cuadro bajo cada resultado de la IA, para su corrección de lo que escribió la IA. */
+  correct: {
+    label: "¿Qué quieres cambiar?",
+    placeholder: "Por ejemplo: menos técnico, o añade lo que dijo la maestra sobre el recreo",
+    button: "Corregir",
+    hint: "La IA hace solo tu corrección y deja el resto como está. Los párrafos que escribiste tú quedan palabra por palabra. Puedes volver a corregir el resultado nuevo.",
+    hintHers: "Este texto es todo tuyo: la IA hace tu corrección en él y deja el resto como está. Tu versión queda en la lista de versiones y puedes volver a corregir la nueva.",
   },
   /** [REVIEW: ...]: contenido clínico que la IA escribió porque los documentos no lo dan (ítem 157). */
   reviewMark: {

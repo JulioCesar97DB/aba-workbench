@@ -9,6 +9,7 @@ import { splitParagraphs } from "../shared/section-text.ts";
 import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
+import type { AssessmentSummarySource } from "./assessment-context.ts";
 import type { CaseData } from "./case-file.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { DOCX_TEXT_EXTRACTOR, docxTextState, sendableDocxText } from "./docx-sources.ts";
@@ -52,7 +53,23 @@ export interface OutgoingInput {
   notes: string | null;
   /** The BCBA's accepted plan and the approved behaviors' names (planBlockInput in src/main/case-map.ts): exactly what the block reads, nothing else of the map; nothing accepted when left out. */
   caseMap?: PlanBlockInput;
+  /** The rest of the assessment, summarized by the app (src/main/assessment-context.ts): each value de-identified before it is cut. */
+  assessment?: AssessmentSummarySource | null;
   rulesDir: string;
+}
+
+/** Where the summary of the rest of the assessment shows on the screen before sending. */
+const ASSESSMENT_WHERE = "The rest of the assessment";
+
+/**
+ * The summary of the rest of the assessment as it is sent (review of PR 1, M1): each value de-identified whole, with the request's
+ * engine, and only then cut and put in the outline, so a cut never leaves part of a name the de-identifier would not recognize.
+ */
+async function assessmentSent(privacy: OutgoingPrivacy, source: AssessmentSummarySource | null | undefined): Promise<string | null> {
+  if (!source) return null;
+  const sent = new Map<string, string>();
+  for (const value of source.values) sent.set(value, await privacy.text(value, ASSESSMENT_WHERE));
+  return source.render(sent);
 }
 
 const prepared = Symbol("prepared by prepareOutgoingRequest");
@@ -313,7 +330,7 @@ async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequ
     case "improve":
       return { kind: "improve", currentText: await privacy.text(request.currentText, "Your text of the section") };
     case "change":
-      return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Your request") };
+      return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Your request"), ...(request.hers ? { hers: request.hers } : {}) };
     case "paragraph": {
       const currentText = await paragraphsSent(privacy, request.currentText);
       return { kind: "paragraph", currentText, paragraphIndex: request.paragraphIndex, request: await privacy.text(request.request, "Your request") };
@@ -352,12 +369,13 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
   const instructions = await privacy.optional(input.instructions, "Your standing instructions");
   const notes = await privacy.optional(input.notes, "Your session notes");
   const request = await sectionRequestSent(privacy, input.request);
+  const assessment = await assessmentSent(privacy, input.assessment);
   // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
   // Only what this section's block renders is de-identified, shown on the screen before sending and kept in the request's
   // record (the recheck of PR 4, must-fix A): planBlockSent renders to the same bytes as the whole input.
   const caseMap = input.caseMap ? await caseMapSent(privacy, planBlockSent(input.caseMap, SECTIONS[input.section].templateNumber)) : undefined;
   // The block carries the BCBA's accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
-  const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap }, input.rulesDir);
+  const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap, assessment }, input.rulesDir);
   // What was used is recorded from the BCBA's plan as the BCBA wrote it, not from the de-identified projection: planChangedSince compares
   // it with the BCBA's plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
   // section right after drafting (the recheck of PR 4, must-fix B).
@@ -516,7 +534,7 @@ export interface MapSent {
  * previous answer and problems are already in placeholder form (the answer was never
  * restored before its checks passed): they are de-identified again around its placeholders.
  */
-export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<MapSent>> {
+export async function prepareMapRequest(input: Omit<MapPromptInput, "sources" | "assessment"> & { sources: OutgoingSource[]; assessment?: AssessmentSummarySource | null; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<MapSent>> {
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
@@ -525,8 +543,9 @@ export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> &
   const notes = await privacy.optional(input.notes, "Your session notes");
   const mapFacts = await privacy.optionalJson(input.mapFacts, "The case map's facts");
   const mapSoFar = await privacy.optionalJson(input.mapSoFar ?? null, "The case map so far");
+  const assessment = await assessmentSent(privacy, input.assessment);
   const repair = await repairSent(privacy, input.repair);
-  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, unit: input.unit ?? null, mapSoFar, format: input.format, repair }, input.rulesDir);
+  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, unit: input.unit ?? null, mapSoFar, assessment, format: input.format, repair }, input.rulesDir);
   return preparedOf(privacy, {
     prompt,
     rulesVersions,
@@ -550,7 +569,7 @@ export interface PlanSent {
  * the BCBA's words for a change (with its item), each de-identified. A repair is already in
  * placeholder form: it is de-identified again around its placeholders.
  */
-export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {
+export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources" | "assessment"> & { sources: OutgoingSource[]; assessment?: AssessmentSummarySource | null; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
@@ -561,12 +580,13 @@ export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources">
   const instructions = await privacy.optional(input.instructions, "Your standing instructions for the plan");
   const notes = await privacy.optional(input.notes, "Your session notes");
   const target = await privacy.optionalJson(input.target, "The plan's target");
+  const assessment = await assessmentSent(privacy, input.assessment);
   const change = input.change
     ? { request: await privacy.text(input.change.request, "Your words for the change"), item: await privacy.optionalJson(input.change.item, "The item you change"), function: input.change.function }
     : null;
   const repair = await repairSent(privacy, input.repair);
   const { prompt, rulesVersions } = await buildPlanPrompt(
-    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, change, format: input.format, repair },
+    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, assessment, change, format: input.format, repair },
     input.rulesDir,
   );
   return preparedOf(privacy, {

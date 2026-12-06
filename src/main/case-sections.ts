@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
-import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, type SectionShape } from "../shared/section-text.ts";
+import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
 import { ASSESSMENTS_SECTION, PLAN_NAMING_SECTIONS, SUMMARY_SECTION } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
@@ -185,7 +185,10 @@ export function sectionDetail(data: CaseData, id: ReportSectionId, instructions:
   const own = templateNumber === ASSESSMENTS_SECTION || templateNumber === SUMMARY_SECTION;
   const planChanged = (version: StoredVersion) =>
     version.generation ? (names ? planChangedSince(data, version.generation.mapUsed) : own ? sectionInputsChangedSince(data, version.generation.mapUsed, templateNumber) : null) : null;
-  return { ...sectionSummary(data, id), versions: storedSection(data, id).versions.map((version) => versionView(version, context, planChanged)), instructions, shape, revision: data.updatedAt };
+  const section = storedSection(data, id);
+  const hers = herParagraphSet(section);
+  const versions = section.versions.map((version) => ({ ...versionView(version, context, planChanged), allHers: isAllHers(hers, version.text) }));
+  return { ...sectionSummary(data, id), versions, instructions, shape, revision: data.updatedAt };
 }
 
 function nextNumber(section: StoredSection): number {
@@ -378,6 +381,48 @@ export function ownTextBefore(data: CaseData, id: ReportSectionId, number: numbe
     if (!latest || candidate.number > latest.number) latest = candidate;
   }
   return latest ? { version: latest.number, text: latest.text, requests } : null;
+}
+
+/**
+ * The paragraphs of a version that are the BCBA's own words (item 157, "Correct"): each paragraph that the BCBA wrote by hand in this
+ * section, in a version she pasted or typed, or changed in an edit of hers. A "Correct" keeps them word for word, and its answer is not
+ * saved when one of them is changed (src/main/sections.ts). Empty when every paragraph is hers: a correction she asks of her own text is
+ * her decision on it, as a change was before.
+ */
+export function herParagraphIndexes(data: CaseData, id: ReportSectionId, number: number): number[] {
+  const section = storedSection(data, id);
+  const base = findVersion(section, number);
+  if (!base) return [];
+  const hers = herParagraphSet(section);
+  const paragraphs = splitParagraphs(base.text);
+  const indexes = paragraphs.flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
+  return indexes.length === paragraphs.length ? [] : indexes;
+}
+
+/** Every paragraph the BCBA wrote by hand in a section: in a version she pasted or typed, or changed in an edit of hers. */
+function herParagraphSet(section: StoredSection): Set<string> {
+  const hers = new Set<string>();
+  const byNumber = new Map(section.versions.map((version) => [version.number, version]));
+  for (const version of section.versions) {
+    if (!isHandWritten(version)) continue;
+    const before = version.kind === "edited" && version.basedOn !== undefined ? byNumber.get(version.basedOn) : undefined;
+    const earlier = new Set(before ? splitParagraphs(before.text).map((paragraph) => paragraph.trim()) : []);
+    for (const paragraph of splitParagraphs(version.text)) if (!earlier.has(paragraph.trim())) hers.add(paragraph.trim());
+  }
+  return hers;
+}
+
+/** Whether every paragraph of a text is the BCBA's own (the "Correct" box then says the AI changes her text as she asks). */
+function isAllHers(hers: ReadonlySet<string>, text: string): boolean {
+  const paragraphs = splitParagraphs(text);
+  return paragraphs.length > 0 && paragraphs.every((paragraph) => hers.has(paragraph.trim()));
+}
+
+/** Whether a corrected text still holds, word for word, every paragraph of hers the correction was told to keep. */
+export function keepsHerParagraphs(before: string, indexes: readonly number[], after: string): boolean {
+  const paragraphs = splitParagraphs(before);
+  const kept = new Set(splitParagraphs(after).map((paragraph) => paragraph.trim()));
+  return indexes.every((index) => paragraphs[index] === undefined || kept.has(paragraphs[index].trim()));
 }
 
 /** The BCBA's other sections that are the BCBA's or approved, in the report's order, for a request about `id`. */

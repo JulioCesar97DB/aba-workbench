@@ -97,8 +97,8 @@ test("the first send shows the screen; she adds a name, sends to the mock, and t
   expect(JSON.stringify(stored.sendReview)).not.toMatch(/Valeria|Bruna|rosa/);
 
   // The next request: nothing new, so no screen; the line says how many details were hidden, and "Revisar" shows what was sent.
-  await page.getByLabel("Pide cambios a la IA con tus palabras").fill("hazlo más corto");
-  await page.getByRole("button", { name: "Crear versión 2" }).click();
+  await page.getByLabel("¿Qué quieres cambiar?").fill("hazlo más corto");
+  await page.getByRole("button", { name: "Corregir", exact: true }).click();
   await expect.poll(async () => (await messages(app)).length, { timeout: 20_000 }).toBe(2);
   await expect(waitingSendScreen(page)).toHaveCount(0);
   const bar = page.getByTestId("privacy-bar");
@@ -128,8 +128,8 @@ test("a new source brings the full screen back; Cancelar sends nothing", async (
     [SAMPLE_CASE.id],
   );
   expect(added.outcome).toBe("saved");
-  await page.getByLabel("Pide cambios a la IA con tus palabras").fill("agrega la observación");
-  await page.getByRole("button", { name: "Crear versión 2" }).click();
+  await page.getByLabel("¿Qué quieres cambiar?").fill("agrega la observación");
+  await page.getByRole("button", { name: "Corregir", exact: true }).click();
   const screen = waitingSendScreen(page);
   await expect(screen).toBeVisible();
   await expect(screen).toContainText("hay documentos nuevos o cambiados");

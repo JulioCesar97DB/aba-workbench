@@ -268,7 +268,9 @@ export type SectionSaveFailure =
   /** The AI's answer is longer than a section can be (MAX_SECTION_TEXT_LENGTH): nothing was saved. */
   | { outcome: "too-long" }
   /** A paragraph change answered with more than the paragraph (the whole section, say): nothing was saved. */
-  | { outcome: "not-one-paragraph" };
+  | { outcome: "not-one-paragraph" }
+  /** A "Correct" changed a paragraph of the BCBA's own words (item 157): nothing was saved. */
+  | { outcome: "her-text-changed" };
 
 /** A change to a section, saved: the section as saved, and every section's summary for the sidebar. */
 export type SectionSaveResult = { outcome: "saved"; section: SectionDetail; sections: SectionSummary[] } | SectionSaveFailure;
