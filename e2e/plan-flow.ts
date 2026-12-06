@@ -148,7 +148,7 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
 export async function byHandFlow(page: Page, deps: PlanFlowDeps): Promise<void> {
   await deps.goTo(PLAN);
   await expect(heading(page)).toHaveText("Plan");
-  await expect(page.getByRole("heading", { name: "Write it yourself, function by function" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start your plan" })).toBeVisible();
   // The AI's way (PR 2), Beta; with no AI connected it waits and says how to connect one.
   await expect(page.getByTestId("plan-ai-propose")).toHaveText("Propose the plan with the AI");
   await expect(page.getByTestId("plan-ai-propose")).toBeDisabled();

@@ -1,14 +1,34 @@
 import { z } from "zod";
 import type { Provider, ProviderCredential } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent, GetCaseMapResult, GetPlanResult, HbiIntroResult, MapSaveResult, PlanCopyResult, StartSectionResult } from "../shared/api.ts";
-import { DECIDED_PARTS, FILLABLE_FIELDS, PLAN_PARTS, fingerprint, functionBlocks, isPlanPartId, isRejected, planMapInputOf, type PlanPartId } from "../shared/plan.ts";
+import {
+  DECIDED_PARTS,
+  FILL_PARTS,
+  FILLABLE_FIELDS,
+  PLAN_FOCUS_VIEWS,
+  PLAN_NAME_FIELD,
+  PLAN_PARTS,
+  acceptedAsItWas,
+  fingerprint,
+  functionBlocks,
+  isPlanPartId,
+  isRejected,
+  planCompletableFields,
+  planCorrectableFields,
+  planMapInputOf,
+  planViewHasAccepted,
+  planViewHasAiResult,
+  type PlanFocus,
+  type PlanPartId,
+} from "../shared/plan.ts";
+import { MAX_REQUEST_LENGTH } from "../shared/section-text.ts";
 import { caseCopyGroups } from "../shared/plan-copy.ts";
 import { withoutCopyNotes } from "../shared/copy-text.ts";
 import { reviewNotes } from "../shared/section-text.ts";
 import { defaultModel } from "../shared/models.ts";
 import { addMapRunUnits, runMapDraft } from "./case-map-draft.ts";
 import { runDefinitionReview } from "./definition-review.ts";
-import { behaviorsApproved, runPlanChange, runPlanDraft, runPlanReview } from "./plan-draft.ts";
+import { behaviorsApproved, runPlanDraft, runPlanFocus, runPlanReview } from "./plan-draft.ts";
 import { PLAN_JUDGE_SCHEMA_NAME, PlanJudgeInputSchema, planJudgeAnswerSchema } from "../lib/plan-judge.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { caseCacheKey } from "./cache-key.ts";
@@ -16,7 +36,7 @@ import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./out
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { FUNCTION_NAMES, isMapPartId, isMapUnitId, MAP_FILLABLE_FIELDS, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, MAX_MAP_CORRECTION, mapCompletableFields, mapCorrectableFields, mapFillListOf, type ClientItem, type MapCollection, type MapFocus, type MapRunRequest } from "../shared/case-map.ts";
+import { isMapPartId, isMapUnitId, MAP_FILLABLE_FIELDS, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, MAX_MAP_CORRECTION, mapCompletableFields, mapCorrectableFields, mapFillListOf, type ClientItem, type MapCollection, type MapFocus, type MapRunRequest } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decideMapFields, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
@@ -93,9 +113,17 @@ const DecisionsSchema = z
 const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
 const FieldIdsSchema = z.array(z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/)).min(1).max(10);
 const IntroSchema = z.string().min(1).max(5_000);
-// An ABC example has no "Cambio": the BCBA edits it, or asks for the examples again (T6).
-const ChangeTargetSchema = z.union([z.strictObject({ part: z.enum(DECIDED_PARTS).exclude(["abcExamples"]), itemId: ItemIdSchema }), z.strictObject({ function: z.enum(FUNCTION_NAMES) })]);
-const ChangeRequestSchema = z.string().min(1).max(4_000);
+/** Complete or Correct on a field, an item or a view's AI result of the plan (item 157, PR 3), as the interface asks for it. */
+const PlanFocusSchema = z.strictObject({
+  part: z.enum(FILL_PARTS).nullable(),
+  itemId: ItemIdSchema.nullable(),
+  view: z.enum(PLAN_FOCUS_VIEWS).nullable(),
+  fields: z.array(z.enum([...new Set([...Object.values(FILLABLE_FIELDS).flat(), ...Object.values(PLAN_NAME_FIELD)])] as [string, ...string[]])).max(20),
+  action: z.enum(["complete", "correct"]),
+  correction: z.string().trim().min(1).max(MAX_REQUEST_LENGTH).nullable(),
+  acceptedConfirmed: z.boolean(),
+});
+const BehaviorIdSchema = ItemIdSchema.nullable().optional();
 
 /** An item's fields as the BCBA typed them: a JSON object (the failed-saves path keeps it as text). */
 function itemInput(text: unknown): unknown {
@@ -288,30 +316,40 @@ export class CaseMapService {
     return { outcome: "ready" as const, base: { cases: this.cases, caseId: caseId as string, rulesDir: ai.rulesDir, providerId: id, provider: ai.provider(providerId), credential, model, instructions, log } };
   }
 
-  /** "Proponer el plan con la IA" (D8): the three requests and the review; "programs" starts at the programs request. */
+  /**
+   * "Proponer el plan con la IA" (D8): the three requests and the review; "programs" starts at the programs request. "abc" with a
+   * behavior: "Propose examples for this behavior" (item 157, PR 3), which replaces only that behavior's undecided examples of the AI.
+   */
   async preparePlanDraft(
     caseId: unknown,
     providerId: unknown,
     from: unknown,
+    behaviorId?: unknown,
   ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
     if (from !== "all" && from !== "programs" && from !== "glossary" && from !== "abc") refuse("not a part of the proposal.");
+    const behavior = parse(BehaviorIdSchema, behaviorId, "not a behavior of the map.") ?? null;
+    if (behavior !== null && from !== "abc") refuse("only the ABC examples are proposed for one behavior.");
     const ready = await this.planAi(caseId, providerId, true);
     if (ready.outcome !== "ready") return ready;
-    return { outcome: "ready", run: (signal) => runPlanDraft({ ...ready.base, signal, from }) };
+    return { outcome: "ready", run: (signal) => runPlanDraft({ ...ready.base, signal, from, behaviorId: behavior }) };
   }
 
-  /** "Cambio" (D18): one item, or one function's block, in the BCBA's words. */
-  async preparePlanChange(
+  /** Complete or Correct (item 157, PR 3): one field, one item, or the AI's result in one view of the plan, in one small request. */
+  async preparePlanFocus(
     caseId: unknown,
     providerId: unknown,
-    target: unknown,
-    request: unknown,
+    focus: unknown,
   ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
-    const parsedTarget = parse(ChangeTargetSchema, target, "not an item or a block of the plan.");
-    const words = parse(ChangeRequestSchema, typeof request === "string" ? request.trim() : request, "the change must be text, and not that long.");
+    const parsed = parse<PlanFocus>(PlanFocusSchema, focus, "not a request on a field, an item or a view of the plan.");
+    if ((parsed.action === "correct") !== (parsed.correction !== null)) refuse("a correction needs words, and only a correction.");
+    if (parsed.itemId === null ? parsed.part !== null || parsed.view === null || parsed.action !== "correct" || parsed.fields.length > 0 : parsed.part === null || parsed.view !== null)
+      refuse("an item takes its part, and a view takes only a correction.");
     const ready = await this.planAi(caseId, providerId, true);
     if (ready.outcome !== "ready") return ready;
-    return { outcome: "ready", run: (signal) => runPlanChange({ ...ready.base, signal, target: parsedTarget, request: words }) };
+    const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
+    if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
+    planFocusAllowed(read.data, parsed);
+    return { outcome: "ready", run: (signal) => runPlanFocus({ ...ready.base, signal, focus: parsed }) };
   }
 
   /** "Revisar el plan otra vez" (D19): the review on its own, one request. */
@@ -512,6 +550,26 @@ function focusAllowed(data: CaseData, focus: MapFocus): void {
   if (!item) refuse("the item is not in the map.");
   const allowed = of(item);
   if (allowed.length === 0 || !focus.fields.every((field) => allowed.includes(field))) refuse(focus.action === "complete" ? "the field is not empty, or the AI may not fill it." : "the field is not one the AI wrote.");
+}
+
+/**
+ * Whether a focused plan request may go (item 157, PR 3), checked against the case as it is: the item is there and each field asked
+ * for is one the action may touch now (an empty one to complete, one the AI wrote to correct); a view holds an AI result; and an
+ * item of the AI's she accepted as it was was confirmed (D3).
+ */
+function planFocusAllowed(data: CaseData, focus: PlanFocus): void {
+  const plan = planView(data);
+  if (focus.itemId === null) {
+    if (!planViewHasAiResult(plan, focus.view!)) refuse("the view holds nothing the AI wrote.");
+    if (planViewHasAccepted(plan, focus.view!) && !focus.acceptedConfirmed) refuse("you accepted an item there: confirm first.");
+    return;
+  }
+  const part = focus.part!;
+  const item = (plan.parts[part].items as unknown as Array<Record<string, unknown>>).find((entry) => entry.id === focus.itemId);
+  if (!item) refuse("the item is not in the plan.");
+  const allowed = focus.action === "complete" ? planCompletableFields(part, item, focus.fields.length > 0) : planCorrectableFields(part, item);
+  if (allowed.length === 0 || !focus.fields.every((field) => allowed.includes(field))) refuse(focus.action === "complete" ? "the field is not empty, or the AI may not fill it." : "the field is not one the AI wrote.");
+  if (acceptedAsItWas(item) && !focus.acceptedConfirmed) refuse("you accepted this item: confirm first.");
 }
 
 /** What the interface asks a map run for (item 153, PR 2), checked: known part requests, each once, and a source id or none. Nothing asked: the whole map. */

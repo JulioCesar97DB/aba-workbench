@@ -571,7 +571,7 @@ export interface PlanSent {
 /**
  * A plan request (the Plan step, PR 2): the sources first, then the BCBA's sections, the map, the
  * blocks, the plan so far, what the BCBA rejected, the BCBA's plan instructions, the BCBA's notes, the target and
- * the BCBA's words for a change (with its item), each de-identified. A repair is already in
+ * the item a Complete or a Correct is about with the BCBA's correction, each de-identified. A repair is already in
  * placeholder form: it is de-identified again around its placeholders.
  */
 export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources" | "assessment"> & { sources: OutgoingSource[]; assessment?: AssessmentSummarySource | null; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {
@@ -586,12 +586,13 @@ export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources" 
   const notes = await privacy.optional(input.notes, "Your session notes");
   const target = await privacy.optionalJson(input.target, "The plan's target");
   const assessment = await assessmentSent(privacy, input.assessment);
-  const change = input.change
-    ? { request: await privacy.text(input.change.request, "Your words for the change"), item: await privacy.optionalJson(input.change.item, "The item you change"), function: input.change.function }
+  // Complete or Correct (item 157, PR 3): the item and her correction, de-identified like every value she writes; never stored.
+  const focus = input.focus
+    ? { ...input.focus, item: await privacy.optionalJson(input.focus.item, "The item the AI works on"), correction: input.focus.correction ? await privacy.text(input.focus.correction, "Your correction") : null }
     : null;
   const repair = await repairSent(privacy, input.repair);
   const { prompt, rulesVersions } = await buildPlanPrompt(
-    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, assessment, change, format: input.format, repair },
+    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, assessment, focus, behaviorId: input.behaviorId ?? null, format: input.format, repair },
     input.rulesDir,
   );
   return preparedOf(privacy, {

@@ -24,7 +24,7 @@ export interface PlanAiRun {
   caseId: string;
   provider: DraftingProvider;
   kind: PlanAiKind;
-  /** What a "Cambio" is about: an item id, or "fn:<function>". */
+  /** What a Complete or a Correct is about (`planFocusKey`), or the behavior of an ABC request for one behavior. */
   target: string | null;
   phase: "running" | "done";
   step: PlanStep | null;
@@ -112,7 +112,7 @@ export function reducePlanRun(run: PlanAiRun, event: GenerationUpdateEvent, now:
   }
 }
 
-/** The request "Actualizar la entrada" sends (D14), as a "Cambio" on the entry: the AI's requests are in English. */
+/** The correction "Actualizar la entrada" sends (D14), as a Correct on the entry: the AI's requests are in English. */
 export const UPDATE_ENTRY_REQUEST = "Bring this entry in line with its strategy's current name and parameters, and keep the rest as it is.";
 
 /** The AI's replacement stubs still waiting: proposed, untouched, with no definition and no procedure. */

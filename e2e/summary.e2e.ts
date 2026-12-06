@@ -168,8 +168,9 @@ test("Plan offers its two ways while empty, with no Soon left in the sidebar; th
   await goTo(page, `/cases/${id}/interventions`);
   await expect(heading(page)).toHaveText("Plan");
   await expect(page.getByTestId("header-eyebrow")).toHaveText("Step 3 of 5");
-  await expect(page.getByRole("heading", { name: "Write it yourself, function by function" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Have the AI propose the whole plan" })).toBeVisible();
+  // One mode (item 157, PR 3): one start panel, no "By hand / With the AI" choice.
+  await expect(page.getByRole("heading", { name: "Start your plan" })).toBeVisible();
+  await expect(page.getByTestId("two-ways")).toHaveCount(0);
   await expect(page.getByTestId("coming-later")).toHaveCount(0);
   // No step is "Soon" in the sidebar any more.
   const steps = page.getByRole("navigation", { name: "Steps of the case" });

@@ -1,8 +1,8 @@
 ---
 id: interventions
-version: 4
-updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words) and the owner's decision of 2026-12-04 that the AI fills only what the BCBA leaves empty in an item the BCBA started. No text from any real assessment.
+version: 5
+updated: 2026-12-06
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words) and the owner's decision of 2026-12-04 that the AI fills only what the BCBA leaves empty in an item the BCBA started. Completing or correcting one field or one item is the owner's decision of 2026-12-05 (item 157, one mode). No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -38,3 +38,7 @@ One block per function, in the order Tangibles, Attention, Escape, Sensory, Auto
 ## What the BCBA started
 
 The BCBA often names a strategy and leaves its parameters, writes the first words of a management entry, or writes one part of a glossary entry. `<plan-so-far>` lists what the BCBA left empty in `emptyFields` (and `<plan-blocks>` names the BCBA's entry with no text yet in `fill` or `positiveFill`). Fill only those fields, for exactly the strategy, unit or entry the BCBA named: a strategy's parameters as the BCBA's standing instructions and these rules give them (a parameter they do not give is `[MISSING: …]`, never a number of yours), an entry's text naming the strategies it uses, a glossary entry's missing part with the strategy's parameters as given. Never change the BCBA's name of a strategy, and never write a second entry for the BCBA's unit.
+
+## One field or one item
+
+The BCBA may ask you to complete or correct one field of a strategy, a management entry or a glossary entry, or the item whole ("One field or one item", in the plan's rules). A strategy's parameters follow the BCBA's standing instructions and these rules (a value they do not give stays empty, never a number of yours); an entry's text names, by their exact names, the strategies it uses; a glossary entry's definition sentence and its part for this child follow "How a glossary entry is written". Correct only what you wrote, as the BCBA asks; never the BCBA's name of a strategy, and never the BCBA's own fields.

@@ -210,7 +210,7 @@ const PROMPT_TAGS = [
 ];
 const TAG_PATTERN = new RegExp(`<(/?)(${PROMPT_TAGS.join("|")})\\b`, "giu");
 /** The tags only the plan's requests use: guarded in those requests only, so the requests that existed before do not change (D26; review of PR 2, nit 9). */
-const PLAN_PROMPT_TAGS = ["case-map", "plan-blocks", "plan-so-far", "do-not-propose", "plan-target", "bcba-change", "changed-item", "behaviors", "plan"];
+const PLAN_PROMPT_TAGS = ["case-map", "plan-blocks", "plan-so-far", "do-not-propose", "plan-target", "focus-item", "behaviors", "plan"];
 const PLAN_TAG_PATTERN = new RegExp(`<(/?)(${[...PROMPT_TAGS, ...PLAN_PROMPT_TAGS].join("|")})\\b`, "giu");
 
 /** Text typed or pasted by the BCBA, made unable to break out of the tag it is put in. */
@@ -250,9 +250,9 @@ export function assessmentBlock(summary: string | null | undefined, quote: (text
  * The shared "Correct" request (item 157): the BCBA's correction of what the AI wrote. Every request that corrects an AI result ends
  * with it: a section's change, and a plan item's change (rules/requests.md, "Correct").
  */
-export function correctionAsk(what: string, herParts: string | null = null, tag: "bcba-request" | "bcba-change" = "bcba-request"): string {
+export function correctionAsk(what: string, herParts: string | null = null): string {
   return [
-    `Correct request for ${what}. <${tag}> holds the BCBA's correction of what the AI wrote. Apply that correction, and keep everything else as it is, word for word: what the correction does not touch stays exactly as it was.`,
+    `Correct request for ${what}. <bcba-request> holds the BCBA's correction of what the AI wrote. Apply that correction, and keep everything else as it is, word for word: what the correction does not touch stays exactly as it was.`,
     herParts ? herParts + " They are the BCBA's own words: return each word for word, in its place, whatever the correction says." : "",
     "Clinical content the correction needs and nothing of the BCBA's gives is written and marked [REVIEW: what the BCBA needs to decide]; a fact or a number nothing gives stays [MISSING: ...].",
   ]
@@ -548,14 +548,48 @@ export const PLAN_RULES_FILES = ["plan.md", "interventions.md", "programs.md"] a
 /** The ABC request (T6) sends its own rules only: it proposes examples from what the BCBA recorded, not the plan. */
 export const ABC_RULES_FILES = ["abc.md"] as const;
 
-/** A change the BCBA asks for with the AI (D18): one item, or one function's block. */
-export interface PlanChangeInput {
-  /** The BCBA's words. */
-  request: string;
-  /** The item as saved, as JSON with its id (an item change). */
+/**
+ * Complete or Correct on the plan (item 157, PR 3; rules/plan.md, "One field or one item"): one field or one item, or the AI's result
+ * in one view of the plan. The BCBA's correction is de-identified when sent, and never stored.
+ */
+export interface PlanFocusPrompt {
+  action: "complete" | "correct";
+  /** The item as saved, as JSON with its id, its part, and whether it is hers with the fields the AI wrote in it; null for a view. */
   item: string | null;
-  /** The function of the block (a block change). */
-  function: string | null;
+  /** The view whose AI result is corrected, in words ("the escape block", "the programs"); null for an item. */
+  view: string | null;
+  /** The fields asked for, as the answer names them; empty: every field the action may touch. */
+  fields: readonly string[];
+  correction: string | null;
+}
+
+/** The request of a focused plan request (rules/plan.md, "One field or one item"). */
+export function planFocusAsk(focus: PlanFocusPrompt): string {
+  const fields = focus.fields.length === 1 ? `the field ${focus.fields[0]}` : focus.fields.length > 1 ? `the fields ${focus.fields.join(", ")}` : null;
+  const whole =
+    "Return that item whole, in the list it belongs to, with its id as its key (a glossary entry: its strategy's id in strategy) and what names it exactly as it is; every other list empty.";
+  if (focus.action === "complete") {
+    return [
+      `Complete request for ${fields ?? "every field listed in emptyFields"} of the item in <focus-item> ("One field or one item", in the plan's rules).`,
+      whole + ` Write ${fields ?? "those fields"}; give every other field as it is in <focus-item>: the app takes only what was asked for.`,
+      "Write the field as these rules say for its part, building on everything the item, the plan and the assessment already hold and never contradicting them. Clinical content nothing gives is written and ends with [REVIEW: ...]; a fact or a number nothing gives stays empty.",
+    ].join("\n");
+  }
+  if (focus.item) {
+    const scope = fields ? `${fields} of the item in <focus-item>` : "the fields of the item in <focus-item> that hold your own content (every field of an item not marked hers; the fields an item marked hers lists in aiFields)";
+    return [
+      correctionAsk(scope),
+      whole + ` Give ${fields ?? "those fields"} corrected, or as they are when the correction does not touch them, and every other field as it is in <focus-item>.`,
+      "Never a field of the BCBA's (an item marked hers, but its aiFields): the app keeps it as it is whatever the answer says.",
+      HER_OWN_WORDS,
+    ].join("\n");
+  }
+  return [
+    correctionAsk(`your own content in ${focus.view}: the items of <plan-so-far> there not marked hers, and the fields an item marked hers lists in aiFields`),
+    "Return only the items of that view the correction changes, each whole, under its id as its key, with what names it exactly as it is; an item the correction asks for that the plan does not hold yet, under a new key (new-1…). Every other list empty.",
+    "Never a field of the BCBA's (an item marked hers, but its aiFields): the app keeps it as it is whatever the answer says.",
+    HER_OWN_WORDS,
+  ].join("\n");
 }
 
 export interface PlanPromptInput {
@@ -577,7 +611,10 @@ export interface PlanPromptInput {
   target: string | null;
   /** The rest of the assessment, summarized by the app (src/main/assessment-context.ts). */
   assessment?: string | null;
-  change: PlanChangeInput | null;
+  /** Complete or Correct on one field, one item or one view's AI result (item 157, PR 3); null for a whole request. */
+  focus: PlanFocusPrompt | null;
+  /** "Propose examples for this behavior" (item 157, PR 3): the ABC request for one behavior of the map only. */
+  behaviorId?: string | null;
   format: PlanAnswerFormat;
   repair: { previousAnswer: string; problems: string[]; whole?: boolean } | null;
 }
@@ -641,15 +678,14 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
   if (notes) parts.push("<session-notes>\n" + quoteForPlanPrompt(notes) + "\n</session-notes>");
   if (input.target && input.kind === "plan-programs") parts.push("<plan-target>\n" + quoteForPlanPrompt(input.target) + "\n</plan-target>");
   const ask: string[] = [];
-  if (input.change) {
-    if (input.change.item) parts.push("<changed-item>\n" + quoteForPlanPrompt(input.change.item) + "\n</changed-item>");
-    parts.push("<bcba-change>\n" + quoteForPlanPrompt(input.change.request) + "\n</bcba-change>");
-    ask.push(
-      input.change.item
-        ? correctionAsk("the item in <changed-item>", null, "bcba-change") + "\nStay within the plan's rules, and return only that item, with its id as its key (or in strategy, for a glossary entry), in the list it belongs to; every other list empty."
-        : "Change request for the " + input.change.function + " block. Change that block as the BCBA asks in <bcba-change>, within the plan's rules, and return only the items of the block you change or add: its preventive strategies, its Positive paragraph, its Maladaptive entries (one per unit) and its replacement stubs, and nothing of any other block. An item of <plan-so-far> you rewrite keeps its id as its key; a new item gets a new key. What you leave out stays as it is. Items the BCBA accepted, edited or wrote are not returned.",
-    );
-  } else ask.push(PLAN_REQUESTS[input.kind]);
+  if (input.focus) {
+    if (input.focus.item) parts.push("<focus-item>\n" + quoteForPlanPrompt(input.focus.item) + "\n</focus-item>");
+    if (input.focus.action === "correct" && input.focus.correction) parts.push("<bcba-request>\n" + quoteForPlanPrompt(input.focus.correction) + "\n</bcba-request>");
+    ask.push(planFocusAsk(input.focus) + "\nStay within the plan's rules.");
+  } else {
+    ask.push(PLAN_REQUESTS[input.kind]);
+    if (input.kind === "plan-abc" && input.behaviorId) ask.push(`Only the behavior ${input.behaviorId} of the behaviors part: return examples for it alone (or its id in missing), and none for any other behavior.`);
+  }
   ask.push(
     "Items of <plan-so-far> keep their ids: name them by id, and do not return one again unless the request asks for it. Never propose again, by name or in substance, an item of <do-not-propose>. Every new key is new: new-1, new-2, and so on, unique within the answer. Every quote is copied word for word from the place it cites.",
   );
