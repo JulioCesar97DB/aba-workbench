@@ -3,13 +3,14 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefOb
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { MapSaveResult } from "../../../shared/api.ts";
-import { MAP_PARTS, isMapPartId, mapWaitingCount, type CaseMapView, type MapCollection, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
+import { MAP_FILLABLE_FIELDS, MAP_PARTS, isEmptyMapValue, isMapPartId, mapCompletableFields, mapCorrectableFields, mapFillListOf, mapPartHasAiResult, mapWaitingCount, type CaseMapView, type MapCollection, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
 import { isOlderRevision } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { useAutosave, useKeptText } from "../autosave.tsx";
 import { onRetried, retry, useMapFailures } from "../case-saves.tsx";
 import { MapFields, fieldLabel, type MapFormContext } from "../case-map/CaseMapFields.tsx";
-import { MapAiButton, MapDraftPanel, MapWays, PartAiBar, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { MapAiButton, MapDraftPanel, MapStart, PartAiBar, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { FieldAi, ItemAi, PartCorrect, useMapFocus, type MapFocusControl } from "../case-map/MapAiActions.tsx";
 import { activeParts } from "../case-map/draft-state.ts";
 import { ImportTableDialog } from "../case-map/ImportTable.tsx";
 import { isImportPart, type ImportPart } from "../case-map/table-fields.ts";
@@ -218,6 +219,8 @@ export function CaseMapScreen() {
   }
 
   const view = state.status === "ready" ? state.map.parts[part] : null;
+  // Complete and Correct on this part's fields, items and AI result (item 157, PR 2); an approved part asks first (D3).
+  const focusControl = useMapFocus(caseId, (asked) => state.status === "ready" && state.map.parts[asked].status === "approved");
   const header = (
     <PageHeader
       title={t("steps.caseMap")}
@@ -237,8 +240,8 @@ export function CaseMapScreen() {
                 </Button>
               )
             ) : null}
-            {/* The AI's way, for a map with content: moves into the "Con la IA" side of the two-ways bar when the UX redesign's UX-3 lands.
-                An empty map's AI card holds the action, so the header has none (review round 1 of case map speed, M4; P7, U4). */}
+            {/* The AI's draft, for a map with content. An empty map's start panel holds the action, so the header has none
+                (review round 1 of case map speed, M4; P7, U4). */}
             {opened.caseMap.withContent > 0 ? <MapAiButton caseId={caseId} hasMap /> : null}
           </>
         ) : null
@@ -294,8 +297,8 @@ export function CaseMapScreen() {
   const clientItem = part === "client" ? view.items[0] : undefined;
   const editorItem = part === "client" ? clientItem : selected;
   const editorCollection = part === "client" ? "items" : selectedCollection;
-  // An empty map offers its two ways; the behaviors' own list and Add button wait until it has content.
-  const showWays = opened.caseMap.withContent === 0 && !drafting;
+  // An empty map offers its start panel; the behaviors' own list and Add button wait until it has content.
+  const showStart = opened.caseMap.withContent === 0 && !drafting;
   const editor = editorItem ? (
     <ItemEditor
       key={`${part}/${editorItem.id}/${epoch}`}
@@ -311,6 +314,7 @@ export function CaseMapScreen() {
       onSaved={(result) => accept(result, part, true)}
       onDecideFields={(fields, decision) => void decideFields(editorCollection, editorItem.id, fields, decision)}
       approved={view.status === "approved"}
+      control={focusControl}
       onRemove={
         part === "client"
           ? null
@@ -338,11 +342,19 @@ export function CaseMapScreen() {
     >
       <div className="flex flex-col gap-4">
         <PartBar map={map} part={part} />
-        <MapDraftPanel caseId={caseId} quiet={showWays} />
+        <MapDraftPanel caseId={caseId} quiet={showStart} onRetryFocus={(focus) => focusControl.start({ part: focus.part, collection: focus.collection, itemId: focus.itemId, fields: focus.fields, action: focus.action, correction: focus.correction })} />
         {/* "Propose this part with the AI": this tab's part only, asking only for what it is missing (item 153, PR 2). */}
-        <PartAiBar caseId={caseId} part={part} approved={view.status === "approved"} documents={documents} waiting={mapWaitingCount(view)} />
-        {showWays ? (
-          <MapWays
+        <PartAiBar
+          caseId={caseId}
+          part={part}
+          approved={view.status === "approved"}
+          documents={documents}
+          waiting={mapWaitingCount(view)}
+          correct={focusControl.connected && mapPartHasAiResult(view) ? <PartCorrect control={focusControl} ask={(correction) => ({ part, collection: "items", itemId: null, fields: [], action: "correct", correction })} /> : null}
+        />
+        {focusControl.dialog}
+        {showStart ? (
+          <MapStart
             caseId={caseId}
             onImport={() => openImport("behaviors")}
             onByHand={() => {
@@ -412,8 +424,8 @@ export function CaseMapScreen() {
             </Button>
             <div className="w-full min-w-0">{editor}</div>
           </div>
-        ) : showWays && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
-          <EmptyPart part={part} quiet={showWays} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
+        ) : showStart && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
+          <EmptyPart part={part} quiet={showStart} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
         ) : (
           <div className="grid items-start gap-5 @3xl:grid-cols-[15rem_1fr]">
             <ItemList
@@ -720,6 +732,7 @@ function ItemEditor({
   onSaved,
   onDecideFields,
   approved,
+  control,
   onRemove,
 }: {
   caseId: string;
@@ -738,6 +751,8 @@ function ItemEditor({
   onDecideFields: (fields: string[], decision: "accepted" | "rejected") => void;
   /** The part is approved: Keep leaves it approved; Remove waits until the approval is taken back (S1). */
   approved: boolean;
+  /** Complete and Correct on its fields and on the item (item 157, PR 2). */
+  control: MapFocusControl;
   onRemove: (() => void) | null;
 }) {
   const { t } = useTranslation();
@@ -766,6 +781,20 @@ function ItemEditor({
   }, [box.value, initial]);
   const labelPart = collection === "groups" ? "groups" : part;
   const sectionRef = useRef<HTMLElement | null>(null);
+  // What the AI may do here, read from the item as saved and the form as she types (item 157, PR 2): Complete an empty field,
+  // Correct a field it wrote. A field of hers offers neither: she edits it. Never intensity or the severity level.
+  const list = mapFillListOf(part, collection);
+  const aiOn = control.connected && list !== null;
+  const completable = aiOn ? mapCompletableFields(list, item, true).filter((field) => isEmptyMapValue(value[field])) : [];
+  const correctable = aiOn ? mapCorrectableFields(list, item) : [];
+  const itemCompletable = aiOn && mapCompletableFields(list, item).some((field) => isEmptyMapValue(value[field]));
+  const ask = (action: "complete" | "correct", asked: string[], correction: string | null) => ({ part, collection, itemId, fields: asked, action, correction });
+  const fieldActions = (key: string) => {
+    if (!aiOn || !MAP_FILLABLE_FIELDS[list].includes(key)) return null;
+    const can = completable.includes(key) ? "complete" : correctable.includes(key) ? "correct" : null;
+    if (!can) return null;
+    return <FieldAi control={control} itemId={itemId} field={key} label={fieldLabel(t, labelPart, key)} can={can} beforeStart={() => box.flush()} ask={ask} />;
+  };
   // A new item: its first field takes the focus, so she types at once (review round 1, minor 7).
   useEffect(() => {
     if (!autoFocus) return;
@@ -798,6 +827,7 @@ function ItemEditor({
         ) : null}
       </div>
       {part === "report" ? <ReportText item={item} /> : null}
+      <ItemAi control={control} itemId={itemId} completable={itemCompletable} correctable={correctable.length > 0} beforeStart={() => box.flush()} ask={ask} />
       <AiFilledFields
         labelPart={labelPart}
         approved={approved}
@@ -820,7 +850,7 @@ function ItemEditor({
         </p>
       ) : null}
       <fieldset disabled={!ready} className="contents" onBlur={() => void box.flush()}>
-        <MapFields fields={fields} labelPart={labelPart} value={value} saved={item} onChange={(next) => box.setValue(JSON.stringify(next))} context={context} />
+        <MapFields fields={fields} labelPart={labelPart} value={value} saved={item} onChange={(next) => box.setValue(JSON.stringify(next))} context={context} actions={fieldActions} />
       </fieldset>
     </section>
   );

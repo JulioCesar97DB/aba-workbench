@@ -1,9 +1,10 @@
 import type { TFunction } from "i18next";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { THRESHOLDS_DRAFT } from "../../../shared/case-map-thresholds.ts";
 import { Link } from "react-router";
-import { MAP_UNIT_OF_PART, MAP_UNIT_SPECS, type MapPartId, type MapUnitId } from "../../../shared/case-map.ts";
+import { MAP_UNIT_OF_PART, MAP_UNIT_SPECS, type MapFocus, type MapPartId, type MapUnitId } from "../../../shared/case-map.ts";
+import { fieldLabel } from "./CaseMapFields.tsx";
 import { aiErrorCanRetry, aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
 import { trackSave } from "../case-saves.tsx";
 import { Button } from "../components/Button.tsx";
@@ -11,7 +12,6 @@ import { Dialog, DialogClose } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Select } from "../components/Select.tsx";
 import { cn } from "../components/cn.ts";
-import { TwoWays } from "../components/TwoWays.tsx";
 import { ButtonLink, TextLink } from "../components/Link.tsx";
 import { useProviders } from "../drafting-provider.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
@@ -20,9 +20,8 @@ import { dismissMapDraft, isDrafting, previewsNotSaved, startMapDraft, stopMapDr
 
 /*
  * The case map's AI way (step 1, pull request 2; by parts since item 153, PR 2): the action that drafts the whole map, the one
- * that proposes the part of a tab, the run's progress per part, and her definition thresholds. An empty map offers it in the
- * "Con la IA" card of the shared two ways (UX-3's TwoWays); once the map has content it
- * stays in the header until the step adopts the two-ways bar.
+ * that proposes the part of a tab, the run's progress per part, and her definition thresholds. An empty map offers it in its start
+ * panel beside her table and her first behavior (one mode: item 157, PR 2); once the map has content it is in the header.
  */
 
 /**
@@ -91,6 +90,7 @@ export function PartAiBar({
   approved,
   documents,
   waiting = 0,
+  correct = null,
 }: {
   caseId: string;
   part: MapPartId;
@@ -98,6 +98,8 @@ export function PartAiBar({
   documents: ReadonlyArray<{ id: string; name: string }>;
   /** Items the BCBA started in this part that still have empty fields the AI could fill (item 157, PR C). */
   waiting?: number;
+  /** Correct on the part's AI result (item 157, PR 2), when the part holds one. */
+  correct?: ReactNode;
 }) {
   const { t } = useTranslation();
   const providers = useProviders();
@@ -154,6 +156,7 @@ export function PartAiBar({
         {approved ? t("caseMap.ai.partApproved") : chosen === ALL_DOCUMENTS ? t("caseMap.ai.partHelp") : t("caseMap.ai.partHelpOne")}
       </p>
       {refused ? <RefusedLine outcome={refused} /> : null}
+      {correct}
     </section>
   );
 }
@@ -164,10 +167,12 @@ export function PartAiBar({
  * started here, a line says to connect the AI when none is, unless `quiet`: the empty map's AI card says it already (review
  * round 1 of case map speed, M4).
  */
-export function MapDraftPanel({ caseId, quiet = false }: { caseId: string; quiet?: boolean }) {
+export function MapDraftPanel({ caseId, quiet = false, onRetryFocus }: { caseId: string; quiet?: boolean; onRetryFocus?: (focus: MapFocus) => void }) {
   const { t } = useTranslation();
   const draft = useMapDraft(caseId);
   const providers = useProviders();
+  // One field, one item or a part's correction: a compact line, never a part's tiles and estimate (review of PR 2, S4).
+  if (draft?.focus) return <FocusRun draft={draft} focus={draft.focus} onRetry={onRetryFocus} />;
   if (!draft) {
     return providers.provider === null && !quiet ? (
       <p className="max-w-measure text-sm text-fg-muted">
@@ -180,6 +185,67 @@ export function MapDraftPanel({ caseId, quiet = false }: { caseId: string; quiet
       <RunHeader draft={draft} />
       <UnitGrid draft={draft} />
       {isDrafting(draft) ? <RunFooter draft={draft} /> : <Finished draft={draft} />}
+    </section>
+  );
+}
+
+/**
+ * A focused request (Complete or Correct; item 157, PR 2) as it works and once it ended: what it works on, Stop; then whether it
+ * saved, or why not with Try again, which asks for the approval again when the part is approved now (S5).
+ */
+function FocusRun({ draft, focus, onRetry }: { draft: MapDraft; focus: MapFocus; onRetry?: (focus: MapFocus) => void }) {
+  const { t } = useTranslation();
+  const providers = useProviders();
+  const what =
+    focus.fields.length === 1 ? fieldLabel(t, focus.collection === "groups" ? "groups" : focus.part, focus.fields[0]) : focus.itemId !== null ? t("caseMap.focusRun.whatItem") : t("caseMap.focusRun.whatPart");
+  const progress = draft.units[0];
+  const running = isDrafting(draft);
+  const failure = progress?.state === "failed" ? progress.failure : null;
+  const kind = failure?.code ? aiErrorKind(failure.code) : null;
+  const outcome = draft.outcome?.kind;
+  return (
+    <section aria-live="polite" data-testid="map-focus-run" className="flex flex-col gap-2 rounded-md border border-accent bg-mark px-3.5 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Icon name="sparkle" className={running ? "animate-pulse text-accent motion-reduce:animate-none" : "text-accent"} />
+        <span className="min-w-0 flex-1 font-medium">
+          {running
+            ? t(focus.action === "complete" ? "caseMap.focusRun.completing" : "caseMap.focusRun.correcting", { what })
+            : outcome === "saved"
+              ? progress && progress.written.length === 0
+                ? t("caseMap.focusRun.nothing")
+                : t("caseMap.focusRun.done")
+              : outcome === "stopped"
+                ? t("caseMap.ai.stopped")
+                : `${t("caseMap.focusRun.failed")}${kind && kind !== "other" ? " " + t(`section.failedWhy.${kind}`) : ""}`}
+        </span>
+        {running ? (
+          <Button size="sm" onClick={() => stopMapDraft(draft)}>
+            <Icon name="stop" />
+            {t("caseMap.ai.stop")}
+          </Button>
+        ) : (
+          <>
+            {outcome !== "saved" && onRetry && providers.provider !== null && (!kind || aiErrorCanRetry(kind)) ? (
+              <Button size="sm" onClick={() => onRetry(focus)}>
+                <Icon name="retry" />
+                {t("caseMap.ai.retry")}
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={() => dismissMapDraft(draft.caseId)}>
+              {t("caseMap.ai.dismiss")}
+            </Button>
+          </>
+        )}
+      </div>
+      {!running && progress && progress.problems > 0 ? <p className="text-warning">{t("caseMap.ai.problems", { count: progress.problems })}</p> : null}
+      {failure?.message ? (
+        <details className="text-xs text-fg-muted">
+          <summary className="w-fit cursor-pointer rounded-sm underline underline-offset-2 hover:decoration-2">{t("section.technicalDetails")}</summary>
+          <p lang="en" className="mt-1 break-words">
+            {failure.message}
+          </p>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -410,50 +476,43 @@ function Finished({ draft }: { draft: MapDraft }) {
 }
 
 /**
- * The two ways to start an empty map, as on every step (UX-3's TwoWays): by hand, or with
- * the AI. With no AI connected, the AI card offers "Connect the AI" instead (P7).
+ * The empty map (item 157, PR 2; the owner's decision of 5 Dec 2026: one mode, she and the AI work together, so no "By hand / With
+ * the AI" choice): one panel with her table, a behavior by hand and the AI's draft side by side. With no AI connected, a link to
+ * Settings stands in for the AI's button (P7).
  */
-export function MapWays({ caseId, onByHand, onImport }: { caseId: string; onByHand: () => void; onImport: () => void }) {
+export function MapStart({ caseId, onByHand, onImport }: { caseId: string; onByHand: () => void; onImport: () => void }) {
   const { t } = useTranslation();
   const providers = useProviders();
+  const connected = providers.provider !== null || providers.loading;
   return (
-    <TwoWays
-      layout="cards"
-      aiConnected={providers.provider !== null || providers.loading}
-      hand={{
-        title: t("caseMap.ways.byHandTitle"),
-        body: t("caseMap.ways.byHandBody"),
-        // Her own table first (item 153): pasted or imported in a second, with no AI; one behavior at a time after it.
-        actions: (
-          <>
-            <Button variant="primary" onClick={onImport}>
-              <Icon name="table" />
-              {t("caseMap.import.open")}
-            </Button>
-            <Button onClick={onByHand}>
-              <Icon name="pencil" />
-              {t("caseMap.add.behaviors")}
-            </Button>
-          </>
-        ),
-      }}
-      ai={{
-        title: t("caseMap.ways.withAiTitle"),
-        body: (
-          <>
-            {t("caseMap.ways.withAiBody")} {t("caseMap.ai.time")}
-            <span className="mt-2 flex flex-wrap items-center gap-1.5 font-medium">
-              <Icon name="table" size={14} />
-              {t("caseMap.ways.importLead")}
-              <button type="button" onClick={onImport} className="font-semibold underline underline-offset-2 hover:no-underline">
-                {t("caseMap.ways.importLink")}
-              </button>
-            </span>
-          </>
-        ),
-        actions: <MapAiButton caseId={caseId} hasMap={false} align="start" />,
-      }}
-    />
+    <section data-testid="map-start" aria-labelledby="map-start-title" className="flex flex-col items-start gap-3 rounded-lg border border-border-control bg-surface p-4.5">
+      <h2 id="map-start-title" className="text-md font-semibold">
+        {t("caseMap.start.title")}
+      </h2>
+      <p className="max-w-measure text-sm text-fg-muted">
+        {t("caseMap.start.body")} {connected ? t("caseMap.ai.time") : null}
+      </p>
+      <div className="flex flex-wrap items-start gap-2">
+        {/* Her own table first (item 153): pasted or imported in a second, with no AI; one behavior at a time after it. */}
+        <Button variant="primary" onClick={onImport}>
+          <Icon name="table" />
+          {t("caseMap.import.open")}
+        </Button>
+        <Button onClick={onByHand}>
+          <Icon name="pencil" />
+          {t("caseMap.add.behaviors")}
+        </Button>
+        {connected ? (
+          <MapAiButton caseId={caseId} hasMap={false} align="start" />
+        ) : (
+          <ButtonLink to="/settings" variant="ai" data-testid="connect-ai">
+            <Icon name="sparkle" />
+            {t("twoWays.connect")}
+          </ButtonLink>
+        )}
+      </div>
+      {connected ? null : <p className="text-sm text-fg-muted">{t("caseMap.start.connect")}</p>}
+    </section>
   );
 }
 

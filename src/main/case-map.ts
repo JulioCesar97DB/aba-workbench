@@ -20,7 +20,10 @@ import {
   mapEmptyFieldsOf,
   trustedFill,
   mapFillListOf,
+  mapCompletableFields,
+  mapCorrectableFields,
   type MapFillList,
+  type MapFocus,
   type CaseMapSummary,
   type CaseMapView,
   type MapCollection,
@@ -1383,6 +1386,8 @@ export interface MapExtractionRecord {
   review?: Omit<DefinitionReviewView, "at"> | Omit<PlanReviewView, "at">;
   /** A programs proposal (the Plan step, PR 2): why it proposed fewer programs than the target, as the AI said. */
   shortfall?: string;
+  /** A focused request (item 157, PR 2): what it was asked to complete or correct; never her correction's words. */
+  focus?: { part: string; collection: string; itemId: string | null; fields: string[]; action: string };
 }
 
 /** An item as the AI's answer gives it, already in the stored shape, with its key instead of an id. */
@@ -1397,12 +1402,18 @@ export interface AnswerPart {
    * again). "fill" (a part request, item 153, PR 2): every item the part holds stays; an item of the answer under an item's id,
    * or with its name, only fills that item's empty fields (the BCBA's text wins); any other is added.
    */
-  mode?: "replace" | "join" | "fill";
+  mode?: "replace" | "join" | "fill" | "focus";
   /**
    * The BCBA's items as they were when the request started (`herItemsSnapshot`; item 157, PR C): an item of the BCBA's is filled
    * only when it is still exactly as it was. Absent: no check (an answer saved at once).
    */
   herBefore?: ReadonlyMap<string, string>;
+  /**
+   * A focused request (item 157, PR 2: Complete or Correct on one field, one item, or the part's AI result), with mode "focus".
+   * `before` holds every item of the part as it was when the request started (`mapItemsSnapshot`): an item changed since is left as
+   * it is (her edit wins).
+   */
+  focus?: Pick<MapFocus, "collection" | "itemId" | "fields" | "action" | "approvedConfirmed"> & { before: ReadonlyMap<string, string> };
 }
 
 /** What names an item of each part, to know an item of the answer the part already holds under another key. */
@@ -1482,6 +1493,18 @@ export function herItemsSnapshot(data: WithCaseMap, parts: readonly MapPartId[])
   return out;
 }
 
+/**
+ * Every item and group of a part as it is when a focused request starts (item 157, PR 2: PR C's snapshot, for the AI's items too):
+ * when the answer saves, only an item still exactly as it was is changed.
+ */
+export function mapItemsSnapshot(data: WithCaseMap, part: MapPartId): Map<string, string> {
+  const out = new Map<string, string>();
+  const content = currentContent(storedPart(data, part));
+  for (const item of content.items) out.set(snapshotKey(part, "items", item.id), JSON.stringify(item));
+  for (const group of content.groups ?? []) out.set(snapshotKey(part, "groups", group.id), JSON.stringify(group));
+  return out;
+}
+
 const MAX_EXTRACTIONS = 10_000;
 const MAX_EXTRACTION_PROBLEMS = 50;
 
@@ -1547,7 +1570,8 @@ export function applyMapAnswer<D extends WithCaseMap>(
     }
     const stored = storedPart(next, part);
     const status = mapPartView(next, part).status;
-    if (status === "approved") {
+    // A focused request she confirmed inside an approved part (D3) is saved, and the new version takes the approval away.
+    if (status === "approved" && !(answer.mode === "focus" && answer.focus?.approvedConfirmed)) {
       kept.push(part);
       // The BCBA's approved behaviors keep their ids: a risk of the AI names them by id (review round 1, S4).
       if (part === "behaviors") for (const item of currentContent(stored).items) behaviorIds.set(item.id, item.id);
@@ -1657,6 +1681,98 @@ export function applyMapAnswer<D extends WithCaseMap>(
       }
       return out;
     };
+    /**
+     * A focused request (item 157, PR 2). Only the item asked for (every item, for a Correct on the part's AI result), only while it
+     * is as it was when the request started, and only its fields the action may touch: "complete" fills empty ones, "correct"
+     * changes the AI's. A fact field takes only a sourced value that passed the checks (D5); else it stays as it was (a Complete's
+     * empty field gets an open item). In an item of hers, each field changed is the AI's proposal again (`aiFilled`), for her to keep
+     * or remove. A Correct on the part may add an item the correction asks for; it never removes one.
+     */
+    const focused = (incoming: AnswerItem[], current: StoredItem[], newId: () => string, collection: MapCollection): StoredItem[] => {
+      const focus = answer.focus!;
+      const out = [...current];
+      const list = mapFillListOf(part, collection);
+      if (list === null) return out;
+      const facts = MAP_FACT_FIELDS[list];
+      const isGroup = collection === "groups";
+      /** The items this answer already took, so two incoming items never land on one; and the behaviors the groups hold. */
+      const matched = new Set<string>();
+      const grouped = new Set(isGroup ? out.flatMap((group) => (group.behaviorIds as string[] | undefined) ?? []) : []);
+      for (const raw of incoming) {
+        const { key, behaviorKeys, ...rest } = raw;
+        const linked = isGroup || part === "risks" ? { behaviorIds: mapIds(behaviorKeys) } : {};
+        let at = out.findIndex((item) => item.id === key);
+        // A Correct on the part matches as the rest of the map does (review of PR 2, S3): by id, then an item it returns under a
+        // new key with the name of one the part holds ("Biting" and "biting" are one item) is that item.
+        const name = isGroup ? "" : nameOfItem(part, rest);
+        if (at < 0 && focus.itemId === null && name !== "" && !everIds.has(key)) at = out.findIndex((item) => !matched.has(item.id) && nameOfItem(part, item) === name);
+        if (at < 0) {
+          // A new item only for a Correct on the whole part, and never under an id the part held once (an item she removed).
+          if (focus.itemId !== null || focus.action !== "correct" || everIds.has(key) || part === "client") continue;
+          // A group the AI adds takes only behaviors no group holds yet, as a part request's (review of PR 2, S3).
+          const free = isGroup ? mapIds(behaviorKeys).filter((id) => !grouped.has(id)) : [];
+          if (isGroup && free.length === 0) continue;
+          for (const id of free) grouped.add(id);
+          const id = newId();
+          if (part === "behaviors" && !isGroup) behaviorIds.set(key, id);
+          keyIds.set(`${part}:${key}`, id);
+          // Its facts pass the D5 gate like a filled field's (review of PR 2, S1): a fact that failed its checks, or that no source
+          // states, is left empty, with an open item.
+          const blank = isGroup ? blankGroup(id) : blankItem(part, id);
+          const added = { ...rest, ...linked, ...(isGroup ? { behaviorIds: free } : {}), id } as StoredItem;
+          delete added.editedAt;
+          for (const field of facts) {
+            if (isEmptyField(added[field])) continue;
+            const kept = trustedFill(added[field], true);
+            if (kept !== undefined && !isEmptyField(kept)) {
+              added[field] = kept;
+              continue;
+            }
+            added[field] = structuredClone(blank[field] ?? null);
+            if (!isGroup) droppedFields.push({ part, itemId: id, field, name: shownName(part, added) });
+          }
+          matched.add(id);
+          out.push(added);
+          continue;
+        }
+        matched.add(out[at].id);
+        const target = out[at];
+        keyIds.set(`${part}:${key}`, target.id);
+        if (focus.itemId !== null && (target.id !== focus.itemId || collection !== focus.collection)) continue;
+        if (focus.before.get(snapshotKey(part, collection, target.id)) !== JSON.stringify(target)) {
+          problems.push(`${part}: ${target.id} changed while the AI worked, so it was left as you left it.`);
+          continue;
+        }
+        const explicit = focus.action === "complete" && focus.fields.length > 0;
+        const allowed = focus.action === "complete" ? mapCompletableFields(list, target, explicit) : mapCorrectableFields(list, target);
+        const chosen = focus.fields.length > 0 ? allowed.filter((field) => focus.fields.includes(field)) : allowed;
+        const values: Record<string, unknown> = { ...rest, ...linked };
+        const next: StoredItem = { ...target };
+        const changed: string[] = [];
+        for (const field of chosen) {
+          if (!(field in values) || isEmptyField(values[field])) continue;
+          const kept = trustedFill(values[field], facts.includes(field));
+          if (kept === undefined || isEmptyField(kept)) {
+            if (focus.action === "complete" && !isGroup) droppedFields.push({ part, itemId: target.id, field, name: shownName(part, target) });
+            else problems.push(`${part}: the AI's ${focus.action === "complete" ? "value" : "correction"} of ${field} in ${target.id} did not pass the app's checks, so the field was left as it was.`);
+            continue;
+          }
+          if (JSON.stringify(valuesOnly(kept)) === JSON.stringify(valuesOnly(target[field]))) continue;
+          next[field] = kept;
+          changed.push(field);
+        }
+        if (changed.length === 0) continue;
+        if (isHerMapItem(target)) {
+          const filled = Array.isArray(target.aiFilled) ? (target.aiFilled as string[]) : [];
+          const declined = (Array.isArray(target.aiDeclined) ? (target.aiDeclined as string[]) : []).filter((field) => !changed.includes(field));
+          next.aiFilled = [...new Set([...filled, ...changed])];
+          if (declined.length > 0) next.aiDeclined = declined;
+          else delete next.aiDeclined;
+        }
+        out[at] = next;
+      }
+      return out;
+    };
     /** Open items joined to the part's: one with the same text as one it holds is not added again. */
     const join = (incoming: AnswerItem[]) => {
       const held = new Set(content.items.map((item) => plainName(String(item.text ?? ""))));
@@ -1672,15 +1788,32 @@ export function applyMapAnswer<D extends WithCaseMap>(
         false,
       );
     };
-    const items = answer.mode === "join" ? [...content.items, ...join(answer.items)] : answer.mode === "fill" ? fill(answer.items, content.items, nextItemId, false) : settle(answer.items, content.items, nextItemId, false);
+    const focusOn = (collection: MapCollection) => answer.focus !== undefined && (answer.focus.itemId === null || answer.focus.collection === collection);
+    const items =
+      answer.mode === "join"
+        ? [...content.items, ...join(answer.items)]
+        : answer.mode === "focus"
+          ? focusOn("items")
+            ? focused(answer.items, content.items, nextItemId, "items")
+            : content.items
+          : answer.mode === "fill"
+            ? fill(answer.items, content.items, nextItemId, false)
+            : settle(answer.items, content.items, nextItemId, false);
     let nextContent: Content = { ...content, items };
     if (part === "behaviors") {
       // The BCBA's behaviors kept by id: a group of the AI names them by the key the answer gave.
       for (const item of items) if (!behaviorIds.has(item.id)) behaviorIds.set(item.id, item.id);
-      const groups = answer.mode === "fill" ? fill(answer.groups ?? [], content.groups ?? [], nextGroupId, true) : settle(answer.groups ?? [], content.groups ?? [], nextGroupId, true);
+      const groups =
+        answer.mode === "focus"
+          ? focusOn("groups")
+            ? focused(answer.groups ?? [], content.groups ?? [], nextGroupId, "groups")
+            : (content.groups ?? [])
+          : answer.mode === "fill"
+            ? fill(answer.groups ?? [], content.groups ?? [], nextGroupId, true)
+            : settle(answer.groups ?? [], content.groups ?? [], nextGroupId, true);
       nextContent = settleGroups({ ...nextContent, groups }, null, now);
       // A group the AI adds is never marked as hers (M2).
-      if (answer.mode === "fill") {
+      if (answer.mode === "fill" || answer.mode === "focus") {
         const held = new Set((content.groups ?? []).map((group) => group.id));
         nextContent = {
           ...nextContent,

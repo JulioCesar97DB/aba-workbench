@@ -16,7 +16,7 @@ import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./out
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
-import { FUNCTION_NAMES, isMapPartId, isMapUnitId, MAP_FILLABLE_FIELDS, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, type ClientItem, type MapCollection, type MapRunRequest } from "../shared/case-map.ts";
+import { FUNCTION_NAMES, isMapPartId, isMapUnitId, MAP_FILLABLE_FIELDS, MAP_ITEM_ID, MAP_PARTS, MAP_UNITS, MAX_MAP_CORRECTION, mapCompletableFields, mapCorrectableFields, mapFillListOf, type ClientItem, type MapCollection, type MapFocus, type MapRunRequest } from "../shared/case-map.ts";
 import type { CaseData } from "./case-file.ts";
 import { addMapItem, approveMapPart, caseMapSummary, caseMapView, decideMapFields, decidePlanItems, mapForPlanPrompt, markPlanCopied, planItemsForPrompt, planSummaryOf, planView, removeMapItem, saveMapItem, setMapPartVersion, type PartId } from "./case-map.ts";
 import type { CaseReader } from "./cases.ts";
@@ -67,6 +67,16 @@ function mapPartOf(value: unknown) {
 /** The fields of a map item the AI may fill (item 157, PR C), as a decision on them names them. */
 const MapFieldsSchema = z.array(z.enum([...new Set(Object.values(MAP_FILLABLE_FIELDS).flat())] as [string, ...string[]])).min(1).max(20);
 const FieldDecisionSchema = z.enum(["accepted", "rejected"]);
+/** Complete or Correct on a field, an item or a part's AI result (item 157, PR 2), as the interface asks for it. */
+const FocusSchema = z.strictObject({
+  part: z.enum(MAP_PARTS),
+  collection: CollectionSchema,
+  itemId: ItemIdSchema.nullable(),
+  fields: z.array(z.string().max(40)).max(20),
+  action: z.enum(["complete", "correct"]),
+  correction: z.string().trim().min(1).max(MAX_MAP_CORRECTION).nullable(),
+  approvedConfirmed: z.boolean(),
+});
 
 const DecisionsSchema = z
   .array(
@@ -216,6 +226,7 @@ export class CaseMapService {
     if (!credential) return { outcome: "not-connected" };
     const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
+    if (asked.focus) focusAllowed(read.data, asked.focus);
     const model = (await ai.chosenModel(providerId)) ?? defaultModel(providerId);
     const instructions = await ai.instructions.get("case-map");
     await ai.rememberProvider(providerId).catch(() => undefined);
@@ -479,11 +490,44 @@ export class CaseMapService {
   }
 }
 
+/**
+ * Whether a focused request may go (item 157, PR 2), checked against the case as it is: the item is there, each field asked for is
+ * one the action may touch now (an empty one to complete, one the AI wrote to correct), and an approved part was confirmed (D3).
+ */
+function focusAllowed(data: CaseData, focus: MapFocus): void {
+  const view = caseMapView(data).parts[focus.part];
+  if (view.status === "approved" && !focus.approvedConfirmed) refuse("the part is approved: confirm first.");
+  const list = mapFillListOf(focus.part, focus.collection)!;
+  const of = (item: unknown) => {
+    const record = item as Record<string, unknown>;
+    return focus.action === "complete" ? mapCompletableFields(list, record, focus.fields.length > 0) : mapCorrectableFields(list, record);
+  };
+  if (focus.itemId === null) {
+    const holds = (entries: readonly unknown[], of: ReturnType<typeof mapFillListOf>) => of !== null && entries.some((entry) => mapCorrectableFields(of, entry as Record<string, unknown>).length > 0);
+    const any = holds(view.items, list) || (focus.part === "behaviors" && holds(view.groups, "groups"));
+    if (!any) refuse("the part holds nothing the AI wrote.");
+    return;
+  }
+  const item = (focus.collection === "groups" ? view.groups : view.items).find((entry) => entry.id === focus.itemId);
+  if (!item) refuse("the item is not in the map.");
+  const allowed = of(item);
+  if (allowed.length === 0 || !focus.fields.every((field) => allowed.includes(field))) refuse(focus.action === "complete" ? "the field is not empty, or the AI may not fill it." : "the field is not one the AI wrote.");
+}
+
 /** What the interface asks a map run for (item 153, PR 2), checked: known part requests, each once, and a source id or none. Nothing asked: the whole map. */
 function runRequestOf(value: unknown): MapRunRequest {
   if (value === null || value === undefined) return { units: [], onlySourceId: null };
   if (typeof value !== "object" || Array.isArray(value)) refuse("the request is not valid.");
-  const { units, onlySourceId } = value as { units?: unknown; onlySourceId?: unknown };
+  const { units, onlySourceId, focus } = value as { units?: unknown; onlySourceId?: unknown; focus?: unknown };
+  if (focus !== undefined) {
+    const parsed = parse<MapFocus>(FocusSchema, focus, "not a request on a field, an item or a part.");
+    const list = mapFillListOf(parsed.part, parsed.collection);
+    if (list === null) refuse("the AI fills no field of this part.");
+    if (!parsed.fields.every((field) => MAP_FILLABLE_FIELDS[list].includes(field))) refuse("not fields the AI may fill.");
+    if (parsed.itemId === null && (parsed.action !== "correct" || parsed.fields.length > 0)) refuse("a part takes only a correction.");
+    if ((parsed.action === "correct") !== (parsed.correction !== null)) refuse("a correction needs words, and only a correction.");
+    return { units: [], onlySourceId: null, focus: parsed };
+  }
   if (!Array.isArray(units) || units.length > MAP_UNITS.length || !units.every(isMapUnitId)) refuse("the parts asked for are not valid.");
   if (onlySourceId !== null && onlySourceId !== undefined && (typeof onlySourceId !== "string" || onlySourceId.length > 64)) refuse("the document is not valid.");
   return { units: [...new Set(units)], onlySourceId: typeof onlySourceId === "string" ? onlySourceId : null };

@@ -21,12 +21,13 @@ test("the case map by hand: add a behavior, type it, approve the part, correct i
   await expect(heading(page)).toHaveText("Case map");
   const parts = page.getByRole("navigation", { name: "Parts of the case map" });
   await expect(parts.getByRole("link", { name: /Behaviors and groups/ })).toHaveAttribute("aria-current", "true");
-  // An empty map offers two ways: by hand, or with the AI (here no AI is connected, so the AI card leads to Settings, never greyed out: P7).
-  await expect(page.getByRole("heading", { name: "By hand" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "With the AI" })).toBeVisible();
-  const aiCard = page.getByTestId("two-ways").locator("[data-way='ai']");
-  await expect(aiCard).toContainText("Connect ChatGPT in Settings to use this way.");
-  await expect(aiCard.getByRole("link", { name: "Connect the AI" })).toHaveAttribute("href", "#/settings");
+  // An empty map: one start panel, her table, a behavior and the AI side by side (one mode, item 157 PR 2; no AI connected, so the AI's
+  // button leads to Settings, never greyed out: P7).
+  await expect(page.getByTestId("two-ways")).toHaveCount(0);
+  const start = page.getByTestId("map-start");
+  await expect(start.getByRole("heading", { name: "Start your case map" })).toBeVisible();
+  await expect(start).toContainText("Connect the AI in Settings to have it draft, complete or correct the map.");
+  await expect(start.getByRole("link", { name: "Connect the AI" })).toHaveAttribute("href", "#/settings");
   // Said once: no line of the panel, and no greyed-out header button (review round 1 of case map speed, M4).
   await expect(page.getByText("Connect ChatGPT or Claude to have the AI draft the map.")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Draft the whole map with the AI" })).toHaveCount(0);

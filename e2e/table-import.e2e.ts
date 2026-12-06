@@ -59,10 +59,9 @@ const WORD_HTML =
 
 test("her table from Word, pasted on the empty map: N behaviors found, a column left out, a row unticked, added as hers", async ({ launch, home }) => {
   const { page } = await openMap(launch, home);
-  // The fast path is the "By hand" card's main button; the AI card points to it too.
-  const byHand = page.getByTestId("two-ways").locator("[data-way='hand']");
+  // The fast path is the start panel's main button (one mode, item 157 PR 2).
+  const byHand = page.getByTestId("map-start");
   await expect(byHand.getByRole("button", { name: "Paste or import your table" })).toBeVisible();
-  await expect(page.getByTestId("two-ways").locator("[data-way='ai']")).toContainText("Already have your table?");
   await expect(page.getByTestId("part-count-behaviors")).toHaveAttribute("data-state", "empty");
   await screenshot(page, "1-case-map-empty");
 
