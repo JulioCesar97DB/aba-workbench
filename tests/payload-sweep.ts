@@ -65,6 +65,7 @@ export const SWEEP_KINDS = {
   change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan", "assessment"],
   paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan", "assessment"],
   improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan", "assessment"],
+  complete: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan", "assessment"],
   consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "bcba-request", "accepted-plan"],
   "map-facts": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "assessment"],
   "map-behaviors": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "assessment"],
@@ -163,6 +164,8 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       return section({ kind: "paragraph", currentText: NEUTRAL + "\n\n" + t("current-text") + "\n\n" + NEUTRAL, paragraphIndex: 1, request: t("bcba-request") });
     case "improve":
       return section({ kind: "improve", currentText: t("current-text") });
+    case "complete":
+      return section({ kind: "complete", currentText: t("current-text"), hers: [0] });
     case "consistency":
       return section({ kind: "consistency", currentText: t("current-text"), ownText: t("own-text"), herRequest: t("bcba-request") });
     case "map-facts":

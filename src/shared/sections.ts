@@ -22,11 +22,12 @@ export type SectionState = "not-started" | "hers" | "drafted" | "approved";
  * - "change": the AI rewrote the whole text as the BCBA asked;
  * - "paragraph": the AI rewrote one paragraph as the BCBA asked;
  * - "improve": the AI improved the BCBA's own text;
+ * - "complete": the AI completed the text, every paragraph of the BCBA's kept word for word (item 157, PR 4);
  * - "edited": the BCBA edited a version by hand.
  */
-export type VersionKind = "hers" | "draft" | "change" | "paragraph" | "improve" | "edited";
+export type VersionKind = "hers" | "draft" | "change" | "paragraph" | "improve" | "complete" | "edited";
 
-export const AI_VERSION_KINDS: readonly VersionKind[] = ["draft", "change", "paragraph", "improve"];
+export const AI_VERSION_KINDS: readonly VersionKind[] = ["draft", "change", "paragraph", "improve", "complete"];
 
 export interface SectionVersion {
   /** 1, 2, 3...: the version's number within the section, never reused. */
@@ -122,7 +123,9 @@ export type SectionRequestInput =
   | { kind: "draft" }
   | { kind: "change"; fromVersion: number; request: string }
   | { kind: "paragraph"; fromVersion: number; paragraphIndex: number; request: string }
-  | { kind: "improve"; fromVersion: number };
+  | { kind: "improve"; fromVersion: number }
+  /** "Complete it with the AI" (item 157, PR 4): adds what the section's rules ask for that is missing; her paragraphs stay word for word. */
+  | { kind: "complete"; fromVersion: number };
 
 /**
  * The version of a section the BCBA copies to ABA Matrix (Revisión y copia, owner's decision

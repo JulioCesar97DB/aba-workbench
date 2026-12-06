@@ -17,6 +17,7 @@ import { useProviders } from "../drafting-provider.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
 import { activeParts, draftOffered, partOffered, readyCount, secondsLeft, unitOfPart } from "./draft-state.ts";
 import { dismissMapDraft, isDrafting, previewsNotSaved, startMapDraft, stopMapDraft, useMapDraft, useMapReview, type MapDraft, type UnitProgress, type UnitState } from "./draft.ts";
+import { TextAssist } from "../components/TextAssist.tsx";
 
 /*
  * The case map's AI way (step 1, pull request 2; by parts since item 153, PR 2): the action that drafts the whole map, the one
@@ -557,6 +558,8 @@ export function ThresholdsBlock({ caseId, instructions, onSaved }: { caseId: str
             {t("caseMap.thresholds.label")}
             <textarea lang="en" value={text} onChange={(event) => setText(event.target.value)} className="field-sizing-content min-h-48 max-h-[60dvh] w-full resize-y rounded-md border border-border-control bg-surface px-3 py-2 text-md font-normal text-fg" />
           </label>
+          {/* Complete and Correct (item 157, PR 4): her defaults and her lines stay word for word; a number the AI does not know stays [MISSING]. */}
+          <TextAssist caseId={caseId} target="map-thresholds" text={text} onText={setText} />
           {failed ? (
             <p role="alert" className="text-sm font-medium text-danger">
               {t("caseMap.actionFailed")}

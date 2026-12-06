@@ -91,7 +91,7 @@ async function expectInMenu(page: Page, line: RegExp) {
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
-/** The two ways to start a section (TwoWays, owner's proposal §3.1). */
+/** The start panel of an empty section (item 157, PR 4: one mode, no "By hand / With the AI" choice). */
 const pasteOrType = (page: Page) => page.getByRole("button", { name: /^(Paste or type|Pegar o escribir)$/ });
 const draftWithAi = (page: Page) => page.getByRole("button", { name: /^(Draft with the AI|Redactar con la IA)$/ });
 const done = (page: Page) => page.getByTestId("section-done");
@@ -105,9 +105,11 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   // The quiet line above every screen (T9, PR 5): the trial notice is gone.
   await expect(page.getByTestId("privacy-bar")).toHaveText("Sent without identifying details");
   await expect(page.getByTestId("not-ready-notice")).toHaveCount(0);
-  // The two ways: "By hand" on the left, "With the AI" on the right (owner's proposal §3.1).
-  await expect(page.getByRole("heading", { name: "I already wrote it: paste or type it" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Have the AI draft it" })).toBeVisible();
+  // One start panel (item 157, PR 4): her text and the AI's draft side by side, no "By hand / With the AI" choice.
+  await expect(page.getByRole("heading", { name: "Start this section" })).toBeVisible();
+  await expect(pasteOrType(page)).toBeVisible();
+  await expect(draftWithAi(page)).toBeVisible();
+  await expect(page.getByTestId("two-ways")).toHaveCount(0);
   await expect(page.getByTestId("state-chip")).toHaveText("Not started");
   await expect(page.getByTestId("header-eyebrow")).toHaveText("Report · section 2 of 11");
   await screenshot(page, "section-1-start-en");
@@ -275,12 +277,12 @@ test("a key the provider no longer accepts says so in Spanish, with its way out 
   await expect(failure.getByText("Detalles técnicos", { exact: true })).toBeVisible();
   // A key no longer accepted: sending it again cannot work, so there is no "Volver a intentar" (UX-2 follow-up).
   await expect(failure.getByRole("button", { name: "Volver a intentar" })).toHaveCount(0);
-  // One way out, not two (UX-3 review round 1, B2): the key is no longer connected, so the AI card's
+  // One way out, not two (UX-3 review round 1, B2): the key is no longer connected, so the start panel's
   // "Conectar la IA" leads to Ajustes, and the error box has no "Abrir Ajustes" of its own.
-  const aiCard = page.getByTestId("two-ways").locator("[data-way='ai']");
-  await expect(aiCard.getByRole("link", { name: "Conectar la IA" })).toBeVisible();
+  const start = page.getByTestId("section-start");
+  await expect(start.getByRole("link", { name: "Conectar la IA" })).toBeVisible();
   await expect(failure.getByRole("link", { name: "Abrir Ajustes" })).toHaveCount(0);
-  await aiCard.getByRole("link", { name: "Conectar la IA" }).click();
+  await start.getByRole("link", { name: "Conectar la IA" }).click();
   await expect(page.locator("#page-title")).toHaveText("Ajustes");
 });
 
@@ -297,11 +299,13 @@ test("stopping a draft saves nothing and says so; without an AI connected, draft
 
   await page.evaluate(() => (globalThis as unknown as { aba: AbaApi }).aba.removeClaudeKey());
   await goTo(page, `/cases/${SAMPLE_CASE.id}/report/risk-assessment`);
-  // The AI card keeps its color; its button reads "Connect the AI" and leads to Settings (P7).
-  const aiCard = page.getByTestId("two-ways").locator("[data-way='ai']");
-  await expect(aiCard).toContainText("Connect ChatGPT in Settings to use this way.");
+  // One start panel, no "By hand / With the AI" choice (item 157, PR 4): the AI's button reads "Connect the AI" and leads to Settings (P7).
+  const start = page.getByTestId("section-start");
+  await expect(page.getByTestId("two-ways")).toHaveCount(0);
+  await expect(start).toContainText("Connect the AI in Settings to have it draft, complete or correct this section.");
+  await expect(pasteOrType(page)).toBeVisible();
   await expect(draftWithAi(page)).toHaveCount(0);
-  await aiCard.getByRole("link", { name: "Connect the AI" }).click();
+  await start.getByRole("link", { name: "Connect the AI" }).click();
   await expect(page.locator("#page-title")).toHaveText("Settings");
   void app;
 });
@@ -329,6 +333,34 @@ test("Improve it with the AI from an edit sends what she has on screen at that m
   const log = await draftingStubLog(app);
   const bodies = log.requests.filter((r) => r.url.includes("/v1/messages")).map((r) => r.body ?? "");
   expect(bodies.some((body) => body.includes("Her correction, typed by hand just now."))).toBe(true);
+});
+
+test("Complete it with the AI (item 157, PR 4): offered next to Improve and under any version; her text is sent and the result is a new version", async ({ launch, home }) => {
+  const { app, page, caseFile } = await openSection(launch, home, "crisis-plan");
+  // One start panel: no two ways to choose between.
+  await expect(page.getByTestId("section-start")).toBeVisible();
+  await expect(page.getByTestId("two-ways")).toHaveCount(0);
+  await pasteOrType(page).click();
+  // Nothing written yet: the editor offers the normal draft; Complete waits for text.
+  await expect(page.getByTestId("draft-from-editor")).toBeEnabled();
+  await expect(page.getByTestId("complete-from-editor")).toHaveCount(0);
+  const box = page.getByTestId("section-text");
+  await box.fill("Her own invented paragraph about the crisis plan, typed by hand.");
+  const complete = page.getByTestId("complete-from-editor");
+  await expect(complete).toBeEnabled();
+  await expect(page.getByTestId("improve-from-editor")).toBeVisible();
+  await complete.click();
+  await expectVersion(page, 2, { timeout: 20_000 });
+  const versions = sectionData(caseFile, "crisis-plan").versions as { number: number; kind: string; text: string; basedOn: number | null }[];
+  expect(versions.map((v) => v.kind)).toEqual(["hers", "complete"]);
+  expect(versions[0].text).toBe("Her own invented paragraph about the crisis plan, typed by hand.");
+  expect(versions[1].basedOn).toBe(1);
+  const log = await draftingStubLog(app);
+  const bodies = log.requests.filter((r) => r.url.includes("/v1/messages")).map((r) => r.body ?? "");
+  expect(bodies.some((body) => body.includes("Complete request") && body.includes("typed by hand"))).toBe(true);
+  // Under the version: Edit by hand, Complete and Correct, always together.
+  await expect(page.getByTestId("complete-section")).toBeEnabled();
+  await expect(page.getByTestId("composer").getByRole("button", { name: "Correct" })).toBeVisible();
 });
 
 test("her edits, instructions and notes survive a restart; the file keeps every version", async ({ launch, home }) => {

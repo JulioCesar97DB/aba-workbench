@@ -91,7 +91,7 @@ test("the BCBA's request is framed as her own correction, never a source called 
 
 test("the shared request rules tell the AI to write what the BCBA says as a fact or with its real source, with an invented example", async () => {
   const { prompt, rulesVersions } = await buildSectionPrompt({ ...base, section: "background-information", request: { kind: "draft" } });
-  assert.equal(rulesVersions.requests, "10", "v8 (item 158), v9 (item 157's [REVIEW] marks), then v10 (item 157: the rest of the assessment and Correct)");
+  assert.equal(rulesVersions.requests, "11", "v8 (item 158), v9 (item 157's [REVIEW] marks), v10 (item 157: the rest of the assessment and Correct), then v11 (item 157: Complete)");
   assert.match(prompt.system, /## What the BCBA tells you\n\nThe user is the BCBA who writes this report\./);
   assert.match(prompt.system, /"I saw" becomes "During direct observation, \.\.\. was observed \.\.\."/);
   assert.match(prompt.system, /Never make the BCBA the source of a fact/);

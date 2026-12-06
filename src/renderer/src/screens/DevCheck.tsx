@@ -42,6 +42,7 @@ function applyEvent(run: Run, event: GenerationUpdateEvent): Run {
       return { ...run, finished: true, status: event.cancelled ? "Cancelled" : run.status };
     // Only a section's generation saves a version or checks it, and only a case map draft reports its parts; the development check does neither.
     case "saved":
+    case "assist":
     case "checked":
     case "map-progress":
     case "map-preview":

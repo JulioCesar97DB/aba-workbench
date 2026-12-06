@@ -35,12 +35,13 @@ export const SectionRequestSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("change"), fromVersion: VersionInputSchema, request: RequestTextSchema }),
   z.strictObject({ kind: z.literal("paragraph"), fromVersion: VersionInputSchema, paragraphIndex: z.int().min(0).max(10_000), request: RequestTextSchema }),
   z.strictObject({ kind: z.literal("improve"), fromVersion: VersionInputSchema }),
+  z.strictObject({ kind: z.literal("complete"), fromVersion: VersionInputSchema }),
 ]);
 
 /** Why a change cannot be made, before anything is saved (refused as "Refused: ..."). */
 export class SectionInputError extends Error {}
 
-const KNOWN_KINDS: readonly VersionKind[] = ["hers", "draft", "change", "paragraph", "improve", "edited"];
+const KNOWN_KINDS: readonly VersionKind[] = ["hers", "draft", "change", "paragraph", "improve", "complete", "edited"];
 
 function emptySection(): StoredSection {
   return { currentVersion: null, approvedVersion: null, versions: [] };
@@ -393,10 +394,20 @@ export function herParagraphIndexes(data: CaseData, id: ReportSectionId, number:
   const section = storedSection(data, id);
   const base = findVersion(section, number);
   if (!base) return [];
+  const indexes = ownParagraphIndexes(data, id, number);
+  return indexes.length === splitParagraphs(base.text).length ? [] : indexes;
+}
+
+/**
+ * Every paragraph of a version that is the BCBA's own words, even when all of them are (item 157, PR 4, "Complete"): a completion
+ * keeps each of them word for word, in its order, and its answer is not saved when one of them is changed, dropped or moved.
+ */
+export function ownParagraphIndexes(data: CaseData, id: ReportSectionId, number: number): number[] {
+  const section = storedSection(data, id);
+  const base = findVersion(section, number);
+  if (!base) return [];
   const hers = herParagraphSet(section);
-  const paragraphs = splitParagraphs(base.text);
-  const indexes = paragraphs.flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
-  return indexes.length === paragraphs.length ? [] : indexes;
+  return splitParagraphs(base.text).flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
 }
 
 /** Every paragraph the BCBA wrote by hand in a section: in a version she pasted or typed, or changed in an edit of hers. */
@@ -416,6 +427,24 @@ function herParagraphSet(section: StoredSection): Set<string> {
 function isAllHers(hers: ReadonlySet<string>, text: string): boolean {
   const paragraphs = splitParagraphs(text);
   return paragraphs.length > 0 && paragraphs.every((paragraph) => hers.has(paragraph.trim()));
+}
+
+/**
+ * Whether a completed text still holds, word for word and in the same order, every paragraph of hers it was told to keep (item 157,
+ * PR 4): what the AI adds may go before, between or after them, never in place of one.
+ */
+export function keepsHerParagraphsInOrder(before: string, indexes: readonly number[], after: string): boolean {
+  const paragraphs = splitParagraphs(before);
+  const kept = splitParagraphs(after).map((paragraph) => paragraph.trim());
+  let at = 0;
+  for (const index of [...indexes].sort((a, b) => a - b)) {
+    const paragraph = paragraphs[index];
+    if (paragraph === undefined) continue;
+    const found = kept.indexOf(paragraph.trim(), at);
+    if (found === -1) return false;
+    at = found + 1;
+  }
+  return true;
 }
 
 /** Whether a corrected text still holds, word for word, every paragraph of hers the correction was told to keep. */

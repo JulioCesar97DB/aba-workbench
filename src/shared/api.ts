@@ -1,4 +1,5 @@
 import type { GenerationEvent } from "../lib/generation-events.ts";
+import type { TextAssistInput, TextAssistResult } from "./text-assist.ts";
 import type { ClientSheetCountResult, ClientSheetReadResult, ClientSheetSaveResult } from "./client-sheet.ts";
 import type { CaseMapSummary, CaseMapView, MapCollection, MapPartId, MapRunRequest, MapUnitId } from "./case-map.ts";
 import type { DecidedPart, PlanFocus, PlanInstructionsView, PlanPartId, PlanSummary, PlanView } from "./plan.ts";
@@ -376,6 +377,8 @@ export type OpenCaseResult =
 export type GenerationUpdateEvent =
   | GenerationEvent
   | { type: "saved"; result: SectionSaveResult }
+  /** Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4): the text for the open box, never saved by the app. */
+  | { type: "assist"; result: TextAssistResult }
   /** The consistency check that runs after each new AI version, saved with it. */
   | { type: "checked"; result: SectionSaveResult }
   /**
@@ -813,6 +816,8 @@ export interface AbaApi {
   /** "Cambio" (D18): one small request for one item, or one for a function's block, in the BCBA's words; it comes back as a new proposed version. */
   /** Complete or Correct on a field, an item or a view's AI result of the plan (item 157, PR 3). */
   startPlanFocus(caseId: string, generationId: string, provider: DraftingProvider, focus: PlanFocus): Promise<StartSectionResult>;
+  /** Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4): the answer comes back as an "assist" event, never saved. */
+  startTextAssist(caseId: string, generationId: string, provider: DraftingProvider, input: TextAssistInput): Promise<StartSectionResult>;
   /** "Revisar el plan otra vez" (D19): the AI review of the plan on its own, one request. */
   startPlanReview(caseId: string, generationId: string, provider: DraftingProvider): Promise<StartSectionResult>;
 
@@ -910,6 +915,7 @@ export const IPC_CHANNELS = {
   startMapReview: "case-map:review",
   startPlanDraft: "plan:draft",
   startPlanFocus: "plan:focus",
+  startTextAssist: "text:assist",
   startPlanReview: "plan:review",
   getAiPreferences: "settings:get-ai",
   setModel: "settings:set-model",

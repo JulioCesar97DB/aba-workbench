@@ -32,7 +32,8 @@ import { behaviorsApproved, runPlanDraft, runPlanFocus, runPlanReview } from "./
 import { PLAN_JUDGE_SCHEMA_NAME, PlanJudgeInputSchema, planJudgeAnswerSchema } from "../lib/plan-judge.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { caseCacheKey } from "./cache-key.ts";
-import { preparePlanJudgeRequest, privacyFor, type PreparedRequest } from "./outgoing.ts";
+import { preparePlanJudgeRequest, prepareTextAssistRequest, privacyFor, type PreparedRequest } from "./outgoing.ts";
+import { keepsHerLines, assistLines, MAX_ASSIST_TEXT_LENGTH, type TextAssistInput, type TextAssistResult } from "../shared/text-assist.ts";
 import { privacyFailureEvent } from "./outgoing-privacy.ts";
 import { runSectionGeneration } from "./section-generation.ts";
 import type { InstructionsStore } from "./instructions.ts";
@@ -114,6 +115,15 @@ const PlanEditingSchema = z.partialRecord(z.enum(PLAN_PARTS), EditingSchema);
 const FieldIdsSchema = z.array(z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/)).min(1).max(10);
 const IntroSchema = z.string().min(1).max(5_000);
 /** Complete or Correct on a field, an item or a view's AI result of the plan (item 157, PR 3), as the interface asks for it. */
+/** Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4). */
+const TextAssistSchema = z.strictObject({
+  target: z.enum(["hbi-intro", "map-thresholds"]),
+  action: z.enum(["complete", "correct"]),
+  text: z.string().max(MAX_ASSIST_TEXT_LENGTH),
+  hers: z.array(z.int().min(0).max(1000)).max(1000),
+  correction: z.string().trim().min(1).max(MAX_REQUEST_LENGTH).nullable(),
+});
+
 const PlanFocusSchema = z.strictObject({
   part: z.enum(FILL_PARTS).nullable(),
   itemId: ItemIdSchema.nullable(),
@@ -350,6 +360,60 @@ export class CaseMapService {
     if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
     planFocusAllowed(read.data, parsed);
     return { outcome: "ready", run: (signal) => runPlanFocus({ ...ready.base, signal, focus: parsed }) };
+  }
+
+  /**
+   * Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4; the audit's G9). The owner's decisions of 6 Dec
+   * 2026: only the rules and her text are sent, never the case's context; the answer is handed back for the open box, never saved
+   * here; an answer that changes, drops or moves a line of hers is not used. The open case only lends its sheet to de-identify.
+   */
+  async prepareTextAssist(
+    caseId: unknown,
+    providerId: unknown,
+    input: unknown,
+  ): Promise<{ outcome: Exclude<StartSectionResult["outcome"], "started" | "busy"> } | { outcome: "ready"; run: (signal: AbortSignal) => AsyncIterable<Exclude<GenerationUpdateEvent, { type: "finished" }>> }> {
+    const assist = parse<TextAssistInput>(TextAssistSchema, input, "not a request on the HBI intro or the thresholds.");
+    if ((assist.action === "correct") !== (assist.correction !== null)) refuse("a correction needs words, and only a correction.");
+    if (assist.hers.some((index) => index >= assistLines(assist.text).length)) refuse("a line of hers that is not in the text.");
+    const ready = await this.planAi(caseId, providerId, false);
+    if (ready.outcome !== "ready") return ready;
+    const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
+    if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
+    const data = read.data;
+    const { base } = ready;
+    const run = async function* (signal: AbortSignal): AsyncGenerator<Exclude<GenerationUpdateEvent, { type: "finished" }>> {
+      let prepared: PreparedRequest;
+      const privacy = privacyFor(data);
+      try {
+        prepared = await prepareTextAssistRequest({ assist, rulesDir: base.rulesDir, privacy });
+      } catch (error) {
+        base.log(`A request on the HBI intro or the thresholds could not be prepared (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
+        yield privacyFailureEvent(error) ?? { type: "error", code: "prepare_failed", message: "The writing rules could not be read.", status: null };
+        return;
+      } finally {
+        await privacy.close();
+      }
+      const events = runSectionGeneration<TextAssistResult>({
+        prepared,
+        provider: base.provider,
+        credential: base.credential,
+        model: base.model,
+        effort: "high",
+        maxOutputTokens: 8000,
+        section: assist.target,
+        signal,
+        cacheKey: caseCacheKey(base.caseId),
+        // Nothing is saved: the text goes back to the open box, unless a line of hers did not survive.
+        save: async ({ text }) => {
+          if (signal.aborted) return null;
+          const answer = text.trim();
+          if (answer === "" || answer.length > MAX_ASSIST_TEXT_LENGTH) return { outcome: "not-saved" };
+          return keepsHerLines(assist.text, assist.hers, answer) ? { outcome: "ready", text: answer } : { outcome: "her-text-changed" };
+        },
+      });
+      for await (const event of events) yield event.type === "saved" ? { type: "assist", result: event.result } : event;
+    };
+    return { outcome: "ready", run };
   }
 
   /** "Revisar el plan otra vez" (D19): the review on its own, one request. */

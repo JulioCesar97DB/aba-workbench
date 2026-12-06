@@ -444,3 +444,16 @@ test("review r1 M1: with no first name on the sheet, the child's name goes as wr
   // What the model writes back with the name as the sources give it is restored unchanged.
   assert.equal(prepared.restore("Mateo bites when the tablet is taken away."), "Mateo bites when the tablet is taken away.");
 });
+
+test("Complete (item 157, PR 4): her text is de-identified before it is sent, and her paragraphs are named by place only", async () => {
+  const currentText = "Mateo hits his sister when Lucía asks him to stop.\n\nAndrés reports two episodes a day at 4471 SW 12th Terrace.";
+  const prepared = await prepareOutgoingRequest({ section: "medical-necessity", request: { kind: "complete", currentText, hers: [0, 1] }, sources: sources(), herSections: [], instructions: null, notes: NOTES, rulesDir: RULES, privacy: testPrivacy(SHEET, TODAY) });
+  assert.equal(prepared.deidentified, true);
+  const body = JSON.stringify(prepared.prompt);
+  for (const value of VALUES) assert.ok(!body.includes(value), value + " was sent");
+  assert.match(prepared.prompt.task, /Complete request/u);
+  assert.match(prepared.prompt.task, /Paragraphs 1 and 2 of <current-text> are the BCBA's own text/u);
+  // What comes back is her text again, byte for byte.
+  const sentText = /<current-text>\n([\s\S]*?)\n<\/current-text>/u.exec(prepared.prompt.task)![1];
+  assert.equal(await streamBack(prepared, sentText, [4]), currentText);
+});

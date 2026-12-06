@@ -44,6 +44,7 @@ import { BaselineView } from "../plan/baseline.tsx";
 import { DecisionChip, findingText, ItemCard, parameterLine, RejectedList } from "../plan/items.tsx";
 import { StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
+import { TextAssist } from "../components/TextAssist.tsx";
 
 /*
  * Step 3 of a case: the plan (the Plan step's proposal, accepted whole on 2026-11-28; PR 1,
@@ -196,7 +197,7 @@ export function PlanScreen() {
       {view !== "checks" && view !== "copy" && view !== "start" ? <QaRail t={t} findings={viewFindings} view={view} title={title} onSee={(finding) => go(finding.view, findingItems(finding)[0]?.id ?? null)} /> : null}
       {view === "start" ? <BeforeRail map={map} /> : null}
       {view === "start" || view === "programs" ? <CountRail caseId={caseId} data={data} plan={plan} target={target} programs={plan.parts.programs.items.filter((item) => !isRejected(item)).length} /> : null}
-      {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail instructions={instructions} onSaved={data.setInstructions} /> : null}
+      {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail caseId={caseId} instructions={instructions} onSaved={data.setInstructions} /> : null}
       {view === "start" || view.startsWith("fn:") ? <PlanInstructionsRail caseId={caseId} text={instructions.text} onSaved={(text) => data.setInstructions({ ...instructions, text })} /> : null}
       {view === "checks" ? <ChecksRail /> : null}
       {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} aiFilled={aiFilledCount(plan)} /> : null}
@@ -1126,7 +1127,7 @@ function InputsForm({ caseId, data, item }: { caseId: string; data: PlanData; it
 }
 
 /** The HBI intro (D16): our draft until she confirms or replaces it, once for all her cases. */
-function IntroRail({ instructions, onSaved }: { instructions: { text: string; hbiIntro: { text: string; confirmedAt: string } | null }; onSaved: (next: { text: string; hbiIntro: { text: string; confirmedAt: string } | null }) => void }) {
+function IntroRail({ caseId, instructions, onSaved }: { caseId: string; instructions: { text: string; hbiIntro: { text: string; confirmedAt: string } | null }; onSaved: (next: { text: string; hbiIntro: { text: string; confirmedAt: string } | null }) => void }) {
   const { t } = useTranslation();
   const confirmed = instructions.hbiIntro;
   const [editing, setEditing] = useState(false);
@@ -1152,6 +1153,8 @@ function IntroRail({ instructions, onSaved }: { instructions: { text: string; hb
             {t("planStep.intro14.heading")}
           </label>
           <textarea id={boxId} lang="en" value={text} onChange={(event) => setText(event.target.value)} className="field-sizing-content min-h-24 w-full rounded-md border border-border-control bg-surface px-2.5 py-1.5 text-sm" />
+          {/* Complete and Correct (item 157, PR 4): our draft is not hers, her own lines stay word for word. */}
+          <TextAssist caseId={caseId} target="hbi-intro" text={text} onText={setText} notHers={confirmed ? [] : [HBI_INTRO_DRAFT]} />
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="secondary" disabled={text.trim() === ""} onClick={() => void save(text)}>
               {t("planStep.intro14.saveConfirm")}
