@@ -734,10 +734,13 @@ test("refresh timer: never sooner than 30 seconds, even for a token that lives l
   for (let i = 0; i < 20 && refreshes() === 0; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(refreshes(), 1);
   // The refresh saves its tokens after the call: wait for that save before the folder is removed (a save still writing its
-  // temporary file made the removal fail with ENOTEMPTY on Ubuntu and Windows).
-  for (let i = 0; i < 200; i++) {
+  // temporary file made the removal fail with ENOTEMPTY on Ubuntu and Windows). setTimeout is mocked here, and on Windows the
+  // save waits on it between tries of a rename another program holds (durable-write.ts): the mocked clock moves 50 ms at a time,
+  // far from the next refresh (never sooner than 30 s). The wait is counted in real time, up to 10 seconds.
+  for (const start = performance.now(); performance.now() - start < 10_000; ) {
     const file = await readFile(s.file, "utf8").then((text) => JSON.parse(text) as { chatgpt?: { accessToken?: string } }, () => null);
     if (file?.chatgpt?.accessToken === "access-2") break;
+    t.mock.timers.tick(50);
     await new Promise((resolve) => setImmediate(resolve));
   }
   assert.equal((await saved(s.file)).chatgpt.accessToken, "access-2");
