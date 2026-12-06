@@ -137,7 +137,8 @@ export interface ContextSection {
  * - "draft": write the section from the sources;
  * - "change": rewrite the whole text as the BCBA asks, in the BCBA's own words;
  * - "paragraph": rewrite one paragraph only (the answer is that paragraph alone);
- * - "improve": improve a text the BCBA wrote.
+ * - "improve": improve a text the BCBA wrote;
+ * - "complete": add what the section's rules ask for that the text is missing, the BCBA's paragraphs kept word for word (item 157, PR 4).
  */
 export type SectionRequest =
   | { kind: "draft" }
@@ -145,6 +146,8 @@ export type SectionRequest =
   | { kind: "change"; currentText: string; request: string; hers?: readonly number[] }
   | { kind: "paragraph"; currentText: string; paragraphIndex: number; request: string }
   | { kind: "improve"; currentText: string }
+  /** "Complete" (item 157, PR 4): `hers` names every paragraph of the BCBA's own words, kept word for word and in order. */
+  | { kind: "complete"; currentText: string; hers: readonly number[] }
   /**
    * Checks a version against the BCBA's sections, and against the BCBA's own text of this section when
    * there is one (ownText); the answer is CONSISTENCY_NONE or one "- " line per contradiction.
@@ -260,6 +263,25 @@ export function correctionAsk(what: string, herParts: string | null = null): str
     .join("\n");
 }
 
+/**
+ * The section's "Complete" request (item 157, PR 4; rules/requests.md, "Complete"): the text as it stands is kept, the BCBA's paragraphs
+ * word for word, and only what the section's rules ask for that it is missing is added. The app does not save an answer that changes,
+ * drops or moves a paragraph of the BCBA's (keepsHerParagraphsInOrder in src/main/case-sections.ts).
+ */
+export function completeAsk(what: string, herParts: string | null): string {
+  return [
+    `Complete request for ${what}. <current-text> holds the section as it stands. Keep it, and add only what this section's rules ask for that it is missing: a part, a topic or a point the rules require that the text does not cover yet. Do not repeat what it already says, and do not rewrite it.`,
+    herParts
+      ? herParts + " They are the BCBA's own words: return each word for word, in its place and order, and never add to, cut, correct or flag inside one of them, even where a source says otherwise. Put what you add in paragraphs of its own, before, between or after them."
+      : "",
+    "A paragraph that is not the BCBA's may be completed in place, keeping everything it already says.",
+    "Clinical content the section needs and nothing of the BCBA's or the sources gives is written and marked [REVIEW: what the BCBA needs to decide]; a fact or a number nothing gives stays [MISSING: ...].",
+    "If nothing the rules ask for is missing, return the text as it is. Return the whole section, ready to paste.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** "Paragraphs 1 and 3 of <current-text> are ..." for the BCBA's own paragraphs (0-based indexes), or null when none. */
 function herParagraphs(indexes: readonly number[] | undefined): string | null {
   const list = [...new Set(indexes ?? [])].sort((a, b) => a - b).map((index) => String(index + 1));
@@ -333,6 +355,10 @@ export async function buildSectionPrompt(
           "Return the improved section, ready to paste.",
         ].join("\n"),
       );
+      break;
+    case "complete":
+      parts.push(currentTextBlock(request.currentText, null));
+      parts.push(completeAsk(what, herParagraphs(request.hers)));
       break;
     case "consistency": {
       parts.push(currentTextBlock(request.currentText, null));
@@ -707,4 +733,61 @@ export async function buildPlanPrompt(input: PlanPromptInput, rulesDir: string =
     );
   }
   return { prompt: { system, sources: input.sources, task: parts.join("\n\n"), kind: "plan" }, rulesVersions };
+}
+
+/** The rules a text-assist request sends after the whole-assessment rules (item 157, PR 4): the plan's for the HBI intro, the behaviors' for the thresholds. */
+const TEXT_ASSIST_RULES_FILES = { "hbi-intro": "plan.md", "map-thresholds": "behaviors.md" } as const;
+
+const TEXT_ASSIST_WHAT = {
+  "hbi-intro":
+    "the BCBA's intro to the Hypothesis Based Interventions (section 14 of the ABA Matrix template): the fixed sentences at the top of that section, saying how the interventions below are organized",
+  "map-thresholds":
+    "the BCBA's thresholds for behavior definitions: one line per kind of behavior or event, a label, a colon, and the threshold (when it starts, when it ends, what counts), used in every behavior definition the AI drafts",
+} as const;
+
+/**
+ * Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4; the audit's G9). The owner's decisions of 6 Dec 2026:
+ * only the rules are sent, never the case's context, and the text stays general, since it is used in every case; a threshold's
+ * number nothing gives stays [MISSING: ...] (D5). Her lines are named by place and kept word for word (keepsHerLines).
+ */
+export async function buildTextAssistPrompt(
+  input: { target: "hbi-intro" | "map-thresholds"; action: "complete" | "correct"; text: string; hers: readonly number[]; correction: string | null },
+  rulesDir: string = DEFAULT_RULES_DIR,
+): Promise<{ prompt: PromptParts; rulesVersions: Record<string, string> }> {
+  const files = await Promise.all([...SECTION_REQUEST_SYSTEM_FILES, TEXT_ASSIST_RULES_FILES[input.target]].map((file) => loadRulesFile(rulesDir, file)));
+  const rulesVersions = Object.fromEntries(files.map((f) => [f.id, f.version]));
+  const system = files.map((f) => f.body).join("\n\n---\n\n");
+  const lines = input.text
+    .replace(/\r\n?/gu, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const what = TEXT_ASSIST_WHAT[input.target];
+  const hers = [...new Set(input.hers)].sort((a, b) => a - b).map((index) => String(index + 1));
+  const herLine =
+    hers.length === 0
+      ? null
+      : (hers.length === 1 ? "Line " + hers[0] + " of <current-text> is" : "Lines " + hers.slice(0, -1).join(", ") + " and " + hers.at(-1) + " of <current-text> are") +
+        " the BCBA's own words (counted from 1, a line being a line of text that is not blank). Return each word for word, in its place and order, whatever the request says; never add to, cut or correct one of them.";
+  const parts: string[] = [
+    `<current-text>\n${lines.map((line) => quoteForPrompt(line)).join("\n")}\n</current-text>`,
+  ];
+  if (input.action === "correct") parts.push(`<bcba-request>\n${quoteForPrompt(input.correction ?? "")}\n</bcba-request>`);
+  parts.push(
+    [
+      input.action === "complete"
+        ? `Complete request for ${what}. <current-text> holds it as it stands. Keep it, and add only what it is missing for what it is for, as the rules describe it. Do not repeat what it already says, and do not rewrite it. If nothing is missing, return it as it is.`
+        : `Correct request for ${what}. <bcba-request> holds the BCBA's correction of what the AI wrote in <current-text>. Apply that correction, and keep everything else as it is, word for word.`,
+      herLine ?? "",
+      "This text is the BCBA's for all the BCBA's cases, not for one client: keep it general, and never write in it a client's name, age, diagnosis, behavior, family, school, place or any other detail of one case. No case is given with this request.",
+      input.target === "map-thresholds"
+        ? "Write each line you add as the others are: a label, a colon, the threshold. The wording of a threshold is clinical content: write it and mark it [REVIEW: what the BCBA needs to decide]. Its number (seconds, minutes, feet, a count) is a number: leave it [MISSING: the number the BCBA uses] unless a line of the BCBA's already gives it."
+        : "Clinical content nothing of the BCBA's gives is written and marked [REVIEW: what the BCBA needs to decide]; a fact or a number stays [MISSING: ...].",
+      input.action === "correct" ? HER_OWN_WORDS : "",
+      "Return only the whole text, ready to paste: no preamble, no comments, no tags.",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+  return { prompt: { system, sources: [], task: parts.join("\n\n") }, rulesVersions };
 }

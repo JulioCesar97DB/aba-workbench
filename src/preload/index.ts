@@ -111,6 +111,7 @@ const api: AbaApi = {
   startMapReview: (caseId, generationId, provider) => ipcRenderer.invoke(IPC_CHANNELS.startMapReview, caseId, generationId, provider),
   startPlanDraft: (caseId, generationId, provider, from, behaviorId) => ipcRenderer.invoke(IPC_CHANNELS.startPlanDraft, caseId, generationId, provider, from, behaviorId ?? null),
   startPlanFocus: (caseId, generationId, provider, focus) => ipcRenderer.invoke(IPC_CHANNELS.startPlanFocus, caseId, generationId, provider, focus),
+  startTextAssist: (caseId, generationId, provider, input) => ipcRenderer.invoke(IPC_CHANNELS.startTextAssist, caseId, generationId, provider, input),
   startPlanReview: (caseId, generationId, provider) => ipcRenderer.invoke(IPC_CHANNELS.startPlanReview, caseId, generationId, provider),
   onFlushSaves: (listener) => {
     flushListener = listener;

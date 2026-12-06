@@ -26,8 +26,10 @@ import {
   EditingSchema,
   herParagraphIndexes,
   keepsHerParagraphs,
+  keepsHerParagraphsInOrder,
   markCopied,
   NotesSchema,
+  ownParagraphIndexes,
   ownTextBefore,
   PastedSchema,
   saveOwnText,
@@ -411,12 +413,15 @@ export class SectionService {
     const { id, request, baseText, signal } = args;
     const instructions = await this.options.instructions.get(id);
     // "Correct" (item 157): the paragraphs of the BCBA's own words in the text it corrects, kept word for word.
-    const hers = request.kind === "change" ? herParagraphIndexes(args.data, id, request.fromVersion) : [];
+    // "Complete" (item 157, PR 4): every paragraph of hers, even when all are, kept word for word and in order.
+    const hers = request.kind === "change" ? herParagraphIndexes(args.data, id, request.fromVersion) : request.kind === "complete" ? ownParagraphIndexes(args.data, id, request.fromVersion) : [];
     const promptRequest: SectionRequest =
       request.kind === "draft"
         ? { kind: "draft" }
         : request.kind === "improve"
           ? { kind: "improve", currentText: baseText ?? "" }
+          : request.kind === "complete"
+            ? { kind: "complete", currentText: baseText ?? "", hers }
           : request.kind === "change"
             ? { kind: "change", currentText: baseText ?? "", request: request.request, hers }
             : { kind: "paragraph", currentText: baseText ?? "", paragraphIndex: request.paragraphIndex, request: request.request };
@@ -469,6 +474,10 @@ export class SectionService {
         if (finalText.length > MAX_SECTION_TEXT_LENGTH) return { outcome: "too-long" };
         // The guard of "Correct": a paragraph of the BCBA's changed or dropped, and nothing is saved.
         if (request.kind === "change" && !keepsHerParagraphs(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
+        // The guard of "Complete": a paragraph of the BCBA's changed, dropped or moved, and nothing is saved.
+        if (request.kind === "complete" && !keepsHerParagraphsInOrder(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
+        // A "Complete" that found nothing missing (review of PR 4, M2): no duplicate version, no lost approval, no second check.
+        if (request.kind === "complete" && finalText === tidySectionText(baseText ?? "")) return { outcome: "unchanged" };
         let stopped = false;
         const result = await this.options.cases.changeCase(args.caseId, (data, _folder, now) => {
           // The last moment before the write, in the case's save queue: a Stop here still writes nothing.

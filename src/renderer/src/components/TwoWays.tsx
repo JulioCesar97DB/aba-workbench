@@ -13,8 +13,8 @@ import { ButtonLink } from "./Link.tsx";
  * IA", which goes to Settings, with one sentence saying so (owner's decision P7). It is
  * never greyed out.
  *
- * Used by a report section (screens/Section.tsx), Documentos, and the empty case map
- * (case-map/MapDraft.tsx). Props in docs/interface.md, "Shared pieces".
+ * Used by Documentos, the summary's legend, Review and copy and the client sheet; the report's sections, the map and the Plan
+ * have one start panel instead (item 157: one mode, she and the AI work together). Props in docs/interface.md, "Shared pieces".
  */
 
 export interface Way {

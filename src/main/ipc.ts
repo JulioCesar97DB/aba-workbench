@@ -666,6 +666,11 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.caseMap.preparePlanFocus(caseId, provider, focus));
   });
 
+  ipcMain.handle(IPC_CHANNELS.startTextAssist, (event, caseId: unknown, generationId: unknown, provider: unknown, input: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.prepareTextAssist(caseId, provider, input));
+  });
+
   ipcMain.handle(IPC_CHANNELS.startPlanReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
     return startSectionRun(event, generationId, () => options.caseMap.preparePlanReview(caseId, provider));

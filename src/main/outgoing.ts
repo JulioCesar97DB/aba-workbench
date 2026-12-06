@@ -6,11 +6,12 @@ import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeI
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
 import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
 import { splitParagraphs } from "../shared/section-text.ts";
-import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, buildTextAssistPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
 import type { AssessmentSummarySource } from "./assessment-context.ts";
 import type { CaseData } from "./case-file.ts";
+import type { TextAssistInput } from "../shared/text-assist.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { DOCX_TEXT_EXTRACTOR, docxTextState, sendableDocxText } from "./docx-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
@@ -322,6 +323,21 @@ export async function preparePlanJudgeRequest(input: { judge: PlanJudgeInput; ju
   });
 }
 
+/**
+ * Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4): only the rules and her text, no source and nothing
+ * else of the case (the owner's decision of 6 Dec 2026). Her text and her correction are de-identified with the open case's sheet all
+ * the same, as every text that leaves (T9).
+ */
+export async function prepareTextAssistRequest(input: { assist: TextAssistInput; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedRequest> {
+  const { privacy, assist } = input;
+  privacy.markSourcesDone();
+  const where = assist.target === "hbi-intro" ? "Your HBI intro" : "Your thresholds";
+  const text = await privacy.text(assist.text, where);
+  const correction = assist.correction === null ? null : await privacy.text(assist.correction, "Your request");
+  const { prompt, rulesVersions } = await buildTextAssistPrompt({ ...assist, text, correction }, input.rulesDir);
+  return preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: [], sent: null });
+}
+
 /** What a section request sends besides its sources, de-identified. */
 async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequest): Promise<SectionRequest> {
   switch (request.kind) {
@@ -329,6 +345,8 @@ async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequ
       return request;
     case "improve":
       return { kind: "improve", currentText: await privacy.text(request.currentText, "Your text of the section") };
+    case "complete":
+      return { kind: "complete", currentText: await privacy.text(request.currentText, "Your text of the section"), hers: request.hers };
     case "change":
       return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Your request"), ...(request.hers ? { hers: request.hers } : {}) };
     case "paragraph": {

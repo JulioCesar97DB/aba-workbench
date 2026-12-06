@@ -35,7 +35,7 @@ function tempFolder(): string {
 const usage = { uncachedInputTokens: 1000, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 500, reasoningTokens: null };
 
 /** A provider that answers each kind of request the way a model would, with invented text, and records what it was sent. */
-function fakeModel(answers: { consistency?: string; paragraph?: string } = {}) {
+function fakeModel(answers: { consistency?: string; paragraph?: string; complete?: string } = {}) {
   const prompts: GenerateOptions["prompt"][] = [];
   const provider: Provider = {
     ...mockProvider,
@@ -47,7 +47,9 @@ function fakeModel(answers: { consistency?: string; paragraph?: string } = {}) {
         ? (answers.consistency ?? "NO CONTRADICTIONS")
         : task.includes("Paragraph change request")
           ? (answers.paragraph ?? "A new second paragraph, with a [MISSING: date of the IEP].")
-          : "First paragraph of an invented draft.\n\nSecond paragraph.\n\nThird paragraph.";
+          : task.includes("Complete request") && answers.complete !== undefined
+            ? answers.complete
+            : "First paragraph of an invented draft.\n\nSecond paragraph.\n\nThird paragraph.";
       yield { type: "status", phase: "writing" };
       for (const piece of text.match(/.{1,7}/gsu) ?? []) yield { type: "text", delta: piece };
       yield { type: "done", complete: true, stopReason: "end_turn", servedModel: options.model, usage, attempts: null };
@@ -56,7 +58,7 @@ function fakeModel(answers: { consistency?: string; paragraph?: string } = {}) {
   return { provider, prompts };
 }
 
-async function setup(answers: { consistency?: string; paragraph?: string } = {}, options: { failWrites?: () => boolean; provider?: Provider; credential?: ProviderCredential } = {}) {
+async function setup(answers: { consistency?: string; paragraph?: string; complete?: string } = {}, options: { failWrites?: () => boolean; provider?: Provider; credential?: ProviderCredential } = {}) {
   const folder = tempFolder();
   let ids = 0;
   const cases = new CaseLibrary({
@@ -1411,4 +1413,74 @@ test("Correct (review of PR 1, S1): a version all hers says so, so the box does 
   const after = await service.get(caseId, "crisis-plan");
   assert.ok(after.outcome === "read");
   assert.equal(after.section.versions.at(-1)!.allHers, false, "the AI's draft is not hers");
+});
+
+test("Complete (item 157, PR 4): her paragraphs kept word for word and in order, what is missing added, saved as a new version", async () => {
+  const her = "Her first invented paragraph about the crisis plan.\n\nHer second invented paragraph.";
+  const answer = "Her first invented paragraph about the crisis plan.\n\nAn added paragraph on the antecedent strategies [REVIEW: confirm the strategies].\n\nHer second invented paragraph.\n\nAn added paragraph on monitoring.";
+  const { service, caseId, model } = await setup({ complete: answer });
+  saved(await service.saveText(caseId, "crisis-plan", her, null));
+  const events = await generate(service, caseId, "crisis-plan", { kind: "complete", fromVersion: 1 });
+  const task = model.prompts.find((prompt) => prompt.task.includes("Complete request"))!.task;
+  assert.match(task, /<current-text>\nHer first invented paragraph about the crisis plan\.\n\nHer second invented paragraph\.\n<\/current-text>/);
+  assert.match(task, /Paragraphs 1 and 2 of <current-text> are the BCBA's own text/, "every paragraph of hers is named, even when all are");
+  assert.match(task, /add only what this section's rules ask for that it is missing/);
+  assert.match(task, /\[REVIEW: what the BCBA needs to decide\]; a fact or a number nothing gives stays \[MISSING: \.\.\.\]/);
+  const savedEvent = events.find((event) => event.type === "saved");
+  assert.ok(savedEvent?.type === "saved" && savedEvent.result.outcome === "saved");
+  assert.deepEqual(savedEvent.result.section.versions.map((v) => [v.kind, v.basedOn]), [["hers", null], ["complete", 1]]);
+  assert.equal(savedEvent.result.section.versions[1].text, answer);
+  assert.equal(savedEvent.result.section.versions[0].text, her, "her version stays as it was");
+  assert.equal(savedEvent.result.section.versions[1].allHers, false);
+});
+
+test("Complete (item 157, PR 4): an answer that changes, drops or moves a paragraph of hers is not saved", async () => {
+  const her = "Her first invented paragraph.\n\nHer second invented paragraph.";
+  for (const answer of [
+    "Her first invented paragraph, now longer.\n\nHer second invented paragraph.\n\nAn added paragraph.",
+    "Her first invented paragraph.\n\nAn added paragraph.",
+    "Her second invented paragraph.\n\nHer first invented paragraph.\n\nAn added paragraph.",
+  ]) {
+    const { service, caseId } = await setup({ complete: answer });
+    saved(await service.saveText(caseId, "crisis-plan", her, null));
+    const events = await generate(service, caseId, "crisis-plan", { kind: "complete", fromVersion: 1 });
+    assert.deepEqual(events.find((event) => event.type === "saved"), { type: "saved", result: { outcome: "her-text-changed" } }, answer);
+    const after = await service.get(caseId, "crisis-plan");
+    assert.ok(after.outcome === "read");
+    assert.equal(after.section.versions.length, 1, "no new version");
+  }
+});
+
+test("Complete (item 157, PR 4): on an AI draft she edited, only her paragraph is held; the AI's may be completed", async () => {
+  const answer = "First paragraph of an invented draft, completed.\n\nHer own invented second paragraph.\n\nThird paragraph.\n\nAn added paragraph.";
+  const { service, caseId, model } = await setup({ complete: answer });
+  await generate(service, caseId, "crisis-plan", { kind: "draft" });
+  const edited = saved(await service.saveText(caseId, "crisis-plan", "First paragraph of an invented draft.\n\nHer own invented second paragraph.\n\nThird paragraph.", null));
+  const events = await generate(service, caseId, "crisis-plan", { kind: "complete", fromVersion: edited.section.currentVersion! });
+  const task = model.prompts.find((prompt) => prompt.task.includes("Complete request"))!.task;
+  assert.match(task, /Paragraph 2 of <current-text> is the BCBA's own text/);
+  const savedEvent = events.find((event) => event.type === "saved");
+  assert.ok(savedEvent?.type === "saved" && savedEvent.result.outcome === "saved");
+  assert.equal(savedEvent.result.section.versions.at(-1)!.kind, "complete");
+});
+
+test("Complete (item 157, PR 4): refused for a version that does not exist", async () => {
+  const { service, caseId } = await setup();
+  assert.deepEqual(await service.prepareGeneration(caseId, "crisis-plan", "anthropic", { kind: "complete", fromVersion: 3 }), { outcome: "version-not-found" });
+  await assert.rejects(service.prepareGeneration(caseId, "crisis-plan", "anthropic", { kind: "complete", fromVersion: 1, request: "more" }), /Refused/);
+});
+
+test("Complete (review of PR 4, M2): an answer with nothing added saves nothing, keeps the approval and runs no check", async () => {
+  const her = "Her first invented paragraph.\n\nHer second invented paragraph.";
+  const { service, caseId, model } = await setup({ complete: her + "\n" });
+  saved(await service.saveText(caseId, "crisis-plan", her, null));
+  saved(await service.approve(caseId, "crisis-plan", 1));
+  const events = await generate(service, caseId, "crisis-plan", { kind: "complete", fromVersion: 1 });
+  assert.deepEqual(events.find((event) => event.type === "saved"), { type: "saved", result: { outcome: "unchanged" } });
+  assert.ok(!events.some((event) => event.type === "checked"), "no consistency check");
+  assert.ok(!model.prompts.some((prompt) => prompt.task.includes("Consistency check")));
+  const after = await service.get(caseId, "crisis-plan");
+  assert.ok(after.outcome === "read");
+  assert.equal(after.section.versions.length, 1, "no duplicate version");
+  assert.equal(after.section.approvedVersion, 1, "the approval is kept");
 });

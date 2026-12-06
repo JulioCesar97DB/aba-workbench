@@ -125,6 +125,27 @@ export function improveFromVersion(passVersion: number | null, opened: Pick<Sect
 }
 
 /**
+ * "Complete it with the AI" pressed in the editor (item 157, PR 4): the version to complete, or null to send nothing. Any text can be
+ * completed, hers or the AI's: what she has on screen is saved first, then the version this editing pass wrote is completed, or the
+ * version she opened when there was nothing to save. Her paragraphs in it are kept word for word (src/main/sections.ts).
+ */
+export async function completeFromEditorVersion({
+  onScreen,
+  opened,
+  flush,
+  passVersion,
+}: {
+  onScreen: string;
+  opened: Pick<SectionVersion, "number"> | null;
+  flush: () => Promise<boolean>;
+  passVersion: () => number | null;
+}): Promise<number | null> {
+  if (onScreen.trim() === "") return null;
+  if (!(await flush())) return null;
+  return passVersion() ?? opened?.number ?? null;
+}
+
+/**
  * "Mejorarla con la IA" pressed in the editor (UX-3 review round 1, S1): the version to
  * improve, or null to send nothing. What she has on screen is saved first (`flush`); only
  * then is the version this editing pass wrote read (`passVersion`), since that save may be
