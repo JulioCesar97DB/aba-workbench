@@ -245,7 +245,7 @@ function FindingCard({ caseId, finding, sections, plan }: { caseId: string; find
       </>
     );
   return (
-    <li data-testid="ai-finding" data-kind={finding.kind} className="flex flex-col gap-2 rounded-md border border-border border-l-4 border-l-warning bg-surface px-3 py-2.5">
+    <li data-testid="ai-finding" data-kind={finding.kind} className="flex flex-col gap-2 rounded-md border border-border bg-surface px-3 py-2.5">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <span className="inline-flex items-center gap-1.5 font-semibold text-warning">
           <Icon name={KIND_ICONS[finding.kind]} />
