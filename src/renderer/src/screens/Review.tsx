@@ -12,6 +12,7 @@ import { cn } from "../components/cn.ts";
 import { Icon } from "../components/Icon.tsx";
 import { ButtonLink } from "../components/Link.tsx";
 import { TwoWays } from "../components/TwoWays.tsx";
+import { ReviewCount } from "../components/ReviewMark.tsx";
 import { useOpenedCase, usePatchOpenedCase } from "../open-case.tsx";
 import { beforePasting, firstToCopy, markedIn, reviewAction, wordsIn, type Marked } from "../review-view.ts";
 import { copiedLead } from "../section-view.ts";
@@ -20,6 +21,7 @@ import { StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { copiedSections } from "../step-states.ts";
 import { Highlighted, MarkNotSaved } from "./Section.tsx";
+import { AiFindings, useAiReviewCard, useFindingsFor } from "../review/AiReview.tsx";
 import { FieldGroups, useReviewPlan } from "../plan/review-fields.tsx";
 import { TextLink } from "../components/Link.tsx";
 import { fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
@@ -43,8 +45,8 @@ import { SOURCE_TYPE_NAMES, type SourceType } from "../../../shared/sources.ts";
  *   AI's draft, or start it);
  * - a copy is the section screen's copy: the same IPC (plain text only on the clipboard, as
  *   the plan's fields), the same line (what is still marked, where to paste it, not approved yet);
- * - below, the two ways: "Lee la evaluación completa" [Leer todo] and the AI's whole review,
- *   "Pronto";
+ * - below, the two ways: "Lee la evaluación completa" [Leer todo] and "Review the whole assessment with
+ *   the AI" (item 157, PR 5: review/AiReview.tsx), whose findings show under the entries they are about;
  * - the rail: how many are copied, and "Antes de pegar".
  *
  * "Leer todo" (#/cases/<id>/review/read): every section, read only, in one scroll.
@@ -93,7 +95,7 @@ function reviewEyebrow(t: TFunction): string {
 /** What the last copy did, shown under its row and said by the screen's live region; the markers are the main process's count of what it copied (review round 1, S1). */
 /** The last copy on this screen: `version` is the version copied; `serial` counts the copies, so a mark that fails again is said again. */
 type LastCopy =
-  | { sectionId: ReportSectionId; outcome: "copied"; version: number; serial: number; markers: number; allMissing: boolean; approved: boolean; marked: boolean }
+  | { sectionId: ReportSectionId; outcome: "copied"; version: number; serial: number; markers: number; allMissing: boolean; reviews: number; approved: boolean; marked: boolean }
   | { sectionId: ReportSectionId; outcome: "failed" };
 
 export function ReviewScreen() {
@@ -111,6 +113,7 @@ export function ReviewScreen() {
   const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
   const entries = matrixOrder({ groups: plan.groups, sources: opened.sources.sources, behaviors, behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined });
   const rowById = new Map(rows.map((row) => [row.summary.id, row]));
+  const aiCard = useAiReviewCard(opened.id, rows.some((row) => (row.text ?? "").trim() !== ""));
 
   /** The sections being copied now: a second press while one runs does nothing (review round 1, minor 7). */
   const copying = useRef(new Set<ReportSectionId>());
@@ -126,7 +129,7 @@ export function ReviewScreen() {
     let next: LastCopy;
     if (result?.outcome === "copied") {
       if (result.marked) patch(opened.id, { sections: result.marked.sections });
-      next = { sectionId: summary.id, outcome: "copied", version, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, approved: summary.approvedVersion === version, marked: result.marked !== null };
+      next = { sectionId: summary.id, outcome: "copied", version, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, reviews: result.reviews, approved: summary.approvedVersion === version, marked: result.marked !== null };
     } else {
       next = { sectionId: summary.id, outcome: "failed" };
     }
@@ -138,7 +141,8 @@ export function ReviewScreen() {
   async function copyFields(ids: string[]) {
     setSaid("");
     const done = await plan.copy(ids);
-    const words = done.ok ? (done.markers > 0 ? t("planStep.copy.doneMarked", { count: done.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed");
+    const copiedWords = done.ok ? (done.markers > 0 ? t("planStep.copy.doneMarked", { count: done.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed");
+    const words = done.ok && done.reviews > 0 ? `${copiedWords} ${t("reviewMark.copied", { count: done.reviews })}` : copiedWords;
     setSaid(done.ok && !done.marked ? `${words} ${t("planStep.copy.notMarked")}` : words);
   }
 
@@ -181,6 +185,7 @@ export function ReviewScreen() {
                   <MatrixHeading entry={entry} />
                 )}
                 <MatrixBody caseId={opened.id} entry={entry} plan={plan} onCopy={(ids) => void copyFields(ids)} />
+                <EntryFindings caseId={opened.id} entry={entry} plan={plan.read?.plan ?? null} sections={opened.sections} />
               </li>
             );
           })}
@@ -196,25 +201,18 @@ export function ReviewScreen() {
               </ButtonLink>
             ),
           }}
-          ai={{
-            title: t("review.aiTitle"),
-            body: t("review.aiBody"),
-            actions: <SoonTag />,
-          }}
+          ai={{ title: aiCard.title, body: aiCard.body, actions: aiCard.actions }}
+          aiConnected={aiCard.connected}
         />
       </div>
     </WorkArea>
   );
 }
 
-/** "Pronto" on the AI's card (owner's decision P4): not a button, the review with the AI comes later. */
-function SoonTag() {
-  const { t } = useTranslation();
-  return (
-    <span data-testid="review-ai-soon" className="inline-flex items-center rounded-sm border border-dashed border-accent px-2 py-0.5 text-sm font-medium text-fg-on-accent-subtle">
-      {t("summary.soon")}
-    </span>
-  );
+/** Under an entry of the list: what the AI's last review of the whole assessment found there (item 157, PR 5). */
+function EntryFindings({ caseId, entry, plan, sections }: { caseId: string; entry: MatrixEntry; plan: PlanView | null; sections: readonly SectionSummary[] }) {
+  const findings = useFindingsFor(caseId, entry, plan);
+  return <AiFindings caseId={caseId} findings={findings} sections={sections} plan={plan} />;
 }
 
 /** One section: its number, title, state, words and what is still marked; "✓ Copiada"; its one button (layout rule 5). */
@@ -261,7 +259,8 @@ function ReviewRow({
           </h2>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
             <span>{meta}</span>
-            {marked.count > 0 ? <MarkedChip marked={marked} /> : null}
+            {marked.count - marked.reviews > 0 ? <MarkedChip marked={marked} /> : null}
+            <ReviewCount count={marked.reviews} />
             {copiedBefore ? <span>{t("review.copiedBefore", { number: summary.copiedVersion })}</span> : null}
           </p>
         </div>
@@ -377,7 +376,7 @@ function MarkedChip({ marked }: { marked: Marked }) {
   const { t } = useTranslation();
   return (
     <span data-testid="marked-chip" className="rounded-sm bg-warning-subtle px-1.5 font-medium text-warning">
-      {marked.allMissing ? t("review.toComplete", { count: marked.count }) : t("review.marked", { count: marked.count })}
+      {marked.allMissing ? t("review.toComplete", { count: marked.count }) : t("review.marked", { count: marked.count - marked.reviews })}
     </span>
   );
 }
@@ -393,11 +392,12 @@ function CopiedLine({ last, section, copiedVersion }: { last: LastCopy; section:
     );
   }
   const lead = copiedLead(last);
-  const warn = lead.key !== "copiedLead" || !last.approved;
+  const warn = lead.key !== "copiedLead" || last.reviews > 0 || !last.approved;
   return (
     <>
       <p data-testid="copied-line" className={cn("max-w-reading pl-8.5 text-sm font-medium", warn ? "text-warning" : "text-success")}>
-        {lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })} {pasteWhere(t, section)}
+        {lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })} {last.reviews > 0 ? `${t("reviewMark.copied", { count: last.reviews })} ` : null}
+        {pasteWhere(t, section)}
         {last.approved ? null : ` ${t("section.copiedNotApprovedYet")}`}
       </p>
       {/*
@@ -426,7 +426,9 @@ function copySentence(t: TFunction, last: LastCopy): string {
   if (last.outcome === "failed") return t("section.copyFailed");
   const section = REPORT_SECTIONS.find((item) => item.id === last.sectionId);
   const lead = copiedLead(last);
-  const parts = [lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count }), t("section.pasteWhere", { section: section?.title ?? "" })];
+  const parts = [lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })];
+  if (last.reviews > 0) parts.push(t("reviewMark.copied", { count: last.reviews }));
+  parts.push(t("section.pasteWhere", { section: section?.title ?? "" }));
   if (!last.approved) parts.push(t("section.copiedNotApprovedYet"));
   return parts.join(" ");
 }
@@ -459,6 +461,11 @@ function ReviewRail({ rows, copied, groups, plan }: { rows: Array<{ summary: Sec
             <p data-testid="fields-markers" className={cn("text-sm", fields.markers > 0 ? "text-warning" : "text-fg-muted")}>
               {fields.markers > 0 ? t("review.matrix.fieldsMarked", { count: fields.markers }) : t("review.matrix.fieldsNoMarkers")}
             </p>
+            {fields.reviews > 0 ? (
+              <p data-testid="fields-reviews" className="text-sm text-fg-on-accent-subtle">
+                {t("reviewMark.fieldsMarked", { count: fields.reviews })}
+              </p>
+            ) : null}
           </>
         ) : null}
         <p className="text-sm text-fg-muted">{t("review.progressNote")}</p>

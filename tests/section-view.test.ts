@@ -111,15 +111,15 @@ test("a version's day: today, yesterday, or neither, on this computer's calendar
   assert.equal(relativeDay(new Date(2026, 10, 21, 12, 0).toISOString(), now), null);
 });
 
-test("Improve it with the AI from the editor: only her text, as she has it on screen (review round 1, S1)", () => {
+test("Improve it with the AI from the editor: only the BCBA's text, as she has it on screen (review round 1, S1)", () => {
   const draft = version(2, "draft", null, "The AI's text.");
-  const hers = version(1, "hers", null, "Her text.");
-  // An AI draft opened in the editor and left as it was is not her text.
+  const hers = version(1, "hers", null, "The BCBA's text.");
+  // An AI draft opened in the editor and left as it was is not the BCBA's text.
   assert.equal(canImproveFromEditor("The AI's text.", draft), false);
   // Once she changed it, what is on screen is hers.
   assert.equal(canImproveFromEditor("The AI's text, corrected by her.", draft), true);
-  // Her own version, untouched, is her text as it is.
-  assert.equal(canImproveFromEditor("Her text.", hers), true);
+  // Her own version, untouched, is the BCBA's text as it is.
+  assert.equal(canImproveFromEditor("The BCBA's text.", hers), true);
   // A new text she pastes, once there is one.
   assert.equal(canImproveFromEditor("  ", null), false);
   assert.equal(canImproveFromEditor("Pasted.", null), true);
@@ -131,7 +131,7 @@ test("Improve it with the AI from the editor: only her text, as she has it on sc
 });
 
 /**
- * One editing pass as the screen runs it: her text on screen, the version the pass has
+ * One editing pass as the screen runs it: the BCBA's text on screen, the version the pass has
  * written so far, and a flush that saves what is on screen (one version per pass: the
  * first save makes the next version, later saves update it).
  */
@@ -152,13 +152,13 @@ function editingPass(opened: SectionVersion | null, nextNumber: number, initial:
   return { pass, press, opened };
 }
 
-test("Improve it with the AI from the editor sends what is on screen when she presses it, saved as her text first (review round 1, S1)", async () => {
+test("Improve it with the AI from the editor sends what is on screen when she presses it, saved as the BCBA's text first (review round 1, S1)", async () => {
   const draft = version(2, "draft", null, "The AI's text.");
   // She opens the AI's draft, types a correction and presses at once: nothing of this pass is saved yet.
   const quick = editingPass(draft, 3, draft.text);
-  quick.pass.onScreen = "The AI's text, with her correction.";
+  quick.pass.onScreen = "The AI's text, with the BCBA's correction.";
   assert.equal(await quick.press(), 3);
-  assert.deepEqual(quick.pass.sent, [{ version: 3, text: "The AI's text, with her correction." }]);
+  assert.deepEqual(quick.pass.sent, [{ version: 3, text: "The AI's text, with the BCBA's correction." }]);
 
   // An earlier save of this pass, then more typing: the newest text is saved into the pass's version, and that is sent.
   const later = editingPass(draft, 3, draft.text);
@@ -174,7 +174,7 @@ test("Improve it with the AI from the editor sends what is on screen when she pr
   assert.equal(untouched.pass.flushes, 0);
 
   // Her own version, untouched: that version, as it is.
-  const hers = version(1, "hers", null, "Her text.");
+  const hers = version(1, "hers", null, "The BCBA's text.");
   const own = editingPass(hers, 3, hers.text);
   assert.equal(await own.press(), 1);
   assert.deepEqual(own.pass.sent, []);

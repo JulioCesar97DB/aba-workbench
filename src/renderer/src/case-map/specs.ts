@@ -1,3 +1,4 @@
+import { OPEN_ITEM_LIMITS } from "../../../shared/open-items.ts";
 import {
   BARRIER_TAGS,
   EVIDENCE_TOOLS,
@@ -146,6 +147,7 @@ export const ITEM_FIELDS: Record<MapPartId, FieldSpec[]> = {
   facts: [long("text"), { key: "homeSection", kind: "section" }],
   openItems: [
     { key: "kind", kind: "plainChoice", options: OPEN_ITEM_KINDS, words: "openItemKinds", optional: false },
+    { key: "question", kind: "plain", max: OPEN_ITEM_LIMITS.question },
     { key: "text", kind: "plain", max: T.text, multiline: true },
     { key: "homeSection", kind: "section" },
     { key: "status", kind: "plainChoice", options: ITEM_STATUSES, words: "statuses", optional: false },

@@ -2,7 +2,7 @@
  * pnpm plan-verify: the plan's first real check (the Plan step, PR 2; D30), through the real
  * app, hidden, on invented cases. It starts the built app with --hidden (no window shown, no
  * Dock icon, never the focus; checked at launch, every few seconds and at the end, as pnpm
- * eval does) and, through window.aba as she would:
+ * eval does) and, through window.aba as the BCBA would:
  *
  * 1. creates invented case B with its sources, and gives it the approved case map of the
  *    paused PR 0 (fixtures/cases/case-b-sofia/approved-map.json): the map's draft is answered
@@ -12,7 +12,7 @@
  * 3. one "Cambio" on a management entry the AI proposed;
  * 4. a second invented case with a planted plan (fixtures/plans/planted-review.json: a clash,
  *    a function with no replacement, a never-list procedure described), typed in by hand as
- *    hers, then "Revisar el plan otra vez".
+ *    the BCBA's, then "Revisar el plan otra vez".
  *
  * Requests on the real route: 6 (interventions, programs, glossary, review; the Cambio; the
  * planted review), at most 9 with one repair on each of the first three (coordinator's
@@ -26,7 +26,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import type { AbaApi, GenerationUpdateEvent, PlanChangeTarget } from "../src/shared/api.ts";
+import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
+import type { PlanFocus } from "../src/shared/plan.ts";
 import { outgoingSourceTitle } from "../src/main/outgoing.ts";
 import { caseMapView, planView } from "../src/main/case-map.ts";
 import { planChecks, reviewFindings } from "../src/shared/plan-checks.ts";
@@ -91,9 +92,9 @@ function aba<T>(page: Page, call: (api: AbaApi, input: unknown) => Promise<T>, i
 }
 
 /** Runs one AI action through window.aba and waits for its "finished", recording every event but the text with its second. */
-async function run(page: Page, input: { caseId: string; provider: string; action: "draft" | "change" | "review"; target?: PlanChangeTarget; request?: string }) {
+async function run(page: Page, input: { caseId: string; provider: string; action: "draft" | "change" | "review"; focus?: PlanFocus }) {
   return (await page.evaluate(
-    async ({ caseId, provider, action, target, request, timeoutMs }) => {
+    async ({ caseId, provider, action, focus, timeoutMs }) => {
       const api = (globalThis as unknown as { aba: AbaApi }).aba;
       const generationId = crypto.randomUUID();
       const started = performance.now();
@@ -111,7 +112,7 @@ async function run(page: Page, input: { caseId: string; provider: string; action
       });
       const chosen = provider as "openai" | "anthropic";
       const start =
-        action === "draft" ? await api.startPlanDraft(caseId, generationId, chosen, "all") : action === "change" ? await api.startPlanChange(caseId, generationId, chosen, target!, request!) : await api.startPlanReview(caseId, generationId, chosen);
+        action === "draft" ? await api.startPlanDraft(caseId, generationId, chosen, "all") : action === "change" ? await api.startPlanFocus(caseId, generationId, chosen, focus!) : await api.startPlanReview(caseId, generationId, chosen);
       if (start.outcome === "started") await done;
       return { start: start.outcome, events, seconds: Math.round((performance.now() - started) / 1000) };
     },
@@ -183,7 +184,7 @@ if (!args.rehearse) {
 const created = await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), "Plan verify, " + CASE + " (invented)");
 if ((created as { outcome: string }).outcome !== "created") fail("could not create the case.");
 const caseId = (created as unknown as { case: { id: string } }).case.id;
-// Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+// The BCBA's client sheet, as the BCBA fills in the form (T9, PR 4): every request of the case is de-identified with it.
 const sheet = fixtureSheet(caseFolder);
 if (sheet) await saveFixtureSheet(page, caseId, sheet);
 for (const source of sources) {
@@ -249,9 +250,9 @@ console.log("  " + proposal.start + ", " + proposal.seconds + " s");
 let afterProposal = readCase("Plan verify");
 const entry = planView(afterProposal).parts.interventions.items.find((item) => item.kind === "maladaptive" && item.by === "ai");
 const change = entry
-  ? await run(page, { caseId, provider, action: "change", target: { part: "interventions", itemId: entry.id }, request: "Make it shorter, and name the replacement request it prompts." })
+  ? await run(page, { caseId, provider, action: "change", focus: { part: "interventions", itemId: entry.id, view: null, fields: [], action: "correct", correction: "Make it shorter, and name the replacement request it prompts.", acceptedConfirmed: false } })
   : null;
-if (change) console.log("  Cambio on " + entry!.id + ": " + change.start + ", " + change.seconds + " s");
+if (change) console.log("  Correct on " + entry!.id + ": " + change.start + ", " + change.seconds + " s");
 // Case B's requests end here: the planted case below has a sheet of its own (none).
 const sweep = args.rehearse && sheet ? { requests: 0, leaks: [] as ReturnType<typeof sweepBodies> } : null;
 if (sweep && sheet) {

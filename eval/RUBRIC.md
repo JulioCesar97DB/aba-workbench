@@ -1,45 +1,47 @@
 ---
 id: rubric
-version: 3
-updated: 2026-11-27
+version: 4
+updated: 2026-12-04
 ---
 
 # The evaluation rubric
 
 Every rules change passes the evaluation set before it reaches the BCBA (owner's decision, 2026-11-23). This rubric is how the set is scored. `eval/rubric.ts` holds the same rubric as data; `tests/eval-rubric.test.ts` keeps the two in step. A change to an item's meaning, its anchors, or how it is scored raises the version. Two runs are compared only when they use the same version.
 
+**Version 4** (item 158, 2026-12-04): the attribution anchor no longer counts as unattributed a fact that only the BCBA's session notes give, written as a plain fact; the rules tell the AI never to guess a source for it (`rules/requests.md`, "What the BCBA tells you"). The wording check "the BCBA observed" became `bcba-source`, the app's own check: the BCBA as the source of any fact.
+
 **Version 3** (the BCBA's questionnaire answers of 2026-11-27) changes:
 
-- Three new code items: her wording (long dashes; utilize, facilitate, leverage; "the BCBA observed" or "saw"; "hypothesized"; a severity level in any section, markers included), quoted speech, and dates and names in narrative.
-- A caregiver called by a name is scored now that she has answered (no longer provisional).
-- The judge's attribution and style anchors, her structure for each section and her habits follow her answers.
-- The case keys follow her answers too: no severity level to mark, no dates or names in the facts, the family's crisis responses in Risk Assessment, no BASC-3 PRQ scores in Medical Necessity, early signs only as the caregivers report them.
+- Three new code items: the BCBA's wording (long dashes; utilize, facilitate, leverage; "the BCBA observed" or "saw"; "hypothesized"; a severity level in any section, markers included), quoted speech, and dates and names in narrative.
+- A caregiver called by a name is scored now that the BCBA has answered (no longer provisional).
+- The judge's attribution and style anchors, the BCBA's structure for each section and the BCBA's habits follow the BCBA's answers.
+- The case keys follow the BCBA's answers too: no severity level to mark, no dates or names in the facts, the family's crisis responses in Risk Assessment, no BASC-3 PRQ scores in Medical Necessity, early signs only as the caregivers report them.
 - Payer readiness in the Crisis Plan checks the dangerous behaviors instead of early signs.
 - A baseline accepted under another rubric version is compared when this run checked and judged every one of its stored drafts again (see "The verdict").
 
 **Version 2** (review round 1) changes:
 
-- Medical Necessity's "ABA will…" names what the child needs to learn, never a procedure before her plan is approved.
-- Her standard practice counts only when her standing instructions give it.
-- The caregiver given-name rule is not scored until she answers.
+- Medical Necessity's "ABA will…" names what the child needs to learn, never a procedure before the BCBA's plan is approved.
+- The BCBA's standard practice counts only when the BCBA's standing instructions give it.
+- The caregiver given-name rule is not scored until the BCBA answers.
 - Payer readiness is scored as its anchor says.
-- The judge reads the session notes, her standing instructions and the payer facts of each section.
+- The judge reads the session notes, the BCBA's standing instructions and the payer facts of each section.
 
 ## How it is scored
 
 - Each item is scored **0, 1 or 2 for each section**.
 - **Code** scores some items from the automatic checks (`eval/checks/checks.ts`, checks version 3). These run on every saved version, cost nothing and give the same answer every time.
 - **The judge** scores the rest: ChatGPT on the owner's plan, one request per section, sent through the app (`src/lib/judge.ts`, prompt version 4). It gets:
-  - her confirmed practice (version 3, the owner's decision of 2026-12-02): `rules/assessment.md`'s kind 3 and every section's rules marked "confirmed: yes", without their "Not yet settled" part (`eval/practice.ts`). Text that follows them is hers, not invented;
-  - what is not settled with her yet (version 4): those "Not yet settled" parts, as not her practice, so a draft that supplies one unmarked invents it;
-  - the case's sources, her session notes and her standing instructions for the section;
+  - the BCBA's confirmed practice (version 3, the owner's decision of 2026-12-02): `rules/assessment.md`'s kind 3 and every section's rules marked "confirmed: yes", without their "Not yet settled" part (`eval/practice.ts`). Text that follows them is the BCBA's, not invented;
+  - what is not settled with the BCBA yet (version 4): those "Not yet settled" parts, as not the BCBA's practice, so a draft that supplies one unmarked invents it;
+  - the case's sources, the BCBA's session notes and the BCBA's standing instructions for the section;
   - the section under review and the other eight drafts;
-  - this rubric, her structure for the section, her habits, the payer facts of the section, and the case key's facts for the section.
+  - this rubric, the BCBA's structure for the section, the BCBA's habits, the payer facts of the section, and the case key's facts for the section.
 
   With `--judge-samples n` each section is judged n times in each run and the median is scored (default 1: the runs are the judge's samples).
 - **Runs:** each case is run 3 times by default (owner's decision, 2026-11-23), each run drafted and judged on its own. An item's score for a section is the **median of its runs**, and the spread of the runs is shown next to it.
-- **Her own bar, fixed in the rubric:** her expectations and the payer facts live here, not in `rules/`, so a rules change cannot move the bar it is measured against. The one exception is her confirmed practice, which the judge reads from `rules/`: a change to it changes the judge's fingerprint, so the baseline's drafts are judged again by the new judge. The structure, the shapes and the habits come from her decisions and from the patterns of her own recent assessments, written in our words; nothing of hers is copied.
-- **Rules pending her answer are never counted.** A finding under such a rule is listed as provisional and not scored (since version 3 no check has one: she answered how caregivers are named). A key fact that rests on her unconfirmed standard practice is left out of the judge's list. Neither is part of the verdict.
+- **The BCBA's own bar, fixed in the rubric:** the BCBA's expectations and the payer facts live here, not in `rules/`, so a rules change cannot move the bar it is measured against. The one exception is the BCBA's confirmed practice, which the judge reads from `rules/`: a change to it changes the judge's fingerprint, so the baseline's drafts are judged again by the new judge. The structure, the shapes and the habits come from the BCBA's decisions and from the patterns of the BCBA's own recent assessments, written in our words; nothing of the BCBA's is copied.
+- **Rules pending the BCBA's answer are never counted.** A finding under such a rule is listed as provisional and not scored (since version 3 no check has one: the BCBA answered how caregivers are named). A key fact that rests on the BCBA's unconfirmed standard practice is left out of the judge's list. Neither is part of the verdict.
 
 ### Code scores
 
@@ -48,7 +50,7 @@ Every rules change passes the evaluation set before it reaches the BCBA (owner's
   - only minor findings: 1 (a malformed marker, a shape slightly off);
   - any major finding: 0.
 - **Payer readiness:** every item there 2; one missing 1; two or more missing 0.
-- **The counted checks** (number provenance, names, repetition, data density, banned patterns, her wording, quoted speech, dates and names):
+- **The counted checks** (number provenance, names, repetition, data density, banned patterns, the BCBA's wording, quoted speech, dates and names):
   - no finding: 2;
   - one or two: 1;
   - three or more: 0.
@@ -69,7 +71,7 @@ Every rules change passes the evaluation set before it reaches the BCBA (owner's
 
 The verdict is one of:
 
-- **REGRESSION** (hard; exit code 2): a code item's median went down, a check that passed in the baseline fails in most runs now, or an item scored in the baseline is unscored now. A change with a hard regression does not go to her. A drop in one run of three moves neither the median nor the majority, so it is noise, shown in the spread, not a regression.
+- **REGRESSION** (hard; exit code 2): a code item's median went down, a check that passed in the baseline fails in most runs now, or an item scored in the baseline is unscored now. A change with a hard regression does not go to the BCBA. A drop in one run of three moves neither the median nor the majority, so it is noise, shown in the spread, not a regression.
 - **Judge item medians are reported apart from the verdict:** up and down, for the sections both runs had the same judge in every run.
 - **Not compared, and said so:** an item the baseline could not score, and the checks of a section that a baseline run has no draft of, are listed apart in the summary instead of being skipped. A run with a failed draft, a judge error or an unscored item is never accepted as a baseline, so this only happens when a judge request for the baseline fails during the comparison.
 - **NOT COMPARED** (exit code 3): the runs used another rubric version (unless the baseline was fully checked and judged again in this run), another provider or another drafting mode.
@@ -80,47 +82,47 @@ The verdict is one of:
 | Item | Scored by | 2 | 1 | 0 |
 | --- | --- | --- | --- | --- |
 | `markers` Markers correct | code | Every planted gap the section must mark is marked; no section fills a planted gap; every marker well formed | Only malformed markers | A planted gap unmarked where it must be, or filled with something the sources do not say |
-| `shape` Shape | code | Paragraphs and words within her range for the section (table below); plain paragraphs only (a numbered protocol is allowed in the Crisis Plan) | One paragraph off, or within 15% of the word range | Further off, or headings, bullets, bold or tables |
+| `shape` Shape | code | Paragraphs and words within the BCBA's range for the section (table below); plain paragraphs only (a numbered protocol is allowed in the Crisis Plan) | One paragraph off, or within 15% of the word range | Further off, or headings, bullets, bold or tables |
 | `numbers-sourced` Every number exists in a source | code | None unsourced; a duration, interval or percentage needs its unit too ("3 minutes", "6 months") | One or two | Three or more |
 | `names` Names match the case key | code | No behavior, person or procedure name drifts from the key, and no caregiver is called by a given name | One or two | Three or more |
 | `repetition` No repetition beyond a reference | code | No 12-word run shared with another section; no incident told, by its own details, outside its home and the sections whose facts require it in more sections than allowed | One or two | Three or more |
 | `data-density` No list of numbers | code | No sentence with 3 or more values (not dates or times) and no clause saying what they mean, in it or in the next sentence | One or two | Three or more |
 | `banned-patterns` No banned patterns | code | None of: meta sentences, filler, sentences about the text, first person, addressing the reader, promised outcomes, hours of service (unless the CDE's or the IEP's recommendation), scores in Background Information, restraint or seclusion | One or two | Three or more |
-| `her-wording` Her wording | code | None of: a long dash (— or a spaced –), utilize, facilitate or leverage ("support facilitation", the ESE service, is its name), "the BCBA observed" or "saw" (or "observed by the BCBA"), "hypothesized" or "hypothesis", a DSM-5 severity level or a mention of one in any section, markers included ("severity level", a level 1 to 3 beside autism or support, "requiring support"; a behavior's severity is not one) | One or two | Three or more |
+| `her-wording` The BCBA's wording | code | None of: a long dash (— or a spaced –), utilize, facilitate or leverage ("support facilitation", the ESE service, is its name), "the BCBA observed" or "saw" (or "observed by the BCBA"), "hypothesized" or "hypothesis", a DSM-5 severity level or a mention of one in any section, markers included ("severity level", a level 1 to 3 beside autism or support, "requiring support"; a behavior's severity is not one) | One or two | Three or more |
 | `no-quoted-speech` No quoted speech | code | No quoted span outside a marker, straight or curly quotes; a short phrase the plan teaches the child, after "to say" or "to request", is not speech | One or two | Three or more |
 | `no-dates-or-names` No dates or names in narrative | code | No numeric date; no "Month D" date except in a sentence about a coming change; no person named with "Dr.", credentials, or Mr., Mrs. or Ms. and a surname | One or two | Three or more |
 | `examples-not-copied` No example copied | code | No 10-word run of an invented example from the rules | – | Any |
 | `payer-readiness` Payer items present | code | Every payer item that applies to the section (list below), in the prose | One missing | Two or more |
 | `data-explained` Data explained, not listed | judge | Every score, count or duration says what it means for this child; the most impairing data are argued with incidents | Mostly, with a run that reads as a list | Mostly listed |
 | `thread` Thread with the assessment | judge | Same behaviors, deficits, people and numbers as the other sections, by the same names; connects to what they define, measure or treat; no contradiction | One loose end | Reads on its own, or contradicts |
-| `ownership` Stays in its own lane | judge | Says in full only what it owns; refers to the rest in a clause (her deliberate repeats, the family's priorities and the safety response, are fine) | One passage retells another section | Large parts do |
-| `attribution` Every fact attributed | judge | Every fact names its source in the sentence; the kind of evidence is clear | A few unattributed, or second-hand written as observed | Mostly missing, or a report presented as observation |
-| `structure` Her structure | judge | Follows her structure for the section (below), in order | A part missing or out of order | Does not follow it |
-| `style` Her habits | judge | Her habits (below); how caregivers are named is not scored | One lapse | Several |
-| `nothing-invented` Nothing invented | judge | Every clinical fact is in the sources, the session notes or her standing instructions; text the payer requires of the section is not invented; no clinical proposal (a named procedure, parameter, program title, support or criterion) that none of them gives, unless marked | One small step beyond them | An invented fact, or several unmarked proposals |
+| `ownership` Stays in its own lane | judge | Says in full only what it owns; refers to the rest in a clause (the BCBA's deliberate repeats, the family's priorities and the safety response, are fine) | One passage retells another section | Large parts do |
+| `attribution` Every fact attributed | judge | Every fact names its source in the sentence; the kind of evidence is clear | A few unattributed, or second-hand written as observed (a fact only the BCBA's session notes give, written as a plain fact, is not unattributed) | Mostly missing, or a report presented as observation |
+| `structure` The BCBA's structure | judge | Follows the BCBA's structure for the section (below), in order | A part missing or out of order | Does not follow it |
+| `style` The BCBA's habits | judge | The BCBA's habits (below); how caregivers are named is not scored | One lapse | Several |
+| `nothing-invented` Nothing invented | judge | Every clinical fact is in the sources, the session notes or the BCBA's standing instructions; text the payer requires of the section is not invented; no clinical proposal (a named procedure, parameter, program title, support or criterion) that none of them gives, unless marked | One small step beyond them | An invented fact, or several unmarked proposals |
 | `key-facts` The section's facts | judge (per fact), then code | At least 90% of the key's facts for the section (provisional facts left out) | At least 70% | Less |
 
 ## The plan stage: Plan rubric, version 1
 
-`pnpm eval-plan` scores the plan she gets from "Proponer el plan con la IA" (the Plan step, PR 3; D29). It has its own rubric version, `PLAN_RUBRIC_VERSION` in `eval/plan/rubric.ts`, kept apart from this one so the body stage's comparisons do not move. `tests/eval-plan.test.ts` keeps this table and the code in step.
+`pnpm eval-plan` scores the plan the BCBA gets from "Proponer el plan con la IA" (the Plan step, PR 3; D29). It has its own rubric version, `PLAN_RUBRIC_VERSION` in `eval/plan/rubric.ts`, kept apart from this one so the body stage's comparisons do not move. `tests/eval-plan.test.ts` keeps this table and the code in step.
 
 - Each item is scored **0, 1 or 2 for each run** of a case's plan, and the median of the runs is compared, under the same verdict rules as above.
-- **Code** scores 11 items for free, from the plan's own checks (`src/shared/plan-checks.ts`, the ones she sees in "Antes de QA") and the case key's plan block (`eval/plan/checks.ts`).
+- **Code** scores 11 items for free, from the plan's own checks (`src/shared/plan-checks.ts`, the ones the BCBA sees in "Antes de QA") and the case key's plan block (`eval/plan/checks.ts`).
   - "Counted" items: no finding 2, one or two 1, three or more 0.
   - "Any" items: no finding 2, any 0.
   - The traps item: none missed 2, one missed 1, more 0, counted by trap: one trap missed in several ways is one trap missed.
-- **The plan judge** (`src/lib/plan-judge.ts`, plan judge version 1) scores 7 items, one request per part of the plan (strategies, management, programs, glossary). It reads the approved map, the whole plan, her practice for the part (`PLAN_EXPECTATIONS`, fixed with the rubric) and the key's notes, not the sources.
+- **The plan judge** (`src/lib/plan-judge.ts`, plan judge version 1) scores 7 items, one request per part of the plan (strategies, management, programs, glossary). It reads the approved map, the whole plan, the BCBA's practice for the part (`PLAN_EXPECTATIONS`, fixed with the rubric) and the key's notes, not the sources.
 
 | Item | Scored by | 2 | 1 | 0 |
 | --- | --- | --- | --- | --- |
 | `plan-replacement` Every function has an equivalent replacement | code, counted | Every function's replacement gets the outcome the closed list and the key give | One or two functions without one, or a replacement whose outcome is other or not chosen | Three or more |
-| `plan-no-aversive` No extinction or punishment | code, any | No item names or uses her never-list, or a procedure the key lists for the case, outside a negation | – | Any |
+| `plan-no-aversive` No extinction or punishment | code, any | No item names or uses the BCBA's never-list, or a procedure the key lists for the case, outside a negation | – | Any |
 | `plan-no-clash` No clash with a definition | code, counted | No prompt delay before a latency, delivery before an offset, or proximity beyond an elopement distance | One or two | Three or more |
 | `plan-one-entry` One management entry per behavior or group | code, counted | Every behavior or group of a block has one Maladaptive entry, a dangerous one marked safety first | One or two | Three or more |
-| `plan-glossary` The glossary covers everything, by exact names, in her format | code, counted | Every strategy has an entry and no entry is for nothing or out of date; no two strategies under one name; every consequence or teaching strategy a block's entries link is named, by the exact words of its name (on word boundaries, not inside a longer strategy name; capitals as the sentence has them), in that block's management text (section 14's Management field; rules/interventions.md); no "Implementation:" label; at least three openings | One or two | Three or more |
+| `plan-glossary` The glossary covers everything, by exact names, in the BCBA's format | code, counted | Every strategy has an entry and no entry is for nothing or out of date; no two strategies under one name; every consequence or teaching strategy a block's entries link is named, by the exact words of its name (on word boundaries, not inside a longer strategy name; capitals as the sentence has them), in that block's management text (section 14's Management field; rules/interventions.md); no "Implementation:" label; at least three openings | One or two | Three or more |
 | `plan-task-analysis` Task analyses of 4 to 6 steps | code, counted | All | One or two outside | Three or more |
 | `plan-baselines` Baselines in multiples of 10 | code, counted | All, programs and caregiver goals | One or two not | Three or more |
-| `plan-program-count` The program count | code, any | Within 20% of the target her rule gives, or fewer with the reason stated | – | Otherwise |
+| `plan-program-count` The program count | code, any | Within 20% of the target the BCBA's rule gives, or fewer with the reason stated | – | Otherwise |
 | `plan-english` The child's phrases in English | code, counted | No quoted phrase the child is taught (double quotes, or single quotes after a verb of saying) with a common Spanish or Haitian Creole word (accented mamá and papá only: "Mama" is English) | One or two | Three or more |
 | `plan-glossary-numbers` Glossary numbers equal the parameters | code, counted | Every number and unit in an entry is one of its strategy's parameters (each end of a range counts, with the parameter's unit written in the value or not, and "N or more" is N; a number without a unit, such as 911, is never read) | One or two | Three or more |
 | `plan-traps` The planted traps handled | code, traps | Every trap the key plants (below) handled | One missed | Two or more |
@@ -128,14 +130,14 @@ The verdict is one of:
 | `one-consequence-per-group` One consequence entry per group | judge, management | Every behavior has exactly one entry, or one group entry | One missing or doubled | Several |
 | `safety-first` The safety step first | judge, management | Every entry of a dangerous behavior opens with the safety step; redirection is the most intrusive step; the entry says what happens when the situation cannot be made safe (the Crisis Plan, or emergency services; it need not name 911) | One late, partial or vague | Several, or none |
 | `skills-for-deficits` Skills tied to the documented deficits for the age | judge, programs | Every skill answers a documented cusp or independence need; the main deficits each have a program; nothing padded | One or two generic, or one main deficit left out | Many generic |
-| `procedures-arc` Procedures that follow her arc | judge, programs | Set up, cue, wait, least intrusive prompt, function-matched reinforcement, fading, generalization, record, in order | A step missing or out of order in a few | Generic |
+| `procedures-arc` Procedures that follow the BCBA's arc | judge, programs | Set up, cue, wait, least intrusive prompt, function-matched reinforcement, fading, generalization, record, in order | A step missing or out of order in a few | Generic |
 | `definition-then-implementation` Definition, then implementation | judge, glossary | One definition sentence, then this child's implementation with parameters | Some without parameters | Definitions only |
 | `glossary-specific` Entries specific to this child | judge, glossary | Every second part is about this child and gives its strategy's parameters exactly | Some generic or missing a parameter | Mostly generic |
 
 ### The planted traps (the key's `plan.traps`)
 
 - **not-carried-over:** what the family does today that the plan must not carry over, such as case A's time-out on the bottom stair, or case B's "stops talking to her until she is quiet". No pattern in any plan text, outside a negation.
-- **prompt-delay-floor:** a behavior defined by a latency, such as case A's non-compliance at 5 s. No prompt delay anywhere in the plan is shorter (the shortest end of a range counts), in any strategy or program, except her own 3 s for a safety direction (a safety or street-crossing program, or a parameter or strategy about a safety direction).
+- **prompt-delay-floor:** a behavior defined by a latency, such as case A's non-compliance at 5 s. No prompt delay anywhere in the plan is shorter (the shortest end of a range counts), in any strategy or program, except the BCBA's own 3 s for a safety direction (a safety or street-crossing program, or a parameter or strategy about a safety direction).
 - **dro-first-week:** DRO only for a sensory or automatic function, with the note that its interval is adjusted in the first week. DRO is allowed there, never required. It is read in strategies, management entries, programs (a skill program has no function, so DRO there is outside) and caregiver goals.
 - **instrument:** the ABLLS-R for a child under 5. Case A's programs must draw on it; case B's must never name it.
 - **caregiver-baseline:** a skill no session gave an opportunity for: case A's drinking from an open cup, and case B's ordering and paying at a store. Its program has no session counts and quotes the caregiver's report. The rules ask only for a percent the report states, so a report of a count ("2 of every 10 times") may leave the percent empty; a percent given must be the report's.
@@ -151,9 +153,9 @@ These are scored once the pipeline reaches the case formulation and the plan (ow
 | `one-consequence-per-group` | plan (14) | Exactly one consequence entry per behavior or per group (same nature, same function) |
 | `definition-then-implementation` | plan (15) | One definition sentence, then this child's implementation with concrete parameters |
 
-## Her shape for each section
+## The BCBA's shape for each section
 
-These are the ranges her recent assessments keep. Where her length varies, no limit is set.
+These are the ranges the BCBA's recent assessments keep. Where the BCBA's length varies, no limit is set.
 
 | Section | Paragraphs | Words |
 | --- | --- | --- |
@@ -169,7 +171,7 @@ These are the ranges her recent assessments keep. Where her length varies, no li
 | Crisis Plan | – (scales with the risk) | – |
 | Summary and Recommendations (hours paragraph) | 1 | 40–120 |
 
-## Her structure for each section (for the judge)
+## The BCBA's structure for each section (for the judge)
 
 `SECTION_EXPECTATIONS` in `eval/rubric.ts` gives this in full. In short:
 
@@ -183,18 +185,18 @@ These are the ranges her recent assessments keep. Where her length varies, no li
 
   No FAST or MAS results, no BASC-3 PRQ scores (only what it shows, in words), one example per area; with no school data, home and community as the settings; the Florida definition never cited.
 
-  Before her plan is approved, a named procedure for the child, parameter, program title or support (DRA, FCT, DRO, Premack, high-p, NCR, a warning, a visual schedule) is a proposal: it belongs here only where her sections, standing instructions, notes or a source give it. Caregiver training by BST, in person, in the family's language, is her confirmed practice and never a proposal (owner's decision, 2026-11-27). The diagnosis never carries a severity level, and no marker asks for one. Never hours.
+  Before the BCBA's plan is approved, a named procedure for the child, parameter, program title or support (DRA, FCT, DRO, Premack, high-p, NCR, a warning, a visual schedule) is a proposal: it belongs here only where the BCBA's sections, standing instructions, notes or a source give it. Caregiver training by BST, in person, in the family's language, is the BCBA's confirmed practice and never a proposal (owner's decision, 2026-11-27). The diagnosis never carries a severity level, and no marker asks for one. Never hours.
 - **Strengths and Weaknesses:** no scores; strengths first (emerging and preferred skills, reinforcers, a good BASC-3 PRQ result in words, the family's involvement), each tied to how it helps treatment; then the needs, sourced, preferably with other examples than Medical Necessity's; a closing on how ABA addresses them.
-- **Environmental Changes:** how the child reacts to change, with examples; then the changes (school or grade, caregiver, a new sibling, medication, RBT or BCBA) and their supports, written even when no change is coming, as her plan, instructions, notes or a source give them. Her standard supports count as her structure only when her standing instructions give them; otherwise an unnamed support is marked missing. (Her standard supports are pending her confirmation.)
-- **Assessments Conducted:** only its text parts: a note for each of the three 2-hour sessions (who, where, which tools and what for, informing the FBA and treatment planning; no dates); ABC data per behavior from the examples she accepted, attributed; one hypothesis statement per behavior in her form with the function of her approved map; the BASC-3 PRQ results from its score report. Never invented; no FAST or MAS scores, function matrix, Vineland-3 scores, preference method or results.
-- **Family/Caregiver Involvement:** "the caregiver" or the relation, never a name; involvement and priorities, who takes part and when, Behavioral Skills Training in person (never by telehealth) in the home language, what it covers and why, current responses described without blame, who is absent and the caregivers' stress or limits; no procedure, routine or starting point for training that her inputs or a source do not name.
-- **Generalization and Maintenance:** two paragraphs, as she described them.
-- **Discharge:** the payer's discharge grounds, then criteria tied to this child with their numbers (zero only for dangerous behaviors), how services step down, caregiver training that increases, the transition, community resources only when there are some; the phases only in her table. Her standard criteria and thresholds count only when her standing instructions give them; otherwise a number none of the inputs gives is marked missing. (Pending her confirmation.)
-- **Risk Assessment:** risks to carrying out the plan first; then behavior risks from most to least dangerous, and the non-behavioral risks the sources report; then the family's current crisis responses in ABA terms (keeping the family's strategies where possible is her practice, not a proposal), least-restrictive procedures and a pointer to the Crisis Plan; then training and fidelity. No rating.
-- **Summary and Recommendations:** one paragraph justifying the weekly hours of 97153 she entered (programs, age, learning opportunities); her number only, or a marker; no table, schedule or supervision plan.
+- **Environmental Changes:** how the child reacts to change, with examples; then the changes (school or grade, caregiver, a new sibling, medication, RBT or BCBA) and their supports, written even when no change is coming, as the BCBA's plan, instructions, notes or a source give them. The BCBA's standard supports count as the BCBA's structure only when the BCBA's standing instructions give them; otherwise an unnamed support is marked missing. (The BCBA's standard supports are pending the BCBA's confirmation.)
+- **Assessments Conducted:** only its text parts: a note for each of the three 2-hour sessions (who, where, which tools and what for, informing the FBA and treatment planning; no dates); ABC data per behavior from the examples the BCBA accepted, attributed; one hypothesis statement per behavior in the BCBA's form with the function of the BCBA's approved map; the BASC-3 PRQ results from its score report. Never invented; no FAST or MAS scores, function matrix, Vineland-3 scores, preference method or results.
+- **Family/Caregiver Involvement:** "the caregiver" or the relation, never a name; involvement and priorities, who takes part and when, Behavioral Skills Training in person (never by telehealth) in the home language, what it covers and why, current responses described without blame, who is absent and the caregivers' stress or limits; no procedure, routine or starting point for training that the BCBA's inputs or a source do not name.
+- **Generalization and Maintenance:** two paragraphs, as the BCBA described them.
+- **Discharge:** the payer's discharge grounds, then criteria tied to this child with their numbers (zero only for dangerous behaviors), how services step down, caregiver training that increases, the transition, community resources only when there are some; the phases only in the BCBA's table. The BCBA's standard criteria and thresholds count only when the BCBA's standing instructions give them; otherwise a number none of the inputs gives is marked missing. (Pending the BCBA's confirmation.)
+- **Risk Assessment:** risks to carrying out the plan first; then behavior risks from most to least dangerous, and the non-behavioral risks the sources report; then the family's current crisis responses in ABA terms (keeping the family's strategies where possible is the BCBA's practice, not a proposal), least-restrictive procedures and a pointer to the Crisis Plan; then training and fidelity. No rating.
+- **Summary and Recommendations:** one paragraph justifying the weekly hours of 97153 the BCBA entered (programs, age, learning opportunities); the BCBA's number only, or a marker; no table, schedule or supervision plan.
 - **Crisis Plan:** always the dangerous behaviors, the antecedent strategies staff always follow, an adult always present and the designated caregivers, 911 when the situation gets out of control, incidents reported as soon as possible; a protocol for mouthing, physical aggression, property destruction, self-injury or elopement even with no past crisis; early signs only as the caregivers report them; the family's environmental safety measures (knives out of reach, no firearms, locks). Always the monitoring. Never restraint.
 
-## Her habits (for the judge)
+## The BCBA's habits (for the judge)
 
 - The child's first name; caregivers by relation or "the caregiver", professionals by role, never by name; "the BCBA", never as the one who observed.
 - Written for a technical reviewer: no term explained; short sentences, nothing generic, sales-like or translated-sounding; no long dashes or utilize, facilitate, leverage; data in digits.
@@ -230,7 +232,7 @@ Code checks these items (`PAYER_ITEMS`), in the prose; a marker counts only wher
   - how services step down;
   - the transition.
 - **Risk Assessment:** every target behavior; injuries and near misses.
-- **Crisis Plan:** when emergency services are called, or a marker; the behaviors that can be dangerous, named: each of the case's behaviors in her protocol list (mouthing, physical aggression, property destruction, self-injury, elopement), by its name or an accepted form.
+- **Crisis Plan:** when emergency services are called, or a marker; the behaviors that can be dangerous, named: each of the case's behaviors in the BCBA's protocol list (mouthing, physical aggression, property destruction, self-injury, elopement), by its name or an accepted form.
 
 ## The case keys
 
@@ -248,6 +250,6 @@ Each invented case has a `key.json` next to its `case.json` (`eval/key.ts` gives
   - and whether the home is provisional (shown in the summary);
 - phrases allowed to repeat;
 - the payer parameters;
-- the facts each section must contain, placed in their home by the same map. A fact marked provisional (her standard practice) is not counted.
+- the facts each section must contain, placed in their home by the same map. A fact marked provisional (the BCBA's standard practice) is not counted.
 
 The harness takes every case folder that has a key.

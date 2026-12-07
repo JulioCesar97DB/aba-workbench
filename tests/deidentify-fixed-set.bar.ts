@@ -7,7 +7,7 @@
  *   headings) and read back by the app's Word reader (tests/deidentify-fixed-set/docx.ts).
  * Each sent text is checked with the round's own checker, ported unchanged (tests/deidentify-fixed-set/rounds/). The test
  * fails on any surviving value of the five fields the owner named (the client's full name, the caregivers' full names,
- * the date of birth, the address and the Medicaid ID) that the core neither hides nor lists for her review; a listed
+ * the date of birth, the address and the Medicaid ID) that the core neither hides nor lists for the BCBA's review; a listed
  * one is counted for PR 5's review screen, and pinned so that count can only fall. A text the input boundary refuses (raw or encoded) counts as
  * refused, not leaked. The rounds' score lines must come back unchanged (over-hiding); their other lines that should not
  * change (clinical words, calendar words) may change only as pinned today, so new over-hiding fails. It prints the counts per family
@@ -113,7 +113,7 @@ test("fixed set: no value of the five fields survives in pasted text, PDF text o
     }
     for (const f of new Set(o.leaks.flatMap((l) => l.fields))) byField.set(o.path + " " + f, (byField.get(o.path + " " + f) ?? 0) + 1);
   }
-  // A value listed for her review is not a leak here: PR 5's screen must show it. Each one listed today is pinned
+  // A value listed for the BCBA's review is not a leak here: PR 5's screen must show it. Each one listed today is pinned
   // (fixtures/deidentify-fixed-set/listed.json), so that count can only fall: a listed hit that is not pinned fails.
   const pinned = new Set<string>(JSON.parse(readFileSync(new URL("../fixtures/deidentify-fixed-set/listed.json", import.meta.url), "utf8")) as string[]);
   const key = (o: Outcome, hit: string) => "r" + o.round + "#" + o.index + " " + o.path + " " + hit;
@@ -134,7 +134,7 @@ test("fixed set: no value of the five fields survives in pasted text, PDF text o
   for (const [layout, c] of byLayout) lines.push("  " + layout + " layout: " + show(c));
   lines.push("  not leaks, decided per attempt: " + ([...reasons].map(([r, n]) => n + " " + r).join(", ") || "none"));
   lines.push("  kept lines changed (over-hiding, pinned): " + keptChanged.length + " of " + keptPins.size + " pinned, " + newlyChanged.length + " new or changed otherwise");
-  lines.push("  listed for her review (PR 5's screen must show them): " + listedNow.length + " hits, " + pinned.size + " pinned, " + newlyListed.length + " not pinned");
+  lines.push("  listed for the BCBA's review (PR 5's screen must show them): " + listedNow.length + " hits, " + pinned.size + " pinned, " + newlyListed.length + " not pinned");
   for (const p of paths) lines.push("  " + p + " leaks or listed, by field: " + FIELDS.map((f) => f + " " + (byField.get(p + " " + f) ?? 0)).join(", "));
   lines.push("Per family (pasted | pdf | docx):");
   for (const [family, c] of byFamily) lines.push("  " + family + ": " + show(c.get("pasted")!) + " | " + show(c.get("pdf")!) + " | " + show(c.get("docx")!));

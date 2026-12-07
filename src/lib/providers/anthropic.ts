@@ -55,19 +55,19 @@ function makeClient(apiKey: string, deps: ProviderDeps): Anthropic {
 /**
  * system (rules) ▼ | sources ▼ | case map ▼ | task
  * Up to three cache breakpoints of the four Claude takes: the rules are shared by every
- * case, the sources by every section of one case, and her accepted plan block (section
- * requests only; step 1's D8) by every request of one section until her plan changes.
+ * case, the sources by every section of one case, and the BCBA's accepted plan block (section
+ * requests only; step 1's D8) by every request of one section until the BCBA's plan changes.
  * When the plan changes, the rules and the sources are still read from the cache. The task
  * after the last breakpoint is never written to cache.
  *
  * One-hour cache (owner's decision, 2026-11-22): writing it costs twice the input price
- * instead of 1.25 times, but she reads and corrects for more than five minutes between
+ * instead of 1.25 times, but the BCBA reads and corrects for more than five minutes between
  * requests, so the default five-minute cache would be written again on almost every one.
  */
 const CACHE = { type: "ephemeral" as const, ttl: "1h" as const };
 function buildParams(options: GenerateOptions, includeTask = true) {
   const { prompt } = options;
-  // Every source is text: a PDF's text is read on her computer, never sent as a file (T9, PR 3).
+  // Every source is text: a PDF's text is read on the BCBA's computer, never sent as a file (T9, PR 3).
   const content: Anthropic.Beta.Messages.BetaTextBlockParam[] = prompt.sources.map((source) => ({ type: "text", text: textSourceBlock(source) }));
   const lastSource = content.at(-1);
   if (lastSource) lastSource.cache_control = CACHE;

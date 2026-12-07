@@ -113,7 +113,7 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
       restore(start, end, entry.value + (possessive ? possessive[0].trim().toLowerCase() : ""), entry.placeholder, input.slice(start, end) === entry.placeholder);
       continue;
     }
-    // The app's own markers ([MISSING], [MISSING: …], [CHECK], [CHECK: …]) are text for her, not placeholders: never reported.
+    // The app's own markers ([MISSING], [MISSING: …], [CHECK], [CHECK: …], [REVIEW], [REVIEW: …]) are text for the BCBA, not placeholders: never reported.
     if (isAppMarker(inner)) continue;
     const markdownLink = input[end] === "(" && m[0].startsWith("[");
     const firstWord = labelKey(inner).split(" ")[0];
@@ -135,7 +135,7 @@ export function reidentify(input: string, map: RestoreMap): ReidentifyResult {
     };
     for (const m of input.matchAll(new RegExp(`\\\\?\\[[ \\t]*(${known})(?![\\p{L}\\p{N}])${NOT_MORE}${MORE_LABEL_THEN_CLOSE}`, "giu"))) reportFree(m.index, m.index + m[0].length, "missing-bracket");
     for (const m of input.matchAll(new RegExp(`(?<!\\[[\\p{L}\\p{N} '\\u{2019}_\\-#.]*)(?<![\\p{L}\\p{N}])(${known})[ \\t]*\\\\?\\]`, "giu"))) {
-      // The end of her own marker ("[MISSING: DOB]", "[CHECK: DOB]"): her text, not a placeholder missing its bracket (review round 15, S1).
+      // The end of the BCBA's own marker ("[MISSING: DOB]", "[CHECK: DOB]"): the BCBA's text, not a placeholder missing its bracket (review round 15, S1).
       const open = input.lastIndexOf("[", m.index);
       const end = m.index + m[0].length;
       if (open !== -1 && !input.slice(open + 1, m.index).includes("]") && isAppMarker(input.slice(open + 1, end - 1))) continue;

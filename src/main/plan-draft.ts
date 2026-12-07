@@ -27,19 +27,36 @@ import {
   type QuotedValue,
 } from "../lib/plan-extraction.ts";
 import { parsePlanReviewAnswer, planReviewSchema, PLAN_REVIEW_SCHEMA_NAME, type PlanReviewFormat } from "../lib/plan-review.ts";
-import type { PlanChangeInput } from "../lib/rules.ts";
+import type { PlanFocusPrompt } from "../lib/rules.ts";
 import { generationCostUsd } from "../lib/pricing.ts";
 import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/providers/types.ts";
-import type { DraftingProvider, GenerationUpdateEvent, PlanChangeTarget, PlanStep } from "../shared/api.ts";
+import type { DraftingProvider, GenerationUpdateEvent, PlanStep } from "../shared/api.ts";
 import type { ClientItem } from "../shared/case-map.ts";
 import { ageInYears, programTarget } from "../shared/plan-compute.ts";
 import { stepWithoutNumber } from "../shared/copy-text.ts";
 import { reviewFingerprints, type PlanReviewFinding } from "../shared/plan-review.ts";
-import { functionBlocks, isRejected, planMapInputOf, type FunctionBlock, type PlanPartId, type PlanView } from "../shared/plan.ts";
+import {
+  emptyFieldsOf,
+  functionBlocks,
+  isHerPlanItem,
+  acceptedAsItWas,
+  isRejected,
+  namedProgramWaiting,
+  planCompletableFields,
+  planCorrectableFields,
+  planFocusItems,
+  planMapInputOf,
+  type FillPart,
+  type FunctionBlock,
+  type PlanFocus,
+  type PlanPartId,
+  type PlanView,
+} from "../shared/plan.ts";
 import type { CaseData } from "./case-file.ts";
 import {
   appendMapExtraction,
   applyPlanAnswer,
+  applyPlanFocus,
   caseMapSummary,
   caseMapView,
   isUndecidedAi,
@@ -51,11 +68,13 @@ import {
   type MapExtractionRecord,
   nameOfPlanItem,
   type PlanAnswerPart,
+  type PlanFocusPart,
 } from "./case-map.ts";
 import { herSectionsOf } from "./case-map-draft.ts";
 import { sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
+import { assessmentContextOf, type AssessmentSummarySource } from "./assessment-context.ts";
 import { outgoingSourcesOf, preparePlanRequest, preparePlanReviewRequest, privacyFor, type OutgoingSource } from "./outgoing.ts";
 import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
@@ -66,14 +85,13 @@ import { runSectionGeneration, type FinishedText } from "./section-generation.ts
  * src/main/outgoing.ts like every request about a case, asked for in a JSON schema the
  * provider enforces (plain JSON when a route refuses it), read with Zod, checked by code
  * (src/lib/plan-extraction.ts), repaired once for the values that failed, and saved as soon
- * as it passes, as new versions of the plan's parts, every item proposed (her answers: "que
+ * as it passes, as new versions of the plan's parts, every item proposed (the BCBA's answers: "que
  * proponga todo y yo apruebo"). Items show as they arrive ("plan-preview"); nothing is saved
  * before a request's whole answer is checked. A request that fails leaves what the earlier
  * ones saved; "Proponer los programas" runs the programs request and what follows it.
  *
- * "Cambio" (D18) is one small request for one item, or one for a function's block, with her
- * words; the item comes back as a new proposed version of itself. "Revisar el plan otra vez"
- * (D19) runs the review on its own.
+ * Complete and Correct (item 157, PR 3) are one small request each: one field, one item, or the AI's result in one view of the
+ * plan, saved only into what the request may touch. "Revisar el plan otra vez" (D19) runs the review on its own.
  */
 
 type RunEvent = Exclude<GenerationUpdateEvent, { type: "finished" }>;
@@ -104,7 +122,7 @@ export interface PlanRunOptions {
   provider: Provider;
   credential: ProviderCredential;
   model: string;
-  /** Her plan standing instructions (D17): sent with every plan request. */
+  /** The BCBA's plan standing instructions (D17): sent with every plan request. */
   instructions: string;
   signal: AbortSignal;
   log: (message: string) => void;
@@ -136,7 +154,7 @@ export function behaviorsApproved(data: CaseData): boolean {
   return caseMapView(data).parts.behaviors.status === "approved";
 }
 
-/* What each request owns: the AI's undecided items it replaces (proposal §2.3: an update keeps her work). */
+/* What each request owns: the AI's undecided items it replaces (proposal §2.3: an update keeps the BCBA's work). */
 
 type Item = Record<string, unknown>;
 const OWNS: Record<PlanRequestKind, Partial<Record<PlanPartId, (item: Item) => boolean>>> = {
@@ -151,7 +169,7 @@ const OWNS: Record<PlanRequestKind, Partial<Record<PlanPartId, (item: Item) => b
     caregiverGoals: () => true,
   },
   "plan-glossary": { glossary: () => true },
-  // Every undecided example of the AI is replaced by the new proposal; what she accepted, edited, added or rejected stays.
+  // Every undecided example of the AI is replaced by the new proposal; what the BCBA accepted, edited, added or rejected stays.
   "plan-abc": { abcExamples: () => true },
 };
 
@@ -160,6 +178,8 @@ const OWNS: Record<PlanRequestKind, Partial<Record<PlanPartId, (item: Item) => b
 interface RequestContext {
   blocks: FunctionBlock[];
   check: PlanCheckContext;
+  /** The BCBA's items with empty fields this request may fill (item 157), by id, with their parts: as they were when it started. */
+  fill: ReadonlyMap<string, FillPart>;
   prompt: {
     herSections: Array<{ id: string; title: string; text: string }>;
     caseMap: string;
@@ -168,13 +188,17 @@ interface RequestContext {
     doNotPropose: string | null;
     notes: string;
     target: string | null;
+    /** The rest of the assessment, summarized by the app (item 157; src/main/assessment-context.ts), de-identified value by value when sent. */
+    assessment: AssessmentSummarySource | null;
+    /** "Propose examples for this behavior" (item 157, PR 3): the ABC request for one behavior only. */
+    behaviorId: string | null;
   };
   sources: OutgoingSource[];
   /** The case, for the request's de-identification (its client sheet). */
   data: CaseData;
   /** Why the sources cannot be sent (a PDF not read): the request then sends nothing. */
   sourcesFailure: unknown;
-  /** For the stored claims: her sections' versions and the notes' session. */
+  /** For the stored claims: the BCBA's sections' versions and the notes' session. */
   sectionVersions: ReadonlyMap<string, number>;
   notesSession: string | null;
   /** The map's antecedent claims by behavior id, for a strategy's traces (their refs come with them). */
@@ -182,14 +206,24 @@ interface RequestContext {
   plan: PlanView;
 }
 
-/** What a "Cambio" sends as the plan so far: every item not rejected, but the item it changes (review of PR 2, finding 5). */
-function planSoFarForChange(plan: PlanView, except: string | null): string | null {
+/**
+ * What a focused request (Complete or Correct; item 157, PR 3) sends as the plan so far: every item not rejected of the parts its
+ * request reads, but the item it works on; an item of hers is marked hers, with the fields the AI wrote in it (aiFields).
+ */
+function planSoFarForFocus(plan: PlanView, kind: PlanRequestKind, except: string | null): string | null {
   const out: Record<string, unknown[]> = {};
-  for (const part of ["strategies", "interventions", "programs", "glossary", "caregiverGoals"] as const) {
+  for (const part of partsSent(kind)) {
     const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && item.id !== except);
-    if (items.length > 0) out[part] = planItemsForPrompt(items);
+    if (items.length > 0) out[part] = planItemsForPrompt(items).map((sent, index) => ({ ...(sent as Item), ...herMarks(part as FillPart, items[index]) }));
   }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
+/** An item of hers, marked so: hers, and the fields the AI wrote in it, as the answer names them. */
+function herMarks(part: FillPart, item: Item): Item {
+  if (!isHerPlanItem(item)) return {};
+  const ai = planCorrectableFields(part, item).map((field) => ANSWER_FIELD[field] ?? field);
+  return { hers: true, ...(ai.length > 0 ? { aiFields: ai } : {}) };
 }
 
 /** The key of the block's unit a management entry is for: its group, or its behaviors. */
@@ -201,7 +235,7 @@ export function unitKeyOf(blocks: readonly FunctionBlock[], entry: { function?: 
   return unit?.key ?? null;
 }
 
-/** What she already has in each block: "<function>:positive", "<function>:<unit key>", "<function>:replacement" (review of PR 2, finding 3). */
+/** What the BCBA already has in each block: "<function>:positive", "<function>:<unit key>", "<function>:replacement" (review of PR 2, finding 3). */
 function coveredOf(plan: PlanView, blocks: readonly FunctionBlock[]): Set<string> {
   const covered = new Set<string>();
   const hers = (item: Item) => !isUndecidedAi(item) && !isRejected(item as { decision: string });
@@ -222,13 +256,47 @@ function coveredOf(plan: PlanView, blocks: readonly FunctionBlock[]): Set<string
 /** A replacement stub: no definition and no procedure yet. */
 const isStub = (program: Item) => program.kind === "replacement" && program.definition === null && Array.isArray(program.procedure) && program.procedure.length === 0;
 
+/** The parts whose items of the BCBA's each request may finish (item 157): the parts it answers. */
+const FILLS: Record<PlanRequestKind, readonly FillPart[]> = {
+  "plan-interventions": ["strategies", "interventions"],
+  "plan-programs": ["programs", "caregiverGoals", "strategies"],
+  "plan-glossary": ["glossary"],
+  "plan-abc": ["abcExamples"],
+};
+
+/** A stored field's name in the answer, where they differ: a management entry's strategies go by keys. */
+const ANSWER_FIELD: Readonly<Record<string, string>> = { strategyIds: "strategyKeys" };
+
+/** The BCBA's items this request may fill (item 157): in the parts it answers, with an empty field the AI may fill. */
+function fillOf(plan: PlanView, kind: PlanRequestKind, behaviorId: string | null = null): Map<string, FillPart> {
+  const out = new Map<string, FillPart>();
+  for (const part of FILLS[kind]) {
+    // A strategy of the programs request is a teaching procedure: its parameters only.
+    for (const item of plan.parts[part].items as unknown as Item[]) {
+      if (behaviorId !== null && part === "abcExamples" && item.behaviorId !== behaviorId) continue;
+      if (part === "strategies" && kind === "plan-programs" && item.kind !== "teaching") continue;
+      if (part === "strategies" && kind === "plan-interventions" && item.kind === "teaching") continue;
+      if (emptyFieldsOf(part, item).length > 0) out.set(String(item.id), part);
+    }
+  }
+  return out;
+}
+
 /** The plan's items a request sends as the plan so far: every item not rejected, except the AI's undecided ones it is about to replace (unless this run wrote them). */
-function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>): string | null {
+function planSoFarOf(plan: PlanView, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>, fill: ReadonlyMap<string, FillPart> = new Map(), behaviorId: string | null = null): string | null {
   const out: Record<string, unknown[]> = {};
   for (const part of partsSent(kind)) {
-    const owns = OWNS[kind][part];
+    const owns = ownsOf(kind, part, behaviorId);
     const items = (plan.parts[part].items as unknown as Item[]).filter((item) => !isRejected(item as { decision: string }) && !(owns && isUndecidedAi(item) && owns(item) && !writtenThisRun.has(String(item.id))));
-    if (items.length > 0) out[part] = planItemsForPrompt(items);
+    // The programs request develops the BCBA's programs named but not developed (2026-12-04): each is marked, under its id.
+    const develop = kind === "plan-programs" && part === "programs";
+    // The BCBA's items this request may finish (item 157) say which of their fields are empty: only those may be filled.
+    if (items.length > 0)
+      out[part] = planItemsForPrompt(items).map((sent, index) => {
+        const item = items[index];
+        const empty = fill.get(String(item.id)) === part ? emptyFieldsOf(part as FillPart, item).map((field) => ANSWER_FIELD[field] ?? field) : [];
+        return { ...(sent as Item), ...(develop && namedProgramWaiting(item) ? { develop: true } : {}), ...(empty.length > 0 ? { emptyFields: empty } : {}) };
+      });
   }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
 }
@@ -241,7 +309,7 @@ function partsSent(kind: PlanRequestKind): readonly PlanPartId[] {
   return kind === "plan-abc" ? ["abcExamples"] : PLAN_PROPOSAL_PARTS;
 }
 
-/** What she rejected, as "do not propose again" (D4): each item's part, id and what names it. */
+/** What the BCBA rejected, as "do not propose again" (D4): each item's part, id and what names it. */
 export function doNotProposeOf(plan: PlanView, kind: PlanRequestKind | "change" = "change"): string | null {
   const out: Array<{ part: string; id: string; name: string }> = [];
   for (const part of kind === "change" ? PLAN_PROPOSAL_PARTS : partsSent(kind)) {
@@ -255,7 +323,14 @@ export function doNotProposeOf(plan: PlanView, kind: PlanRequestKind | "change" 
   return out.length > 0 ? JSON.stringify(out) : null;
 }
 
-function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>, mode: "full" | "change" = "full"): RequestContext {
+/** What a request owns in a part: for the ABC request of one behavior (item 157, PR 3), only that behavior's examples. */
+function ownsOf(kind: PlanRequestKind, part: PlanPartId, behaviorId: string | null): ((item: Item) => boolean) | undefined {
+  const owns = OWNS[kind][part];
+  if (!owns || behaviorId === null || part !== "abcExamples") return owns;
+  return (item) => owns(item) && item.behaviorId === behaviorId;
+}
+
+function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writtenThisRun: ReadonlySet<string>, mode: "full" | "focus" = "full", behaviorId: string | null = null): RequestContext {
   const map = caseMapView(data);
   const plan = planView(data);
   const mapInput = planMapInputOf(map);
@@ -275,9 +350,18 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
   const inputs = plan.parts.planInputs.items[0];
   const target = programTarget({ ageYears: ageInYears(client?.age?.value, data.clientAge ?? null), hoursText: inputs?.weeklyHours?.value, overrideText: inputs?.targetOverride?.value });
   const covered = mode === "full" ? coveredOf(plan, blocks) : new Set<string>();
+  const fill = mode === "full" ? fillOf(plan, kind, behaviorId) : new Map<string, FillPart>();
+  // The BCBA's entries with no text yet (item 157), by where they stand: "<function>:positive" or "<function>:<unit key>".
+  const toFill = new Map<string, string>();
+  for (const entry of plan.parts.interventions.items as unknown as Item[]) {
+    if (fill.get(String(entry.id)) !== "interventions" || !emptyFieldsOf("interventions", entry).includes("text")) continue;
+    const place = entry.kind === "positive" ? "positive" : unitKeyOf(blocks, entry);
+    if (place) toFill.set(entry.function + ":" + place, String(entry.id));
+  }
   return {
     blocks,
     plan,
+    fill,
     sources,
     data,
     sourcesFailure,
@@ -292,7 +376,16 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
       behaviors: new Map(behaviors.map((behavior) => [behavior.id, { name: behavior.name?.value ?? behavior.id, antecedents: (behavior.antecedents ?? []).map((claim) => claim.value) }])),
       strategyIds: new Set(live(plan.parts.strategies.items).map((item) => item.id)),
       stubIds: new Set((plan.parts.programs.items as unknown as Item[]).filter((item) => isUndecidedAi(item) && isStub(item)).map((item) => String(item.id))),
-      // A whole request is complete; a "Cambio" returns only what it changes.
+      // The BCBA's items this request may finish (item 157), by the key their answer carries, with what the BCBA left empty.
+      fillFields: new Map(
+        [...fill].map(([id, part]) => {
+          const item = (plan.parts[part].items as unknown as Item[]).find((candidate) => candidate.id === id)!;
+          return [part === "glossary" ? String(item.strategyId) : id, emptyFieldsOf(part, item).map((field) => ANSWER_FIELD[field] ?? field)] as const;
+        }),
+      ),
+      // The BCBA's programs named but not developed (2026-12-04): the programs request develops them like stubs.
+      namedIds: new Map((plan.parts.programs.items as unknown as Item[]).filter((item) => namedProgramWaiting(item)).map((item) => [String(item.id), String(item.kind)])),
+      // A whole request is complete; a focused request returns only what it changes.
       complete: mode === "full" ? { covered } : null,
     },
     prompt: {
@@ -302,19 +395,30 @@ function contextOf(data: CaseData, folder: string, kind: PlanRequestKind, writte
         blocks.map((block) => ({
           function: block.function,
           behaviors: block.behaviors.map((behavior) => ({ id: behavior.id, name: behavior.name, dangerous: behavior.dangerous })),
-          units: block.units.map((unit) => ({ key: unit.key, name: unit.name, behaviorIds: unit.behaviorIds, dangerous: unit.dangerous, ...(covered.has(block.function + ":" + unit.key) ? { hers: true } : {}) })),
-          ...(covered.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          units: block.units.map((unit) => ({
+            key: unit.key,
+            name: unit.name,
+            behaviorIds: unit.behaviorIds,
+            dangerous: unit.dangerous,
+            // The BCBA's entry with no text yet is named to fill, not marked "hers", which means "return nothing for it" (review of item 157, N1).
+            ...(toFill.has(block.function + ":" + unit.key) ? { fill: toFill.get(block.function + ":" + unit.key) } : covered.has(block.function + ":" + unit.key) ? { hers: true } : {}),
+          })),
+          ...(covered.has(block.function + ":positive") && !toFill.has(block.function + ":positive") ? { positiveHers: true } : {}),
+          ...(toFill.has(block.function + ":positive") ? { positiveFill: toFill.get(block.function + ":positive") } : {}),
           ...(covered.has(block.function + ":replacement") ? { replacementHers: true } : {}),
         })),
       ),
-      planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun) : null,
-      doNotPropose: doNotProposeOf(plan, mode === "full" ? kind : "change"),
+      planSoFar: mode === "full" ? planSoFarOf(plan, kind, writtenThisRun, fill, behaviorId) : null,
+      // The rest of the assessment (item 157): the map goes whole in <case-map> and the BCBA's final sections in <bcba-sections>.
+      assessment: assessmentContextOf(data, { kind: "plan", parts: partsSent(kind) }, { map: true, sections: herSections.map((section) => section.id) }).source,
+      doNotPropose: doNotProposeOf(plan, kind),
+      behaviorId,
       notes,
       target:
         kind === "plan-programs"
           ? JSON.stringify({
               programs: target.target,
-              rule: target.rule === "under-5" ? "about 25 programs for a child under 5" : target.rule === "hours" ? "about one program per weekly hour of 97153 she gave" : target.rule === "override" ? "her own count for this case" : "about 30, her usual plan, since she gave no weekly hours",
+              rule: target.rule === "under-5" ? "about 25 programs for a child under 5" : target.rule === "hours" ? "about one program per weekly hour of 97153 the BCBA gave" : target.rule === "override" ? "the BCBA's own count for this case" : "about 30, the BCBA's usual plan, since the BCBA gave no weekly hours",
               ageYears: target.ageYears,
               weeklyHours: target.hours,
               programsHers: live(plan.parts.programs.items).filter((item) => !isUndecidedAi(item as unknown as Item)).length,
@@ -336,7 +440,7 @@ interface RequestOutcome {
  * One plan request with its plain-JSON resend and its repair, under one de-identification (T9, PR 4): the same placeholders for
  * every try, its engine ended when the request is done. A request that could not be de-identified sends nothing and says why.
  */
-async function* request(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, change: PlanChangeInput | null, caseId: string): AsyncGenerator<RunEvent, RequestOutcome | null> {
+async function* request(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, focus: PlanFocusPrompt | null, caseId: string): AsyncGenerator<RunEvent, RequestOutcome | null> {
   let privacy: OutgoingPrivacy;
   try {
     if (context.sourcesFailure) throw context.sourcesFailure;
@@ -348,7 +452,7 @@ async function* request(options: PlanRunOptions, kind: PlanRequestKind, context:
     return null;
   }
   try {
-    return yield* requestWith(options, kind, context, step, change, caseId, privacy);
+    return yield* requestWith(options, kind, context, step, focus, caseId, privacy);
   } finally {
     await privacy.close();
   }
@@ -363,7 +467,7 @@ function sentBehaviors(caseMap: unknown): Map<string, { name: string; antecedent
   );
 }
 
-async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, change: PlanChangeInput | null, caseId: string, privacy: OutgoingPrivacy): AsyncGenerator<RunEvent, RequestOutcome | null> {
+async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, context: RequestContext, step: PlanStep, focus: PlanFocusPrompt | null, caseId: string, privacy: OutgoingPrivacy): AsyncGenerator<RunEvent, RequestOutcome | null> {
   let deidentified = false;
   let format: PlanAnswerFormat = formats.get(options.providerId) ?? "json-schema";
   let first: { answer: PlanAnswer; checks: PlanCheckResult } | null = null;
@@ -393,7 +497,6 @@ async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, cont
         sectionsUsed: context.prompt.herSections.map(({ id }) => ({ id, version: context.sectionVersions.get(id) })),
         ...(options.instructions.trim() !== "" ? { instructions: options.instructions } : {}),
         ...(context.prompt.notes.trim() !== "" ? { notes: context.prompt.notes } : {}),
-        ...(change ? { change: { request: change.request, function: change.function } } : {}),
         deidentified,
         usage,
         costUsd: cost,
@@ -411,7 +514,7 @@ async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, cont
     yield { type: "plan-progress", step, phase, characters: 0, ...(repair ? { values: repairValues } : { arrived: 0 }) };
     let prepared;
     try {
-      prepared = await preparePlanRequest({ kind, ...context.prompt, instructions: options.instructions, change, format, repair, sources: context.sources, rulesDir: options.rulesDir, privacy });
+      prepared = await preparePlanRequest({ kind, ...context.prompt, instructions: options.instructions, focus, format, repair, sources: context.sources, rulesDir: options.rulesDir, privacy });
     } catch (error) {
       options.log("A plan request could not be prepared (" + ((error as NodeJS.ErrnoException).code ?? "error") + ").");
       if (first) return outcome(first.answer, first.checks, false);
@@ -443,7 +546,7 @@ async function* requestWith(options: PlanRunOptions, kind: PlanRequestKind, cont
       credential: options.credential,
       model: options.model,
       effort: EFFORT,
-      maxOutputTokens: change ? MAX_OUTPUT_TOKENS.change : MAX_OUTPUT_TOKENS[kind],
+      maxOutputTokens: focus ? MAX_OUTPUT_TOKENS.change : MAX_OUTPUT_TOKENS[kind],
       section: "plan:" + kind,
       signal: options.signal,
       cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(caseId) : null,
@@ -560,11 +663,13 @@ function previewOf(kind: PlanRequestKind, list: string, index: number | null, te
 /* From an answer to the plan's stored shape */
 
 const CUT_CHECK = "This text was longer than the plan allows, so it was cut: check it.";
+/** A caregiver goal's baseline of 0 the sources give no evidence for (D5): kept, marked for the BCBA to check. */
+export const ZERO_BASELINE_CHECK = "No earlier training of the caregivers was found in the sources: check the baseline.";
 const UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
 const NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
 const TRACE_CHECK = "This antecedent was not found among the behavior's antecedents in the map: check it.";
 
-/** A text the AI chose (her answers: everything it proposes is a proposal until she accepts it). */
+/** A text the AI chose (the BCBA's answers: everything it proposes is a proposal until the BCBA accepts it). */
 function proposedClaim(text: string, max: number): Record<string, unknown> | null {
   if (text.trim() === "") return null;
   const long = text.length > max;
@@ -698,32 +803,42 @@ export function programsParts(answer: ProgramsAnswer, checks: PlanCheckResult, c
     kind: goal.kind,
     title: proposedClaim(goal.title, T.name),
     procedure: proposedClaim(goal.procedure, T.definition),
-    // 0%, or 10% or 20% with what shows the earlier training, marked for her (programs.md).
-    baselinePercent: { value: goal.baselinePercent, refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [], origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted", check: goal.baselinePercent === "0" ? null : "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." },
+    // 0%, or 10% or 20% with what shows the earlier training, marked for the BCBA (programs.md).
+    // A 0 with no evidence is still a number the sources did not give: 0 plus [CHECK] (D5; review of item 157, M1).
+    baselinePercent: {
+      value: goal.baselinePercent,
+      refs: goal.evidence ? goal.evidence.refs.map((ref) => converterOf(checks, context).ref(ref)) : [],
+      origin: goal.baselinePercent === "0" ? "proposed" : "ai-drafted",
+      check: goal.baselinePercent !== "0" ? "Earlier training read from the sources (" + cutText(goal.evidence?.value ?? "", 200) + "): check the baseline." : goal.evidence?.value ? null : ZERO_BASELINE_CHECK,
+    },
     masteryOverride: null,
   }));
   return { programs, strategies: procedures, caregiverGoals: goals };
 }
 
-/** The glossary answer as the plan's part: an entry for a strategy that has an undecided entry of the AI takes its id. `forChange`: a "Cambio" on an entry she decided keeps it (review of PR 2, finding 4). */
+/** The glossary answer as the plan's part: an entry for a strategy that has an undecided entry of the AI takes its id. `forChange`: a focused request on an entry the BCBA decided keeps it (review of PR 2, finding 4). */
 export function glossaryParts(answer: GlossaryAnswer, context: RequestContext, forChange = false): Partial<Record<PlanPartId, AnswerItem[]>> {
   const existing = context.plan.parts.glossary.items;
   const entries = answer.entries
     .filter((entry) => context.check.strategyIds.has(entry.strategy))
     .map((entry, index) => {
+      // The BCBA's entry with an empty field (item 157) takes the AI's under its id; only what the BCBA left empty is filled.
+      const hers = forChange ? undefined : existing.find((item) => item.strategyId === entry.strategy && context.fill.get(item.id) === "glossary");
       const previous = existing.find((item) => item.strategyId === entry.strategy && isUndecidedAi(item as unknown as Item));
-      return { key: previous?.id ?? "new-g" + (index + 1), strategyId: entry.strategy, definition: proposedClaim(entry.definition, T.text), implementation: proposedClaim(entry.implementation, T.definition) };
+      return { key: hers?.id ?? previous?.id ?? "new-g" + (index + 1), strategyId: entry.strategy, definition: proposedClaim(entry.definition, T.text), implementation: proposedClaim(entry.implementation, T.definition) };
     })
-    // An entry for a strategy that already has one she decided or wrote is left out: hers stays.
-    .filter((entry) => forChange || !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
+    // An entry for a strategy that already has one the BCBA decided or wrote is left out, unless it is the BCBA's to finish: the BCBA's entry stays.
+    .filter((entry) => forChange || context.fill.get(entry.key) === "glossary" || !existing.some((item) => item.strategyId === entry.strategyId && !isUndecidedAi(item as unknown as Item) && !isRejected(item)));
   return { glossary: entries };
 }
 
 /** The ABC answer as the plan's part (T6): every part of an example keeps the quotes it was taken from; an example of a behavior not in the map is left out. */
-export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext): Partial<Record<PlanPartId, AnswerItem[]>> {
+export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: RequestContext, focused = false): Partial<Record<PlanPartId, AnswerItem[]>> {
   const claims = storedClaims(converterOf(checks, context));
   const examples = answer.examples
-    .filter((example) => context.check.behaviors.has(example.behavior) && example.antecedent && example.response && example.consequence)
+    // An example of the BCBA's to finish keeps only the parts it was asked for: the parts the BCBA wrote stay (review of item 157, S2). A
+    // focused request takes only the fields asked for, so its example may leave the others out (review of PR 3).
+    .filter((example) => context.check.behaviors.has(example.behavior) && ((example.antecedent && example.response && example.consequence) || focused || context.fill.get(example.key) === "abcExamples"))
     .map((example) => ({
       key: example.key,
       behaviorId: example.behavior,
@@ -734,14 +849,14 @@ export function abcParts(answer: AbcAnswer, checks: PlanCheckResult, context: Re
   return { abcExamples: examples };
 }
 
-function partsOf(kind: PlanRequestKind, answer: PlanAnswer, checks: PlanCheckResult, context: RequestContext) {
+function partsOf(kind: PlanRequestKind, answer: PlanAnswer, checks: PlanCheckResult, context: RequestContext, focused = false) {
   return kind === "plan-interventions"
     ? interventionsParts(answer as InterventionsAnswer, checks, context)
     : kind === "plan-programs"
       ? programsParts(answer as ProgramsAnswer, checks, context)
       : kind === "plan-abc"
-        ? abcParts(answer as AbcAnswer, checks, context)
-        : glossaryParts(answer as GlossaryAnswer, context);
+        ? abcParts(answer as AbcAnswer, checks, context, focused)
+        : glossaryParts(answer as GlossaryAnswer, context, focused);
 }
 
 /* The runs */
@@ -752,17 +867,20 @@ const KINDS: readonly PlanRequestKind[] = ["plan-interventions", "plan-programs"
  * The whole proposal (D8): the three requests, each saved as soon as it passes, then the review. \`from\` "programs" starts at
  * the programs request; "abc" is "Proponer ejemplos ABC" (T6), its own request outside the proposal, with no review.
  */
-export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" | "abc" }): AsyncGenerator<RunEvent> {
+export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "programs" | "glossary" | "abc"; behaviorId?: string | null }): AsyncGenerator<RunEvent> {
+  // "Propose examples for this behavior" (item 157, PR 3): the ABC request for one behavior; it replaces only that behavior's undecided examples of the AI.
+  const behaviorId = options.from === "abc" ? (options.behaviorId ?? null) : null;
   const run = randomUUID();
   const written = new Set<string>();
-  const kinds: readonly PlanRequestKind[] = options.from === "abc" ? ["plan-abc"] : options.from === "programs" ? KINDS.slice(1) : KINDS;
+  const kinds: readonly PlanRequestKind[] = options.from === "abc" ? ["plan-abc"] : options.from === "programs" ? KINDS.slice(1) : options.from === "glossary" ? KINDS.slice(2) : KINDS;
   for (const kind of kinds) {
     const current = await readCase(options);
     if (!current) return void (yield unavailable);
-    const context = contextOf(current.data, current.folder, kind, written);
+    const context = contextOf(current.data, current.folder, kind, written, "full", behaviorId);
     const outcome: RequestOutcome | null = yield* request(options, kind, context, kind, null, options.caseId);
     if (!outcome || options.signal.aborted) return;
     const items = partsOf(kind, outcome.answer, outcome.checks, context);
+    if (behaviorId !== null) items.abcExamples = (items.abcExamples ?? []).filter((example) => example.behaviorId === behaviorId);
     const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
     // An answer that still leaves a unit, a block's Positive or its replacement out after its repair keeps the earlier proposal (review of PR 2, finding 7; round 2, finding 1).
     const incoming = new Set((items.interventions ?? []).map((entry) => nameOfPlanItem("interventions", entry)));
@@ -774,16 +892,33 @@ export async function* runPlanDraft(options: PlanRunOptions & { from?: "all" | "
         !incoming.has(nameOfPlanItem("interventions", item))) ||
         (part === "programs" && context.blocks.some((block) => block.function === item.function) && !replaced.has(String(item.function))));
     for (const [part, list] of Object.entries(items) as Array<[PlanPartId, AnswerItem[]]>) {
-      const owns = OWNS[kind][part];
+      const owns = ownsOf(kind, part, behaviorId);
       // A part written earlier in this run is joined, never replaced (the programs fill the interventions' stubs).
       parts[part] = { items: list, owns: (item) => !written.has(item.id) && (owns ? owns(item) : false) && !kept(part, item) };
     }
+    // The BCBA's items with empty fields, as they were when the request started (item 157; 2026-12-04's named programs): checked again when it saves.
+    const fillable = new Map(
+      [...context.fill].map(([id, part]) => [id, { part, before: JSON.stringify((context.plan.parts[part].items as unknown as Item[]).find((item) => item.id === id)) }] as const),
+    );
     const shortfall = kind === "plan-programs" ? (outcome.answer as ProgramsAnswer).shortfall : "";
     const record: MapExtractionRecord = { id: randomUUID(), kind, at: "", run, ...outcome.record, ...(shortfall ? { shortfall: cutText(shortfall, T.text) } : {}) };
     let writtenParts: PlanPartId[] = [];
     let problems = 0;
     const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
-      const applied = applyPlanAnswer(data, parts, { ...record, at: now }, now);
+      const toApply = { ...parts };
+      if (fillable.size > 0) {
+        // Only an item of the BCBA's still exactly as it was is filled: one the BCBA rejected, removed, edited, decided or finished meanwhile
+        // stays as the BCBA left it, and the AI's version of it is not added either (review of item 156, M1; item 157, every kind).
+        const stored = planView(data);
+        for (const [part, answer] of Object.entries(toApply) as Array<[PlanPartId, PlanAnswerPart]>) {
+          const mine = [...fillable].filter(([, entry]) => entry.part === part);
+          if (mine.length === 0) continue;
+          const now = stored.parts[part].items as unknown as Item[];
+          const fill = new Set(mine.filter(([id, entry]) => JSON.stringify(now.find((item) => item.id === id)) === entry.before).map(([id]) => id));
+          toApply[part] = { ...answer, items: answer.items.filter((item) => !fillable.has(String(item.key)) || fill.has(String(item.key))), fill };
+        }
+      }
+      const applied = applyPlanAnswer(data, toApply, { ...record, at: now }, now);
       writtenParts = applied.written;
       problems = applied.problems.length;
       for (const id of applied.ids.values()) written.add(id);
@@ -803,104 +938,138 @@ function savedResult(saved: { kind: "saved" | "unchanged"; data: CaseData } | { 
     : { outcome: "saved" as const, map: caseMapView(saved.data), summary: caseMapSummary(saved.data), version: null, itemId: null, plan: planView(saved.data), planSummary: planSummaryOf(saved.data) };
 }
 
-/** Which request an item's part is answered by. */
-const KIND_OF_PART: Record<string, PlanRequestKind> = { strategies: "plan-interventions", interventions: "plan-interventions", programs: "plan-programs", caregiverGoals: "plan-programs", glossary: "plan-glossary" };
-/** The list of the answer an item of a part comes back in. */
-const LIST_OF_PART: Record<string, string> = { strategies: "strategies", interventions: "management", programs: "programs", caregiverGoals: "caregiverGoals", glossary: "entries" };
+/** Which request a focused request on an item goes as: a teaching procedure is the programs request's, as is a caregiver goal. */
+function focusKindOf(part: FillPart, item: Item): PlanRequestKind {
+  if (part === "strategies") return item.kind === "teaching" ? "plan-programs" : "plan-interventions";
+  if (part === "interventions") return "plan-interventions";
+  if (part === "programs" || part === "caregiverGoals") return "plan-programs";
+  return part === "glossary" ? "plan-glossary" : "plan-abc";
+}
 
-/** The fields of a stored item a new proposal of it does not carry. */
-const DECISION_FIELDS = new Set(["id", "decision", "decidedAt", "by", "editedAt"]);
-function withoutDecision(item: Item): Item {
-  return Object.fromEntries(Object.entries(item).filter(([field]) => !DECISION_FIELDS.has(field)));
+/** The request a view's correction goes as, the view in words for the prompt, and which items of each part it may change or add. */
+function viewSpec(view: string): { kind: PlanRequestKind; words: string; parts: Partial<Record<FillPart, (item: Item) => boolean>> } {
+  if (view.startsWith("fn:")) {
+    const fn = view.slice(3);
+    return {
+      kind: "plan-interventions",
+      words: `the ${fn} block (its preventive strategies, its Positive paragraph, its Maladaptive entries and its replacement programs)`,
+      parts: {
+        strategies: (item) => item.kind === "antecedent" && Array.isArray(item.functions) && (item.functions as string[]).includes(fn),
+        interventions: (item) => item.function === fn,
+        programs: (item) => item.kind === "replacement" && item.function === fn,
+      },
+    };
+  }
+  if (view === "programs") return { kind: "plan-programs", words: "the programs (replacement and skill acquisition)", parts: { programs: () => true } };
+  if (view === "goals") return { kind: "plan-programs", words: "the caregiver goals", parts: { caregiverGoals: () => true } };
+  if (view === "glossary") return { kind: "plan-glossary", words: "the glossary entries", parts: { glossary: () => true } };
+  // A new example comes whole: a correction never adds one with a part missing.
+  return { kind: "plan-abc", words: "the ABC examples", parts: { abcExamples: (item) => Boolean(item.antecedent && item.response && item.consequence) } };
+}
+
+/** The item a focused request is about, as the prompt sends it: values with its id and part, marked hers with the AI's fields, and the empty fields to complete. */
+function focusItemOf(part: FillPart, item: Item, completable: readonly string[]): string {
+  const sent = planItemsForPrompt([item])[0] as Item;
+  const empty = completable.map((field) => ANSWER_FIELD[field] ?? field);
+  return JSON.stringify({ part, ...sent, ...herMarks(part, item), ...(empty.length > 0 ? { emptyFields: empty } : {}) });
 }
 
 /**
- * A replacement a block "Cambio" returns, as it is saved: a program of the plan it names (by
- * its id, or by its title among the AI's undecided ones) that the programs request already
- * filled keeps its definition, procedure and baseline, and takes only the new title, function
- * and outcome (review of PR 2, finding 2). A stub stays a stub.
+ * Complete or Correct on the plan (item 157, PR 3; the owner's decisions of 5 and 6 Dec 2026): one small request with the whole
+ * context, on one field, one item, or the AI's result in one view.
+ * - Saved only into the fields its action may touch (`planCompletableFields`, `planCorrectableFields`): never a field of hers.
+ * - Only into an item exactly as it was when the request started: her edit or decision meanwhile wins ("item_changed" for an item).
+ * - In an item of hers each field changed joins `aiFilled`, her decision kept (D1); an item of the AI's she accepted as it was is a
+ *   proposal again (D3, confirmed before it starts). A view's correction may add what it asks for, as the AI's proposals.
+ * - The result is a new version of each part it changes. Her correction is sent de-identified and never stored: the record names
+ *   only what was asked (part, item, view, fields, action).
  */
-function replacementForChange(answer: AnswerItem, plan: PlanView): AnswerItem {
-  const programs = plan.parts.programs.items as unknown as Item[];
-  const name = nameOfPlanItem("programs", answer);
-  const existing =
-    programs.find((program) => program.id === answer.key) ??
-    programs.find((program) => isUndecidedAi(program) && program.kind === "replacement" && program.function === answer.function && name !== "" && nameOfPlanItem("programs", program) === name);
-  if (!existing) return answer;
-  if (!isUndecidedAi(existing) || isStub(existing)) return { ...answer, key: String(existing.id) };
-  return { ...withoutDecision(existing), key: String(existing.id), title: answer.title, function: answer.function, outcome: answer.outcome } as AnswerItem;
+/** What a correction may save in an item: the fields the AI wrote and, in an item wholly the AI's, its empty fields too (a link it left out, say). */
+function correctionSaves(part: FillPart, item: Item): string[] {
+  const written = planCorrectableFields(part, item);
+  return isHerPlanItem(item) ? written : [...new Set([...written, ...planCompletableFields(part, item, true)])];
 }
 
-/**
- * "Cambio" (D18): one small request, with her words and the whole plan as it stands (every
- * item not rejected).
- * - For an item: only that item is taken from the answer, under its own id, as a new proposed
- *   version (a strategy's teaching kind comes back in "procedures"), and only if the item is
- *   as it was when the Cambio started: an edit or a decision she makes while it runs wins, and
- *   nothing is replaced ("item_changed").
- * - For a block: it changes only what it returns, by id. An item of the AI still undecided
- *   that it returns (by its id, or by its name or its unit) is replaced in place; anything it
- *   leaves out stays as it was; what she accepted, edited or wrote is never written over; a
- *   replacement program already filled keeps its content. New stubs are then offered
- *   "Proponer los programas".
- */
-export async function* runPlanChange(options: PlanRunOptions & { target: PlanChangeTarget; request: string }): AsyncGenerator<RunEvent> {
+export async function* runPlanFocus(options: PlanRunOptions & { focus: PlanFocus }): AsyncGenerator<RunEvent> {
   const current = await readCase(options);
   if (!current) return void (yield unavailable);
-  const target = options.target;
+  const focus = options.focus;
   const plan = planView(current.data);
-  const kind: PlanRequestKind = "function" in target ? "plan-interventions" : KIND_OF_PART[target.part];
-  const context = contextOf(current.data, current.folder, kind, new Set(), "change");
-  let change: PlanChangeInput;
-  let item: Item | undefined;
-  let snapshot: string | null = null;
-  if ("function" in target) {
-    change = { request: options.request, item: null, function: target.function };
-    context.prompt.planSoFar = planSoFarForChange(plan, null);
-  } else {
-    item = (plan.parts[target.part].items as unknown as Item[]).find((candidate) => candidate.id === target.itemId);
+  const record = (outcome: RequestOutcome): MapExtractionRecord => ({
+    id: randomUUID(),
+    kind: "plan-change",
+    at: "",
+    run: randomUUID(),
+    ...outcome.record,
+    // What was asked, never her words (the owner's decision of 5 Dec 2026).
+    focus: { part: focus.part, itemId: focus.itemId, view: focus.view, fields: [...focus.fields], action: focus.action },
+  });
+  const parts: Partial<Record<PlanPartId, PlanFocusPart>> = {};
+  let outcome: RequestOutcome | null;
+  if (focus.itemId !== null && focus.part !== null) {
+    const part = focus.part;
+    const item = (plan.parts[part].items as unknown as Item[]).find((candidate) => candidate.id === focus.itemId);
     if (!item) return void (yield { type: "error", code: "item_not_found", message: "The item is no longer in the plan.", status: null });
-    snapshot = JSON.stringify(item);
-    change = { request: options.request, item: JSON.stringify({ part: target.part, ...(planItemsForPrompt([item])[0] as Item) }), function: null };
-    // The item itself is not "plan so far": it is the one to rewrite.
-    context.prompt.planSoFar = planSoFarForChange(plan, target.itemId);
-  }
-  const outcome: RequestOutcome | null = yield* request(options, kind, context, "plan-change", change, options.caseId);
-  if (!outcome || options.signal.aborted) return;
-  const all = kind === "plan-glossary" ? glossaryParts(outcome.answer as GlossaryAnswer, context, true) : partsOf(kind, outcome.answer, outcome.checks, context);
-  const parts: Partial<Record<PlanPartId, PlanAnswerPart>> = {};
-  if ("function" in target) {
-    const fn = target.function;
-    // Nothing is owned: what the answer leaves out stays. Shared strategies match by name and keep their ids.
-    parts.strategies = { items: (all.strategies ?? []).filter((strategy) => strategy.kind !== "antecedent" || (strategy.functions as string[]).includes(fn)), matchUndecided: true };
-    parts.interventions = { items: (all.interventions ?? []).filter((entry) => entry.function === fn), matchUndecided: true };
-    parts.programs = { items: (all.programs ?? []).filter((program) => program.function === fn).map((program) => replacementForChange(program, plan)), matchUndecided: true };
+    // Checked again on the item as read now (review of PR 3, S6): accepted as it was since she asked, it asks first again.
+    if (acceptedAsItWas(item) && !focus.acceptedConfirmed) return void (yield { type: "error", code: "accepted_meanwhile", message: "You accepted the item before the AI started, so nothing was sent.", status: null });
+    const allowed = focus.action === "complete" ? planCompletableFields(part, item, focus.fields.length > 0) : planCorrectableFields(part, item);
+    const fields = focus.fields.length > 0 ? allowed.filter((field) => focus.fields.includes(field)) : allowed;
+    if (fields.length === 0) return void (yield { type: "error", code: "item_changed", message: "The item changed: nothing is left for the AI to do there.", status: null });
+    const kind = focusKindOf(part, item);
+    const context = contextOf(current.data, current.folder, kind, new Set(), "focus");
+    context.prompt.planSoFar = planSoFarForFocus(plan, kind, String(item.id));
+    // The checks require of the item only the fields asked for: the app takes nothing else from it.
+    context.check = { ...context.check, fillFields: new Map([[part === "glossary" ? String(item.strategyId) : String(item.id), fields.map((field) => ANSWER_FIELD[field] ?? field)]]), focusFields: fields.map((field) => ANSWER_FIELD[field] ?? field) };
+    const prompt: PlanFocusPrompt = {
+      action: focus.action,
+      item: focusItemOf(part, item, focus.action === "complete" && focus.fields.length === 0 ? fields : []),
+      view: null,
+      fields: focus.fields.length > 0 ? fields.map((field) => ANSWER_FIELD[field] ?? field) : [],
+      correction: focus.correction,
+    };
+    outcome = yield* request(options, kind, context, "plan-change", prompt, options.caseId);
+    if (!outcome || options.signal.aborted) return;
+    const all = partsOf(kind, outcome.answer, outcome.checks, context, true)[part] ?? [];
+    // The item under its id; or the only item of its list when the answer gave it another key.
+    const candidates = all.some((candidate) => candidate.key === item.id) || all.length !== 1 ? all : [{ ...all[0], key: String(item.id) }];
+    const saves = focus.action === "correct" && focus.fields.length === 0 ? correctionSaves(part, item) : fields;
+    parts[part] = { items: candidates, targets: new Map([[String(item.id), { fields: saves, before: JSON.stringify(item) }]]), addNew: null };
   } else {
-    const part = target.part;
-    const list = LIST_OF_PART[part];
-    const fromAnswer = (outcome.answer as unknown as Record<string, Array<Record<string, unknown>>>)[list] ?? [];
-    const candidates = all[part] ?? [];
-    const chosen = part === "glossary" ? candidates.find((entry) => entry.strategyId === item!.strategyId) : (candidates.find((entry) => entry.key === target.itemId) ?? (fromAnswer.length === 1 ? candidates[0] : undefined));
-    if (!chosen) {
-      yield { type: "error", code: "unreadable_answer", message: "The AI's answer did not hold the item to change, so nothing was saved.", status: null };
-      return;
+    const spec = viewSpec(focus.view ?? "");
+    const context = contextOf(current.data, current.folder, spec.kind, new Set(), "focus");
+    context.prompt.planSoFar = planSoFarForFocus(plan, spec.kind, null);
+    outcome = yield* request(options, spec.kind, context, "plan-change", { action: "correct", item: null, view: spec.words, fields: [], correction: focus.correction }, options.caseId);
+    if (!outcome || options.signal.aborted) return;
+    const all = partsOf(spec.kind, outcome.answer, outcome.checks, context, true);
+    const inView = planFocusItems(plan, focus.view ?? "");
+    for (const [name, belongs] of Object.entries(spec.parts) as Array<[FillPart, (item: Item) => boolean]>) {
+      const targets = new Map<string, { fields: readonly string[]; before: string }>();
+      for (const entry of inView) {
+        if (entry.part !== name) continue;
+        // An item she accepted as it was is changed only if she confirmed it (D3; review of PR 3, S6).
+        if (acceptedAsItWas(entry.item) && !focus.acceptedConfirmed) continue;
+        const fields = planCorrectableFields(name, entry.item).length > 0 ? correctionSaves(name, entry.item) : [];
+        if (fields.length > 0) targets.set(entry.item.id, { fields, before: JSON.stringify(entry.item) });
+      }
+      // Every item of the answer goes to the save: a target by key or name, a shared item by its name (its id kept), or new if it belongs here.
+      const items = all[name] ?? [];
+      if (items.length > 0 || targets.size > 0) parts[name] = { items, targets, addNew: belongs };
     }
-    parts[part] = { items: [{ ...chosen, key: target.itemId }], overwrite: new Set([target.itemId]) };
   }
-  const record: MapExtractionRecord = { id: randomUUID(), kind: "plan-change", at: "", run: randomUUID(), ...outcome.record };
+  const saving = record(outcome);
   let writtenParts: PlanPartId[] = [];
   let problems = 0;
   let changedMeanwhile = false;
   const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
-    if (snapshot !== null && !("function" in target)) {
-      // Her edit wins (review of PR 2, finding 1): the item must be as it was when the Cambio started.
-      const stored = (planView(data).parts[target.part].items as unknown as Item[]).find((candidate) => candidate.id === target.itemId);
-      if (!stored || JSON.stringify(stored) !== snapshot) {
+    if (focus.itemId !== null && focus.part !== null) {
+      // Her edit or decision wins: the item must be as it was when the request started.
+      const stored = (planView(data).parts[focus.part].items as unknown as Item[]).find((candidate) => candidate.id === focus.itemId);
+      if (!stored || JSON.stringify(stored) !== parts[focus.part]!.targets.get(focus.itemId)!.before) {
         changedMeanwhile = true;
         return { save: null, value: null };
       }
     }
-    const applied = applyPlanAnswer(data, parts, { ...record, at: now }, now);
+    const applied = applyPlanFocus(data, parts, { ...saving, at: now }, now);
     writtenParts = applied.written;
     problems = applied.problems.length;
     return { save: applied.data, value: null };

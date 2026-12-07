@@ -97,7 +97,7 @@ test("round trip: what was sent, echoed back in pieces of every size and restore
   // The notes and her words, sent inside the task, come back the same.
   const sentNotes = /<session-notes>\n([\s\S]*?)\n<\/session-notes>/u.exec(prepared.prompt.task)![1];
   assert.equal(await streamBack(prepared, sentNotes, [3]), NOTES);
-  const sentRequest = /<her-request>\n([\s\S]*?)\n<\/her-request>/u.exec(prepared.prompt.task)![1];
+  const sentRequest = /<bcba-request>\n([\s\S]*?)\n<\/bcba-request>/u.exec(prepared.prompt.task)![1];
   assert.equal(await streamBack(prepared, sentRequest, [1, 4]), request);
 });
 
@@ -105,10 +105,15 @@ test("round trip, JSON: a map as sent, echoed back as JSON and restored string b
   const herMap = { caregivers: { items: [{ id: "6f1c2a3e-0b1d-4c55-9a1e-222222222222", role: { value: "Mother: Lucía Ficticio", check: null }, availability: "Mateo's mother works at 4471 SW 12th Terrace" }] }, dob: "03/14/2020", medicaid: "9876543210" };
   const privacy = testPrivacy(SHEET, TODAY);
   const prepared = await prepareMapRequest({ kind: "map-facts", sources: sources(), herSections: [], herMap: JSON.stringify(herMap), instructions: null, notes: null, mapFacts: null, format: "plain-json", repair: null, rulesDir: RULES, privacy });
-  const sent = /<her-map>\n([\s\S]*?)\n<\/her-map>/u.exec(prepared.prompt.task)![1];
+  const sent = /<bcba-map>\n([\s\S]*?)\n<\/bcba-map>/u.exec(prepared.prompt.task)![1];
   for (const value of VALUES) assert.ok(!sent.includes(value), value + " was sent");
   assert.ok(sent.includes("6f1c2a3e-0b1d-4c55-9a1e-222222222222"), "the app's ids are sent as they are");
   assert.deepEqual(privacy.restoreInPlace(JSON.parse(sent)), herMap);
+  // A part request's map so far (item 153, PR 2): de-identified the same way.
+  const part = await prepareMapRequest({ kind: "map-facts", sources: sources(), herSections: [], herMap: null, instructions: null, notes: null, mapFacts: null, format: "plain-json", repair: null, rulesDir: RULES, privacy, unit: "caregivers", mapSoFar: JSON.stringify(herMap) });
+  const soFar = /<map-so-far>\n([\s\S]*?)\n<\/map-so-far>/u.exec(part.prompt.task)![1];
+  for (const value of VALUES) assert.ok(!soFar.includes(value), value + " was sent in the map so far");
+  assert.deepEqual(privacy.restoreInPlace(JSON.parse(soFar)), herMap);
 });
 
 test("streamed prose: a placeholder split anywhere across two pieces restores as the whole text does", async () => {
@@ -145,7 +150,7 @@ test("cache: two requests of one case send byte-identical system and source bloc
       const first = (body: Record<string, unknown>) => ((body.messages as Array<{ content: unknown[] }>)[0].content as unknown[]).slice(0, -2);
       assert.deepEqual(first(a), first(b), "the source blocks before the section's case map block and the task");
     } else {
-      const input = (body: Record<string, unknown>) => (body.input as Array<{ role: string; content: unknown }>).filter((m) => m.role !== "user" || !JSON.stringify(m.content).includes("Draft request") && !JSON.stringify(m.content).includes("Change request"));
+      const input = (body: Record<string, unknown>) => (body.input as Array<{ role: string; content: unknown }>).filter((m) => m.role !== "user" || !JSON.stringify(m.content).includes("Draft request") && !JSON.stringify(m.content).includes("Correct request"));
       assert.deepEqual(input(a).slice(0, 2), input(b).slice(0, 2), route + ": the rules and the sources");
     }
   }
@@ -369,6 +374,8 @@ test("a repair sends an issued placeholder written in other brackets as issued, 
 test("numbersIn strips only what is shaped like a placeholder: [CPT 97153] and [SS 85] keep their numbers (review r2, N4)", () => {
   assert.deepEqual([...PLACEHOLDER_SHAPE_WORDS], [...PLACEHOLDER_WORDS], "the checks' list is the core's");
   assert.deepEqual(numbersIn("[CPT 97153] and [SS 85]"), ["97153", "85"]);
+  // Item 157, review S3: a [REVIEW] note's numbers are the value's, checked against its quotes; [MISSING] and [CHECK] notes are not.
+  assert.deepEqual(numbersIn("A warning first. [REVIEW: from the 6 tantrums a day] [CHECK: 9 per the father] [MISSING: 2 minutes]"), ["6"]);
   assert.deepEqual(numbersIn("Mother: [CAREGIVER 1 FULL NAME] and [DATE 2]"), []);
 });
 
@@ -436,4 +443,17 @@ test("review r1 M1: with no first name on the sheet, the child's name goes as wr
   assert.doesNotMatch(prepared.prompt.system, /write \[CLIENT\]/u);
   // What the model writes back with the name as the sources give it is restored unchanged.
   assert.equal(prepared.restore("Mateo bites when the tablet is taken away."), "Mateo bites when the tablet is taken away.");
+});
+
+test("Complete (item 157, PR 4): her text is de-identified before it is sent, and her paragraphs are named by place only", async () => {
+  const currentText = "Mateo hits his sister when Lucía asks him to stop.\n\nAndrés reports two episodes a day at 4471 SW 12th Terrace.";
+  const prepared = await prepareOutgoingRequest({ section: "medical-necessity", request: { kind: "complete", currentText, hers: [0, 1] }, sources: sources(), herSections: [], instructions: null, notes: NOTES, rulesDir: RULES, privacy: testPrivacy(SHEET, TODAY) });
+  assert.equal(prepared.deidentified, true);
+  const body = JSON.stringify(prepared.prompt);
+  for (const value of VALUES) assert.ok(!body.includes(value), value + " was sent");
+  assert.match(prepared.prompt.task, /Complete request/u);
+  assert.match(prepared.prompt.task, /Paragraphs 1 and 2 of <current-text> are the BCBA's own text/u);
+  // What comes back is her text again, byte for byte.
+  const sentText = /<current-text>\n([\s\S]*?)\n<\/current-text>/u.exec(prepared.prompt.task)![1];
+  assert.equal(await streamBack(prepared, sentText, [4]), currentText);
 });

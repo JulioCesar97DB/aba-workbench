@@ -18,6 +18,10 @@ export type GenerationOutcome =
   | { kind: "checked" }
   /** A paragraph change answered with more than the paragraph: nothing was saved. */
   | { kind: "not-one-paragraph" }
+  /** A "Correct" changed a paragraph of hers: nothing was saved (item 157). */
+  | { kind: "her-text-changed" }
+  /** A Complete that found nothing missing: nothing saved (review of PR 4, M2). */
+  | { kind: "unchanged" }
   /** The answer was longer than a section can be: nothing was saved. */
   | { kind: "too-long" }
   | { kind: "stopped" }
@@ -96,7 +100,7 @@ function apply(update: GenerationUpdate) {
         set({ ...current, phase: "checking", outcome: { kind: "saved" } });
       } else {
         const outcome = event.result.outcome;
-        set({ ...current, outcome: outcome === "not-one-paragraph" || outcome === "too-long" ? { kind: outcome } : { kind: "not-saved" } });
+        set({ ...current, outcome: outcome === "not-one-paragraph" || outcome === "too-long" || outcome === "her-text-changed" || outcome === "unchanged" ? { kind: outcome } : { kind: "not-saved" } });
       }
       return;
     case "checked":
@@ -200,6 +204,11 @@ export function dismissSectionGeneration(caseId: string, sectionId: string): voi
   byKey.delete(keyOf(caseId, sectionId));
   snapshot++;
   for (const listener of listeners) listener();
+}
+
+/** The section's request under way or last finished, outside React (Review and copy's "Fix with the AI" keeps its id). */
+export function currentSectionGeneration(caseId: string, sectionId: string): SectionGeneration | null {
+  return byKey.get(keyOf(caseId, sectionId)) ?? null;
 }
 
 /** The section's request under way or last finished, or null. */

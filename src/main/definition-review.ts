@@ -15,7 +15,7 @@ import { runSectionGeneration, type FinishedText } from "./section-generation.ts
 
 /*
  * The AI review of the behaviors' definitions (T3, owner's decisions of 2026-11-28): one
- * request after each map draft saves its behaviors, and one more each time she asks for it
+ * request after each map draft saves its behaviors, and one more each time the BCBA asks for it
  * ("Review the definitions again"). It reads the definitions of the behaviors version shown
  * and reports the dead-man failures and the overlapping pairs (src/lib/definition-review.ts).
  *
@@ -48,7 +48,7 @@ export interface DefinitionReviewOptions {
   model: string;
   signal: AbortSignal;
   log: (message: string) => void;
-  /** The draft it follows; a review she asks for on its own has its own. */
+  /** The draft it follows; a review the BCBA asks for on its own has its own. */
   run?: string;
 }
 

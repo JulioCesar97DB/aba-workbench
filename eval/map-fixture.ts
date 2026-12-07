@@ -11,7 +11,7 @@ import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
  * whose requests are answered here, inside the app's main process (its fetch wrapped, as the
  * rehearsal does), with the fixture's two answers. The app's own code then reads them, checks
  * every quote against the case's sources and saves the parts; the harness approves each part
- * through window.aba, as she would. Nothing of it leaves the computer: only the case map's
+ * through window.aba, as the BCBA would. Nothing of it leaves the computer: only the case map's
  * requests and the definitions review (to api.anthropic.com, on a key only this fake accepts)
  * are answered here; every other request goes on as it would.
  *
@@ -23,7 +23,7 @@ import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
 /** A key only this fake accepts; saved for the map draft and removed right after it. */
 export const MAP_FIXTURE_CLAUDE_KEY = "sk-ant-api03-map-fixture-not-a-real-key";
 
-/** The parts the harness approves: every part of the map, as she would approve it before the plan (the plan's requests read them; section requests get only the behaviors' names, src/lib/plan-block.ts). */
+/** The parts the harness approves: every part of the map, as the BCBA would approve it before the plan (the plan's requests read them; section requests get only the behaviors' names, src/lib/plan-block.ts). */
 const APPROVED_PARTS = ["client", "caregivers", "settings", "deficits", "strengths", "behaviors", "risks", "facts"] as const;
 
 export interface MapFixture {
@@ -258,8 +258,11 @@ export async function approveMapFromFixture(page: Page, caseId: string, saveKey:
     const error = draft.events.find((event) => event.type === "error") as { code: string; message: string } | undefined;
     if (error) throw new Error(`the map draft failed (${error.code}: ${error.message}).`);
     const saved = draft.events.filter((event) => event.type === "map-saved") as Array<Extract<GenerationUpdateEvent, { type: "map-saved" }>>;
-    const steps = saved.map((event) => event.step).sort().join(",");
-    if (steps !== "map-behaviors,map-facts") throw new Error(`the map draft saved ${steps || "nothing"}, not both requests.`);
+    // One request per part (item 153, PR 2): every part the map's two answers fill is saved.
+    const failed = draft.events.find((event) => event.type === "map-unit-failed") as { step: string; code: string; message: string } | undefined;
+    if (failed) throw new Error(`the map draft's ${failed.step} failed (${failed.code}: ${failed.message}).`);
+    const steps = new Set(saved.map((event) => event.step));
+    if (!steps.has("behaviors") || saved.length < 2) throw new Error(`the map draft saved ${[...steps].join(",") || "nothing"}, not its parts.`);
     const problems = saved.reduce((sum, event) => sum + event.problems, 0);
     if (problems > 0) throw new Error(`the app's checks left ${problems} problem(s) in the map fixture's answers: fix the fixture.`);
   } finally {
@@ -271,8 +274,8 @@ export async function approveMapFromFixture(page: Page, caseId: string, saveKey:
     if (read.outcome !== "read" || !read.map) throw new Error("the case map could not be read back.");
     return read.map;
   };
-  // The app marks what it could not check with a [CHECK] (before T9's PR 3, a number quoted from a PDF, D32). She
-  // resolves each before she approves: each item with one is saved again with its checks cleared.
+  // The app marks what it could not check with a [CHECK] (before T9's PR 3, a number quoted from a PDF, D32). The BCBA
+  // resolves each before the BCBA approves: each item with one is saved again with its checks cleared.
   let cleared = 0;
   for (const part of APPROVED_PARTS) {
     for (const item of (await readMap()).parts[part]?.items ?? []) {

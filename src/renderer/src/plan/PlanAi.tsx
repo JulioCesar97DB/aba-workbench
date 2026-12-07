@@ -1,24 +1,24 @@
 import type { TFunction } from "i18next";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PlanChangeTarget, PlanStep } from "../../../shared/api.ts";
-import type { PlanView } from "../../../shared/plan.ts";
+import type { PlanStep } from "../../../shared/api.ts";
+import { acceptedAsItWas, planCorrectableFields, type PlanItemByPart, type PlanView } from "../../../shared/plan.ts";
 import { aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
 import { Button } from "../components/Button.tsx";
-import { Dialog, DialogClose } from "../components/Dialog.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { ButtonLink, TextLink } from "../components/Link.tsx";
 import { PROVIDER_NAMES, useProviders } from "../drafting-provider.tsx";
 import { formatDateTime } from "../format.ts";
 import { useLanguage } from "../language.tsx";
 import { Eyebrow } from "../shell/WorkArea.tsx";
-import { dismissPlanRun, isRunning, startAbcDraft, startPlanChange, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
-import { programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
+import { dismissPlanRun, isRunning, planFocusKey, startAbcDraft, startPlanDraft, startPlanReview, stopPlanRun, usePlanRun, type PlanAiRun } from "./ai.ts";
+import { usePlanFocus } from "./PlanAiActions.tsx";
+import { fillFrom, herWaiting, namedWaiting, programsMissing, UPDATE_ENTRY_REQUEST } from "./ai-state.ts";
 import { failedLine } from "../ai-errors-line.ts";
 
 /*
  * The plan's AI way (the Plan step, PR 2): "Proponer el plan con la IA" (Beta, D32), its
- * progress with the items as they arrive (D8), "Cambio" on an item or a block (D18) and the
+ * progress with the items as they arrive (D8), the end of a Complete or a Correct (item 157, PR 3) and the
  * review's line with "Revisar el plan otra vez" (D19). Every item it saves arrives proposed.
  */
 
@@ -140,29 +140,39 @@ export function PlanAiPanel({ caseId, plan }: { caseId: string; plan: PlanView }
   );
 }
 
-/** "Proponer los programas": the programs request on its own, offered while the AI's replacement stubs wait (from the plan, D8). */
-export function ProposeProgramsOffer({ caseId, plan }: { caseId: string; plan: PlanView }) {
+/**
+ * The offer, from the plan (D8; item 157): "Proponer los programas" while only the AI's replacement stubs or her named programs
+ * wait, and "Fill what you left empty" while other items she started have empty required fields. It starts the AI where it
+ * reaches every waiting item (`fillFrom`).
+ */
+export function ProposeProgramsOffer({ caseId, plan, fillOnly = false }: { caseId: string; plan: PlanView; fillOnly?: boolean }) {
   const { t } = useTranslation();
   const providers = useProviders();
   const run = usePlanRun(caseId);
   const [refused, setRefused] = useState<string | null>(null);
   if (!programsMissing(run, plan) || providers.provider === null) return null;
+  const from = fillFrom(plan) ?? "programs";
+  // Only programs wait (her named ones, or the AI's stubs): the programs offer as before; anything else of hers: the fill offer.
+  const fill = herWaiting(plan) - namedWaiting(plan) > 0;
+  // The views other than the programs show the offer only when something of hers waits there too.
+  if (fillOnly && !fill) return null;
   return (
     <div className="flex flex-col items-start gap-1" data-testid="plan-ai-programs-offer">
-      <p className="text-sm">{t("planStep.ai.programsMissing")}</p>
+      <p className="text-sm">{fill ? t("planStep.ai.fillWaiting", { count: herWaiting(plan) }) : t(namedWaiting(plan) > 0 ? "planStep.ai.programsNamed" : "planStep.ai.programsMissing")}</p>
       <Button
         size="sm"
         variant="ai"
+        data-from={from}
         onClick={async () => {
           if (!providers.provider) return;
           setRefused(null);
           dismissPlanRun(caseId);
-          const outcome = await startPlanDraft(caseId, providers.provider, "programs");
+          const outcome = from === "abc" ? await startAbcDraft(caseId, providers.provider) : await startPlanDraft(caseId, providers.provider, fill ? from : "programs");
           if (outcome !== "started") setRefused(outcome);
         }}
       >
         <Icon name="sparkle" />
-        {t("planStep.ai.proposePrograms")}
+        {fill ? t("planStep.ai.fillEmpty") : t("planStep.ai.proposePrograms")}
       </Button>
       {refused ? (
         <p role="alert" className="text-xs font-medium text-danger">
@@ -235,7 +245,7 @@ function Running({ run }: { run: PlanAiRun }) {
 }
 
 /** Errors of the plan's own that say what happened in her terms, not as a provider's failure. */
-const PLAN_ERRORS: Record<string, "planStep.ai.changeConflict" | "planStep.ai.nothingToReview"> = { item_changed: "planStep.ai.changeConflict", nothing_to_review: "planStep.ai.nothingToReview" };
+const PLAN_ERRORS: Record<string, "planStep.ai.changeConflict" | "planStep.ai.nothingToReview" | "planStep.ai.acceptedMeanwhile"> = { item_changed: "planStep.ai.changeConflict", nothing_to_review: "planStep.ai.nothingToReview", accepted_meanwhile: "planStep.ai.acceptedMeanwhile" };
 
 function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
   const { t } = useTranslation();
@@ -246,7 +256,9 @@ function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
       ? run.kind === "review"
         ? t("planStep.ai.savedReview", { count: run.findings })
         : run.kind === "change"
-          ? t("planStep.ai.savedChange")
+          ? run.written > 0
+            ? t("planStep.ai.savedChange")
+            : t("planStep.ai.savedNothing")
           : run.kind === "abc"
             ? t("planStep.ai.savedAbc")
             : t("planStep.ai.saved")
@@ -298,81 +310,20 @@ function Finished({ run, plan }: { run: PlanAiRun; plan: PlanView }) {
   );
 }
 
-/** "Cambio" (D18): her words for one item, or for a whole block; one small request. */
-export function PlanChangeButton({ caseId, target, name, block = false, describedBy, disabled = false }: { caseId: string; target: PlanChangeTarget; name: string; block?: boolean; describedBy?: string; disabled?: boolean }) {
+/**
+ * "Actualizar la entrada" (D14): on an entry marked out of date with its strategy, a Correct with a fixed correction (item 157, PR 3):
+ * it changes only what the AI wrote in the entry, so it is offered only where the AI wrote something; she edits her own.
+ */
+export function PlanEntryUpdateButton({ caseId, item }: { caseId: string; item: PlanItemByPart["glossary"] }) {
   const { t } = useTranslation();
-  const providers = useProviders();
-  const run = usePlanRun(caseId);
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [refused, setRefused] = useState<string | null>(null);
-  if (providers.provider === null) return null;
-  async function send() {
-    if (!providers.provider || text.trim() === "") return;
-    setRefused(null);
-    dismissPlanRun(caseId);
-    const outcome = await startPlanChange(caseId, providers.provider, target, text.trim());
-    if (outcome !== "started") return setRefused(outcome);
-    setOpen(false);
-    setText("");
-  }
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={setOpen}
-      trigger={
-        <Button size="sm" variant={block ? "ai" : "secondary"} disabled={disabled || isRunning(run)} aria-describedby={describedBy} data-testid={block ? "plan-block-change" : "plan-item-change"}>
-          <Icon name="sparkle" />
-          {block ? t("planStep.ai.blockChange") : t("planStep.ai.change")}
-        </Button>
-      }
-      title={block ? t("planStep.ai.blockChangeTitle", { name }) : t("planStep.ai.changeTitle", { name })}
-      popupClassName="w-[min(36rem,calc(100vw-2rem))]"
-    >
-      <div className="mt-2 flex flex-col gap-3">
-        <p className="text-sm">{block ? t("planStep.ai.blockChangeNote") : t("planStep.ai.changeNote")}</p>
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          {t("planStep.ai.changeLabel")}
-          <textarea value={text} placeholder={t("planStep.ai.changePlaceholder")} onChange={(event) => setText(event.target.value)} className="field-sizing-content min-h-24 max-h-[50dvh] w-full resize-y rounded-md border border-border-control bg-surface px-3 py-2 text-md font-normal text-fg" />
-        </label>
-        {refused ? (
-          <p role="alert" className="text-sm font-medium text-danger">
-            {refusedText(t, refused)}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap justify-end gap-2">
-          <DialogClose render={<Button />}>{t("planStep.ai.cancel")}</DialogClose>
-          <Button variant="ai" disabled={text.trim() === ""} onClick={() => void send()}>
-            {t("planStep.ai.changeSend")}
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-/** "Actualizar la entrada" (D14): on an entry marked out of date with its strategy, a Cambio with a fixed request. */
-export function PlanEntryUpdateButton({ caseId, itemId }: { caseId: string; itemId: string }) {
-  const { t } = useTranslation();
-  const providers = useProviders();
-  const run = usePlanRun(caseId);
-  const [refused, setRefused] = useState<string | null>(null);
-  if (providers.provider === null) return null;
+  const control = usePlanFocus(caseId);
+  const entry = item as unknown as Record<string, unknown>;
+  if (!control.connected || planCorrectableFields("glossary", entry).length === 0) return null;
+  const ask = { part: "glossary" as const, itemId: item.id, view: null, fields: [], action: "correct" as const, correction: UPDATE_ENTRY_REQUEST };
+  const refused = control.refusedAt(planFocusKey(ask));
   return (
     <>
-      <Button
-        size="sm"
-        variant="ai"
-        disabled={isRunning(run)}
-        data-testid="plan-entry-update"
-        onClick={async () => {
-          if (!providers.provider) return;
-          setRefused(null);
-          dismissPlanRun(caseId);
-          const outcome = await startPlanChange(caseId, providers.provider, { part: "glossary", itemId }, UPDATE_ENTRY_REQUEST);
-          if (outcome !== "started") setRefused(outcome);
-        }}
-      >
+      <Button size="sm" variant="ai" disabled={control.busy} data-testid="plan-entry-update" onClick={() => control.start(ask, acceptedAsItWas(entry))}>
         <Icon name="sparkle" />
         {t("planStep.ai.updateEntry")}
       </Button>
@@ -381,6 +332,7 @@ export function PlanEntryUpdateButton({ caseId, itemId }: { caseId: string; item
           {refusedText(t, refused)}
         </span>
       ) : null}
+      {control.dialog}
     </>
   );
 }

@@ -16,7 +16,7 @@ export interface PdfSent {
   characters: number | null;
 }
 
-/** A value listed for her review, as the screen shows it. */
+/** A value listed for the BCBA's review, as the screen shows it. */
 export interface ListedSent {
   text: string;
   reasons: string[];
@@ -31,7 +31,7 @@ export interface SentAsRecord {
   /** The screen before each send: the scripted run starts the app with --send-unreviewed (see above). */
   gate: "send-unreviewed";
   /**
-   * The values the engine lists for her review in the case's sources and notes, each with why and the whole words it was found in
+   * The values the engine lists for the BCBA's review in the case's sources and notes, each with why and the whole words it was found in
    * (src/main/outgoing-privacy.ts ListedFinding): sent as they are, as "Puede ir tal cual".
    */
   listedForReview: ListedSent[];
@@ -67,7 +67,7 @@ export function describeSentAs(record: SentAsRecord): string {
         .join("; ") + " — read by " + [...new Set(record.pdfs.map((pdf) => pdf.extractor ?? "unknown"))].join(", ")
     : "no PDF";
   const listed = record.listedForReview.length
-    ? (record.listedForReview.length === 1 ? "1 value" : record.listedForReview.length + " values") + " listed for her review, sent as they are (the app would wait for her decision): " + record.listedForReview.map((listed) => JSON.stringify(listed.text) + " (" + listed.reasons.join(", ") + (listed.words.length ? "; in " + listed.words.map((word) => JSON.stringify(word)).join(", ") : "") + ")").join(", ")
-    : "nothing listed for her review, so every request went as she would send it after confirming the screen";
+    ? (record.listedForReview.length === 1 ? "1 value" : record.listedForReview.length + " values") + " listed for the BCBA's review, sent as they are (the app would wait for the BCBA's decision): " + record.listedForReview.map((listed) => JSON.stringify(listed.text) + " (" + listed.reasons.join(", ") + (listed.words.length ? "; in " + listed.words.map((word) => JSON.stringify(word)).join(", ") : "") + ")").join(", ")
+    : "nothing listed for the BCBA's review, so every request went as the BCBA would send it after confirming the screen";
   return "PDFs sent as text, never as files: " + pdfs + ". Screen before each send: not shown (--send-unreviewed); " + listed + ".";
 }

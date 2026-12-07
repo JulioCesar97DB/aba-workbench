@@ -66,8 +66,8 @@ jobs:
         os: [ubuntu-24.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
     # Dev's matrix jobs already take 27 to 28 minutes, and PR 3 adds a window test that runs twice (built and packaged): room
-    # for them (review round 2 of PR 3, N-h).
-    timeout-minutes: 40
+    # for them (review round 2 of PR 3, N-h). Ubuntu's runs the packaged window suites past 40 minutes, on dev too (PR 5): 60 there.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 60 || 40 }}
     defaults:
       run:
         # The same shell everywhere (Git Bash on Windows), so every step reads the same.
@@ -106,6 +106,15 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      # Windows only: the credentials file's save path (sign-in, Claude key, Start over) as a
+      # standard local user made for this run, not elevated, as a clinician's own Windows
+      # account runs it; every other step here runs as the elevated runneradmin.
+      - name: Credentials save as a standard Windows user
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./scripts/windows-standard-user-check.ps1
 
       # electron-vite builds the main process, the preload and the interface into out/.
       - name: Build the Electron app

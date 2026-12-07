@@ -6,11 +6,11 @@ import type { AbaApi } from "../src/shared/api.ts";
 
 /*
  * pnpm eval --map <map> --plan <plan>: after the approved map, each run's case gets an invented
- * accepted plan (the Plan step's PR 4: section requests carry her accepted plan in the case map
- * block). The plan is typed in through window.aba, as she would add items by hand (each added
- * item is hers, accepted), then the fixture's undecided items are brought back to undecided and
+ * accepted plan (the Plan step's PR 4: section requests carry the BCBA's accepted plan in the case map
+ * block). The plan is typed in through window.aba, as the BCBA would add items by hand (each added
+ * item is the BCBA's, accepted), then the fixture's undecided items are brought back to undecided and
  * its rejected items rejected, so the block's leaving-out and its count are exercised.
- * The judge (prompt v5) reads the same accepted plan as hers (acceptedPlanForJudge).
+ * The judge (prompt v5) reads the same accepted plan as the BCBA's (acceptedPlanForJudge).
  * The fixture holds invented data only (fixtures/cases/<case>/accepted-plan.json).
  */
 
@@ -28,9 +28,9 @@ export interface PlanFixtureData {
     programs: Array<{ kind: string; title: string; function: string | null; outcome: string | null; area: string | null; definition: string; procedure: string[]; targets: string[]; measure: string; parameters: Parameter[]; mastery: { category: string } }>;
     glossary: Array<{ strategy: string; definition: string; implementation: string }>;
     caregiverGoals: Array<{ kind: string; title: string; procedure: string; baselinePercent: string }>;
-    /** T6: the ABC examples she accepted, by behavior name, each part as she would keep it, with the source it was taken from. */
+    /** T6: the ABC examples the BCBA accepted, by behavior name, each part as the BCBA would keep it, with the source it was taken from. */
     abcExamples?: Array<{ behavior: string; antecedent: string; response: string; consequence: string; from: string }>;
-    /** T6: the weekly hours of 97153 she typed. */
+    /** T6: the weekly hours of 97153 the BCBA typed. */
     weeklyHours?: string;
   };
   decisions: { undecided: Array<{ part: string; title: string }>; rejected: Array<{ part: string; title: string }> };
@@ -61,7 +61,7 @@ function accepted(data: PlanFixtureData, part: string, title: string): boolean {
 /**
  * The accepted plan as the section judge reads it (judge prompt v5; the owner's decision of 2026-12-02): every accepted item by
  * its exact name, what each strategy's parameters are, what each program is tied to, and the caregiver goals, so a section that
- * names one is not read as inventing it. What she has not decided or rejected is not in it.
+ * names one is not read as inventing it. What the BCBA has not decided or rejected is not in it.
  */
 export function acceptedPlanForJudge(fixture: PlanFixture | null): string | null {
   if (!fixture) return null;
@@ -69,15 +69,15 @@ export function acceptedPlanForJudge(fixture: PlanFixture | null): string | null
   const params = (list: Parameter[]) => (list.length > 0 ? ` (${list.map((p) => `${p.label} ${p.value} ${p.unit === "other" ? "" : p.unit}`.trim()).join("; ")})` : "");
   const strategies = plan.strategies.filter((s) => accepted(fixture.data, "strategies", s.name));
   const lines = [
-    "Strategies and procedures she accepted:",
+    "Strategies and procedures the BCBA accepted:",
     ...strategies.map((s) => `- ${s.name}: ${s.kind}${s.functions.length > 0 ? `, preventive in ${s.functions.join(", ")}` : ""}${params(s.parameters)}`),
-    "Programs she accepted:",
+    "Programs the BCBA accepted:",
     ...plan.programs.filter((p) => accepted(fixture.data, "programs", p.title)).map((p) => `- ${p.title}: ${p.kind === "replacement" ? `replacement for ${p.function}` : "skill acquisition"}${p.area ? `, area ${p.area}` : ""}`),
-    "Caregiver goals she accepted:",
+    "Caregiver goals the BCBA accepted:",
     ...plan.caregiverGoals.filter((g) => accepted(fixture.data, "caregiverGoals", g.title)).map((g) => `- ${g.title}: ${g.procedure}${g.baselinePercent ? ` Baseline ${g.baselinePercent}%.` : ""}`),
     // T6: what Assessments Conducted and Summary and Recommendations are given, so a section that uses them is not read as inventing them.
-    ...(plan.abcExamples?.length ? ["ABC examples she accepted (Assessments Conducted):", ...plan.abcExamples.map((e) => `- ${e.behavior}: before: ${e.antecedent} | behavior: ${e.response} | after: ${e.consequence} (from ${e.from})`)] : []),
-    ...(plan.weeklyHours ? [`Weekly hours of direct therapy (97153) she entered: ${plan.weeklyHours}.`] : []),
+    ...(plan.abcExamples?.length ? ["ABC examples the BCBA accepted (Assessments Conducted):", ...plan.abcExamples.map((e) => `- ${e.behavior}: before: ${e.antecedent} | behavior: ${e.response} | after: ${e.consequence} (from ${e.from})`)] : []),
+    ...(plan.weeklyHours ? [`Weekly hours of direct therapy (97153) the BCBA entered: ${plan.weeklyHours}.`] : []),
   ];
   return lines.join("\n");
 }
@@ -109,7 +109,7 @@ export async function enterPlanFromFixture(page: Page, caseId: string, fixture: 
         await add("programs", { kind: p.kind, title: value(p.title), function: p.function, outcome: p.outcome, area: p.area, definition: value(p.definition), procedure: p.procedure.map(value), targets: p.targets.map(value), measure: p.measure, parameters: p.parameters.map((q) => ({ ...q, value: value(q.value) })), mastery: { category: p.mastery.category, override: null } }, p.title);
       for (const g of data.plan.glossary) await add("glossary", { strategyId: strategyIds.get(g.strategy)!, definition: value(g.definition), implementation: value(g.implementation) }, g.strategy);
       for (const g of data.plan.caregiverGoals) await add("caregiverGoals", { kind: g.kind, title: value(g.title), procedure: value(g.procedure), baselinePercent: value(g.baselinePercent), masteryOverride: null }, g.title);
-      // T6: her accepted ABC examples, typed as she would (so with no ref: the section attributes them from the sources), and her weekly hours.
+      // T6: the BCBA's accepted ABC examples, typed as the BCBA would (so with no ref: the section attributes them from the sources), and the BCBA's weekly hours.
       for (const [index, e] of (data.plan.abcExamples ?? []).entries()) {
         const behaviorId = behaviorIds.get(e.behavior);
         if (!behaviorId) throw new Error("an ABC example names a behavior the approved map does not have: " + e.behavior);

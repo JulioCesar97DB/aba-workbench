@@ -1,13 +1,13 @@
 import { TEMPLATE_SECTIONS } from "../shared/case-map.ts";
 
 /*
- * Her accepted plan as section requests get it (the Plan step's PR 4; the owner's decision of
+ * The BCBA's accepted plan as section requests get it (the Plan step's PR 4; the owner's decision of
  * 2026-12-02): one block of compact tagged text per section, rendered by code, never the plan's
  * JSON. It goes after the sources (src/lib/providers/anthropic.ts and openai.ts): the rules and the
  * sources before it are the same for every section and stay cached across them, and the block is
  * the part that differs per section. The same plan and section give the same bytes.
  *
- * - Only what she accepted or edited (acceptedPlan); her undecided items are only counted.
+ * - Only what the BCBA accepted or edited (acceptedPlan); the BCBA's undecided items are only counted.
  * - No part of the case map: the block reads only the approved behaviors' names, which head the
  *   plan's function blocks. PR 0 sent the map's parts too; its evaluations regressed against T9,
  *   and that renderer was removed (git history keeps it).
@@ -61,7 +61,7 @@ export type BlockPlan =
       /** The strategies with an accepted glossary entry, by id. */
       glossary: string[];
       caregiverGoals: BlockPlanGoal[];
-      /** Plan items she has not decided yet: never sent, only counted. */
+      /** Plan items the BCBA has not decided yet: never sent, only counted. */
       undecided: number;
     };
 
@@ -70,21 +70,21 @@ export const BLOCK_PLAN_PARTS = ["strategies", "interventions", "programs", "glo
 export type BlockPlanPart = (typeof BLOCK_PLAN_PARTS)[number];
 
 
-/** One ABC example she accepted (T6), as Assessments Conducted gets it: its three parts, and where they were taken from (app-made ids). */
+/** One ABC example the BCBA accepted (T6), as Assessments Conducted gets it: its three parts, and where they were taken from (app-made ids). */
 export interface BlockAbcExample {
   id: string;
   behaviorId: string;
   antecedent: string;
   response: string;
   consequence: string;
-  /** "source <id>", "her section <id>" or "her session notes", for each place its parts were taken from. */
+  /** "source <id>", "the BCBA's section <id>" or "the BCBA's session notes", for each place its parts were taken from. */
   from: string[];
 }
 
 /**
- * What the block reads: the approved behaviors' names (by id), and her plan. Nothing else of the case goes in it. Assessments
+ * What the block reads: the approved behaviors' names (by id), and the BCBA's plan. Nothing else of the case goes in it. Assessments
  * Conducted (13) and Summary and Recommendations (21) also read, each only for itself (T6): the approved behaviors' functions and
- * her accepted ABC examples (13), and the weekly hours she typed, as the number the app reads in them (21).
+ * the BCBA's accepted ABC examples (13), and the weekly hours the BCBA typed, as the number the app reads in them (21).
  */
 export interface PlanBlockInput {
   /** The approved behaviors part, its version and each behavior's name; null when it is not approved. */
@@ -92,9 +92,9 @@ export interface PlanBlockInput {
   plan: BlockPlan;
   /** The approved behaviors' functions, from the map (primary, then secondary): for the hypothesis statements of section 13. */
   functions?: Array<{ id: string; primary: string[]; secondary: string[] }>;
-  /** Her accepted ABC examples, with the version of the plan part they are in. */
+  /** The BCBA's accepted ABC examples, with the version of the plan part they are in. */
   abc?: { version: number | null; examples: BlockAbcExample[] };
-  /** The weekly hours of 97153 she typed in the plan, as a number the app read, or null; never her text (it may hold anything). */
+  /** The weekly hours of 97153 the BCBA typed in the plan, as a number the app read, or null; never the BCBA's text (it may hold anything). */
   weeklyHours?: { version: number | null; hours: number | null };
 }
 
@@ -126,7 +126,7 @@ export function sentFingerprint(plan: BlockPlan, part: BlockPlanPart): string {
 
 /**
  * What a request sent, for the version's record: the behaviors part's version (its names head the blocks), and for each plan part
- * its version and a fingerprint of what was sent of it. Plan versions change in place while she edits, so the out-of-date mark
+ * its version and a fingerprint of what was sent of it. Plan versions change in place while the BCBA edits, so the out-of-date mark
  * compares the fingerprint, not the number (review of PR 4, S1).
  */
 export type MapUsed = Array<{ part: "behaviors" | BlockPlanPart | SectionInputPart; version: number; sent?: string }>;
@@ -134,17 +134,27 @@ export type MapUsed = Array<{ part: "behaviors" | BlockPlanPart | SectionInputPa
 /** What sections 13 and 21 read besides the plan block's parts (T6), recorded with what was sent of it. */
 export type SectionInputPart = "abcExamples" | "planInputs";
 
-/** For section 13, the ABC examples and the functions sent; for 21, the hours and the program counts sent. Null for every other section. */
-export function sectionInputFingerprint(input: PlanBlockInput, section: number): { part: SectionInputPart; version: number; sent: string } | null {
-  if (section === ASSESSMENTS_SECTION) return { part: "abcExamples", version: input.abc?.version ?? 0, sent: fingerprint(JSON.stringify([input.abc?.examples ?? [], input.functions ?? []])) };
-  if (section === SUMMARY_SECTION) return { part: "planInputs", version: input.weeklyHours?.version ?? 0, sent: fingerprint(JSON.stringify([input.weeklyHours?.hours ?? null, programCounts(input.plan)])) };
+/**
+ * For section 13, the ABC examples and the functions sent; for 21, the hours and the program counts sent. Null for every other section.
+ * The version is null when the case has no version of that plan part yet (no ABC examples, no weekly hours: every case before the Plan
+ * step); then the record leaves the entry out, since the case file needs a version of 1 or more (and 0.4.0 must read it).
+ */
+export function sectionInputFingerprint(input: PlanBlockInput, section: number): { part: SectionInputPart; version: number | null; sent: string; present: boolean } | null {
+  if (section === ASSESSMENTS_SECTION) {
+    const examples = input.abc?.examples ?? [];
+    return { part: "abcExamples", version: input.abc?.version || null, sent: fingerprint(JSON.stringify([examples, input.functions ?? []])), present: examples.length > 0 };
+  }
+  if (section === SUMMARY_SECTION) {
+    const hours = input.weeklyHours?.hours ?? null;
+    return { part: "planInputs", version: input.weeklyHours?.version || null, sent: fingerprint(JSON.stringify([hours, programCounts(input.plan)])), present: hours !== null };
+  }
   return null;
 }
 
 export function mapUsedOf(input: PlanBlockInput, section?: number): MapUsed {
   const used: MapUsed = input.behaviors ? [{ part: "behaviors", version: input.behaviors.version }] : [];
   const extra = section !== undefined ? sectionInputFingerprint(input, section) : null;
-  if (extra) used.push(extra);
+  if (extra?.version) used.push({ part: extra.part, version: extra.version, sent: extra.sent });
   const plan = input.plan;
   if (!plan.started) return used;
   return [...used, ...BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [{ part, version: plan.versions[part]!, sent: sentFingerprint(plan, part) }] : []))];
@@ -177,15 +187,15 @@ function threadText(home: number, tiedTo: string | null): string {
 }
 
 function undecidedLine(count: number): string[] {
-  return count > 0 ? [`${count} plan ${count === 1 ? "item" : "items"} not decided yet: not given here, and not hers until she decides.`] : [];
+  return count > 0 ? [`${count} plan ${count === 1 ? "item" : "items"} not decided yet: not given here, and not the BCBA's until the BCBA decides.`] : [];
 }
 
-/** Her accepted plan as one section gets it. */
+/** The BCBA's accepted plan as one section gets it. */
 export function renderPlanBlock(input: PlanBlockInput, quote: Quote, section: number): string {
   if (section === ASSESSMENTS_SECTION) return assessmentsBlock(input, quote);
   if (section === SUMMARY_SECTION) return summaryBlock(input);
   const behaviors = new Map((input.behaviors?.names ?? []).filter((behavior) => behavior.name.trim() !== "").map((behavior) => [behavior.id, behavior.name]));
-  const intro = `Her accepted plan, rendered by the app, as ${sectionName(section)} gets it: only what she accepted or edited, by exact name.`;
+  const intro = `The BCBA's accepted plan, rendered by the app, as ${sectionName(section)} gets it: only what the BCBA accepted or edited, by exact name.`;
   return [intro, planElement(input.plan, section, behaviors, quote)].join("\n\n");
 }
 
@@ -195,13 +205,13 @@ export const ASSESSMENTS_SECTION = 13;
 export const SUMMARY_SECTION = 21;
 
 /**
- * What Assessments Conducted gets (T6): each approved behavior by its exact name with the functions of her approved map, for its
- * hypothesis statement, and the ABC examples she accepted for it, each part with where it was taken from. No plan item: the
+ * What Assessments Conducted gets (T6): each approved behavior by its exact name with the functions of the BCBA's approved map, for its
+ * hypothesis statement, and the ABC examples the BCBA accepted for it, each part with where it was taken from. No plan item: the
  * section names none. A behavior with no accepted example says so, and the section marks it [MISSING].
  */
 function assessmentsBlock(input: PlanBlockInput, quote: Quote): string {
-  const intro = `Rendered by the app for ${sectionName(ASSESSMENTS_SECTION)}: her approved behaviors with the functions of her approved map, and the ABC examples she accepted. No plan item is named in this section.`;
-  if (!input.behaviors) return [intro, element("approved-behaviors", "", ["The behaviors part of her map is not approved yet: every ABC example and hypothesis statement stays [MISSING: ...]."])].join("\n\n");
+  const intro = `Rendered by the app for ${sectionName(ASSESSMENTS_SECTION)}: the BCBA's approved behaviors with the functions of the BCBA's approved map, and the ABC examples the BCBA accepted. No plan item is named in this section.`;
+  if (!input.behaviors) return [intro, element("approved-behaviors", "", ["The behaviors part of the BCBA's map is not approved yet: every ABC example and hypothesis statement stays [MISSING: ...]."])].join("\n\n");
   const named = (text: string) => oneLine(text, quote);
   const functions = new Map((input.functions ?? []).map((entry) => [entry.id, entry]));
   const examples = input.abc?.examples ?? [];
@@ -210,7 +220,7 @@ function assessmentsBlock(input: PlanBlockInput, quote: Quote): string {
     if (behavior.name.trim() === "") continue;
     const fn = functions.get(behavior.id);
     const label = (list: readonly string[]) => list.map((name) => functionLabel(name).toLowerCase()).join(", ");
-    const functionText = fn && fn.primary.length > 0 ? `maintained by ${label(fn.primary)}${fn.secondary.length > 0 ? `; secondary: ${label(fn.secondary)}` : ""}` : "function not set in her map";
+    const functionText = fn && fn.primary.length > 0 ? `maintained by ${label(fn.primary)}${fn.secondary.length > 0 ? `; secondary: ${label(fn.secondary)}` : ""}` : "function not set in the BCBA's map";
     const own = examples.filter((example) => example.behaviorId === behavior.id);
     const body = own.length === 0
       ? ["No ABC example accepted: its ABC data stays [MISSING: an ABC example of this behavior from the records]."]
@@ -221,7 +231,7 @@ function assessmentsBlock(input: PlanBlockInput, quote: Quote): string {
   return [intro, element("approved-behaviors", input.abc?.version ? ` abcVersion="${input.abc.version}"` : "", lines)].join("\n\n");
 }
 
-/** The programs she accepted, counted: replacements and skills (for section 21's paragraph). */
+/** The programs the BCBA accepted, counted: replacements and skills (for section 21's paragraph). */
 function programCounts(plan: BlockPlan): { replacement: number; skill: number } {
   if (!plan.started) return { replacement: 0, skill: 0 };
   const replacement = plan.programs.filter((program) => program.kind === "replacement").length;
@@ -229,19 +239,19 @@ function programCounts(plan: BlockPlan): { replacement: number; skill: number } 
 }
 
 /**
- * What Summary and Recommendations gets (T6): the weekly hours she typed, as the number the app reads, and how many programs she
+ * What Summary and Recommendations gets (T6): the weekly hours the BCBA typed, as the number the app reads, and how many programs the BCBA
  * accepted. Never a number of the app's: with no hours, the paragraph says [MISSING: weekly hours].
  */
 function summaryBlock(input: PlanBlockInput): string {
-  const intro = `Rendered by the app for ${sectionName(SUMMARY_SECTION)}: the weekly hours she entered and the number of programs she accepted. The app never proposes or computes hours or units.`;
+  const intro = `Rendered by the app for ${sectionName(SUMMARY_SECTION)}: the weekly hours the BCBA entered and the number of programs the BCBA accepted. The app never proposes or computes hours or units.`;
   const hours = input.weeklyHours?.hours ?? null;
   const counts = programCounts(input.plan);
   const total = counts.replacement + counts.skill;
   const lines = [
-    hours === null ? "Weekly hours of direct therapy (97153) she entered: none. Write [MISSING: weekly hours] where the number goes." : `Weekly hours of direct therapy (97153) she entered: ${hours}.`,
+    hours === null ? "Weekly hours of direct therapy (97153) the BCBA entered: none. Write [MISSING: weekly hours] where the number goes." : `Weekly hours of direct therapy (97153) the BCBA entered: ${hours}.`,
     total === 0
-      ? "Programs she accepted: none yet. Write [MISSING: number of programs] where the number goes."
-      : `Programs she accepted: ${total} (${counts.replacement} replacement, ${counts.skill} skill acquisition).`,
+      ? "Programs the BCBA accepted: none yet. Write [MISSING: number of programs] where the number goes."
+      : `Programs the BCBA accepted: ${total} (${counts.replacement} replacement, ${counts.skill} skill acquisition).`,
     ...undecidedLine(input.plan.started ? input.plan.undecided : 0),
   ];
   return [intro, element("hours-and-programs", "", lines)].join("\n\n");
@@ -279,7 +289,7 @@ const DISCHARGE_SECTION = 18;
  * the judge found the skill criterion naming no skill: they are listed by area.)
  */
 function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named: (text: string) => string): string {
-  const lines: string[] = [`Her accepted plan, as discharge criteria use it: by group, never one criterion per program or goal. The programs live in ${sectionName(11)} and ${sectionName(12)}, the caregiver goals in ${sectionName(16)}.`];
+  const lines: string[] = [`The BCBA's accepted plan, as discharge criteria use it: by group, never one criterion per program or goal. The programs live in ${sectionName(11)} and ${sectionName(12)}, the caregiver goals in ${sectionName(16)}.`];
   const replacement = plan.programs.filter((program) => program.kind === "replacement");
   if (replacement.length > 0) lines.push("Replacement programs:", ...replacement.map((program) => `- ${named(program.title)}${program.function ? ` (replaces behavior maintained by ${functionLabel(program.function).toLowerCase()})` : ""}`));
   const skills = plan.programs.filter((program) => program.kind !== "replacement");
@@ -289,7 +299,7 @@ function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named
     lines.push(`Skill acquisition programs, ${skills.length}, by area (one criterion for them all, naming them by area):`, ...[...areas].map(([area, titles]) => `- ${named(area)}: ${named(titles.join("; "))}`));
   }
   if (plan.caregiverGoals.length > 0) lines.push(`Caregiver goals: ${named(plan.caregiverGoals.map((goal) => goal.title).join("; "))}`);
-  if (lines.length === 1) lines.push("Nothing accepted yet: a criterion that needs a program or goal stays [MISSING: ...].");
+  if (lines.length === 1) lines.push("Nothing accepted yet: a criterion that needs a program or goal names the skills or goals this child's facts call for, marked [REVIEW: what the BCBA needs to decide]; its mastery level and period stay [MISSING: ...].");
   lines.push(...undecidedLine(plan.undecided));
   const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
   return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);
@@ -297,7 +307,7 @@ function dischargePlanElement(plan: Extract<BlockPlan, { started: true }>, named
 
 function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<string, string>, quote: Quote): string {
   if (!PLAN_NAMING_SECTIONS.has(section)) return "Plan: not for this section; it names no procedure, program or goal of the plan.";
-  if (!plan.started) return "Plan: nothing accepted yet; a procedure, program or goal the section needs stays [MISSING: ...].";
+  if (!plan.started) return "Plan: nothing accepted yet; a procedure, program or goal the section needs is written for this child and marked [REVIEW: what the BCBA needs to decide]; its numbers stay [MISSING: ...].";
   const strategies = new Map(plan.strategies.map((strategy) => [strategy.id, strategy]));
   const named = (text: string) => oneLine(text, quote);
   const withParameters = (parameters: ReadonlyArray<BlockPlanParameter>) => {
@@ -305,7 +315,7 @@ function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<st
     return text ? ` ${named(text)}` : "";
   };
   if (section === DISCHARGE_SECTION) return dischargePlanElement(plan, named);
-  const lines: string[] = [`Her accepted plan: only the items she accepted or edited. Homes: the programs in ${sectionName(11)} and ${sectionName(12)}, the interventions in ${sectionName(14)}, their glossary in ${sectionName(15)}, the caregiver goals in ${sectionName(16)}. Name each item by its exact name, only where this section's point needs it.`];
+  const lines: string[] = [`The BCBA's accepted plan: only the items the BCBA accepted or edited. Homes: the programs in ${sectionName(11)} and ${sectionName(12)}, the interventions in ${sectionName(14)}, their glossary in ${sectionName(15)}, the caregiver goals in ${sectionName(16)}. Name each item by its exact name, only where this section's point needs it.`];
   const fns = [...new Set([...plan.strategies.flatMap((strategy) => (strategy.kind === "antecedent" ? strategy.functions : [])), ...plan.programs.flatMap((program) => (program.kind === "replacement" && program.function ? [program.function] : [])), ...plan.management.map((entry) => entry.function)])].sort((a, b) => order(a) - order(b));
   for (const fn of fns) {
     const entries = plan.management.filter((entry) => entry.function === fn);
@@ -331,7 +341,7 @@ function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<st
       }
     } else lines.push("Caregiver goals:", ...plan.caregiverGoals.map((goal) => `- ${named(goal.title)} ${named(threadText(PLAN_HOMES.caregiverGoals, null))}`));
   }
-  if (lines.length === 1) lines.push("Nothing accepted yet: a procedure, program or goal the section needs stays [MISSING: ...].");
+  if (lines.length === 1) lines.push("Nothing accepted yet: a procedure, program or goal the section needs is written for this child and marked [REVIEW: what the BCBA needs to decide]; its numbers stay [MISSING: ...].");
   lines.push(...undecidedLine(plan.undecided));
   const versions = BLOCK_PLAN_PARTS.flatMap((part) => (plan.versions[part] !== undefined ? [`${part} ${plan.versions[part]}`] : [])).join(", ");
   return element("accepted-plan", versions ? ` versions="${versions}"` : "", lines);
@@ -350,7 +360,7 @@ function planElement(plan: BlockPlan, section: number, behaviors: ReadonlyMap<st
  */
 export function planBlockSent(input: PlanBlockInput, section: number): PlanBlockInput {
   const plan = input.plan;
-  // Section 13: the approved behaviors' names and functions and her accepted ABC examples, nothing of the plan (T6).
+  // Section 13: the approved behaviors' names and functions and the BCBA's accepted ABC examples, nothing of the plan (T6).
   if (section === ASSESSMENTS_SECTION) return { behaviors: input.behaviors, plan: { started: false }, functions: input.functions ?? [], abc: input.abc ?? { version: null, examples: [] } };
   // Section 21: the hours as a number and the programs counted, never their titles (T6).
   if (section === SUMMARY_SECTION) {

@@ -5,11 +5,14 @@ import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type Revi
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
 import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
+import { AI_REVIEW_RULES_FILE, buildAiReviewPrompt, type AiReviewFormat, type ReviewedSection } from "../lib/ai-review.ts";
 import { splitParagraphs } from "../shared/section-text.ts";
-import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, loadRulesFile, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, buildTextAssistPrompt, loadRulesFile, sectionRequestSystem, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
+import type { AssessmentSummarySource } from "./assessment-context.ts";
 import type { CaseData } from "./case-file.ts";
+import type { TextAssistInput } from "../shared/text-assist.ts";
 import { PDF_TEXT_EXTRACTOR, pdfTextState, sendablePdfText } from "./pdf-sources.ts";
 import { DOCX_TEXT_EXTRACTOR, docxTextState, sendableDocxText } from "./docx-sources.ts";
 import { clientSheetOf } from "./client-sheet.ts";
@@ -20,8 +23,8 @@ import { OutgoingPrivacy, PrivacyFailure } from "./outgoing-privacy.ts";
 /*
  * Everything the app sends to an AI provider about a case is prepared here, and only
  * here: prepareOutgoingRequest is the one function that turns the case's content (its
- * sources, her sections, her instructions, her session notes, the text being corrected
- * and her request) into the text a provider receives, and its `restore` is applied to
+ * sources, the BCBA's sections, the BCBA's instructions, the BCBA's session notes, the text being corrected
+ * and the BCBA's request) into the text a provider receives, and its `restore` is applied to
  * everything that comes back. De-identification is done here, at this one place (owner's
  * decision, 2026-11-22: real client data never reaches a provider identifiable; T9, PR 4):
  * each prepare function takes the request's OutgoingPrivacy (src/main/outgoing-privacy.ts),
@@ -46,13 +49,29 @@ export interface OutgoingInput {
   section: SectionId;
   request: SectionRequest;
   sources: OutgoingSource[];
-  /** Her other sections that are hers or approved, in the report's order. */
+  /** The BCBA's other sections that are the BCBA's or approved, in the report's order. */
   herSections: ContextSection[];
   instructions: string | null;
   notes: string | null;
-  /** Her accepted plan and the approved behaviors' names (planBlockInput in src/main/case-map.ts): exactly what the block reads, nothing else of the map; nothing accepted when left out. */
+  /** The BCBA's accepted plan and the approved behaviors' names (planBlockInput in src/main/case-map.ts): exactly what the block reads, nothing else of the map; nothing accepted when left out. */
   caseMap?: PlanBlockInput;
+  /** The rest of the assessment, summarized by the app (src/main/assessment-context.ts): each value de-identified before it is cut. */
+  assessment?: AssessmentSummarySource | null;
   rulesDir: string;
+}
+
+/** Where the summary of the rest of the assessment shows on the screen before sending. */
+const ASSESSMENT_WHERE = "The rest of the assessment";
+
+/**
+ * The summary of the rest of the assessment as it is sent (review of PR 1, M1): each value de-identified whole, with the request's
+ * engine, and only then cut and put in the outline, so a cut never leaves part of a name the de-identifier would not recognize.
+ */
+async function assessmentSent(privacy: OutgoingPrivacy, source: AssessmentSummarySource | null | undefined): Promise<string | null> {
+  if (!source) return null;
+  const sent = new Map<string, string>();
+  for (const value of source.values) sent.set(value, await privacy.text(value, ASSESSMENT_WHERE));
+  return source.render(sent);
 }
 
 const prepared = Symbol("prepared by prepareOutgoingRequest");
@@ -204,7 +223,7 @@ export function outgoingSourcesOf(data: CaseData, extractor: string = PDF_TEXT_E
 async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSource[]): Promise<SourceDocument[]> {
   const out: SourceDocument[] = [];
   for (const [index, source] of input.entries()) {
-    // Named in a reason by its place and its type (the app's own words), never by her title or a file name, which can hold a
+    // Named in a reason by its place and its type (the app's own words), never by the BCBA's title or a file name, which can hold a
     // client's name (review round 1 of PR 4, S8).
     const where = `Document ${index + 1} (${source.title.split(/: | \(/u)[0]})`;
     const title = await privacy.text(source.title, `The title of document ${index + 1}`);
@@ -216,10 +235,10 @@ async function loadSources(privacy: OutgoingPrivacy, input: readonly OutgoingSou
   return out;
 }
 
-/** Her sections as sent: each text de-identified (titles and ids are the app's). */
+/** The BCBA's sections as sent: each text de-identified (titles and ids are the app's). */
 async function sectionsSent<S extends { text: string }>(privacy: OutgoingPrivacy, sections: readonly S[]): Promise<S[]> {
   const out: S[] = [];
-  for (const section of sections) out.push({ ...section, text: await privacy.text(section.text, "One of her sections") });
+  for (const section of sections) out.push({ ...section, text: await privacy.text(section.text, "One of your sections") });
   return out;
 }
 
@@ -242,8 +261,8 @@ export async function prepareDefinitionReviewRequest(input: { behaviors: ReturnT
 
 /**
  * Development only: the evaluation's judge request for one section (src/lib/judge.ts). It
- * goes through the same preparation as her requests: the case's sources, its drafted
- * sections, her notes and instructions, and the key's facts and notes about the case are
+ * goes through the same preparation as the BCBA's requests: the case's sources, its drafted
+ * sections, the BCBA's notes and instructions, and the key's facts and notes about the case are
  * de-identified like any request's. A repair's previous answer came back restored, and is
  * de-identified again like any other text.
  */
@@ -252,7 +271,7 @@ export async function prepareJudgeRequest(input: {
   judge: JudgeInput;
   sections: readonly JudgedSection[];
   sources: OutgoingSource[];
-  /** Her session notes and her standing instructions for the section, as the drafts got them (review B2). */
+  /** The BCBA's session notes and the BCBA's standing instructions for the section, as the drafts got them (review B2). */
   notes: string | null;
   instructions: string | null;
   privacy: OutgoingPrivacy;
@@ -267,12 +286,12 @@ export async function prepareJudgeRequest(input: {
     keyFacts: await Promise.all(input.judge.keyFacts.map(async (fact) => ({ id: fact.id, fact: await privacy.text(fact.fact, "The case key") }))),
     caseNotes: await privacy.value(input.judge.caseNotes, "The case key"),
     payerFacts: await privacy.value(input.judge.payerFacts, "The payer's facts"),
-    practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Her confirmed practice") }))),
-    ...(input.judge.acceptedPlan ? { acceptedPlan: await privacy.text(input.judge.acceptedPlan, "Her accepted plan") } : {}),
+    practice: await Promise.all(input.judge.practice.map(async (doc) => ({ ...doc, text: await privacy.text(doc.text, "Your confirmed practice") }))),
+    ...(input.judge.acceptedPlan ? { acceptedPlan: await privacy.text(input.judge.acceptedPlan, "Your accepted plan") } : {}),
     repair: input.judge.repair ? { previousAnswer: await privacy.text(input.judge.repair.previousAnswer, "The judge's previous answer"), problems: await privacy.value(input.judge.repair.problems, "The judge's problems") } : null,
   };
-  const notes = await privacy.optional(input.notes, "Her session notes");
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions");
+  const notes = await privacy.optional(input.notes, "Your session notes");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions");
   return preparedOf(privacy, {
     prompt: buildJudgePrompt(judge, input.section, sections, sources, { notes, instructions }),
     rulesVersions: { judge: JUDGE_PROMPT_VERSION, rubric: input.judge.rubricVersion },
@@ -305,32 +324,49 @@ export async function preparePlanJudgeRequest(input: { judge: PlanJudgeInput; ju
   });
 }
 
+/**
+ * Complete or Correct on the HBI intro or the map's thresholds (item 157, PR 4): only the rules and her text, no source and nothing
+ * else of the case (the owner's decision of 6 Dec 2026). Her text and her correction are de-identified with the open case's sheet all
+ * the same, as every text that leaves (T9).
+ */
+export async function prepareTextAssistRequest(input: { assist: TextAssistInput; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedRequest> {
+  const { privacy, assist } = input;
+  privacy.markSourcesDone();
+  const where = assist.target === "hbi-intro" ? "Your HBI intro" : "Your thresholds";
+  const text = await privacy.text(assist.text, where);
+  const correction = assist.correction === null ? null : await privacy.text(assist.correction, "Your request");
+  const { prompt, rulesVersions } = await buildTextAssistPrompt({ ...assist, text, correction }, input.rulesDir);
+  return preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: [], sent: null });
+}
+
 /** What a section request sends besides its sources, de-identified. */
 async function sectionRequestSent(privacy: OutgoingPrivacy, request: SectionRequest): Promise<SectionRequest> {
   switch (request.kind) {
     case "draft":
       return request;
     case "improve":
-      return { kind: "improve", currentText: await privacy.text(request.currentText, "Her text of the section") };
+      return { kind: "improve", currentText: await privacy.text(request.currentText, "Your text of the section") };
+    case "complete":
+      return { kind: "complete", currentText: await privacy.text(request.currentText, "Your text of the section"), hers: request.hers };
     case "change":
-      return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Her request") };
+      return { kind: "change", currentText: await privacy.text(request.currentText, "The section's text"), request: await privacy.text(request.request, "Your request"), ...(request.hers ? { hers: request.hers } : {}) };
     case "paragraph": {
       const currentText = await paragraphsSent(privacy, request.currentText);
-      return { kind: "paragraph", currentText, paragraphIndex: request.paragraphIndex, request: await privacy.text(request.request, "Her request") };
+      return { kind: "paragraph", currentText, paragraphIndex: request.paragraphIndex, request: await privacy.text(request.request, "Your request") };
     }
     case "consistency":
       return {
         kind: "consistency",
         currentText: await privacy.text(request.currentText, "The section's text"),
-        ownText: await privacy.optional(request.ownText, "Her own text of the section"),
-        herRequest: await privacy.optional(request.herRequest, "Her request"),
+        ownText: await privacy.optional(request.ownText, "Your own text of the section"),
+        herRequest: await privacy.optional(request.herRequest, "Your request"),
       };
   }
 }
 
 /**
  * The text a paragraph change marks, de-identified whole. When that changes how its paragraphs split (a value of the sheet
- * hidden across a blank line, "Villa-⏎⏎lobos"), the paragraph she marked cannot be told apart in what would be sent, and
+ * hidden across a blank line, "Villa-⏎⏎lobos"), the paragraph the BCBA marked cannot be told apart in what would be sent, and
  * de-identifying each paragraph alone would send the halves: the request is not sent (fail closed; full payload sweep, T9 PR 4).
  */
 async function paragraphsSent(privacy: OutgoingPrivacy, text: string): Promise<string> {
@@ -341,25 +377,26 @@ async function paragraphsSent(privacy: OutgoingPrivacy, text: string): Promise<s
 
 /**
  * The one way a section request about a case is made ready to send: the sources first, then
- * her sections, her standing instructions (shared by all her cases, de-identified with this
- * case's sheet), her notes, the text being changed and her request, each de-identified with
+ * the BCBA's sections, the BCBA's standing instructions (shared by all the BCBA's cases, de-identified with this
+ * case's sheet), the BCBA's notes, the text being changed and the BCBA's request, each de-identified with
  * the request's one engine. What comes back is prose, restored as it streams.
  */
 export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: OutgoingPrivacy }): Promise<PreparedRequest> {
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions");
-  const notes = await privacy.optional(input.notes, "Her session notes");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions");
+  const notes = await privacy.optional(input.notes, "Your session notes");
   const request = await sectionRequestSent(privacy, input.request);
+  const assessment = await assessmentSent(privacy, input.assessment);
   // The case map and the accepted plan, de-identified value by value like every other text of the case (T9), after the sources.
   // Only what this section's block renders is de-identified, shown on the screen before sending and kept in the request's
   // record (the recheck of PR 4, must-fix A): planBlockSent renders to the same bytes as the whole input.
   const caseMap = input.caseMap ? await caseMapSent(privacy, planBlockSent(input.caseMap, SECTIONS[input.section].templateNumber)) : undefined;
-  // The block carries her accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
-  const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap }, input.rulesDir);
-  // What was used is recorded from her plan as she wrote it, not from the de-identified projection: planChangedSince compares
-  // it with her plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
+  // The block carries the BCBA's accepted plan only, never the map's parts (the owner's decision of 2026-12-02, PR 4).
+  const { prompt, rulesVersions, mapUsed: fromSent } = await buildSectionPrompt({ section: input.section, request, sources, herSections, instructions, notes, caseMap, assessment }, input.rulesDir);
+  // What was used is recorded from the BCBA's plan as the BCBA wrote it, not from the de-identified projection: planChangedSince compares
+  // it with the BCBA's plan as it is now, in the same form, so a plan item holding a value the request hides does not mark the
   // section right after drafting (the recheck of PR 4, must-fix B).
   const mapUsed = input.caseMap ? mapUsedOf(input.caseMap, SECTIONS[input.section].templateNumber) : fromSent;
   return { ...preparedOf(privacy, { prompt, rulesVersions, sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })), sent: null }), mapUsed };
@@ -367,7 +404,7 @@ export async function prepareOutgoingRequest(input: OutgoingInput & { privacy: O
 
 
 /**
- * Keys of the block's input that hold only ids the app made, never her or the sources' text: sent as they are, so the block still
+ * Keys of the block's input that hold only ids the app made, never the BCBA or the sources' text: sent as they are, so the block still
  * finds its behaviors and strategies by id. Every other string is de-identified, whatever its key.
  */
 // "from" (section 13's ABC examples) is not here: its labels are de-identified like any text (review of T6, M1).
@@ -375,7 +412,7 @@ const BLOCK_ID_KEYS = new Set(["id", "behaviorIds", "strategyIds", "groupId", "g
 
 /**
  * The block's input with every text de-identified (T9): each string value, a key at a time, except the ids the app made
- * (BLOCK_ID_KEYS). The input holds only what the block sends (her accepted plan and the behaviors' names: planBlockInput),
+ * (BLOCK_ID_KEYS). The input holds only what the block sends (the BCBA's accepted plan and the behaviors' names: planBlockInput),
  * so the screen before each send lists only values that leave (review of PR 4, M1), and a name in a plan item never leaves unhidden.
  */
 async function caseMapSent(privacy: OutgoingPrivacy, input: PlanBlockInput): Promise<PlanBlockInput> {
@@ -511,21 +548,28 @@ export interface MapSent {
 }
 
 /**
- * A case map request (step 1, pull request 2): the sources first, then her sections, her map,
- * her instructions, her notes and the facts already saved, each de-identified. A repair's
+ * A case map request (step 1, pull request 2): the sources first, then the BCBA's sections, the BCBA's map,
+ * the BCBA's instructions, the BCBA's notes and the facts already saved, each de-identified. A repair's
  * previous answer and problems are already in placeholder form (the answer was never
  * restored before its checks passed): they are de-identified again around its placeholders.
  */
-export async function prepareMapRequest(input: Omit<MapPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<MapSent>> {
+export async function prepareMapRequest(input: Omit<MapPromptInput, "sources" | "assessment"> & { sources: OutgoingSource[]; assessment?: AssessmentSummarySource | null; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<MapSent>> {
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
-  const herMap = await privacy.optionalJson(input.herMap, "Her case map");
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions for the map");
-  const notes = await privacy.optional(input.notes, "Her session notes");
+  const herMap = await privacy.optionalJson(input.herMap, "Your case map");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions for the map");
+  const notes = await privacy.optional(input.notes, "Your session notes");
   const mapFacts = await privacy.optionalJson(input.mapFacts, "The case map's facts");
+  const mapSoFar = await privacy.optionalJson(input.mapSoFar ?? null, "The case map so far");
+  const assessment = await assessmentSent(privacy, input.assessment);
   const repair = await repairSent(privacy, input.repair);
-  const { prompt, rulesVersions } = await buildCaseMapPrompt({ kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, format: input.format, repair }, input.rulesDir);
+  // Her correction (item 157, PR 2): de-identified like every value she writes; never stored.
+  const focus = input.focus ? { ...input.focus, correction: input.focus.correction ? await privacy.text(input.focus.correction, "Your correction") : null } : null;
+  const { prompt, rulesVersions } = await buildCaseMapPrompt(
+    { kind: input.kind, sources, herSections, herMap, instructions, notes, mapFacts, unit: input.unit ?? null, mapSoFar, assessment, format: input.format, repair, lists: input.lists ?? null, focus },
+    input.rulesDir,
+  );
   return preparedOf(privacy, {
     prompt,
     rulesVersions,
@@ -544,28 +588,30 @@ export interface PlanSent {
 }
 
 /**
- * A plan request (the Plan step, PR 2): the sources first, then her sections, the map, the
- * blocks, the plan so far, what she rejected, her plan instructions, her notes, the target and
- * her words for a change (with its item), each de-identified. A repair is already in
+ * A plan request (the Plan step, PR 2): the sources first, then the BCBA's sections, the map, the
+ * blocks, the plan so far, what the BCBA rejected, the BCBA's plan instructions, the BCBA's notes, the target and
+ * the item a Complete or a Correct is about with the BCBA's correction, each de-identified. A repair is already in
  * placeholder form: it is de-identified again around its placeholders.
  */
-export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources"> & { sources: OutgoingSource[]; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {
+export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources" | "assessment"> & { sources: OutgoingSource[]; assessment?: AssessmentSummarySource | null; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<PlanSent>> {
   const { privacy } = input;
   const sources = await loadSources(privacy, input.sources);
   const herSections = await sectionsSent(privacy, input.herSections);
   const caseMap = await privacy.json(input.caseMap, "The case map");
   const blocks = (await privacy.json(input.blocks, "The plan's blocks")).text;
   const planSoFar = await privacy.optionalJson(input.planSoFar, "The plan");
-  const doNotPropose = await privacy.optionalJson(input.doNotPropose, "What she rejected");
-  const instructions = await privacy.optional(input.instructions, "Her standing instructions for the plan");
-  const notes = await privacy.optional(input.notes, "Her session notes");
+  const doNotPropose = await privacy.optionalJson(input.doNotPropose, "What you rejected");
+  const instructions = await privacy.optional(input.instructions, "Your standing instructions for the plan");
+  const notes = await privacy.optional(input.notes, "Your session notes");
   const target = await privacy.optionalJson(input.target, "The plan's target");
-  const change = input.change
-    ? { request: await privacy.text(input.change.request, "Her words for the change"), item: await privacy.optionalJson(input.change.item, "The item she changes"), function: input.change.function }
+  const assessment = await assessmentSent(privacy, input.assessment);
+  // Complete or Correct (item 157, PR 3): the item and her correction, de-identified like every value she writes; never stored.
+  const focus = input.focus
+    ? { ...input.focus, item: await privacy.optionalJson(input.focus.item, "The item the AI works on"), correction: input.focus.correction ? await privacy.text(input.focus.correction, "Your correction") : null }
     : null;
   const repair = await repairSent(privacy, input.repair);
   const { prompt, rulesVersions } = await buildPlanPrompt(
-    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, change, format: input.format, repair },
+    { kind: input.kind, sources, herSections, caseMap: caseMap.text, blocks, planSoFar, doNotPropose, instructions, notes, target, assessment, focus, behaviorId: input.behaviorId ?? null, format: input.format, repair },
     input.rulesDir,
   );
   return preparedOf(privacy, {
@@ -586,6 +632,43 @@ export async function preparePlanReviewRequest(input: { behaviors: unknown; plan
     prompt: buildPlanReviewPrompt(rules.body, { behaviors, plan }, input.format),
     rulesVersions: { [rules.id]: rules.version },
     sourcesUsed: [],
+    sent: null,
+  });
+}
+
+/**
+ * The review of the whole assessment (item 157, PR 5): the section workspace's system text, the case's documents, then its own rules,
+ * the rules of each section it reads, the sections (each paragraph numbered: a text whose paragraphs a hidden value would merge is not
+ * sent, as for a paragraph change), the accepted plan, the BCBA's notes and the summary of the rest, every text de-identified.
+ */
+export async function prepareAiReviewRequest(input: {
+  sources: OutgoingSource[];
+  sections: ReadonlyArray<Omit<ReviewedSection, "rules">>;
+  plan: string | null;
+  notes: string | null;
+  assessment?: AssessmentSummarySource | null;
+  part: { index: number; of: number };
+  format: AiReviewFormat;
+  rulesDir: string;
+  privacy: OutgoingPrivacy;
+}): Promise<PreparedRequest> {
+  const { privacy } = input;
+  const [base, reviewRules, sectionRules] = await Promise.all([
+    sectionRequestSystem(input.rulesDir),
+    loadRulesFile(input.rulesDir, AI_REVIEW_RULES_FILE),
+    Promise.all(input.sections.map((section) => loadRulesFile(input.rulesDir, SECTIONS[section.id].file))),
+  ]);
+  const sources = await loadSources(privacy, input.sources);
+  const sections: ReviewedSection[] = [];
+  for (const [index, section] of input.sections.entries()) sections.push({ ...section, text: await paragraphsSent(privacy, section.text), rules: sectionRules[index].body });
+  const plan = await privacy.optionalJson(input.plan, "Your accepted plan");
+  const notes = await privacy.optional(input.notes, "Your session notes");
+  const assessment = await assessmentSent(privacy, input.assessment);
+  const rulesVersions = { ...base.rulesVersions, [reviewRules.id]: reviewRules.version, ...Object.fromEntries(sectionRules.map((rules) => [rules.id, rules.version])) };
+  return preparedOf(privacy, {
+    prompt: buildAiReviewPrompt({ system: base.system, reviewRules: reviewRules.body, sources, sections, plan, notes, assessment, part: input.part, format: input.format }),
+    rulesVersions,
+    sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })),
     sent: null,
   });
 }

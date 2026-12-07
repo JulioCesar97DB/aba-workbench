@@ -28,7 +28,7 @@ import {
   type UpdateState,
   isGenerationId,
 } from "../shared/api.ts";
-import type { AddPdfsResult, FailedSave, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
+import type { AddPdfsResult, FailedSave, ReadDocumentTablesResult, ReadSourceTextResult, SourceSaveResult, CaseSources } from "../shared/sources.ts";
 import type { CaseLibrary } from "./cases.ts";
 import type { FailedSaves, SaveResult } from "./failed-saves.ts";
 import type { ConnectionService } from "./connections.ts";
@@ -47,7 +47,7 @@ import type { SendReviewAnswer, SendReviewAnswerResult, SentSourceResult } from 
 import type { SendReviews } from "./send-review.ts";
 import type { UpdateService } from "./updates.ts";
 
-/** Her answer on the screen before sending, as the interface sends it: nothing else is accepted. */
+/** The BCBA's answer on the screen before sending, as the interface sends it: nothing else is accepted. */
 const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("send"), asIs: z.array(z.string().max(2000)).max(10_000) }),
   z.strictObject({ kind: z.literal("cancel") }),
@@ -376,6 +376,11 @@ export function registerIpc(options: {
     return sourceCall(() => options.cases.readSourceText(caseId, sourceId), "The text could not be read.");
   });
 
+  ipcMain.handle(IPC_CHANNELS.readDocumentTables, (event, caseId: unknown, sourceId: unknown): Promise<ReadDocumentTablesResult> => {
+    assertTrusted(event);
+    return sourceCall(() => options.cases.readDocumentTables(caseId, sourceId), "The tables could not be read.");
+  });
+
   ipcMain.handle(IPC_CHANNELS.choosePdfs, async (event, caseId: unknown): Promise<AddPdfsResult> => {
     assertTrusted(event);
     // Refused before any dialog opens.
@@ -469,7 +474,7 @@ export function registerIpc(options: {
 
   ipcMain.handle(IPC_CHANNELS.saveSectionInstructions, (event, caseId: unknown, sectionId: unknown, text: unknown) => {
     assertTrusted(event);
-    // The case is where she typed them: where a save that failed is shown again.
+    // The case is where the BCBA typed them: where a save that failed is shown again.
     if (!isCaseId(caseId)) throw new Error("Refused: not a case id.");
     return sectionCall(() => options.failedSaves.save<InstructionsSaveResult>(caseId, { kind: "instructions", sectionId, text }), "The instructions could not be saved.");
   });
@@ -511,7 +516,7 @@ export function registerIpc(options: {
   });
 
   /*
-   * The case map (src/main/case-map-service.ts checks every argument). What she types in an
+   * The case map (src/main/case-map-service.ts checks every argument). What the BCBA types in an
    * item goes through the failed saves, like a section's text, so it is kept when it cannot
    * be saved and shown again after a reload.
    */
@@ -530,9 +535,19 @@ export function registerIpc(options: {
     return sectionCall(() => options.caseMap.addItem(caseId, part, collection, item, editing), "The item could not be added.");
   });
 
+  ipcMain.handle(IPC_CHANNELS.answerOpenItem, (event, caseId: unknown, itemId: unknown, answer: unknown, editing: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.answerOpenItem(caseId, itemId, answer, editing), "The answer could not be saved.");
+  });
+
   ipcMain.handle(IPC_CHANNELS.removeMapItem, (event, caseId: unknown, part: unknown, collection: unknown, itemId: unknown, editing: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.caseMap.removeItem(caseId, part, collection, itemId, editing), "The item could not be removed.");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.decideMapFields, (event, caseId: unknown, part: unknown, collection: unknown, itemId: unknown, fields: unknown, decision: unknown, editing: unknown) => {
+    assertTrusted(event);
+    return sectionCall(() => options.caseMap.decideFields(caseId, part, collection, itemId, fields, decision, editing), "The decision could not be saved.");
   });
 
   ipcMain.handle(IPC_CHANNELS.setMapPartVersion, (event, caseId: unknown, part: unknown, version: unknown) => {
@@ -545,7 +560,7 @@ export function registerIpc(options: {
     return sectionCall(() => options.caseMap.approve(caseId, part, version), "The approval could not be saved.");
   });
 
-  /* The plan (step 3), inside the case map: read, decided, copied. Her edits go through saveMapItem above. */
+  /* The plan (step 3), inside the case map: read, decided, copied. The BCBA's edits go through saveMapItem above. */
   ipcMain.handle(IPC_CHANNELS.getPlan, (event, caseId: unknown) => {
     assertTrusted(event);
     return sectionCall(() => options.caseMap.getPlan(caseId), "The plan could not be read.");
@@ -591,7 +606,7 @@ export function registerIpc(options: {
     const ready = await sectionCall(prepare, "The request could not be started.");
     if (ready.outcome !== "ready") return { outcome: ready.outcome };
     watch(sender);
-    // Every request of the run waits on the screen before sending when something is new (src/main/send-review.ts); when she
+    // Every request of the run waits on the screen before sending when something is new (src/main/send-review.ts); when the BCBA
     // changes the sheet on it, the run is prepared again from the case as it now is.
     const reviews = options.sendReviews;
     const run: typeof ready.run = reviews
@@ -626,9 +641,14 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.sections.prepareCheck(caseId, sectionId, provider, version));
   });
 
-  ipcMain.handle(IPC_CHANNELS.startMapDraft, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
+  ipcMain.handle(IPC_CHANNELS.startMapDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, request: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
-    return startSectionRun(event, generationId, () => options.caseMap.prepareDraft(caseId, provider));
+    return startSectionRun(event, generationId, () => options.caseMap.prepareDraft(caseId, provider, request, generationId));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.addMapDraftParts, (event, generationId: unknown, request: unknown): boolean => {
+    assertTrusted(event);
+    return options.caseMap.addDraftParts(generationId, request);
   });
 
   ipcMain.handle(IPC_CHANNELS.startMapReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
@@ -636,19 +656,29 @@ export function registerIpc(options: {
     return startSectionRun(event, generationId, () => options.caseMap.prepareReview(caseId, provider));
   });
 
-  ipcMain.handle(IPC_CHANNELS.startPlanDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, from: unknown): Promise<StartSectionResult> => {
+  ipcMain.handle(IPC_CHANNELS.startPlanDraft, (event, caseId: unknown, generationId: unknown, provider: unknown, from: unknown, behaviorId: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
-    return startSectionRun(event, generationId, () => options.caseMap.preparePlanDraft(caseId, provider, from));
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanDraft(caseId, provider, from, behaviorId));
   });
 
-  ipcMain.handle(IPC_CHANNELS.startPlanChange, (event, caseId: unknown, generationId: unknown, provider: unknown, target: unknown, request: unknown): Promise<StartSectionResult> => {
+  ipcMain.handle(IPC_CHANNELS.startPlanFocus, (event, caseId: unknown, generationId: unknown, provider: unknown, focus: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
-    return startSectionRun(event, generationId, () => options.caseMap.preparePlanChange(caseId, provider, target, request));
+    return startSectionRun(event, generationId, () => options.caseMap.preparePlanFocus(caseId, provider, focus));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.startTextAssist, (event, caseId: unknown, generationId: unknown, provider: unknown, input: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.prepareTextAssist(caseId, provider, input));
   });
 
   ipcMain.handle(IPC_CHANNELS.startPlanReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
     assertTrusted(event);
     return startSectionRun(event, generationId, () => options.caseMap.preparePlanReview(caseId, provider));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.startAiReview, (event, caseId: unknown, generationId: unknown, provider: unknown): Promise<StartSectionResult> => {
+    assertTrusted(event);
+    return startSectionRun(event, generationId, () => options.caseMap.prepareAiReview(caseId, provider));
   });
 
   if (options.judgeEnabled) {

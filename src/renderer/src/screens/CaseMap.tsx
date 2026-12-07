@@ -3,20 +3,28 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefOb
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { MapSaveResult } from "../../../shared/api.ts";
-import { MAP_PARTS, isMapPartId, type CaseMapView, type MapCollection, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
+import { MAP_FILLABLE_FIELDS, MAP_PARTS, isEmptyMapValue, isMapPartId, mapCompletableFields, mapCorrectableFields, mapFillListOf, mapPartHasAiResult, mapWaitingCount, type CaseMapView, type MapCollection, type MapPartId, type MapPartView } from "../../../shared/case-map.ts";
 import { isOlderRevision } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { useAutosave, useKeptText } from "../autosave.tsx";
 import { onRetried, retry, useMapFailures } from "../case-saves.tsx";
-import { MapFields, type MapFormContext } from "../case-map/CaseMapFields.tsx";
-import { MapAiButton, MapDraftPanel, MapWays, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { MapFields, fieldLabel, type MapFormContext } from "../case-map/CaseMapFields.tsx";
+import { MapAiButton, MapDraftPanel, MapStart, PartAiBar, ThresholdsBlock } from "../case-map/MapDraft.tsx";
+import { FieldAi, ItemAi, PartCorrect, useMapFocus, type MapFocusControl } from "../case-map/MapAiActions.tsx";
+import { activeParts } from "../case-map/draft-state.ts";
+import { ImportTableDialog } from "../case-map/ImportTable.tsx";
+import { isImportPart, type ImportPart } from "../case-map/table-fields.ts";
+import { Icon, type IconName } from "../components/Icon.tsx";
+import { OpenItemsBoard } from "../case-map/OpenItems.tsx";
 import { isDrafting, useMapDraft, useOnMapSaved, type MapPreview } from "../case-map/draft.ts";
 import { checksOf, countChecks, fieldsOf, itemInput, itemTitle } from "../case-map/specs.ts";
 import { BehaviorWarnings, LineParts, ReviewStatus } from "../case-map/definition-warnings.tsx";
-import { warningLines, type WarningLine, type WarningPart } from "../case-map/warnings.ts";
+import { behaviorCountLine, warningLines, type WarningLine, type WarningPart } from "../case-map/warnings.ts";
 import { MAP_TERMS } from "../i18n/terms.ts";
 import { Button } from "../components/Button.tsx";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
+import { ReviewCount } from "../components/ReviewMark.tsx";
+import { reviewNotesOf } from "../../../shared/section-text.ts";
 import { StatusBadge, type StatusTone } from "../components/StatusBadge.tsx";
 import { cn } from "../components/cn.ts";
 import { useLanguage } from "../language.tsx";
@@ -67,6 +75,11 @@ export function CaseMapScreen() {
   const clearFocus = useCallback(() => setFocusItem(null), [setFocusItem]);
   const addButton = useRef<HTMLButtonElement | null>(null);
   const setSources = useSetCaseSources();
+  // "Paste or import your table" (item 153): the part it adds to while open, and what the last import added.
+  const [importing, setImporting] = useState<ImportPart | null>(null);
+  const [imported, setImported] = useState<{ part: MapPartId; count: number } | null>(null);
+  // While her rows are being added the dialog stays open, so what is left to add is always shown (review of item 153, S5).
+  const importBusy = useRef(false);
 
   const load = useCallback(async () => {
     const result = await window.aba.getCaseMap(caseId).catch(() => null);
@@ -100,17 +113,23 @@ export function CaseMapScreen() {
     [caseId, patch, setState],
   );
 
-  // A draft of the AI saved its parts: new versions, so every editing pass ends and the open form shows what is saved now.
+  // A part of the AI's run saved: new versions of the parts it wrote, so their editing passes end and, when she is on one of them,
+  // the open form shows what is saved now. A part it did not write is left alone: she keeps typing there (item 153, PR 2).
   const draft = useMapDraft(caseId);
   const drafting = isDrafting(draft);
+  const busyParts = activeParts(draft);
+  const shownPart = useRef(part);
+  useEffect(() => {
+    shownPart.current = part;
+  }, [part]);
   useOnMapSaved(
     useCallback(
-      (savedCase: string, result: Extract<MapSaveResult, { outcome: "saved" }>) => {
+      (savedCase: string, result: Extract<MapSaveResult, { outcome: "saved" }>, written: readonly MapPartId[]) => {
         if (savedCase !== caseId) return;
         setState((previous) => (previous.status === "ready" ? { ...previous, map: result.map } : { status: "ready", map: result.map, instructions: "" }));
         patch(caseId, { caseMap: result.summary });
-        editing.current = {};
-        setEpoch((value) => value + 1);
+        for (const writtenPart of written) delete editing.current[writtenPart];
+        if (written.includes(shownPart.current)) setEpoch((value) => value + 1);
       },
       [caseId, patch, setState, setEpoch],
     ),
@@ -145,8 +164,47 @@ export function CaseMapScreen() {
     }
   }
 
+  /**
+   * Her table's rows, added one after another exactly as "Add" adds an item she then types: the same call with the row's
+   * values, in her editing pass, so they are hers and take the path of anything she types (no new path to the AI).
+   * Stops at the first that cannot be saved; resolves how many were added.
+   */
+  async function importRows(target: ImportPart, inputs: Array<Record<string, unknown>>, onProgress: (done: number) => void): Promise<number> {
+    let done = 0;
+    let first: string | null = null;
+    importBusy.current = true;
+    try {
+      for (const input of inputs) {
+        const result = await act(target, () => window.aba.addMapItem(caseId, target, "items", JSON.stringify(input), editing.current[target] ?? null), true);
+        if (result?.outcome !== "saved") break;
+        first ??= result.itemId ?? null;
+        done += 1;
+        onProgress(done);
+      }
+    } finally {
+      importBusy.current = false;
+    }
+    if (done > 0) {
+      setImported({ part: target, count: done });
+      select(target, first);
+    }
+    return done;
+  }
+
+  function openImport(target: ImportPart) {
+    setImported(null);
+    if (target !== part) select(target, null);
+    setImporting(target);
+  }
+
   async function show(version: number) {
     const result = await act(part, () => window.aba.setMapPartVersion(caseId, part, version));
+    if (result?.outcome === "saved") setEpoch((value) => value + 1);
+  }
+
+  /** Her decision on fields the AI filled in an item she started (item 157, PR C): the form starts again from what is saved. */
+  async function decideFields(collection: MapCollection, id: string, fields: string[], decision: "accepted" | "rejected") {
+    const result = await act(part, () => window.aba.decideMapFields(caseId, part, collection, id, fields, decision, editing.current[part] ?? null), true);
     if (result?.outcome === "saved") setEpoch((value) => value + 1);
   }
 
@@ -161,6 +219,8 @@ export function CaseMapScreen() {
   }
 
   const view = state.status === "ready" ? state.map.parts[part] : null;
+  // Complete and Correct on this part's fields, items and AI result (item 157, PR 2); an approved part asks first (D3).
+  const focusControl = useMapFocus(caseId, (asked) => state.status === "ready" && state.map.parts[asked].status === "approved");
   const header = (
     <PageHeader
       title={t("steps.caseMap")}
@@ -171,17 +231,17 @@ export function CaseMapScreen() {
           <>
             {view && view.currentVersion !== null ? (
               view.status === "approved" ? (
-                <Button disabled={drafting} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, null))}>
+                <Button disabled={busyParts.has(part)} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, null))}>
                   {t("caseMap.unapprove")}
                 </Button>
               ) : (
-                <Button disabled={drafting} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, view.currentVersion))}>
+                <Button disabled={busyParts.has(part)} onClick={() => void act(part, () => window.aba.approveMapPart(caseId, part, view.currentVersion))}>
                   {t("caseMap.approve")}
                 </Button>
               )
             ) : null}
-            {/* The AI's way, for a map with content: moves into the "Con la IA" side of the two-ways bar when the UX redesign's UX-3 lands.
-                An empty map's AI card holds the action, so the header has none (review round 1 of case map speed, M4; P7, U4). */}
+            {/* The AI's draft, for a map with content. An empty map's start panel holds the action, so the header has none
+                (review round 1 of case map speed, M4; P7, U4). */}
             {opened.caseMap.withContent > 0 ? <MapAiButton caseId={caseId} hasMap /> : null}
           </>
         ) : null
@@ -207,6 +267,8 @@ export function CaseMapScreen() {
   }
 
   const map = state.map;
+  // The documents she may point a part at ("Use only this document"), named as the Sources step names them.
+  const documents = opened.sources.sources.filter((source) => !source.removedAt).map((source) => ({ id: source.id, name: sourceName(t, source) }));
   // The checks before QA, on the behaviors only (T3): the code's and the AI review's.
   const warnings: ReadonlyMap<string, WarningLine[]> = part === "behaviors" ? warningLines(t, map) : new Map();
   const context: MapFormContext = {
@@ -235,8 +297,8 @@ export function CaseMapScreen() {
   const clientItem = part === "client" ? view.items[0] : undefined;
   const editorItem = part === "client" ? clientItem : selected;
   const editorCollection = part === "client" ? "items" : selectedCollection;
-  // An empty map offers its two ways; the behaviors' own list and Add button wait until it has content.
-  const showWays = opened.caseMap.withContent === 0 && !drafting;
+  // An empty map offers its start panel; the behaviors' own list and Add button wait until it has content.
+  const showStart = opened.caseMap.withContent === 0 && !drafting;
   const editor = editorItem ? (
     <ItemEditor
       key={`${part}/${editorItem.id}/${epoch}`}
@@ -250,6 +312,9 @@ export function CaseMapScreen() {
       onFocused={clearFocus}
       editingFor={() => editing.current[part] ?? null}
       onSaved={(result) => accept(result, part, true)}
+      onDecideFields={(fields, decision) => void decideFields(editorCollection, editorItem.id, fields, decision)}
+      approved={view.status === "approved"}
+      control={focusControl}
       onRemove={
         part === "client"
           ? null
@@ -277,10 +342,21 @@ export function CaseMapScreen() {
     >
       <div className="flex flex-col gap-4">
         <PartBar map={map} part={part} />
-        <MapDraftPanel caseId={caseId} quiet={showWays} />
-        {showWays ? (
-          <MapWays
+        <MapDraftPanel caseId={caseId} quiet={showStart} onRetryFocus={(focus) => focusControl.start({ part: focus.part, collection: focus.collection, itemId: focus.itemId, fields: focus.fields, action: focus.action, correction: focus.correction })} />
+        {/* "Propose this part with the AI": this tab's part only, asking only for what it is missing (item 153, PR 2). */}
+        <PartAiBar
+          caseId={caseId}
+          part={part}
+          approved={view.status === "approved"}
+          documents={documents}
+          waiting={mapWaitingCount(view)}
+          correct={focusControl.connected && mapPartHasAiResult(view) ? <PartCorrect control={focusControl} ask={(correction) => ({ part, collection: "items", itemId: null, fields: [], action: "correct", correction })} /> : null}
+        />
+        {focusControl.dialog}
+        {showStart ? (
+          <MapStart
             caseId={caseId}
+            onImport={() => openImport("behaviors")}
             onByHand={() => {
               if (part !== "behaviors") select("behaviors", null);
               void act("behaviors", () => window.aba.addMapItem(caseId, "behaviors", "items", "{}", editing.current.behaviors ?? null), true).then((result) => {
@@ -305,6 +381,16 @@ export function CaseMapScreen() {
             {t("caseMap.actionFailed")}
           </p>
         ) : null}
+        {imported && imported.part === part ? (
+          <div role="status" data-testid="import-done" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-success bg-success-subtle px-3.5 py-2 text-md text-success">
+            <Icon name="check" size={16} />
+            <span className="font-medium">{t("caseMap.import.done", { count: imported.count })}</span>
+            <span className="flex-1" />
+            <Button size="sm" onClick={() => setImported(null)}>
+              {t("caseMap.ai.dismiss")}
+            </Button>
+          </div>
+        ) : null}
         {view.outOfDate ? <p className="text-sm text-warning">{t("caseMap.outOfDate", { reasons: view.outOfDate.reasons.join("; ") })}</p> : null}
         {part === "report" && view.items.length === 0 && previews.length === 0 ? (
           <p className="max-w-measure text-md text-fg-muted">{t("caseMap.reportEmpty")}</p>
@@ -315,9 +401,44 @@ export function CaseMapScreen() {
               <Button onClick={() => void add("items")}>{t("caseMap.add.client")}</Button>
             </div>
           )
-        ) : showWays && part === "behaviors" ? null : (
+        ) : part === "openItems" && !selectedId?.startsWith("oi-") ? (
+          <OpenItemsBoard
+            caseId={caseId}
+            view={view}
+            disabled={drafting}
+            editingFor={() => ({ ...editing.current })}
+            onSaved={(result) => {
+              // An answer may also write the value it is about: that part's editing pass goes on too (S4).
+              const ok = accept(result, "openItems", true);
+              if (ok && result?.outcome === "saved") for (const [changed, version] of Object.entries(result.versions ?? {})) if (isMapPartId(changed) && changed !== "openItems") editing.current[changed] = version;
+              return ok;
+            }}
+            onEdit={(id) => select("openItems", id)}
+            onAdd={() => void add("items")}
+          />
+        ) : part === "openItems" ? (
+          <div className="flex flex-col items-start gap-3">
+            <Button size="sm" onClick={() => select("openItems", null)}>
+              <Icon name="arrow" className="rotate-180" />
+              {t("caseMap.open.back")}
+            </Button>
+            <div className="w-full min-w-0">{editor}</div>
+          </div>
+        ) : showStart && part === "behaviors" ? null : view.items.length === 0 && view.groups.length === 0 && previews.length === 0 && part !== "report" ? (
+          <EmptyPart part={part} quiet={showStart} addRef={addButton} onAdd={() => void add("items")} onImport={isImportPart(part) ? () => openImport(part) : null} />
+        ) : (
           <div className="grid items-start gap-5 @3xl:grid-cols-[15rem_1fr]">
-            <ItemList view={view} part={part} warnings={warnings} previews={previews} selectedId={selectedId} addRef={addButton} onAdd={(collection) => void add(collection)} onSelect={(id) => select(part, id)} />
+            <ItemList
+              view={view}
+              part={part}
+              warnings={warnings}
+              previews={previews}
+              selectedId={selectedId}
+              addRef={addButton}
+              onAdd={(collection) => void add(collection)}
+              onImport={isImportPart(part) ? () => openImport(part) : null}
+              onSelect={(id) => select(part, id)}
+            />
             <div className="min-w-0">{previewView ?? editor ?? <p className="text-md text-fg-muted">{view.items.length === 0 && previews.length === 0 ? t("caseMap.emptyPart") : t("caseMap.chooseItem")}</p>}</div>
           </div>
         )}
@@ -334,6 +455,17 @@ export function CaseMapScreen() {
       >
         <p>{t("caseMap.removeBody")}</p>
       </ConfirmDialog>
+      <ImportTableDialog
+        caseId={caseId}
+        part={importing ?? "behaviors"}
+        open={importing !== null}
+        onOpenChange={(open) => {
+          if (!open && !importBusy.current) setImporting(null);
+        }}
+        existing={importing ? map.parts[importing].items.length : 0}
+        sources={opened.sources.sources}
+        onImport={(inputs, onProgress) => (importing ? importRows(importing, inputs, onProgress) : Promise.resolve(0))}
+      />
     </WorkArea>
   );
 }
@@ -356,22 +488,48 @@ function PartStatus({ view }: { view: MapPartView }) {
   );
 }
 
-/** The status dot of a part: hollow when empty, amber while it waits for her, green once approved. */
-function Dot({ status }: { status: MapPartView["status"] }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("size-2 shrink-0 rounded-full", status === "empty" && "border border-border-control", status === "approved" && "bg-dot-done", (status === "draft" || status === "corrected") && "bg-dot-draft")}
-    />
-  );
-}
-
 function PartName({ part }: { part: MapPartId }) {
   const { t } = useTranslation();
   return <span>{t(`caseMap.parts.${part}`)}</span>;
 }
 
-/** The parts, each with its status and how many items it holds; the one shown is the current page. */
+/** Each part's icon (item 153): the same one on its tab and in its empty state. */
+export const PART_ICONS: Record<MapPartId, IconName> = {
+  client: "person",
+  caregivers: "people",
+  settings: "place",
+  deficits: "growth",
+  strengths: "star",
+  behaviors: "pulse",
+  risks: "alert",
+  facts: "note",
+  openItems: "flag",
+  report: "report",
+};
+
+/**
+ * A part's count at a glance (item 153): hollow "0" when empty; amber while it holds the AI's draft; grey once she typed or
+ * corrected it; green with a check once approved. The color only repeats the status said in words (sr-only, and the header).
+ */
+function PartCount({ id, view }: { id: MapPartId; view: MapPartView }) {
+  const count = view.items.length;
+  const empty = count === 0 && view.groups.length === 0;
+  const tone = empty
+    ? "border border-border-control text-fg-muted"
+    : view.status === "approved"
+      ? "bg-success-subtle text-success"
+      : view.status === "draft"
+        ? "bg-accent-subtle text-fg-on-accent-subtle"
+        : "bg-neutral-subtle text-fg";
+  return (
+    <span data-testid={`part-count-${id}`} data-state={empty ? "empty" : view.status} className={cn("inline-flex h-4.5 min-w-4.5 items-center justify-center gap-0.5 rounded-full px-1.5 font-mono text-2xs leading-none font-semibold", tone)}>
+      {!empty && view.status === "approved" ? <Icon name="check" size={10} /> : null}
+      {id === "behaviors" && view.groups.length > 0 ? `${count} · ${view.groups.length}` : count}
+    </span>
+  );
+}
+
+/** The parts, each with its icon, its status and how many items it holds; the one shown is the current page. */
 function PartBar({ map, part }: { map: CaseMapView; part: MapPartId }) {
   const { t } = useTranslation();
   return (
@@ -379,17 +537,16 @@ function PartBar({ map, part }: { map: CaseMapView; part: MapPartId }) {
       <ul className="flex flex-wrap gap-1 rounded-md bg-surface-muted p-1.5">
         {MAP_PARTS.map((id) => {
           const view = map.parts[id];
-          const count = view.items.length;
           return (
             <li key={id}>
               <Link
                 to={`?part=${id}`}
                 aria-current={id === part ? "true" : undefined}
-                className="flex min-h-control-sm items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm text-fg no-underline hover:bg-surface aria-[current=true]:border-border-control aria-[current=true]:bg-surface aria-[current=true]:font-semibold"
+                className="group flex min-h-control-sm items-center gap-1.5 rounded-md border border-transparent px-2.5 text-sm text-fg no-underline hover:bg-surface aria-[current=true]:border-border-control aria-[current=true]:bg-surface aria-[current=true]:font-semibold aria-[current=true]:shadow-[inset_0_-2px_0_var(--color-accent)]"
               >
-                <Dot status={view.status} />
+                <Icon name={PART_ICONS[id]} size={15} className="text-fg-muted group-aria-[current=true]:text-accent" />
                 <PartName part={id} />
-                {count > 0 ? <span className="font-mono text-xs text-fg-muted">{id === "behaviors" ? `${count} · ${view.groups.length}` : count}</span> : null}
+                <PartCount id={id} view={view} />
                 <span className="sr-only">{view.status === "empty" ? t("caseMap.status.empty") : statusText(t, view)}</span>
               </Link>
             </li>
@@ -397,6 +554,34 @@ function PartBar({ map, part }: { map: CaseMapView; part: MapPartId }) {
         })}
       </ul>
     </nav>
+  );
+}
+
+/**
+ * An empty part (item 153): its icon and one line on what to do first: import her table where the part takes one, add an
+ * item by hand, or ask the AI (the AI's way is the card above while the map is empty, the header's button once it is not).
+ */
+function EmptyPart({ part, quiet, addRef, onAdd, onImport }: { part: Exclude<MapPartId, "report">; quiet: boolean; addRef: RefObject<HTMLButtonElement | null>; onAdd: () => void; onImport: (() => void) | null }) {
+  const { t } = useTranslation();
+  return (
+    <section data-testid="map-empty-part" className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border-control px-6 py-8 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-surface-muted text-fg-muted">
+        <Icon name={PART_ICONS[part]} size={24} />
+      </span>
+      <p className="max-w-measure text-md">{t(`caseMap.empty.${part}`)}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {onImport ? (
+          <Button variant={quiet ? "secondary" : "primary"} onClick={onImport}>
+            <Icon name="table" />
+            {t("caseMap.import.open")}
+          </Button>
+        ) : null}
+        <Button ref={addRef} onClick={onAdd}>
+          <Icon name="plus" />
+          {t(`caseMap.add.${part}`)}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -409,6 +594,7 @@ function ItemList({
   selectedId,
   addRef,
   onAdd,
+  onImport,
   onSelect,
 }: {
   view: MapPartView;
@@ -419,6 +605,8 @@ function ItemList({
   selectedId: string | null;
   addRef: RefObject<HTMLButtonElement | null>;
   onAdd: (collection: MapCollection) => void;
+  /** "Paste or import your table", in a part that takes one (item 153). */
+  onImport: (() => void) | null;
   onSelect: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -451,6 +639,8 @@ function ItemList({
   const added = previews.filter((preview) => preview.replaces === null || !savedIds.has(preview.replaces));
   const row = (item: Record<string, unknown> & { id: string; editedAt: string | null }, collection: MapCollection) => {
     const checks = countChecks(item) + (collection === "items" ? (warnings.get(item.id)?.length ?? 0) : 0);
+    const reviews = reviewNotesOf(item).length;
+    const filledByAi = Array.isArray(item.aiFilled) ? item.aiFilled.length : 0;
     const next = collection === "items" ? replacing.get(item.id) : undefined;
     return (
       <Fragment key={item.id}>
@@ -468,6 +658,13 @@ function ItemList({
               {item.editedAt ? <StatusBadge tone="accent">{t("caseMap.editedByYou")}</StatusBadge> : <StatusBadge>{t("caseMap.status.draft")}</StatusBadge>}
               {part === "behaviors" && collection === "items" && functionsOf(item) ? <span lang="en">{functionsOf(item)}</span> : null}
               {checks > 0 ? <span>{t("caseMap.checks", { count: checks })}</span> : null}
+              <ReviewCount count={reviews} />
+              {filledByAi > 0 ? (
+                <span data-testid="map-ai-filled-count" className="inline-flex items-center gap-1 text-accent">
+                  <Icon name="sparkle" size={12} />
+                  {t("caseMap.aiFilledCount", { count: filledByAi })}
+                </span>
+              ) : null}
             </span>
           </button>
         </li>
@@ -478,8 +675,15 @@ function ItemList({
   return (
     <div className="flex flex-col gap-3">
       {part !== "report" ? (
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {onImport ? (
+            <Button size="sm" onClick={onImport}>
+              <Icon name="table" />
+              {t("caseMap.import.open")}
+            </Button>
+          ) : null}
           <Button ref={addRef} size="sm" onClick={() => onAdd("items")}>
+            <Icon name="plus" />
             {t(`caseMap.add.${part as Exclude<MapPartId, "report">}`)}
           </Button>
         </div>
@@ -492,11 +696,15 @@ function ItemList({
       ) : null}
       {part === "behaviors" ? (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <Eyebrow className="text-fg-muted">{t("caseMap.groupsHeading")}</Eyebrow>
+          <Eyebrow className="flex items-center gap-1.5 text-fg-muted">
+            <Icon name="layers" size={13} />
+            {t("caseMap.groupsHeading")}
+          </Eyebrow>
           <p className="text-xs text-fg-muted">{t("caseMap.groupsHint")}</p>
           <ul className="flex flex-col gap-0.5">{view.groups.map((group) => row(group as unknown as Record<string, unknown> & { id: string; editedAt: string | null }, "groups"))}</ul>
           <div>
             <Button size="sm" onClick={() => onAdd("groups")}>
+              <Icon name="plus" />
               {t("caseMap.add.groups")}
             </Button>
           </div>
@@ -522,6 +730,9 @@ function ItemEditor({
   onFocused,
   editingFor,
   onSaved,
+  onDecideFields,
+  approved,
+  control,
   onRemove,
 }: {
   caseId: string;
@@ -536,6 +747,12 @@ function ItemEditor({
   onFocused: () => void;
   editingFor: () => number | null;
   onSaved: (result: MapSaveResult | null) => boolean;
+  /** Keep or remove fields the AI filled in this item (item 157, PR C). */
+  onDecideFields: (fields: string[], decision: "accepted" | "rejected") => void;
+  /** The part is approved: Keep leaves it approved; Remove waits until the approval is taken back (S1). */
+  approved: boolean;
+  /** Complete and Correct on its fields and on the item (item 157, PR 2). */
+  control: MapFocusControl;
   onRemove: (() => void) | null;
 }) {
   const { t } = useTranslation();
@@ -564,6 +781,20 @@ function ItemEditor({
   }, [box.value, initial]);
   const labelPart = collection === "groups" ? "groups" : part;
   const sectionRef = useRef<HTMLElement | null>(null);
+  // What the AI may do here, read from the item as saved and the form as she types (item 157, PR 2): Complete an empty field,
+  // Correct a field it wrote. A field of hers offers neither: she edits it. Never intensity or the severity level.
+  const list = mapFillListOf(part, collection);
+  const aiOn = control.connected && list !== null;
+  const completable = aiOn ? mapCompletableFields(list, item, true).filter((field) => isEmptyMapValue(value[field])) : [];
+  const correctable = aiOn ? mapCorrectableFields(list, item) : [];
+  const itemCompletable = aiOn && mapCompletableFields(list, item).some((field) => isEmptyMapValue(value[field]));
+  const ask = (action: "complete" | "correct", asked: string[], correction: string | null) => ({ part, collection, itemId, fields: asked, action, correction });
+  const fieldActions = (key: string) => {
+    if (!aiOn || !MAP_FILLABLE_FIELDS[list].includes(key)) return null;
+    const can = completable.includes(key) ? "complete" : correctable.includes(key) ? "correct" : null;
+    if (!can) return null;
+    return <FieldAi control={control} itemId={itemId} field={key} label={fieldLabel(t, labelPart, key)} can={can} beforeStart={() => box.flush()} ask={ask} />;
+  };
   // A new item: its first field takes the focus, so she types at once (review round 1, minor 7).
   useEffect(() => {
     if (!autoFocus) return;
@@ -596,6 +827,19 @@ function ItemEditor({
         ) : null}
       </div>
       {part === "report" ? <ReportText item={item} /> : null}
+      <ItemAi control={control} itemId={itemId} completable={itemCompletable} correctable={correctable.length > 0} beforeStart={() => box.flush()} ask={ask} />
+      <AiFilledFields
+        labelPart={labelPart}
+        approved={approved}
+        fields={Array.isArray(item.aiFilled) ? (item.aiFilled as string[]) : []}
+        disabled={!ready}
+        // What she typed is saved first, so the form that starts again from what is saved loses none of it.
+        onDecide={(fields, decision) =>
+          void box.flush().then((saved) => {
+            if (saved) onDecideFields(fields, decision);
+          })
+        }
+      />
       <BehaviorWarnings lines={warnings} />
       {box.status === "failed" ? (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-danger">
@@ -606,8 +850,70 @@ function ItemEditor({
         </p>
       ) : null}
       <fieldset disabled={!ready} className="contents" onBlur={() => void box.flush()}>
-        <MapFields fields={fields} labelPart={labelPart} value={value} saved={item} onChange={(next) => box.setValue(JSON.stringify(next))} context={context} />
+        <MapFields fields={fields} labelPart={labelPart} value={value} saved={item} onChange={(next) => box.setValue(JSON.stringify(next))} context={context} actions={fieldActions} />
       </fieldset>
+    </section>
+  );
+}
+
+/**
+ * The fields the AI filled in an item she started, because she left them empty (item 157, PR C; the Plan's panel, for the map):
+ * each a proposal she keeps or removes, one by one or all at once. Editing one in the form below makes it hers.
+ */
+function AiFilledFields({
+  labelPart,
+  approved,
+  fields,
+  disabled,
+  onDecide,
+}: {
+  labelPart: MapPartId | "groups";
+  approved: boolean;
+  fields: string[];
+  disabled: boolean;
+  onDecide: (fields: string[], decision: "accepted" | "rejected") => void;
+}) {
+  const { t } = useTranslation();
+  if (fields.length === 0) return null;
+  return (
+    <section data-testid="map-ai-filled" className="flex flex-col gap-1.5 rounded-md border border-accent bg-mark px-2.5 py-2 text-sm">
+      <p className="flex items-center gap-1.5">
+        <Icon name="sparkle" />
+        {t("caseMap.aiFilled")}
+      </p>
+      {approved ? <p className="text-xs text-fg-muted">{t("caseMap.aiFilledApproved")}</p> : null}
+      <ul className="flex flex-col gap-1">
+        {fields.map((field) => {
+          const label = fieldLabel(t, labelPart, field);
+          return (
+            <li key={field} data-field={field} className="flex flex-wrap items-center gap-1.5">
+              <span className="min-w-0 flex-1 font-semibold">{label}</span>
+              <Button size="sm" aria-label={t("planStep.aiFilledKeepField", { field: label })} disabled={disabled} onClick={() => onDecide([field], "accepted")}>
+                <Icon name="check" />
+                {t("planStep.aiFilledKeep")}
+              </Button>
+              {approved ? null : (
+                <Button size="sm" aria-label={t("planStep.aiFilledRemoveField", { field: label })} disabled={disabled} onClick={() => onDecide([field], "rejected")}>
+                  {t("planStep.aiFilledRemove")}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {fields.length > 1 ? (
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" disabled={disabled} onClick={() => onDecide(fields, "accepted")}>
+            <Icon name="check" />
+            {t("planStep.aiFilledKeepAll")}
+          </Button>
+          {approved ? null : (
+            <Button size="sm" disabled={disabled} onClick={() => onDecide(fields, "rejected")}>
+              {t("planStep.aiFilledRemoveAll")}
+            </Button>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -675,10 +981,14 @@ function PartRail({
   const toCheck = [...view.items.map((item) => ({ item: item as unknown as Record<string, unknown> & { id: string }, list: part })), ...view.groups.map((group) => ({ item: group as unknown as Record<string, unknown> & { id: string }, list: "groups" as const }))].flatMap(({ item, list }) =>
     [
       ...checksOf(item).map((text, index) => ({ key: `${item.id}-${index}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: [{ text, lang: "en" as const }] as WarningPart[] })),
+      // What the AI wrote because the documents lack it (item 157), after its [CHECK]s.
+      ...reviewNotesOf(item).map((text, index) => ({ key: `${item.id}-review-${index}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: [{ text: `${t("reviewMark.label")}: `, lang: undefined }, { text, lang: "en" as const }] as WarningPart[] })),
       // The checks before QA of a behavior (T3), after its [CHECK]s.
       ...(list === "groups" ? [] : (warnings.get(item.id) ?? [])).map((line) => ({ key: `${item.id}-${line.key}`, id: item.id, title: itemTitle(list, item) ?? t("caseMap.untitled"), parts: line.stale ? [...line.parts, { text: t("caseMap.qa.stale"), lang: undefined }] : line.parts })),
     ],
   );
+  // Her 8 to 14 behaviors (p6q11), on the behaviors' part only.
+  const countLine = part === "behaviors" ? behaviorCountLine(t, view.items.length) : null;
   return (
     <>
       <section className="flex flex-col gap-2">
@@ -687,8 +997,13 @@ function PartRail({
         <p className="text-sm text-fg-muted">{t("caseMap.chipsNote")}</p>
       </section>
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-fg-muted">{t("caseMap.toCheckHeading", { count: toCheck.length })}</Eyebrow>
-        {toCheck.length === 0 ? (
+        <Eyebrow className="text-fg-muted">{t("caseMap.toCheckHeading", { count: toCheck.length + (countLine ? 1 : 0) })}</Eyebrow>
+        {countLine ? (
+          <p data-testid="map-behavior-count" className="text-sm text-warning">
+            {countLine}
+          </p>
+        ) : null}
+        {toCheck.length === 0 && !countLine ? (
           <p className="text-sm text-fg-muted">{t("caseMap.toCheckEmpty")}</p>
         ) : (
           <ul className="flex flex-col gap-1.5">

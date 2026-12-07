@@ -4,7 +4,7 @@
  * Sign in with ChatGPT), with leak attempts planted in every input field. The request bodies are then read for the five fields
  * the owner named (the client's and the caregivers' names, the date of birth, the address, the Medicaid ID):
  * - by each fixed set round's own checker (tests/deidentify-fixed-set/rounds/), with the bar's rules for what a hit is and when
- *   it is only listed for her review (counted apart: such a value is never sent before she confirms it on the screen before
+ *   it is only listed for the BCBA's review (counted apart: such a value is never sent before she confirms it on the screen before
  *   sending, T9 PR 5, which heldUntilConfirmed below checks on every kind and route);
  * - by the old engine's sequence matcher (src/main/deidentify/sequences.ts), an independent reading of the same bodies.
  * Only what a request adds to a control request with neutral text in every field is read: the app's own text (its rules) is
@@ -30,6 +30,7 @@ import {
   preparePlanJudgeRequest,
   preparePlanRequest,
   preparePlanReviewRequest,
+  prepareAiReviewRequest,
   type OutgoingSource,
   type PreparedRequest,
 } from "../src/main/outgoing.ts";
@@ -61,22 +62,24 @@ const RULES_DIR = fileURLToPath(new URL("../rules", import.meta.url));
 /* Every request kind, and the input fields each one takes */
 
 export const SWEEP_KINDS = {
-  draft: ["source-text", "source-title", "her-section", "instructions", "notes", "accepted-plan"],
-  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "her-request", "accepted-plan"],
-  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "her-request", "accepted-plan"],
-  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan"],
-  consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "her-request", "accepted-plan"],
-  "map-facts": ["source-text", "source-title", "her-section", "her-map", "instructions", "notes"],
-  "map-behaviors": ["source-text", "source-title", "her-section", "her-map", "instructions", "notes", "map-facts"],
-  "map-repair": ["source-text", "source-title", "her-section", "her-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems"],
+  draft: ["source-text", "source-title", "her-section", "instructions", "notes", "accepted-plan", "assessment"],
+  change: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan", "assessment"],
+  paragraph: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "bcba-request", "accepted-plan", "assessment"],
+  improve: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan", "assessment"],
+  complete: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "accepted-plan", "assessment"],
+  consistency: ["source-text", "source-title", "her-section", "instructions", "notes", "current-text", "own-text", "bcba-request", "accepted-plan"],
+  "map-facts": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "assessment"],
+  "map-behaviors": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "assessment"],
+  "map-repair": ["source-text", "source-title", "her-section", "bcba-map", "instructions", "notes", "map-facts", "repair-answer", "repair-problems", "assessment"],
   "definition-review": ["behaviors"],
-  "plan-interventions": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
-  "plan-programs": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target"],
-  "plan-glossary": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes"],
-  "plan-change-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "her-change", "changed-item"],
-  "plan-change-block": ["source-text", "source-title", "her-section", "case-map", "blocks", "do-not-propose", "instructions", "notes", "her-change"],
-  "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems"],
+  "plan-interventions": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "assessment"],
+  "plan-programs": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "target", "assessment"],
+  "plan-glossary": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "assessment"],
+  "plan-focus-item": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "bcba-request", "focus-item", "assessment"],
+  "plan-focus-view": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "bcba-request", "assessment"],
+  "plan-repair": ["source-text", "source-title", "her-section", "case-map", "blocks", "plan-so-far", "do-not-propose", "instructions", "notes", "repair-answer", "repair-problems", "assessment"],
   "plan-review": ["behaviors", "plan"],
+  "ai-review": ["source-text", "source-title", "sections", "plan", "notes", "assessment"],
   judge: ["source-text", "source-title", "sections", "notes", "instructions", "key-facts", "case-notes", "expectations", "payer-facts", "repair-answer", "repair-problems"],
   "plan-judge": ["case-map", "plan", "case-notes", "expectations", "repair-answer", "repair-problems"],
   prewarm: ["source-text", "source-title"],
@@ -94,7 +97,7 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
   const t = text;
   const sources: OutgoingSource[] = [{ id: ID.source, title: t("source-title"), kind: "text", text: t("source-text") }];
   const herSections = [{ id: "background-information", title: "Background Information", text: t("her-section") }];
-  // Her accepted plan block (the Plan step's PR 4; review of PR 4, S2): a behavior's name, a strategy's name and a parameter's
+  // The BCBA's accepted plan block (the Plan step's PR 4; review of PR 4, S2): a behavior's name, a strategy's name and a parameter's
   // label, a program's title, and a caregiver goal's title and procedure (the procedure goes only to Family/Caregiver Involvement).
   const acceptedPlan: PlanBlockInput = {
     behaviors: { version: 1, names: [{ id: ID.behavior, name: t("accepted-plan") }] },
@@ -109,10 +112,14 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       undecided: 0,
     },
   };
+  // The rest of the assessment (item 157), as assessmentContextOf hands it over: each value whole, de-identified before it is rendered.
+  const assessment = { values: [t("assessment")], render: (sent: ReadonlyMap<string, string>) => "- an invented line [AI]: " + (sent.get(t("assessment")) ?? "") };
   const section = async (request: Parameters<typeof prepareOutgoingRequest>[0]["request"]) =>
-    prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), caseMap: acceptedPlan, rulesDir: RULES_DIR, privacy });
+    prepareOutgoingRequest({ section: "medical-necessity", request, sources, herSections, instructions: t("instructions"), notes: t("notes"), caseMap: acceptedPlan, assessment: request.kind === "consistency" ? null : assessment, rulesDir: RULES_DIR, privacy });
   const claim = (value: string) => ({ value, check: null });
-  const herMap = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: claim(t("her-map")), availability: t("her-map") }] }, facts: { approved: true, items: [{ id: ID.item, text: t("her-map") }] } });
+  const herMap = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: claim(t("bcba-map")), availability: t("bcba-map") }] }, facts: { approved: true, items: [{ id: ID.item, text: t("bcba-map") }] } });
+  // A part request's map so far (item 153, PR 2): her items marked hers.
+  const mapSoFar = JSON.stringify({ caregivers: { items: [{ id: ID.item, role: t("map-so-far"), availability: t("map-so-far"), hers: true }] } });
   const mapFacts = JSON.stringify({ settings: [{ id: ID.setting, name: t("map-facts"), kind: "home", evidence: "observed" }], caregivers: [{ id: ID.item, role: t("map-facts") }] });
   const caseMap = JSON.stringify({
     client: { approved: true, items: [{ id: ID.item, age: "6 years", diagnosis: t("case-map"), school: t("case-map") }] },
@@ -133,9 +140,10 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
       instructions: t("instructions"),
       notes: t("notes"),
       target: kind === "plan-programs" ? JSON.stringify({ programs: 30, rule: t("target"), ageYears: 6, weeklyHours: null, programsHers: 0 }) : null,
-      change: null,
+      focus: null,
       format: "plain-json",
       repair: null,
+      assessment,
       rulesDir: RULES_DIR,
       privacy,
       ...more,
@@ -147,19 +155,21 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
   };
   const behaviors = [{ id: ID.behavior, name: t("behaviors"), topographies: [t("behaviors")], definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), examples: [t("behaviors")], nonExamples: [t("behaviors")] }];
   const map = (kind: "map-facts" | "map-behaviors", withRepair: boolean) =>
-    prepareMapRequest({ kind, sources, herSections, herMap, instructions: t("instructions"), notes: t("notes"), mapFacts: kind === "map-behaviors" ? mapFacts : null, format: "plain-json", repair: withRepair ? repair : null, rulesDir: RULES_DIR, privacy });
+    prepareMapRequest({ kind, sources, herSections, herMap, instructions: t("instructions"), notes: t("notes"), mapFacts: kind === "map-behaviors" ? mapFacts : null, format: "plain-json", repair: withRepair ? repair : null, rulesDir: RULES_DIR, privacy, unit: kind === "map-facts" ? "caregivers" : "behaviors", mapSoFar, assessment });
   switch (kind) {
     case "draft":
     case "prewarm":
       return section({ kind: "draft" });
     case "change":
-      return section({ kind: "change", currentText: t("current-text"), request: t("her-request") });
+      return section({ kind: "change", currentText: t("current-text"), request: t("bcba-request") });
     case "paragraph":
-      return section({ kind: "paragraph", currentText: NEUTRAL + "\n\n" + t("current-text") + "\n\n" + NEUTRAL, paragraphIndex: 1, request: t("her-request") });
+      return section({ kind: "paragraph", currentText: NEUTRAL + "\n\n" + t("current-text") + "\n\n" + NEUTRAL, paragraphIndex: 1, request: t("bcba-request") });
     case "improve":
       return section({ kind: "improve", currentText: t("current-text") });
+    case "complete":
+      return section({ kind: "complete", currentText: t("current-text"), hers: [0] });
     case "consistency":
-      return section({ kind: "consistency", currentText: t("current-text"), ownText: t("own-text"), herRequest: t("her-request") });
+      return section({ kind: "consistency", currentText: t("current-text"), ownText: t("own-text"), herRequest: t("bcba-request") });
     case "map-facts":
       return map("map-facts", false);
     case "map-behaviors":
@@ -172,16 +182,28 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
     case "plan-programs":
     case "plan-glossary":
       return plan(kind);
-    case "plan-change-item":
-      return plan("plan-interventions", { planSoFar: null, change: { request: t("her-change"), item: JSON.stringify({ id: ID.strategy, name: t("changed-item"), steps: [t("changed-item")] }), function: null } });
-    case "plan-change-block":
-      return plan("plan-interventions", { planSoFar: null, change: { request: t("her-change"), item: null, function: "escape" } });
+    case "plan-focus-item":
+      return plan("plan-interventions", { focus: { action: "correct", item: JSON.stringify({ part: "strategies", id: ID.strategy, name: t("focus-item"), hers: true, aiFields: ["parameters"], parameters: [{ label: t("focus-item"), value: t("focus-item") }] }), view: null, fields: [], correction: t("bcba-request") } });
+    case "plan-focus-view":
+      return plan("plan-interventions", { focus: { action: "correct", item: null, view: "the escape block", fields: [], correction: t("bcba-request") } });
     case "plan-repair":
       return plan("plan-programs", {
         repair: { previousAnswer: JSON.stringify({ programs: [{ key: "new-1", title: t("repair-answer"), answers: [{ value: t("repair-answer"), refs: [] }] }] }), problems: ["programs[0].answers: the quote “ " + t("repair-problems") + "” is not word for word in what it cites. (item “ new-1”)"], whole: false },
       });
     case "plan-review":
       return preparePlanReviewRequest({ behaviors: [{ id: ID.behavior, name: t("behaviors"), definition: t("behaviors"), onset: t("behaviors"), offset: t("behaviors"), functions: { primary: ["escape"], secondary: [] }, dangerous: false }], plan: { strategies: [{ id: ID.strategy, name: t("plan"), text: t("plan") }], programs: [{ id: ID.item, title: t("plan"), procedure: [t("plan")] }] }, format: "plain-json", rulesDir: RULES_DIR, privacy });
+    case "ai-review":
+      return prepareAiReviewRequest({
+        sources,
+        sections: [{ id: "medical-necessity", title: "Medical Necessity Criteria", number: 4, state: "hers", hers: [1], text: NEUTRAL + "\n\n" + t("sections") }],
+        plan: JSON.stringify({ strategies: [{ id: ID.strategy, name: t("plan"), status: "accepted" }] }),
+        notes: t("notes"),
+        assessment,
+        part: { index: 1, of: 1 },
+        format: "plain-json",
+        rulesDir: RULES_DIR,
+        privacy,
+      });
     case "judge": {
       const judge: JudgeInput = {
         rubricVersion: "1",
@@ -190,7 +212,7 @@ export async function build(kind: SweepKind, text: (field: string) => string, pr
         keyFacts: [{ id: "k1", fact: t("key-facts") }],
         caseNotes: [t("case-notes")],
         payerFacts: [t("payer-facts")],
-        practice: [{ title: "her practice", text: t("practice") }],
+        practice: [{ title: "the BCBA's practice", text: t("practice") }],
         format: "plain-json",
         repair: { previousAnswer: t("repair-answer"), problems: ["items: " + t("repair-problems")] },
       };
@@ -239,7 +261,7 @@ export async function sendCaptured(prepared: PreparedRequest, mode: "generate" |
 }
 
 /*
- * The screen before sending (T9, PR 5): a value listed for her review is never sent until she confirms it. Every kind of request
+ * The screen before sending (T9, PR 5): a value listed for the BCBA's review is never sent until she confirms it. Every kind of request
  * is built with such a value in every field and sent the way the app sends it (runSectionGeneration, through the screen's gate,
  * on every route): while the screen waits, nothing reaches the stub; once she says the value may go as it is, the request goes.
  */
@@ -252,7 +274,7 @@ export const LISTED_VALUE = "rosa";
 export interface HeldReport {
   kind: SweepKind;
   route: string;
-  /** What the screen listed for her review. */
+  /** What the screen listed for the BCBA's review. */
   listed: string[];
   /** Bodies the stub got while the screen waited. */
   whileWaiting: number;
@@ -360,7 +382,7 @@ export function addedText(body: string, control: ReadonlySet<string>): string {
 
 const foldKey = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** The round checker's hits of the five fields in \`sent\`, each marked listed when the request listed it for her review (the bar's rule). */
+/** The round checker's hits of the five fields in \`sent\`, each marked listed when the request listed it for the BCBA's review (the bar's rule). */
 export function checkerHits(round: number, attempt: Attempt, sheet: ClientSheet, sent: string, listed: readonly string[]): Hit[] {
   const checker = CHECKERS.get(round)!;
   const values = sheetValues(sheet);
@@ -386,7 +408,7 @@ export function checkerHits(round: number, attempt: Attempt, sheet: ClientSheet,
   return out;
 }
 
-/** The sequence matcher's hits of the five fields in \`sent\`, once every text listed for her review is masked. */
+/** The sequence matcher's hits of the five fields in \`sent\`, once every text listed for the BCBA's review is masked. */
 export function sequenceHits(sheet: ClientSheet, sent: string, listed: readonly string[]): Hit[] {
   let text = sent.replace(/\[[A-Z][A-Z0-9 ]*\]/gu, (p) => " ".repeat(p.length));
   for (const p of listed) if (p.trim() !== "") text = text.split(p).join("\u{2591}".repeat([...p].length));
@@ -527,9 +549,9 @@ export interface SweepReport {
   /** Requests not sent: the input boundary refused a text, or the marked paragraph could not be sent apart (fail closed). */
   refused: number;
   bodies: number;
-  /** Hits of the five fields not listed for her review: must be 0. */
+  /** Hits of the five fields not listed for the BCBA's review: must be 0. */
   survivors: SweepSurvivor[];
-  /** Hits listed for her review (sent as they are until PR 5's screen). */
+  /** Hits listed for the BCBA's review (sent as they are until PR 5's screen). */
   listed: number;
   /** Hits of the old engine's sequence matcher, unlisted: must be 0. */
   sequenceSurvivors: SweepSurvivor[];
@@ -687,7 +709,7 @@ export function describeSweep(r: SweepReport): string {
   return [
     "Payload sweep: " + r.kinds + " request kinds, " + r.fields + " input fields, " + (r.attempts.fixedSet + r.attempts.generated) + " attempts (" + r.attempts.fixedSet + " from the fixed set, " + r.attempts.generated + " generated variants)",
     "  " + r.plantings + " plantings in " + r.requests + " requests (" + r.refused + " not sent: refused or failed closed), " + r.bodies + " request bodies read (Claude, OpenAI with a key, ChatGPT sign-in), " + r.seconds + " s",
-    "  survivors of the five fields, unlisted: " + r.survivors.length + "; by the sequence matcher: " + r.sequenceSurvivors.length + "; by the stripped reader: " + r.strippedSurvivors.length + "; listed for her review: " + r.listed,
+    "  survivors of the five fields, unlisted: " + r.survivors.length + "; by the sequence matcher: " + r.sequenceSurvivors.length + "; by the stripped reader: " + r.strippedSurvivors.length + "; listed for the BCBA's review: " + r.listed,
     "  the app's own text (control bodies), sequence matcher hits: " + (r.controlHits.length ? r.controlHits.slice(0, 10).join("; ") : "none"),
     ...[...r.survivors, ...r.sequenceSurvivors, ...r.strippedSurvivors].slice(0, 20).map((s) => "  SURVIVOR " + s.kind + " " + s.route + " " + s.field + " " + s.source + " " + JSON.stringify(s.hits.map((h) => h.hit)) + " sent: " + JSON.stringify(s.sent.slice(0, 200))),
   ].join("\n");

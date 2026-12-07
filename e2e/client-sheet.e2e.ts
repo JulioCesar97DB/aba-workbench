@@ -92,7 +92,7 @@ test("the client sheet: filled in on Documentos, saved as she types, and kept af
     phones: SHEET.phones,
     ids: SHEET.ids,
   });
-  expect(caseFile(casesFolder).schemaVersion).toBe(12);
+  expect(caseFile(casesFolder).schemaVersion).toBe(14);
   await expect(page.getByText("Todo guardado")).toBeVisible();
 
   // Closed and opened again: everything is there.

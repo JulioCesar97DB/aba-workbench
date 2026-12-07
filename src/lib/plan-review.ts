@@ -89,7 +89,7 @@ export function buildPlanReviewPrompt(rules: string, input: { behaviors: unknown
     "<plan>\n" + quoteForPlanPrompt(JSON.stringify(input.plan, null, 1)) + "\n</plan>",
     [
       "Review request: read the plan in <plan> together with the behaviors' definitions in <behaviors>.",
-      "Return in clashes each behavior whose definition a strategy, a management entry or a program's procedure contradicts; in notEquivalent each function whose replacements do not get the child the outcome the behavior gets; in aversive each item that names or describes extinction, punishment or a procedure of her never-list; in safetyMissing each dangerous behavior whose management entry does not start with the safety step. Name behaviors and items by their ids from <behaviors> and <plan>; in your texts, call them by their names. Return empty lists when nothing fails.",
+      "Return in clashes each behavior whose definition a strategy, a management entry or a program's procedure contradicts; in notEquivalent each function whose replacements do not get the child the outcome the behavior gets; in aversive each item that names or describes extinction, punishment or a procedure of the BCBA's never-list; in safetyMissing each dangerous behavior whose management entry does not start with the safety step. Name behaviors and items by their ids from <behaviors> and <plan>; in your texts, call them by their names. Return empty lists when nothing fails.",
       format === "json-schema" ? "Answer in the structured format." : "Answer with one JSON object and nothing else (no code fence, no text before or after), following this JSON schema exactly:\n" + JSON.stringify(planReviewSchema()),
     ].join("\n"),
   ].join("\n\n");

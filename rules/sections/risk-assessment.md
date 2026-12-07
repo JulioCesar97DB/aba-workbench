@@ -1,10 +1,10 @@
 ---
 id: section-risk-assessment
-version: 10
-updated: 2026-12-02
+version: 11
+updated: 2026-12-04
 paragraphs: 3-4
 words: 250-450
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by her agency (section 19, read 2026-11-21), the payer facts on safety (Florida Medicaid policy 2.2 and 5.2), the owner's notes on three of her assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 889 words, and a closing paragraph that described an upcoming change); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map).
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by the BCBA's agency (section 19, read 2026-11-21), the payer facts on safety (Florida Medicaid policy 2.2 and 5.2), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), and the quality runs on an invented case (2026-11-23: 889 words, and a closing paragraph that described an upcoming change); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of the BCBA's gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -16,12 +16,12 @@ It states the risks the assessment found, to the child, to others and to the suc
 
 ## What to write
 
-Prose, 3 or 4 paragraphs and about 300 to 400 words, with no risk rating. In her assessments the order is:
+Prose, 3 or 4 paragraphs and about 300 to 400 words, with no risk rating. In the BCBA's assessments the order is:
 
 1. Risks to the plan itself: what could keep it from working for this child, as the sources point to it (for example cues that differ from one caregiver or setting to another, or a child who waits for prompts), stated as reasoning from the facts.
 2. The risks from the behaviors, in prose, starting with the most dangerous and ending with those that interfere only with learning or participation: each behavior as the assessment names it, how often and how intensely it occurs, where and with whom, who is exposed, and any injury or near miss reported, each attributed. Risks from the child's difficulty recognizing danger (streets, water, strangers, objects) only as the sources report them. Then the non-behavioral risks the sources report: pica, seizures, allergies, water (pools, canals), a very limited diet, medication side effects. Leave out one the sources do not report.
-3. What the family does today when a crisis happens, as the caregivers report it, written in ABA terms (moving a sibling away is "removing others from the area", putting breakable things away is "environmental manipulation", waiting until the child is calm is "waiting for the behavior to end"), plainly and without blame. Say that the plan keeps the family's own strategies wherever it can: this is her standard practice, confirmed by her questionnaire answers of 2026-11-27, so write it as hers, not as a proposal. Then how the plan answers the risks: with least-restrictive, function-based procedures, naming only those the sources or her sections give, and referring the reader to the Crisis Plan for the dangerous behaviors.
-4. How the risk to the plan is kept small. Refer to caregiver training by name only, as part of the answer: its method, format, language and content belong to Family/Caregiver Involvement, so never restate them here (no "Behavioral Skills Training", "in person", languages or caregivers trained). Name no procedure in this paragraph. How implementation fidelity is checked and how the plan is adjusted are her standard practice (see the four kinds of content): write them as her standing instructions for this section give them; otherwise keep the sentence and mark it [MISSING: how implementation fidelity is checked and how the plan is adjusted].
+3. What the family does today when a crisis happens, as the caregivers report it, written in ABA terms (moving a sibling away is "removing others from the area", putting breakable things away is "environmental manipulation", waiting until the child is calm is "waiting for the behavior to end"), plainly and without blame. Say that the plan keeps the family's own strategies wherever it can: this is the BCBA's standard practice, confirmed by the BCBA's questionnaire answers of 2026-11-27, so write it as the BCBA's, not as a proposal. Then how the plan answers the risks: with least-restrictive, function-based procedures, naming only those the sources or the BCBA's sections give, and referring the reader to the Crisis Plan for the dangerous behaviors.
+4. How the risk to the plan is kept small. Refer to caregiver training by name only, as part of the answer: its method, format, language and content belong to Family/Caregiver Involvement, so never restate them here (no "Behavioral Skills Training", "in person", languages or caregivers trained). Name no procedure in this paragraph. How implementation fidelity is checked and how the plan is adjusted are the BCBA's standard practice (see the four kinds of content): write them as the BCBA's standing instructions for this section give them; otherwise keep the sentence and mark it [MISSING: how implementation fidelity is checked and how the plan is adjusted].
 
 When the sources report no risk in an area the payer facts list, do not state that the risk is absent unless a source says so.
 
@@ -31,10 +31,10 @@ This section states risks, their evidence and the family's current crisis respon
 
 ## Not yet settled with the BCBA
 
-Whether she ever rates risk, and on what basis.
+Whether the BCBA ever rates risk, and on what basis.
 
 ## From the accepted plan
 
-This part says what the app sends this section from her accepted plan (the accepted plan block); it is how the app works, not a rule of her practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from her sections, her notes and the sources, as the rules above say.
+This part says what the app sends this section from the BCBA's accepted plan (the accepted plan block); it is how the app works, not a rule of the BCBA's practice. The block holds no part of the case map: the client, the caregivers, the settings, the deficits, the strengths, the behaviors, the risks and every fact come from the BCBA's sections, the BCBA's notes and the sources, as the rules above say.
 
-From the plan, its accepted items by exact name: the strategies with their parameters and the replacement programs, so a risk can name the accepted strategy that addresses it. Name an item of her accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) stays [MISSING: what she needs to decide].
+From the plan, its accepted items by exact name: the strategies with their parameters and the replacement programs, so a risk can name the accepted strategy that addresses it. Name an item of the BCBA's accepted plan only by its exact name as the block gives it, and only where this section's point needs it; anything the accepted plan does not hold (an undecided or rejected item, a procedure no one accepted) is not the BCBA's: never name it as the BCBA's plan; where this section's point needs a procedure, program or goal that nothing of the BCBA's gives, write the one this child's facts call for and mark it [REVIEW: what the BCBA needs to decide], as the whole-assessment rules say (never an item the BCBA rejected, and its numbers stay [MISSING: ...]).

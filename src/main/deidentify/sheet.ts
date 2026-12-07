@@ -26,7 +26,7 @@ export interface ClientSheet {
   caregivers?: SheetPerson[];
   /** Siblings and other relatives. */
   family?: SheetPerson[];
-  /** Teachers, therapists, physicians and other professionals she adds. */
+  /** Teachers, therapists, physicians and other professionals the BCBA adds. */
   professionals?: SheetPerson[];
   schools?: string[];
   addresses?: string[];
@@ -34,7 +34,7 @@ export interface ClientSheet {
   emails?: string[];
   /** Medicaid number, member ID, record number and the like. */
   ids?: string[];
-  /** Anything else she wants hidden, matched as written (case and accents ignored). */
+  /** Anything else the BCBA wants hidden, matched as written (case and accents ignored). */
   other?: string[];
 }
 

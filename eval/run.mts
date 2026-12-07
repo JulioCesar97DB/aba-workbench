@@ -4,12 +4,12 @@
  * For each invented case with a key (fixtures/cases/<case>/key.json) it starts the built
  * app hidden (--hidden: no window shown, no Dock icon, never the focus) and runs the case
  * several times (3 by default, the owner's decision of 2026-11-23). Each run loads the
- * case through window.aba as she would, drafts the nine narrative sections in report
+ * case through window.aba as the BCBA would, drafts the nine narrative sections in report
  * order, runs the automatic checks and asks the judge to score each section. The run
  * writes results.json and summary.md to eval-results/<run>/ and compares the medians of
  * its runs with those of the last accepted run (eval/baselines/<name>/).
  *
- * Every request goes the way hers do: window.aba (the preload) → the main process's
+ * Every request goes the way the BCBA's do: window.aba (the preload) → the main process's
  * section service → prepareOutgoingRequest → the provider. Nothing here talks to a
  * provider, and nothing reads the app's credentials file.
  *
@@ -267,7 +267,7 @@ function sourcePlan(loaded: LoadedCase): LoadPlan[] {
   return [...fromCase, ...extra];
 }
 
-/** Her standing instructions for every section, as the run gives them: the key's text, or empty (review S3). */
+/** The BCBA's standing instructions for every section, as the run gives them: the key's text, or empty (review S3). */
 function instructionsFor(loaded: LoadedCase): Record<ReportSectionId, string> {
   return Object.fromEntries(REPORT_SECTIONS.map(({ id }) => [id, loaded.key.inputs.instructions?.[id] ?? ""])) as Record<ReportSectionId, string>;
 }
@@ -511,12 +511,12 @@ async function connect(page: Page, app: ElectronApplication, options: Options): 
 const requests = { drafts: 0, checks: 0, judges: 0, repairs: 0, baselineJudges: 0, total: 0 };
 let judgeFormat: JudgeFormat | null = null;
 
-/** Makes the case in the app: its sources, her session notes, and her standing instructions for every section (the key's, or cleared). */
+/** Makes the case in the app: its sources, the BCBA's session notes, and the BCBA's standing instructions for every section (the key's, or cleared). */
 async function loadIntoApp(page: Page, loaded: LoadedCase, plan: LoadPlan[], name: string): Promise<string> {
   const created = await aba(page, (api, input) => api.createCase(input as { label: string }), { label: name });
   if (created.outcome !== "created") fail(`could not create the case (${created.outcome}).`);
   const caseId = created.case.id;
-  // Her client sheet, as she fills in the form (T9, PR 4): every request of the case is de-identified with it.
+  // The BCBA's client sheet, as the BCBA fills in the form (T9, PR 4): every request of the case is de-identified with it.
   const sheet = fixtureSheet(loaded.folder);
   if (sheet) await saveFixtureSheet(page, caseId, sheet).catch((error: unknown) => fail(`could not save the client sheet (${error instanceof Error ? error.message : String(error)}).`));
   for (const source of plan) {
@@ -581,7 +581,7 @@ async function draftSections(page: Page, caseId: string, options: Options): Prom
     const error = outcome.events.find((event) => event.type === "error") as { code: string; message: string } | undefined;
     const checked = outcome.events.find((event) => event.type === "checked") as { result: { outcome: string; section?: { versions: Array<{ number: number; consistency?: { status: string } | null }> } } } | undefined;
     const version = saved?.result.outcome === "saved" ? (saved.result.section?.currentVersion ?? null) : null;
-    // A check with nothing of hers to compare sends nothing ("nothing-to-compare").
+    // A check with nothing of the BCBA's to compare sends nothing ("nothing-to-compare").
     const status = checked?.result.section?.versions.find((v) => v.number === version)?.consistency?.status;
     const sentCheck = status !== undefined && status !== "nothing-to-compare";
     if (sentCheck) {
@@ -603,7 +603,7 @@ async function draftSections(page: Page, caseId: string, options: Options): Prom
   return drafted;
 }
 
-/** Puts a run's drafts in place in the case as her text, so the judge reads them as the current versions. */
+/** Puts a run's drafts in place in the case as the BCBA's text, so the judge reads them as the current versions. */
 async function putDrafts(page: Page, caseId: string, sections: readonly SectionResult[]): Promise<void> {
   for (const section of sections) {
     if (section.text === null) continue;
@@ -615,10 +615,10 @@ async function putDrafts(page: Page, caseId: string, sections: readonly SectionR
   }
 }
 
-/** Her accepted plan as the judge reads it (judge v5; --plan): set once from the options, before any judge request. */
+/** The BCBA's accepted plan as the judge reads it (judge v5; --plan): set once from the options, before any judge request. */
 let judgedPlan: string | null = null;
 
-/** The judge's input for one section. Facts that rest on a rule pending her answer are left out: never counted (review S2). */
+/** The judge's input for one section. Facts that rest on a rule pending the BCBA's answer are left out: never counted (review S2). */
 function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSources: ReadonlySet<string>, format: JudgeFormat): JudgeInput {
   const key = loaded.key;
   const items = RUBRIC.filter((item) => item.scoredBy === "judge" && item.stage === "body" && item.id !== "key-facts").map((item) => ({ id: item.id, title: item.title, anchors: item.anchors }));
@@ -635,9 +635,9 @@ function judgeInputFor(loaded: LoadedCase, section: ReportSectionId, loadedSourc
     keyFacts: (key.sectionFacts[section] ?? []).filter((fact) => !fact.provisional && fact.from.every((id) => id === RULES_SOURCE || loadedSources.has(id))).map(({ id, fact }) => ({ id, fact })),
     caseNotes: caseNotes.slice(0, 30),
     payerFacts: [...SECTION_PAYER_FACTS[section]],
-    // Judge prompt v3: her confirmed practice, from the judging checkout's rules (eval/practice.ts).
+    // Judge prompt v3: the BCBA's confirmed practice, from the judging checkout's rules (eval/practice.ts).
     practice: herPractice(path.join(ROOT, "rules")),
-    // Judge prompt v5: her accepted plan for the case (--plan), the same for the run's drafts and the baseline's.
+    // Judge prompt v5: the BCBA's accepted plan for the case (--plan), the same for the run's drafts and the baseline's.
     ...(judgedPlan ? { acceptedPlan: judgedPlan } : {}),
     format,
     repair: null,
@@ -778,18 +778,18 @@ function mapBlockOf(home: string, caseId: string): string | null {
     if (!entry.isDirectory() || !existsSync(file)) continue;
     const data = JSON.parse(readFileSync(file, "utf8")) as Parameters<typeof planBlockInput>[0] & { id?: string };
     if (data.id !== caseId) continue;
-    // Before de-identification, as she would read it; the request sends it de-identified (src/main/outgoing.ts).
+    // Before de-identification, as the BCBA would read it; the request sends it de-identified (src/main/outgoing.ts).
     const input = planBlockInput(data);
     return REPORT_SECTIONS.map(({ id }) => renderPlanBlock(input, quoteForPrompt, SECTIONS[id].templateNumber)).join("\n\n");
   }
   return null;
 }
 
-/** Every check on a case's section texts, with that case's sources and her inputs as the number index. */
+/** Every check on a case's section texts, with that case's sources and the BCBA's inputs as the number index. */
 function checkCase(loaded: LoadedCase, plan: LoadPlan[], loadedSources: ReadonlySet<string>, texts: Partial<Record<ReportSectionId, string>>, examples: readonly string[], herPlan: PlanFixture | null = null): Finding[] {
   const shapes = Object.fromEntries(REPORT_SECTIONS.map(({ id }) => [id, SECTION_SHAPES[id] ?? { paragraphs: null, words: null }]));
   // The model also sees each source's title and date (src/main/outgoing.ts, outgoingSourceTitle).
-  // T6: the weekly hours she typed in her plan are hers (Summary and Recommendations states them), as her notes are.
+  // T6: the weekly hours the BCBA typed in the BCBA's plan are the BCBA's (Summary and Recommendations states them), as the BCBA's notes are.
   const hours = herPlan?.data.plan.weeklyHours ? `${herPlan.data.plan.weeklyHours} hours per week` : "";
   const index = numberIndex([...plan.map((source) => `${source.title} ${source.date ?? ""}\n${source.text}`), loaded.key.inputs.notes ?? "", ...Object.values(instructionsFor(loaded)), hours]);
   return runChecks(texts, { key: loaded.key, numbers: index, shapes, examples, loadedSources, numberedListsAllowed: NUMBERED_LISTS_ALLOWED });
@@ -964,7 +964,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
             try {
               const { approved, cleared } = await approveMapFromFixture(current.page, caseId, !options.rehearse);
               if (options.plan) {
-                // The Plan step's PR 4: her accepted plan, typed in after the map, before any section.
+                // The Plan step's PR 4: the BCBA's accepted plan, typed in after the map, before any section.
                 const entered = await enterPlanFromFixture(current.page, caseId, options.plan);
                 console.log(`  plan entered from the fixture: ${entered.items} items, ${entered.undecided} left undecided, ${entered.rejected} rejected`);
               }
@@ -1030,7 +1030,7 @@ async function main(options: Options, home: string, profile: string): Promise<nu
       });
       const keyNotes = [
         ...loaded.key.incidents.filter((incident) => incident.provisional && incident.from.every((id) => loadedSources.has(id))).map((incident) => `"${incident.description}" belongs to ${incident.home} (step 0's section map)`),
-        ...Object.entries(loaded.key.sectionFacts).flatMap(([section, facts]) => (facts ?? []).filter((fact) => fact.provisional).map((fact) => `fact ${fact.id} (${section}) is not scored: it rests on her standard practice`)),
+        ...Object.entries(loaded.key.sectionFacts).flatMap(([section, facts]) => (facts ?? []).filter((fact) => fact.provisional).map((fact) => `fact ${fact.id} (${section}) is not scored: it rests on the BCBA's standard practice`)),
       ];
       return { caseId: loaded.key.caseId, keyVersion: loaded.key.keyVersion, sourcesLoaded: [...loadedSources], inputs: { notes: loaded.key.inputs.notes ?? "", instructions: instructionsFor(loaded) }, keyNotes, runs: caseRuns, medians: caseMedians(caseRuns) };
     };

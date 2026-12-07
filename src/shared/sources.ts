@@ -3,7 +3,7 @@
  * (src/main/case-sources.ts keeps them in aba-case.json) and the interface (the Sources
  * step). Plain data and checks only: no Node.js, no Electron.
  *
- * A source is either a text the clinician pasted (a CDE, her parent interview notes...)
+ * A source is either a text the clinician pasted (a CDE, the BCBA's parent interview notes...)
  * or a PDF copied into the case's folder (a Vineland-3 or BASC-3 score report...). Each
  * has a type from SOURCE_TYPES, and optionally a short title and a date. A PDF is never sent
  * as a file (owner's decision, 2026-11-22): its text is read once, when it is added, and
@@ -16,10 +16,10 @@
  * pasted texts and PDFs. Their names are clinical terms, English in both languages
  * (SOURCE_TYPE_NAMES); "other" is the one the screen translates.
  */
-export const SOURCE_TYPES = ["cde", "parent-interview", "direct-observation", "fba-questionnaire", "iep", "vineland-3", "basc-3", "ablls-r", "other"] as const;
+export const SOURCE_TYPES = ["cde", "parent-interview", "direct-observation", "fba-questionnaire", "iep", "vineland-3", "basc-3", "ablls-r", "prescription", "medication-list", "prior-aba", "other"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
-/** How the clinician and her forms name each type. "other" is translated by the screen. */
+/** How the clinician and the BCBA's forms name each type. "other" is translated by the screen. */
 export const SOURCE_TYPE_NAMES: Record<Exclude<SourceType, "other">, string> = {
   cde: "CDE",
   "parent-interview": "Parent interview",
@@ -29,6 +29,10 @@ export const SOURCE_TYPE_NAMES: Record<Exclude<SourceType, "other">, string> = {
   "vineland-3": "Vineland-3",
   "basc-3": "BASC-3",
   "ablls-r": "ABLLS-R",
+  // The BCBA's answer p2q9: documents the BCBA has in hand besides the CDE (the case schema stays 12: an older app shows them as "Other").
+  prescription: "Prescription / physician order",
+  "medication-list": "Medication list",
+  "prior-aba": "Prior ABA assessment",
 };
 
 export function isSourceType(value: unknown): value is SourceType {
@@ -49,6 +53,10 @@ export function guessPdfType(fileName: string): SourceType {
   if (/(^|[^a-z])(fba|qabf)([^a-z]|$)/.test(name)) return "fba-questionnaire";
   // FAST and MAS only as acronyms in capitals: "Fast track summary" is not a questionnaire.
   if (/(^|[^A-Za-z])(FAST|MAS)([^A-Za-z]|$)/.test(fileName)) return "fba-questionnaire";
+  // The BCBA's p2q9 documents, after every other type (review S3): "CDE with medication history" is a CDE.
+  if (/prescription|physician.?s?.?order|(^|[^a-z])rx([^a-z]|$)/.test(name)) return "prescription";
+  if (/medication|(^|[^a-z])meds([^a-z]|$)/.test(name)) return "medication-list";
+  if (/(^|[^a-z])(prior|previous|old)[^a-z]+aba([^a-z]|$)|(^|[^a-z])aba[^a-z]+(assessment|evaluation|reassessment|treatment.?plan)/.test(name)) return "prior-aba";
   return "other";
 }
 
@@ -95,7 +103,7 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
 /**
  * What kind of document a file is, from its first bytes and its name (task 6 of the stable 1.0): a PDF ("%PDF-" in its first
  * 1024 bytes); a Word document ("docx": a zip archive named .docx, or a password-protected one, which Office wraps in an OLE
- * compound file); an old Word document ("word-doc": an OLE compound file named .doc or .dot, which the app cannot read: she pastes
+ * compound file); an old Word document ("word-doc": an OLE compound file named .doc or .dot, which the app cannot read: the BCBA pastes
  * its text instead); or null for anything else, a file whose bytes do not match its Word name included.
  */
 export function documentKind(head: Uint8Array, name: string): "pdf" | "docx" | "word-doc" | null {
@@ -123,7 +131,7 @@ export type PdfUnreadableReason = "not-a-pdf" | "password" | "damaged" | "too-ma
  * What the app has of a PDF's text (T9, PR 3; decisions 4 and 5 of item 62):
  * - "reading": not read yet by this version of the reader (it is read now);
  * - "text": read; the pages without text (scanned) are named, and only the others are sent;
- * - "scan": no page has text: never sent; she can paste its text instead;
+ * - "scan": no page has text: never sent; the BCBA can paste its text instead;
  * - "unreadable": never sent, with the reason.
  */
 export type PdfTextState =
@@ -135,7 +143,7 @@ export type PdfTextState =
 /**
  * Why a Word document's text cannot be sent (task 6 of the stable 1.0): "old-word" (an old .doc renamed .docx), "password",
  * "damaged", "no-text" (nothing to read), "raw-text" (it looks raw or encoded: HTML or RTF source, email encodings, mojibake),
- * "too-large", "timed-out", "crashed", and "missing" or "cannot-read" for the file, as for a PDF. Each asks her to paste the
+ * "too-large", "timed-out", "crashed", and "missing" or "cannot-read" for the file, as for a PDF. Each asks the BCBA to paste the
  * text as normal text.
  */
 export const DOCX_UNREADABLE_REASONS = ["old-word", "password", "damaged", "no-text", "raw-text", "too-large", "timed-out", "crashed", "missing", "cannot-read"] as const;
@@ -227,7 +235,7 @@ export type SourceSaveResult = { outcome: "saved"; sources: CaseSources; sourceI
 export type PdfProblem =
   /** Neither a PDF nor a Word document (.docx). */
   | "not-a-pdf"
-  /** An old Word document (.doc): she pastes its text, or saves it as .docx. */
+  /** An old Word document (.doc): the BCBA pastes its text, or saves it as .docx. */
   | "word-doc"
   | "too-large"
   | "cannot-read"
@@ -275,11 +283,11 @@ export interface FailedSave {
   /** The case's label, or null when the app has not seen the case (its folder is gone, say). */
   label: string | null;
   failure: FailedSaveFailure;
-  /** What it changes: a source, a report section's text, her instructions for a section, her session notes, an item of the case map, or the client sheet. */
+  /** What it changes: a source, a report section's text, the BCBA's instructions for a section, the BCBA's session notes, an item of the case map, or the client sheet. */
   about: "source" | "section" | "instructions" | "notes" | "map" | "client-sheet";
   /** The section, for "section" and "instructions". */
   sectionId: string | null;
-  /** What she typed, kept while it is not saved (a section's text, instructions, notes): the box it came from shows it again after a reload. Null for a source's change. */
+  /** What the BCBA typed, kept while it is not saved (a section's text, instructions, notes): the box it came from shows it again after a reload. Null for a source's change. */
   text: string | null;
   /** For a section's text or a map item: the version that editing pass was writing to, or null. */
   editing: number | null;
@@ -294,3 +302,10 @@ export interface FailedSave {
 }
 
 export type ReadSourceTextResult = { outcome: "read"; text: string } | { outcome: "source-not-found" } | { outcome: "case-unavailable" };
+
+/**
+ * The tables the app's reader kept in a Word document's or a PDF's text (one row per line, cells joined by " | "), each as rows
+ * of cells, for "Use a table from a document" on the case map (item 153). Read on the BCBA's computer from the text already kept in
+ * the case: nothing is sent. "source-not-found" for a source that is not a document with text.
+ */
+export type ReadDocumentTablesResult = { outcome: "read"; tables: string[][][] } | { outcome: "source-not-found" } | { outcome: "case-unavailable" };

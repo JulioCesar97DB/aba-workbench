@@ -3,13 +3,15 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import type { AbaApi } from "../src/shared/api.ts";
 import { defaultCasesFolder, expect, firstScreen, goTo, test } from "./app.ts";
-import { PLAN_CASE, planCaseText } from "./plan-fixture.ts";
+import { serializeCaseFile } from "../src/main/case-file.ts";
+import type { StoredCaseMap } from "../src/main/case-map.ts";
+import { PLAN_CASE, planCaseData, planCaseText } from "./plan-fixture.ts";
 
 /*
  * The plan with the AI (the Plan step, PR 2), in the app window with a fake Claude inside
  * the app's main process: "Propose the plan with the AI" (Beta) runs the three requests and
- * the review, every item arrives proposed; "Change" on one item comes back as a new proposed
- * version; the AI review's warning shows in "Before QA", marked as the AI's. Invented case
+ * the review, every item arrives proposed; "Correct" on one item she accepted asks first and
+ * comes back as a proposal; the AI review's warning shows in "Before QA", marked as the AI's. Invented case
  * only (plan-fixture.ts); no request leaves the computer.
  */
 
@@ -28,8 +30,8 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
         const id = /"id":"(stg-\d+)","name":"Redirection/.exec(task)?.[1] ?? "stg-2";
         return { clashes: [], notEquivalent: [], aversive: [{ item: id, procedure: "escape extinction", why: "The entry keeps presenting the task until Tomás complies." }], safetyMissing: [] };
       }
-      if (task.includes("Change request for one item")) {
-        const id = /<changed-item>\n\{"part":"interventions","id":"(hbi-\d+)"/.exec(task)?.[1] ?? "hbi-1";
+      if (task.includes("Correct request for the fields of the item")) {
+        const id = /<focus-item>\n\{"part":"interventions","id":"(hbi-\d+)"/.exec(task)?.[1] ?? "hbi-1";
         return { strategies: [], management: [{ key: id, function: "escape", kind: "positive", unit: "", text: "Shorter: the RBT honors each break request at once.", strategyKeys: [], safetyFirst: false }], replacements: [] };
       }
       if (task.includes("Plan request: interventions")) {
@@ -104,7 +106,7 @@ async function stubPlanAi(app: ElectronApplication): Promise<void> {
 const PLAN = "/cases/" + PLAN_CASE.id + "/interventions";
 const card = (page: Page, id: string) => page.locator('[data-testid="plan-item"][data-item="' + id + '"]');
 
-test("the plan with the AI: propose it (Beta), every item proposed; Change one item; the AI review's warning in Before QA", async ({ launch, home }) => {
+test("the plan with the AI: propose it (Beta), every item proposed; Correct one item; the AI review's warning in Before QA", async ({ launch, home }) => {
   const folder = path.join(defaultCasesFolder(home), PLAN_CASE.label);
   mkdirSync(folder, { recursive: true });
   const caseFile = path.join(folder, "aba-case.json");
@@ -134,16 +136,19 @@ test("the plan with the AI: propose it (Beta), every item proposed; Change one i
     }
   }
 
-  // Change one item: one small request; it comes back as a new proposed version of itself.
+  // Correct one item (item 157, PR 3): one small request; an item she accepted asks first, then comes back a proposal.
   await goTo(page, PLAN + "?view=fn:escape");
   const positive = plan().interventions.versions.at(-1)!.content.items.find((item) => item.kind === "positive" && item.function === "escape")!;
   const id = String(positive.id);
   await card(page, id).getByRole("button", { name: "Accept", exact: true }).click();
   await expect(card(page, id)).toHaveAttribute("data-decision", "accepted");
-  await card(page, id).getByRole("button", { name: "Change", exact: true }).click();
-  await page.getByLabel("What should change?").fill("Shorter.");
-  await page.getByRole("button", { name: "Ask for the change" }).click();
-  await expect(page.getByTestId("plan-ai-outcome")).toHaveText("Your change is saved as a new proposed version.", { timeout: 30_000 });
+  await card(page, id).getByTestId("plan-item-correct").click();
+  const box = card(page, id).getByTestId("plan-item-correct-box");
+  await box.getByLabel("What do you want to change?").fill("Shorter.");
+  await box.getByRole("button", { name: "Correct", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("You accepted this item");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByTestId("plan-ai-outcome")).toHaveText("Done: the result is in the plan. Keep it, correct it again, or edit it by hand.", { timeout: 30_000 });
   await expect(card(page, id)).toHaveAttribute("data-decision", "proposed");
   await expect(card(page, id)).toContainText("Shorter: the RBT honors each break request at once.");
 
@@ -154,4 +159,58 @@ test("the plan with the AI: propose it (Beta), every item proposed; Change one i
   await expect(aiFinding).toHaveCount(1);
   await expect(aiFinding).toContainText("escape extinction, described in the plan");
   await expect(aiFinding).toContainText("The entry keeps presenting the task until Tomás complies.");
+});
+
+test("items you started (item 157): the AI's fields kept or removed one by one, and 'Fill what you left empty' fills only your empty entry", async ({ launch, home }) => {
+  const folder = path.join(defaultCasesFolder(home), PLAN_CASE.label);
+  mkdirSync(folder, { recursive: true });
+  const caseFile = path.join(folder, "aba-case.json");
+  // Her caregiver goal, with two fields the AI filled; her own entry for Non-compliance, with no text yet.
+  const data = planCaseData();
+  const parts = (data.caseMap as StoredCaseMap).parts as Record<string, { versions: Array<{ content: { items: Array<Record<string, unknown>> } }> }>;
+  const hers = { decision: "accepted", decidedAt: "2026-11-28T09:00:00.000Z", by: "her", editedAt: "2026-11-28T09:00:00.000Z" };
+  const goals = parts.caregiverGoals.versions[0].content.items;
+  goals[0] = { ...goals[0], ...hers, aiFilled: ["procedure", "baselinePercent"] };
+  parts.interventions.versions[0].content.items.push({ id: "hbi-4", function: "escape", kind: "maladaptive", behaviorIds: ["beh-1"], groupId: null, text: null, strategyIds: [], safetyFirst: false, ...hers });
+  writeFileSync(caseFile, serializeCaseFile(data));
+  const app = await launch();
+  await stubPlanAi(app);
+  const page = await firstScreen(app);
+  const saved = await page.evaluate((key) => (globalThis as unknown as { aba: AbaApi }).aba.saveClaudeKey(key), KEY);
+  expect(saved.outcome).toBe("saved");
+  const stored = (part: string, id: string) => (JSON.parse(readFileSync(caseFile, "utf8")).caseMap.parts[part].versions.at(-1).content.items as Array<Record<string, unknown>>).find((item) => item.id === id)!;
+
+  await goTo(page, PLAN + "?view=goals");
+  const goal = card(page, "cgg-1");
+  const panel = goal.getByTestId("plan-ai-filled");
+  await expect(panel).toContainText("The AI filled what you left empty. What you wrote stays as it was: keep or remove each field.");
+  await expect(panel.locator("[data-field]")).toHaveCount(2);
+  await panel.getByRole("button", { name: "Remove the AI's Baseline" }).click();
+  await expect(panel.locator("[data-field]")).toHaveCount(1);
+  await panel.getByRole("button", { name: "Keep the AI's Procedure" }).click();
+  await expect(goal.getByTestId("plan-ai-filled")).toHaveCount(0);
+  await expect(goal).toHaveAttribute("data-decision", "hers");
+  const goalSaved = stored("caregiverGoals", "cgg-1");
+  expect(goalSaved.aiFilled).toBeUndefined();
+  expect(goalSaved.aiDeclined).toEqual(["baselinePercent"]);
+  expect(goalSaved.baselinePercent).toBeNull();
+  expect(goalSaved.decision).toBe("accepted");
+  // Her empty entry waits: the offer speaks to her, and starts the whole proposal, which reaches it.
+  const offer = page.getByTestId("plan-ai-programs-offer");
+  await expect(offer).toContainText("1 item you started still has empty fields. The AI fills only what you left empty");
+  await goTo(page, PLAN + "?view=fn:escape");
+  const fill = page.getByTestId("plan-ai-programs-offer").getByRole("button", { name: "Fill what you left empty" });
+  await expect(fill).toHaveAttribute("data-from", "all");
+  await fill.click();
+  await expect(page.getByTestId("plan-ai-outcome")).toHaveAttribute("data-outcome", "saved", { timeout: 30_000 });
+  const entry = card(page, "hbi-4");
+  await expect(entry).toContainText("The RBT redirects Tomás to the request with the least intrusive prompt.");
+  await expect(entry).toHaveAttribute("data-decision", "hers");
+  await expect(entry.getByTestId("plan-ai-filled").locator('[data-field="text"]')).toHaveCount(1);
+  const entrySaved = stored("interventions", "hbi-4");
+  expect(entrySaved.decision).toBe("accepted");
+  expect(entrySaved.aiFilled).toContain("text");
+  const escapeUnit = (JSON.parse(readFileSync(caseFile, "utf8")).caseMap.parts.interventions.versions.at(-1).content.items as Array<Record<string, unknown>>).filter((item) => item.function === "escape" && JSON.stringify(item.behaviorIds) === '["beh-1"]' && item.decision !== "rejected");
+  expect(escapeUnit.map((item) => item.id)).toEqual(["hbi-4"]);
+  await expect(page.getByTestId("plan-ai-programs-offer")).toHaveCount(0);
 });

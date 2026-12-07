@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
-import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, type SectionShape } from "../shared/section-text.ts";
+import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, splitParagraphs, type SectionShape } from "../shared/section-text.ts";
 import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
 import { ASSESSMENTS_SECTION, PLAN_NAMING_SECTIONS, SUMMARY_SECTION } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
@@ -14,8 +14,8 @@ import type { CaseData, GenerationRecord, StoredSection, StoredUsage, StoredVers
  * CaseData: nothing here touches the disk, so it is unit-tested.
  *
  * Nothing is ever lost (owner's decision, 2026-11-22): every AI answer and every editing
- * pass of hers is a new version; going back to a version only moves the current pointer.
- * The one version that changes is the one she is typing in, while she types.
+ * pass of the BCBA's is a new version; going back to a version only moves the current pointer.
+ * The one version that changes is the one the BCBA is typing in, while the BCBA types.
  */
 
 export const SectionIdSchema = z.enum(REPORT_SECTIONS.map((section) => section.id) as [ReportSectionId, ...ReportSectionId[]]);
@@ -35,12 +35,13 @@ export const SectionRequestSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("change"), fromVersion: VersionInputSchema, request: RequestTextSchema }),
   z.strictObject({ kind: z.literal("paragraph"), fromVersion: VersionInputSchema, paragraphIndex: z.int().min(0).max(10_000), request: RequestTextSchema }),
   z.strictObject({ kind: z.literal("improve"), fromVersion: VersionInputSchema }),
+  z.strictObject({ kind: z.literal("complete"), fromVersion: VersionInputSchema }),
 ]);
 
 /** Why a change cannot be made, before anything is saved (refused as "Refused: ..."). */
 export class SectionInputError extends Error {}
 
-const KNOWN_KINDS: readonly VersionKind[] = ["hers", "draft", "change", "paragraph", "improve", "edited"];
+const KNOWN_KINDS: readonly VersionKind[] = ["hers", "draft", "change", "paragraph", "improve", "complete", "edited"];
 
 function emptySection(): StoredSection {
   return { currentVersion: null, approvedVersion: null, versions: [] };
@@ -64,11 +65,11 @@ function currentOf(section: StoredSection): StoredVersion | undefined {
 }
 
 function kindOf(version: StoredVersion): VersionKind {
-  // A kind a newer app wrote is shown as an edit: hers to review, never mistaken for an AI draft.
+  // A kind a newer app wrote is shown as an edit: the BCBA's to review, never mistaken for an AI draft.
   return (KNOWN_KINDS as readonly string[]).includes(version.kind) ? (version.kind as VersionKind) : "edited";
 }
 
-/** Her text before any AI version: "hers" stays her state through her own edits. */
+/** The BCBA's text before any AI version: "hers" stays her state through the BCBA's own edits. */
 function stateOf(section: StoredSection): SectionSummary["state"] {
   const versions = section.versions.map((version) => ({ number: version.number, kind: kindOf(version) }));
   const state = sectionState(versions, currentOf(section)?.number ?? null, section.approvedVersion);
@@ -89,7 +90,8 @@ export function sectionSummary(data: CaseData, id: ReportSectionId): SectionSumm
     costUsd: sectionCost(section),
     copiedVersion: findVersion(section, section.copiedVersion ?? null)?.number ?? null,
   };
-  return { ...summary, copied: isCopied(summary) };
+  const toCopy = findVersion(section, section.approvedVersion) ?? currentOf(section);
+  return { ...summary, copied: isCopied(summary), reviews: toCopy ? reviewNotes(toCopy.text).length : 0 };
 }
 
 /** What the AI cost for this section so far: every version and every check whose price is known (review, low 2). */
@@ -135,7 +137,7 @@ function consistencyView(stored: NonNullable<StoredVersion["consistency"]>, cont
       .map((entry) => `${entry.id}@${entry.version}`)
       .sort()
       .join(",");
-  // Her sections changed since the check: what it said may no longer hold (review M5).
+  // The BCBA's sections changed since the check: what it said may no longer hold (review M5).
   const failure = typeof (stored as { failure?: unknown }).failure === "string" ? (stored as { failure: string }).failure : undefined;
   return { status, items: stored.items, stale: key(stored.sectionsCompared) !== key(context), ...(status === "failed" && failure ? { failure } : {}) };
 }
@@ -177,14 +179,17 @@ export function setConsistency(data: CaseData, id: ReportSectionId, number: numb
 
 export function sectionDetail(data: CaseData, id: ReportSectionId, instructions: string, shape: SectionShape = { paragraphs: null, words: null }): SectionDetail {
   const context = contextSections(data, id).map(({ id: sectionId, version }) => ({ id: sectionId, version }));
-  // An AI version of a section that names accepted plan items, drafted before her accepted plan changed (D27; the Plan step's PR 4).
+  // An AI version of a section that names accepted plan items, drafted before the BCBA's accepted plan changed (D27; the Plan step's PR 4).
   const templateNumber = SECTIONS[id].templateNumber;
   const names = PLAN_NAMING_SECTIONS.has(templateNumber);
   // Assessments Conducted and Summary and Recommendations (T6): their own inputs (the ABC examples, the hours), not the plan's parts.
   const own = templateNumber === ASSESSMENTS_SECTION || templateNumber === SUMMARY_SECTION;
   const planChanged = (version: StoredVersion) =>
     version.generation ? (names ? planChangedSince(data, version.generation.mapUsed) : own ? sectionInputsChangedSince(data, version.generation.mapUsed, templateNumber) : null) : null;
-  return { ...sectionSummary(data, id), versions: storedSection(data, id).versions.map((version) => versionView(version, context, planChanged)), instructions, shape, revision: data.updatedAt };
+  const section = storedSection(data, id);
+  const hers = herParagraphSet(section);
+  const versions = section.versions.map((version) => ({ ...versionView(version, context, planChanged), allHers: isAllHers(hers, version.text) }));
+  return { ...sectionSummary(data, id), versions, instructions, shape, revision: data.updatedAt };
 }
 
 function nextNumber(section: StoredSection): number {
@@ -198,20 +203,20 @@ function checkedText(raw: string): string {
 }
 
 /**
- * Her own text (pasted, typed or an edit). `editing` is the version this editing pass
- * made: it is updated in place while it is still the newest version and hers. Otherwise a
+ * The BCBA's own text (pasted, typed or an edit). `editing` is the version this editing pass
+ * made: it is updated in place while it is still the newest version and the BCBA's. Otherwise a
  * new version starts: "hers" when the section has none yet, "edited" after. A text from
  * "Pegar lo que ya escribiste" (`pasted`) is always "hers", also over an AI draft (owner's
- * decision on UX-6 review B1): it is a new text she already wrote, not an edit of what was
+ * decision on UX-6 review B1): it is a new text the BCBA already wrote, not an edit of what was
  * there, so the other sections and the case map build on it; its `basedOn` still says what
- * it replaced. A new version takes the approval away (she approves again). Null when
+ * it replaced. A new version takes the approval away (the BCBA approves again). Null when
  * nothing changed.
  */
 export function saveOwnText(data: CaseData, id: ReportSectionId, raw: string, editing: number | null, now: string, { pasted = false }: { pasted?: boolean } = {}): { data: CaseData; version: number } | null {
   const text = checkedText(raw);
   const section = storedSection(data, id);
   const newest = section.versions.at(-1);
-  // Her editing pass updates its own version in place, unless that version is approved:
+  // The BCBA's editing pass updates its own version in place, unless that version is approved:
   // approved text never changes (review, low 1); the edit then becomes a new version.
   if (editing !== null && newest && newest.number === editing && (newest.kind === "hers" || newest.kind === "edited") && !newest.generation && section.approvedVersion !== newest.number) {
     if (newest.text === text) return null;
@@ -228,8 +233,8 @@ export function saveOwnText(data: CaseData, id: ReportSectionId, raw: string, ed
     createdAt: now,
     updatedAt: now,
     ...(current ? { basedOn: current.number } : {}),
-    // Her hand fix of the version she approved stays final for the other sections while she has not approved it again.
-    // (A pasted text is hers, final on its own: it needs no mark.)
+    // The BCBA's hand fix of the version the BCBA approved stays final for the other sections while the BCBA has not approved it again.
+    // (A pasted text is the BCBA's, final on its own: it needs no mark.)
     ...(current && !pasted && section.approvedVersion === current.number ? { fromApproved: true as const } : {}),
     text,
   };
@@ -279,7 +284,7 @@ export function approveVersion(data: CaseData, id: ReportSectionId, number: numb
 }
 
 /**
- * She copied a version for ABA Matrix (owner's decision T8): when, and which version. The
+ * The BCBA copied a version for ABA Matrix (owner's decision T8): when, and which version. The
  * last copy is the one kept; nothing else changes (not the version shown, not the
  * approval). Null when the section has no such version.
  */
@@ -301,16 +306,16 @@ export function requestVersionExists(data: CaseData, id: ReportSectionId, reques
 
 /**
  * The text of a section that the other sections may build on: the approved version, or
- * else her own text (owner's decision: unapproved AI drafts are never context; her
- * pasted text stays in force until she approves an AI version).
+ * else the BCBA's own text (owner's decision: unapproved AI drafts are never context; the BCBA
+ * pasted text stays in force until the BCBA approves an AI version).
  */
 export function finalVersion(data: CaseData, id: ReportSectionId): StoredVersion | null {
   const section = storedSection(data, id);
   const approved = findVersion(section, section.approvedVersion);
   if (approved) return approved;
-  // Her newest text with no AI version in its lineage: what she pasted, and every edit
-  // she made of it (review B2), not an AI version she edited; and her edit of a version
-  // she had approved, with her edits of that (review round 2, L1).
+  // The BCBA's newest text with no AI version in its lineage: what the BCBA pasted, and every edit
+  // the BCBA made of it (review B2), not an AI version the BCBA edited; and the BCBA's edit of a version
+  // the BCBA had approved, with the BCBA's edits of that (review round 2, L1).
   const own = ownVersions(section);
   for (let index = section.versions.length - 1; index >= 0; index--) {
     if (own.has(section.versions[index].number)) return section.versions[index];
@@ -318,7 +323,7 @@ export function finalVersion(data: CaseData, id: ReportSectionId): StoredVersion
   return null;
 }
 
-/** The numbers of the versions that are final for the other sections: "hers", her edit of the approved version, or her edit of one of those. */
+/** The numbers of the versions that are final for the other sections: "hers", the BCBA's edit of the approved version, or the BCBA's edit of one of those. */
 function ownVersions(section: StoredSection): Set<number> {
   const byNumber = new Map(section.versions.map((version) => [version.number, version]));
   const known = new Map<number, boolean>();
@@ -340,7 +345,7 @@ function ownVersions(section: StoredSection): Set<number> {
 
 /**
  * Whether she wrote a version by hand: her pasted or typed text ("hers"), or any edit she
- * made by hand ("edited"), her edit of an AI version included. Every fact in it is her
+ * made by hand ("edited"), the BCBA's edit of an AI version included. Every fact in it is the BCBA
  * decision. Not the same as ownVersions, which decides what the other sections may build
  * on (an edit of an unapproved AI draft is not final for them, review B2).
  */
@@ -349,16 +354,16 @@ function isHandWritten(version: StoredVersion): boolean {
 }
 
 /**
- * Her own text of a section, for the check of a new AI version of it (owner's request,
- * 2026-11-23: "Improve" changed her 3:00-6:00 p.m. to 5:30 unflagged), with what she
+ * The BCBA's own text of a section, for the check of a new AI version of it (owner's request,
+ * 2026-11-23: "Improve" changed the BCBA's 3:00-6:00 p.m. to 5:30 unflagged), with what the BCBA
  * asked for since. Both come from one walk back along the version's lineage (each
- * version's basedOn): her text is the first version on it that she wrote or edited by
- * hand, her edit of an AI version included (review round 1, F1: a fact she fixed by hand
- * is her latest word on it), and the requests are those of the change and paragraph
+ * version's basedOn): the BCBA's text is the first version on it that the BCBA wrote or edited by
+ * hand, the BCBA's edit of an AI version included (review round 1, F1: a fact the BCBA fixed by hand
+ * is the BCBA's latest word on it), and the requests are those of the change and paragraph
  * versions passed on the way, oldest first (review round 2, R2: a hand edit on another
- * branch of her versions is not what this version came from). A lineage that starts
- * with a draft, from no text of hers, falls back to her latest hand-written version
- * before it. Null for a version that is not the AI's, or when she wrote nothing by hand.
+ * branch of the BCBA's versions is not what this version came from). A lineage that starts
+ * with a draft, from no text of the BCBA's, falls back to the BCBA's latest hand-written version
+ * before it. Null for a version that is not the AI's, or when the BCBA wrote nothing by hand.
  */
 export function ownTextBefore(data: CaseData, id: ReportSectionId, number: number): { version: number; text: string; requests: string[] } | null {
   const section = storedSection(data, id);
@@ -379,7 +384,77 @@ export function ownTextBefore(data: CaseData, id: ReportSectionId, number: numbe
   return latest ? { version: latest.number, text: latest.text, requests } : null;
 }
 
-/** Her other sections that are hers or approved, in the report's order, for a request about `id`. */
+/**
+ * The paragraphs of a version that are the BCBA's own words (item 157, "Correct"): each paragraph that the BCBA wrote by hand in this
+ * section, in a version she pasted or typed, or changed in an edit of hers. A "Correct" keeps them word for word, and its answer is not
+ * saved when one of them is changed (src/main/sections.ts). Empty when every paragraph is hers: a correction she asks of her own text is
+ * her decision on it, as a change was before.
+ */
+export function herParagraphIndexes(data: CaseData, id: ReportSectionId, number: number): number[] {
+  const section = storedSection(data, id);
+  const base = findVersion(section, number);
+  if (!base) return [];
+  const indexes = ownParagraphIndexes(data, id, number);
+  return indexes.length === splitParagraphs(base.text).length ? [] : indexes;
+}
+
+/**
+ * Every paragraph of a version that is the BCBA's own words, even when all of them are (item 157, PR 4, "Complete"): a completion
+ * keeps each of them word for word, in its order, and its answer is not saved when one of them is changed, dropped or moved.
+ */
+export function ownParagraphIndexes(data: CaseData, id: ReportSectionId, number: number): number[] {
+  const section = storedSection(data, id);
+  const base = findVersion(section, number);
+  if (!base) return [];
+  const hers = herParagraphSet(section);
+  return splitParagraphs(base.text).flatMap((paragraph, index) => (hers.has(paragraph.trim()) ? [index] : []));
+}
+
+/** Every paragraph the BCBA wrote by hand in a section: in a version she pasted or typed, or changed in an edit of hers. */
+function herParagraphSet(section: StoredSection): Set<string> {
+  const hers = new Set<string>();
+  const byNumber = new Map(section.versions.map((version) => [version.number, version]));
+  for (const version of section.versions) {
+    if (!isHandWritten(version)) continue;
+    const before = version.kind === "edited" && version.basedOn !== undefined ? byNumber.get(version.basedOn) : undefined;
+    const earlier = new Set(before ? splitParagraphs(before.text).map((paragraph) => paragraph.trim()) : []);
+    for (const paragraph of splitParagraphs(version.text)) if (!earlier.has(paragraph.trim())) hers.add(paragraph.trim());
+  }
+  return hers;
+}
+
+/** Whether every paragraph of a text is the BCBA's own (the "Correct" box then says the AI changes her text as she asks). */
+function isAllHers(hers: ReadonlySet<string>, text: string): boolean {
+  const paragraphs = splitParagraphs(text);
+  return paragraphs.length > 0 && paragraphs.every((paragraph) => hers.has(paragraph.trim()));
+}
+
+/**
+ * Whether a completed text still holds, word for word and in the same order, every paragraph of hers it was told to keep (item 157,
+ * PR 4): what the AI adds may go before, between or after them, never in place of one.
+ */
+export function keepsHerParagraphsInOrder(before: string, indexes: readonly number[], after: string): boolean {
+  const paragraphs = splitParagraphs(before);
+  const kept = splitParagraphs(after).map((paragraph) => paragraph.trim());
+  let at = 0;
+  for (const index of [...indexes].sort((a, b) => a - b)) {
+    const paragraph = paragraphs[index];
+    if (paragraph === undefined) continue;
+    const found = kept.indexOf(paragraph.trim(), at);
+    if (found === -1) return false;
+    at = found + 1;
+  }
+  return true;
+}
+
+/** Whether a corrected text still holds, word for word, every paragraph of hers the correction was told to keep. */
+export function keepsHerParagraphs(before: string, indexes: readonly number[], after: string): boolean {
+  const paragraphs = splitParagraphs(before);
+  const kept = new Set(splitParagraphs(after).map((paragraph) => paragraph.trim()));
+  return indexes.every((index) => paragraphs[index] === undefined || kept.has(paragraphs[index].trim()));
+}
+
+/** The BCBA's other sections that are the BCBA's or approved, in the report's order, for a request about `id`. */
 export function contextSections(data: CaseData, id: ReportSectionId): Array<ContextSection & { id: ReportSectionId; version: number }> {
   const out: Array<ContextSection & { id: ReportSectionId; version: number }> = [];
   for (const section of REPORT_SECTIONS) {
@@ -390,7 +465,7 @@ export function contextSections(data: CaseData, id: ReportSectionId): Array<Cont
   return out;
 }
 
-/** Her notes for the session under way, as typed. */
+/** The BCBA's notes for the session under way, as typed. */
 export function setNotes(data: CaseData, raw: string, now: string): CaseData | null {
   const text = normalizeLineEndings(raw);
   if (text.length > MAX_NOTES_LENGTH) throw new SectionInputError("Refused: the notes are too long.");

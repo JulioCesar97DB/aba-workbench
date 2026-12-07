@@ -67,7 +67,7 @@ export interface JudgeRecord {
   usage: Usage | null;
   /**
    * What the judge was: its prompt version and code, its inputs for this section (rubric,
-   * expectations, payer facts, key facts and notes, her notes and instructions), the model and
+   * expectations, payer facts, key facts and notes, the BCBA's notes and instructions), the model and
    * the samples, hashed. Two judgements compare only when it is the same.
    */
   fingerprint: string;
@@ -80,7 +80,7 @@ export interface SectionResult {
   text: string | null;
   words: number;
   paragraphs: number;
-  markers: Array<{ kind: "missing" | "check"; note: string }>;
+  markers: Array<{ kind: "missing" | "check" | "review"; note: string }>;
   /** `deidentified`: whether the draft's request was de-identified (T9, PR 4); absent in results from before. */
   generation: { seconds: number; usage: Usage | null; servedModel: string | null; rulesVersions: Record<string, string>; deidentified?: boolean | null } | null;
   /** The app's own consistency check after the version, when it ran. */
@@ -96,9 +96,9 @@ export interface CaseResult {
   caseId: string;
   keyVersion: string;
   sourcesLoaded: string[];
-  /** Her inputs as the run gave them: the session notes, and the standing instructions of every section (empty when none). */
+  /** The BCBA's inputs as the run gave them: the session notes, and the standing instructions of every section (empty when none). */
   inputs: { notes: string; instructions: Partial<Record<ReportSectionId, string>> };
-  /** What the key holds that is provisional (review M7): incident homes on a map she has not confirmed, facts left out of the judge's list. */
+  /** What the key holds that is provisional (review M7): incident homes on a map the BCBA has not confirmed, facts left out of the judge's list. */
   keyNotes?: string[];
   /** Every run of the case, in order: each one drafted (or taken from an earlier run), checked and judged on its own. */
   runs: CaseRun[];
@@ -759,8 +759,8 @@ export function summaryMarkdown(run: RunResult, comparison: Comparison | null, b
       lines.push(`| words | ${c.medians.map((s) => s.words.join("·")).join(" | ")} |`, "");
     }
     const instructions = Object.entries(c.inputs.instructions).filter(([, text]) => text && text.trim() !== "");
-    lines.push(`- Her inputs: ${c.inputs.notes.trim() ? "session notes given" : "no session notes"}; ${instructions.length > 0 ? `standing instructions for ${instructions.map(([id]) => SHORT[id as ReportSectionId]).join(", ")}` : "no standing instructions (every section's cleared)"}.`);
-    if (c.keyNotes && c.keyNotes.length > 0) lines.push("- Provisional in the key, for her to confirm:", ...c.keyNotes.map((note) => `  - ${note}`));
+    lines.push(`- The BCBA's inputs: ${c.inputs.notes.trim() ? "session notes given" : "no session notes"}; ${instructions.length > 0 ? `standing instructions for ${instructions.map(([id]) => SHORT[id as ReportSectionId]).join(", ")}` : "no standing instructions (every section's cleared)"}.`);
+    if (c.keyNotes && c.keyNotes.length > 0) lines.push("- Provisional in the key, for the BCBA to confirm:", ...c.keyNotes.map((note) => `  - ${note}`));
     const provisional = new Map<string, number[]>();
     for (const r of c.runs) {
       for (const s of r.sections) {
@@ -770,7 +770,7 @@ export function summaryMarkdown(run: RunResult, comparison: Comparison | null, b
         }
       }
     }
-    if (provisional.size > 0) lines.push("- Provisional, not scored (a rule pending her answer):", ...[...provisional].map(([line, runs]) => `  - ${line}${c.runs.length > 1 ? ` (run ${[...new Set(runs)].join(", ")})` : ""}`));
+    if (provisional.size > 0) lines.push("- Provisional, not scored (a rule pending the BCBA's answer):", ...[...provisional].map(([line, runs]) => `  - ${line}${c.runs.length > 1 ? ` (run ${[...new Set(runs)].join(", ")})` : ""}`));
     for (const r of c.runs) {
       for (const s of r.sections.filter((section) => section.draftError || section.judge?.error)) {
         lines.push(`- ${c.runs.length > 1 ? `run ${r.run} ` : ""}${SHORT[s.id]}: ${s.draftError ? `draft failed: ${s.draftError}` : `judge: ${s.judge?.error}`}`);

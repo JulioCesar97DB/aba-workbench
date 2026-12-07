@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
-import type { DraftingProvider, GenerationUpdate, MapSaveResult, PlanChangeTarget, StartSectionResult } from "../../../shared/api.ts";
+import type { DraftingProvider, GenerationUpdate, MapSaveResult, StartSectionResult } from "../../../shared/api.ts";
+import type { PlanFocus } from "../../../shared/plan.ts";
 import { freshPlanRun, reducePlanRun, type PlanAiKind, type PlanAiRun } from "./ai-state.ts";
 
 /*
@@ -71,18 +72,23 @@ async function start(caseId: string, provider: DraftingProvider, kind: PlanAiKin
 }
 
 /** "Proponer el plan con la IA" (or "Proponer los programas" with from "programs"). */
-export function startPlanDraft(caseId: string, provider: DraftingProvider, from: "all" | "programs" = "all") {
+export function startPlanDraft(caseId: string, provider: DraftingProvider, from: "all" | "programs" | "glossary" = "all") {
   return start(caseId, provider, "draft", null, (id) => window.aba.startPlanDraft(caseId, id, provider, from));
 }
 
-/** "Proponer ejemplos ABC" (T6): the ABC request on its own. */
-export function startAbcDraft(caseId: string, provider: DraftingProvider) {
-  return start(caseId, provider, "abc", null, (id) => window.aba.startPlanDraft(caseId, id, provider, "abc"));
+/** "Proponer ejemplos ABC" (T6): the ABC request on its own; with a behavior, "Propose examples for this behavior" (item 157, PR 3). */
+export function startAbcDraft(caseId: string, provider: DraftingProvider, behaviorId: string | null = null) {
+  return start(caseId, provider, "abc", behaviorId, (id) => window.aba.startPlanDraft(caseId, id, provider, "abc", behaviorId));
 }
 
-/** "Cambio" on an item or on a block (D18). */
-export function startPlanChange(caseId: string, provider: DraftingProvider, target: PlanChangeTarget, request: string) {
-  return start(caseId, provider, "change", "function" in target ? "fn:" + target.function : target.itemId, (id) => window.aba.startPlanChange(caseId, id, provider, target, request));
+/** Where a focused request was asked for: a field ("<item>:<field>"), an item ("<item>:*"), or a view ("view:<view>"). */
+export function planFocusKey(focus: Pick<PlanFocus, "itemId" | "fields" | "view">): string {
+  return focus.itemId === null ? "view:" + (focus.view ?? "") : focus.itemId + ":" + (focus.fields.length > 0 ? focus.fields.join(",") : "*");
+}
+
+/** Complete or Correct on a field, an item or a view's AI result (item 157, PR 3). */
+export function startPlanFocus(caseId: string, provider: DraftingProvider, focus: PlanFocus) {
+  return start(caseId, provider, "change", planFocusKey(focus), (id) => window.aba.startPlanFocus(caseId, id, provider, focus));
 }
 
 /** "Revisar el plan otra vez" (D19). */
@@ -101,6 +107,11 @@ export function dismissPlanRun(caseId: string): void {
   if (!current || current.phase !== "done") return;
   byCase.delete(caseId);
   notify();
+}
+
+/** The case's plan run under way or last finished, outside React (Review and copy's "Fix with the AI" keeps its id). */
+export function currentPlanRun(caseId: string): PlanAiRun | null {
+  return byCase.get(caseId) ?? null;
 }
 
 export function usePlanRun(caseId: string): PlanAiRun | null {

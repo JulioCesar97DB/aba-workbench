@@ -14,9 +14,9 @@ import type { SectionService } from "./sections.ts";
  * The interface lists them (Home, the Sources step) and "Try again" runs the same change
  * again (retry). Closing or quitting asks first while any is left (src/main/close-guard.ts).
  *
- * The same holds for what she types in the report's sections (review B3, the owner's
- * decision of item 60): a section's text with its editing pass, her standing
- * instructions for a section, and her session notes. And for what she types in an item
+ * The same holds for what the BCBA types in the report's sections (review B3, the owner's
+ * decision of item 60): a section's text with its editing pass, the BCBA's standing
+ * instructions for a section, and the BCBA's session notes. And for what the BCBA types in an item
  * of the case map (owner's decision, 2026-11-23, step 1 PR 1): the item's fields, as JSON
  * text, with the part's editing pass. And for the client sheet (T9, PR 2): the whole sheet,
  * as JSON text. It holds real client data: kept here in memory only, like every entry, and
@@ -82,7 +82,7 @@ export function saveKey(caseId: string, op: SaveOp, entryId = ""): string {
   if (op.kind === "add-text") return `${caseId}/text:new:${entryId}`;
   if (op.kind === "removed") return `${caseId}/removed:${op.sourceId}`;
   if (op.kind === "section-text") return `${caseId}/section-text:${String(op.sectionId)}`;
-  // Her instructions are the same in every case: a later save from any case replaces a failed one.
+  // The BCBA's instructions are the same in every case: a later save from any case replaces a failed one.
   if (op.kind === "instructions") return `*/instructions:${String(op.sectionId)}`;
   if (op.kind === "notes") return `${caseId}/notes`;
   if (op.kind === "client-sheet") return `${caseId}/client-sheet`;
@@ -97,7 +97,7 @@ function failureOf(outcome: string): Failure {
   return outcome === "case-full" || outcome === "case-unavailable" || outcome === "source-not-found" || outcome === "error" ? outcome : "not-saved";
 }
 
-/** What a change is about, for the interface: a source, a section's text, her instructions or her notes. */
+/** What a change is about, for the interface: a source, a section's text, the BCBA's instructions or the BCBA's notes. */
 function aboutOf(op: SaveOp): Pick<FailedSave, "about" | "sectionId"> {
   if (op.kind === "section-text") return { about: "section", sectionId: typeof op.sectionId === "string" ? op.sectionId : null };
   if (op.kind === "instructions") return { about: "instructions", sectionId: typeof op.sectionId === "string" ? op.sectionId : null };
@@ -126,7 +126,7 @@ interface Entry {
   shown: boolean;
 }
 
-/** What she typed, for a change to a section's text, her instructions, her notes, a map item or the client sheet; null for a source's change. */
+/** What the BCBA typed, for a change to a section's text, the BCBA's instructions, the BCBA's notes, a map item or the client sheet; null for a source's change. */
 function typedText(op: SaveOp): string | null {
   if (op.kind !== "section-text" && op.kind !== "instructions" && op.kind !== "notes" && op.kind !== "map-item" && op.kind !== "client-sheet") return null;
   return typeof op.text === "string" ? op.text : null;
@@ -169,7 +169,7 @@ export class FailedSaves {
 
   /** Runs a change and remembers it if it could not be saved; a saved one clears a failed one with the same key. */
   /**
-   * `fromBox` (the default): the change comes from the box she is typing in, so a failure
+   * `fromBox` (the default): the change comes from the box the BCBA is typing in, so a failure
    * of it is already shown there; false for "Try again" of a kept change.
    */
   async save<R extends SaveResult = SourceSaveResult>(caseId: unknown, op: SaveOp, { fromBox = true }: { fromBox?: boolean } = {}): Promise<R> {
@@ -216,7 +216,7 @@ export class FailedSaves {
   /**
    * The interface put a kept text back in its box: from now on, that box's saves are built
    * on it. The box shows the newest kept text of that thing; older ones kept beside it are
-   * older than what she now sees, so they count as shown too: nothing can put them back over it.
+   * older than what the BCBA now sees, so they count as shown too: nothing can put them back over it.
    */
   markShown(id: unknown): void {
     const found = [...this.entries].find(([, entry]) => entry.id === id);
@@ -235,7 +235,7 @@ export class FailedSaves {
         label: this.options.labelOf(caseId),
         failure,
         ...aboutOf(op),
-        // What she typed, so the interface can put it back in its box after a reload.
+        // What the BCBA typed, so the interface can put it back in its box after a reload.
         text: typedText(op),
         editing: (op.kind === "section-text" || op.kind === "map-item") && typeof op.editing === "number" ? op.editing : null,
         mapItem: op.kind === "map-item" ? mapItemOf(op) : null,
@@ -276,8 +276,8 @@ export class FailedSaves {
     if (typed !== null) {
       const key = saveKey(caseId, op);
       const earlier = this.entries.get(key);
-      // A failure of the box's own save replaces what that box failed to save before: she
-      // typed or deleted on top of it, in front of her (review round 3, R3-1). Only a kept
+      // A failure of the box's own save replaces what that box failed to save before: the BCBA
+      // typed or deleted on top of it, in front of the BCBA (review round 3, R3-1). Only a kept
       // text no box on this page has shown is kept beside a later one, never under it.
       if (earlier && !earlier.shown && !contains(typed, typedText(earlier.op))) {
         const id = this.options.newId();

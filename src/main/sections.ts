@@ -15,7 +15,7 @@ import type {
 } from "../shared/api.ts";
 import { defaultModel } from "../shared/models.ts";
 import type { ReportSectionId } from "../shared/report-sections.ts";
-import { abaMatrixText, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, tidySectionText } from "../shared/section-text.ts";
+import { abaMatrixText, findMarkers, isParagraphAnswer, MAX_SECTION_TEXT_LENGTH, replaceParagraph, reviewNotes, tidySectionText } from "../shared/section-text.ts";
 import { versionToCopy, type SectionRequestInput, type VersionKind } from "../shared/sections.ts";
 import type { CaseData, GenerationRecord } from "./case-file.ts";
 import {
@@ -24,8 +24,12 @@ import {
   approveVersion,
   contextSections,
   EditingSchema,
+  herParagraphIndexes,
+  keepsHerParagraphs,
+  keepsHerParagraphsInOrder,
   markCopied,
   NotesSchema,
+  ownParagraphIndexes,
   ownTextBefore,
   PastedSchema,
   saveOwnText,
@@ -51,6 +55,7 @@ import { JUDGE_SCHEMA_NAME, JudgeInputSchema, judgeAnswerSchema } from "../lib/j
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import { caseCacheKey } from "./cache-key.ts";
 import { runSectionGeneration } from "./section-generation.ts";
+import { assessmentContextOf } from "./assessment-context.ts";
 import { isPrepareAgain } from "./send-review.ts";
 import { caseMapView, planBlockInput, planView } from "./case-map.ts";
 import { clipboardText } from "../shared/copy-text.ts";
@@ -59,7 +64,7 @@ import { planItemNames } from "../shared/plan-copy.ts";
 
 /*
  * The report's sections, as the interface reaches them (src/main/ipc.ts): reading a
- * section, her own text, going back to a version, approving, her instructions and notes,
+ * section, the BCBA's own text, going back to a version, approving, the BCBA's instructions and notes,
  * copying for ABA Matrix, and the AI's requests. Every argument from the interface is
  * checked here. Nothing here imports Electron (the clipboard and the providers are
  * passed in), so it is unit-tested with the mock provider.
@@ -86,7 +91,7 @@ export interface SectionServiceOptions {
   credential: (id: DraftingProvider) => Promise<ProviderCredential | null>;
   /** The model chosen in Settings for a provider (null: the default). */
   chosenModel: (id: DraftingProvider) => Promise<string | null>;
-  /** Remembers the provider she drafted with last. */
+  /** Remembers the provider the BCBA drafted with last. */
   rememberProvider: (id: DraftingProvider) => Promise<unknown>;
   /** A Claude key was refused on a request: the connection needs attention. */
   claudeKeyRefused?: () => Promise<void>;
@@ -174,7 +179,7 @@ export class SectionService {
     return this.change(caseId, id, (data, now) => approveVersion(data, id, number, now) ?? "version-not-found");
   }
 
-  /** Her standing instructions for a section, the case map ("case-map": her definition thresholds, D16) or the plan ("plan": her usual parameters, the Plan step's D17). */
+  /** The BCBA's standing instructions for a section, the case map ("case-map": the BCBA's definition thresholds, D16) or the plan ("plan": the BCBA's usual parameters, the Plan step's D17). */
   async saveInstructions(sectionId: unknown, text: unknown): Promise<InstructionsSaveResult> {
     const id = sectionId === "case-map" || sectionId === "plan" ? sectionId : parse(SectionIdSchema, sectionId, "not a section.");
     const raw = parse(NotesSchema, text, "the instructions must be text.");
@@ -200,26 +205,27 @@ export class SectionService {
   async copy(caseId: unknown, sectionId: unknown, version: unknown): Promise<CopySectionResult> {
     const id = parse(SectionIdSchema, sectionId, "not a section.");
     const number = parse(VersionSchema, version, "not a version.");
-    // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2).
+    // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2) or [REVIEW] mark (item 157).
     const result = await this.options.cases.changeCase(caseId, (data) => {
       const text = versionText(data, id, number);
-      return { save: null, value: text === null ? null : abaMatrixText(clipboardText(text, planItemNames(planView(data), planMapInputOf(caseMapView(data)).behaviors))) };
+      return { save: null, value: text === null ? null : { text: abaMatrixText(clipboardText(text, planItemNames(planView(data), planMapInputOf(caseMapView(data)).behaviors))), reviews: reviewNotes(text).length } };
     });
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     if (result.value === null) return { outcome: "version-not-found" };
-    await this.options.writeClipboard(result.value);
+    await this.options.writeClipboard(result.value.text);
     // Marked only once the clipboard holds it (T8): a mark never says more than happened.
     const marked = await this.change(caseId, id, (data, now) => markCopied(data, id, number, now) ?? "version-not-found");
-    const markers = findMarkers(result.value);
+    const markers = findMarkers(result.value.text);
     return {
       outcome: "copied",
       markers: markers.length,
       allMissing: markers.every((marker) => marker.kind === "missing"),
+      reviews: result.value.reviews,
       marked: marked.outcome === "saved" ? { section: marked.section, sections: marked.sections } : null,
     };
   }
 
-  /** Every section with the text of the version she would copy, for Revisión y copia and "Leer todo". Nothing is saved. */
+  /** Every section with the text of the version the BCBA would copy, for Revisión y copia and "Leer todo". Nothing is saved. */
   async readReport(caseId: unknown): Promise<ReadReportResult> {
     const result = await this.options.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
@@ -235,7 +241,7 @@ export class SectionService {
 
   /**
    * Checks a request and gets it ready: the case is read as it is now, and the run
-   * streams the AI's text, saves the new version, then checks it against her sections.
+   * streams the AI's text, saves the new version, then checks it against the BCBA's sections.
    * Anything that stops it before the first event comes back as an outcome.
    */
   async prepareGeneration(
@@ -265,7 +271,7 @@ export class SectionService {
   /**
    * "Check again" (review M5): runs only the consistency check on a version, through the
    * same preparation as every request, and saves its result with it. A check that failed,
-   * was stopped, or no longer holds because her sections changed can always be run again.
+   * was stopped, or no longer holds because the BCBA's sections changed can always be run again.
    */
   async prepareCheck(
     caseId: unknown,
@@ -381,6 +387,8 @@ export class SectionService {
         instructions,
         notes: sessionNotes(data),
         caseMap: planBlockInput(data),
+        // The rest of the assessment (item 157): what the BCBA's final sections above do not already give in full.
+        assessment: request.kind === "consistency" ? null : assessmentContextOf(data, { kind: "section", id }, { sections: context.map((section) => section.id) }).source,
         rulesDir: this.options.rulesDir,
         privacy,
       });
@@ -404,13 +412,18 @@ export class SectionService {
   }): AsyncGenerator<Exclude<GenerationUpdateEvent, { type: "finished" }>> {
     const { id, request, baseText, signal } = args;
     const instructions = await this.options.instructions.get(id);
+    // "Correct" (item 157): the paragraphs of the BCBA's own words in the text it corrects, kept word for word.
+    // "Complete" (item 157, PR 4): every paragraph of hers, even when all are, kept word for word and in order.
+    const hers = request.kind === "change" ? herParagraphIndexes(args.data, id, request.fromVersion) : request.kind === "complete" ? ownParagraphIndexes(args.data, id, request.fromVersion) : [];
     const promptRequest: SectionRequest =
       request.kind === "draft"
         ? { kind: "draft" }
         : request.kind === "improve"
           ? { kind: "improve", currentText: baseText ?? "" }
+          : request.kind === "complete"
+            ? { kind: "complete", currentText: baseText ?? "", hers }
           : request.kind === "change"
-            ? { kind: "change", currentText: baseText ?? "", request: request.request }
+            ? { kind: "change", currentText: baseText ?? "", request: request.request, hers }
             : { kind: "paragraph", currentText: baseText ?? "", paragraphIndex: request.paragraphIndex, request: request.request };
     let built: Awaited<ReturnType<SectionService["prepare"]>>;
     try {
@@ -437,7 +450,7 @@ export class SectionService {
       ...(sessionNotes(args.data).trim() ? { notes: sessionNotes(args.data) } : {}),
       deidentified: built.prepared.deidentified,
       usage: usageRecord(done.usage),
-      // A ChatGPT sign-in spends her plan, not money.
+      // A ChatGPT sign-in spends the BCBA's plan, not money.
       costUsd: args.credential.kind === "chatgpt" ? null : generationCostUsd(done.servedModel, done.usage, done.attempts),
     });
     let savedVersion: number | null = null;
@@ -459,6 +472,12 @@ export class SectionService {
         const finalText = request.kind === "paragraph" ? replaceParagraph(baseText ?? "", request.paragraphIndex, text) : tidySectionText(text);
         if (finalText === null) return { outcome: "not-saved" };
         if (finalText.length > MAX_SECTION_TEXT_LENGTH) return { outcome: "too-long" };
+        // The guard of "Correct": a paragraph of the BCBA's changed or dropped, and nothing is saved.
+        if (request.kind === "change" && !keepsHerParagraphs(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
+        // The guard of "Complete": a paragraph of the BCBA's changed, dropped or moved, and nothing is saved.
+        if (request.kind === "complete" && !keepsHerParagraphsInOrder(baseText ?? "", hers, finalText)) return { outcome: "her-text-changed" };
+        // A "Complete" that found nothing missing (review of PR 4, M2): no duplicate version, no lost approval, no second check.
+        if (request.kind === "complete" && finalText === tidySectionText(baseText ?? "")) return { outcome: "unchanged" };
         let stopped = false;
         const result = await this.options.cases.changeCase(args.caseId, (data, _folder, now) => {
           // The last moment before the write, in the case's save queue: a Stop here still writes nothing.
@@ -494,12 +513,12 @@ export class SectionService {
   }
 
   /**
-   * Owner's decision, 2026-11-22: after each new AI version, the AI checks it against her
-   * sections (hers or approved) and the result is saved with the version, with its tokens
-   * and cost. Since 2026-11-23 it also compares the version with her own text of this
-   * section (ownTextBefore), so a fact of hers that a request changed is reported, unless she
+   * Owner's decision, 2026-11-22: after each new AI version, the AI checks it against the BCBA
+   * sections (the BCBA's or approved) and the result is saved with the version, with its tokens
+   * and cost. Since 2026-11-23 it also compares the version with the BCBA's own text of this
+   * section (ownTextBefore), so a fact of the BCBA's that a request changed is reported, unless the BCBA
    * asked for that change (the requests ownTextBefore found on the way). With
-   * nothing of hers to compare, nothing is sent. A failed check leaves the version as it is.
+   * nothing of the BCBA's to compare, nothing is sent. A failed check leaves the version as it is.
    */
   private async checkConsistency(
     args: { caseId: string; id: ReportSectionId; providerId: DraftingProvider; credential: ProviderCredential; model: string; folder: string; signal: AbortSignal },
@@ -552,7 +571,7 @@ export class SectionService {
         const items = answer === null ? null : parseConsistencyAnswer(answer);
         if (items !== null) consistency = { ...consistency, status: items.length === 0 ? "none" : "found", items, checkedAt: now() };
       } catch (error) {
-        // She changed the sheet on the screen of "Check again": the run is prepared again (src/main/send-review.ts).
+        // The BCBA changed the sheet on the screen of "Check again": the run is prepared again (src/main/send-review.ts).
         if (isPrepareAgain(error)) throw error;
         this.log(`The consistency check could not run (${(error as NodeJS.ErrnoException).code ?? "error"}).`);
         // Not de-identified, so not sent (fail closed): the screen says why (review round 1 of PR 4, S4).

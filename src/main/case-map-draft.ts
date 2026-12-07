@@ -1,20 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { checkMapAnswer, cutText, refusedFormat, limitOf, SCORE_LIMITS, TEXT_LIMITS, MAP_SCHEMA_NAMES, mapAnswerSchema, mergeRepair, numbersIn, parseMapAnswer, PARTS_OF_REQUEST, repairInput, sameNumber, SCORE_FIELDS, type AnswerClaim, type AnswerRef, type BehaviorsAnswer, type CheckContext, type CheckResult, type FactsAnswer, type MapAnswer, type MapAnswerFormat, type RepairScope, type ScoreRow } from "../lib/case-map-extraction.ts";
+import { checkMapAnswer, cutText, refusedFormat, limitOf, SCORE_LIMITS, TEXT_LIMITS, MAP_SCHEMA_NAMES, mapAnswerSchema, mergeRepair, numbersIn, parseMapAnswer, repairInput, sameNumber, SCORE_FIELDS, type AnswerClaim, type AnswerRef, type BehaviorsAnswer, type CheckContext, type CheckResult, type FactsAnswer, type MapAnswer, type MapAnswerFormat, type RepairScope, type ScoreRow } from "../lib/case-map-extraction.ts";
 import { JsonItemScanner, type ClosedItem } from "../lib/json-items.ts";
 import { generationCostUsd } from "../lib/pricing.ts";
 import type { Effort, Provider, ProviderCredential, TokenUsage } from "../lib/providers/types.ts";
 import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
-import { minutesOfLength, type MapPartId, type MapRequestKind } from "../shared/case-map.ts";
+import { MAP_CONCURRENCY, MAP_NO_REF_CHECK, MAP_NUMBER_CHECK, MAP_UNFOUND_CHECK, MAP_UNIT_SPECS, MAP_UNITS, mapFocusLists, mapFocusUnit, mapCompletableFields, mapFillListOf, minutesOfLength, type MapFocus, type MapPartId, type MapRequestKind, type MapRunRequest, type MapUnitId } from "../shared/case-map.ts";
 import { REPORT_SECTIONS } from "../shared/report-sections.ts";
 import type { CaseData } from "./case-file.ts";
-import { applyMapAnswer, caseMapSummary, caseMapView, herMapForPrompt, mapFactsForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
+import { applyMapAnswer, caseMapSummary, caseMapView, herItemsSnapshot, mapItemsSnapshot, mapFactsForPrompt, mapSoFarForPrompt, partsWithVersions, type AnswerItem, type AnswerPart, type MapExtractionRecord, planSummaryOf, planView } from "./case-map.ts";
 import { finalVersion, sessionNotes } from "./case-sections.ts";
 import type { CaseReader } from "./cases.ts";
 import { caseCacheKey } from "./cache-key.ts";
+import { assessmentContextOf } from "./assessment-context.ts";
 import { outgoingSourcesOf, prepareMapRequest, privacyFor, type OutgoingSource } from "./outgoing.ts";
 import { privacyFailureEvent, type OutgoingPrivacy } from "./outgoing-privacy.ts";
 import { runDefinitionReview } from "./definition-review.ts";
 import { runSectionGeneration, type FinishedText } from "./section-generation.ts";
+import { cancelSends } from "./send-review.ts";
 
 /*
  * "Draft the map" / "Update the map" (step 1, pull request 2; D4, D5, D12 to D14, D32):
@@ -58,10 +60,21 @@ export interface MapDraftOptions {
   provider: Provider;
   credential: ProviderCredential;
   model: string;
-  /** Her standing instructions for the map (her thresholds); empty until she confirms them (D16). */
+  /** The BCBA's standing instructions for the map (the BCBA's thresholds); empty until the BCBA confirms them (D16). */
   instructions: string;
   signal: AbortSignal;
   log: (message: string) => void;
+  /** What the BCBA asked for: some part requests, and maybe one document only (item 153, PR 2); the whole map when absent. */
+  request?: MapRunRequest;
+  /** The generation's id, so "Propose this part" while the run works adds the part to it. */
+  runId?: string;
+  /** Called once a request has passed the screen before sending: the run's other requests then start. */
+  onCleared?: () => void;
+}
+
+/** The sources a part request reads (item 153, PR 2): all the case's, or the one the BCBA chose ("Use only this document"). */
+export function unitSources(sources: OutgoingSource[], onlySourceId: string | null): OutgoingSource[] {
+  return onlySourceId === null ? sources : sources.filter((source) => source.id === onlySourceId);
 }
 
 interface RequestOutcome {
@@ -91,7 +104,7 @@ function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
   };
 }
 
-/** Her sections that are hers or approved, in the report's order, with their versions. Exported for the tests. */
+/** The BCBA's sections that are the BCBA's or approved, in the report's order, with their versions. Exported for the tests. */
 export function herSectionsOf(data: CaseData) {
   return REPORT_SECTIONS.flatMap((section) => {
     const version = finalVersion(data, section.id);
@@ -109,7 +122,286 @@ async function readCase(options: MapDraftOptions): Promise<{ data: CaseData; fol
 
 export { refusedFormat };
 
-/** The whole draft: the facts, then the behaviors, each saved as soon as it passes. */
+/** The runs at work, by their generation id: "Propose this part" while a run works adds the part to it (item 153, PR 2). */
+const RUNS = new Map<string, MapRun>();
+
+/** Adds part requests to a run at work; false when no run of that id works now (the screen then starts one). */
+export function addMapRunUnits(runId: string, request: MapRunRequest): boolean {
+  const run = RUNS.get(runId);
+  // A focused request (Complete or Correct) is one small request of its own: it never joins a run, and nothing joins it.
+  if (request.focus || run?.focused) return false;
+  // A run halted by Cancel on a screen (or a limit waiting does not lift) adds nothing: the screen starts a new run instead, so
+  // Try again and "Propose this part" are not lost while its cleared parts still finish (short check of item 153 PR 2).
+  if (!run || run.ended || run.halted) return false;
+  run.add(request);
+  return true;
+}
+
+/** How long a part waits after the provider's rate limit, by try (seconds): the run's concurrency is lowered too. */
+const RATE_LIMIT_WAIT = [20, 45, 90] as const;
+/** For the tests: no wait after a rate limit. */
+let rateLimitWait: (attempt: number) => number = (attempt) => RATE_LIMIT_WAIT[Math.min(attempt, RATE_LIMIT_WAIT.length - 1)] * 1000;
+export function setRateLimitWait(wait: ((attempt: number) => number) | null): void {
+  rateLimitWait = wait ?? ((attempt) => RATE_LIMIT_WAIT[Math.min(attempt, RATE_LIMIT_WAIT.length - 1)] * 1000);
+}
+
+/**
+ * The part requests a run asks for when the BCBA asks for the whole map: every part that has no approval, the report only when the BCBA
+ * has sections of the BCBA's own, and the risks with the behaviors (one request), or alone when the BCBA approved the behaviors.
+ */
+export function wholeMapUnits(data: CaseData): MapUnitId[] {
+  const approved = (part: MapPartId) => caseMapView(data).parts[part].status === "approved";
+  return MAP_UNITS.filter((unit) => {
+    if (unit === "report" && herSectionsOf(data).length === 0) return false;
+    if (unit === "risks") return approved("behaviors") && !approved("risks");
+    // The BCBA's approved behaviors are not asked for again: their risks, if still open, go alone.
+    if (unit === "behaviors") return !approved("behaviors");
+    return MAP_UNIT_SPECS[unit].parts.some((part) => !approved(part));
+  });
+}
+
+interface UnitTask {
+  unit: MapUnitId;
+  onlySourceId: string | null;
+  attempt: number;
+}
+
+/**
+ * One run of the map's AI (item 153, PR 2; owner's decisions of 2026-12-04): its part requests, up to MAP_CONCURRENCY at a time,
+ * each saved as soon as it passes, so each part shows when it is ready. A part waits for the parts of the same run it builds on
+ * (the behaviors for the settings, the risks for the behaviors). The first request goes alone until it has passed the screen
+ * before sending, so the BCBA is asked once. A rate limit makes that part wait and try again, and lowers the run's concurrency; any
+ * other failure fails that part only, and the others go on.
+ */
+/** A usage limit that waiting does not lift (S1): the parts not started fail with it instead of each waiting and failing. */
+const FINAL_LIMITS: ReadonlySet<string> = new Set(["chatgpt_usage_limit", "quota_exceeded"]);
+
+class MapRun {
+  readonly #options: MapDraftOptions;
+  readonly #run: string;
+  readonly #before: ReadonlySet<MapPartId>;
+  readonly #queue: UnitTask[] = [];
+  readonly #working = new Map<MapUnitId, Promise<void>>();
+  readonly #done = new Set<MapUnitId>();
+  readonly #planned: MapUnitId[] = [];
+  readonly #events: RunEvent[] = [];
+  #wake: (() => void) | null = null;
+  /** Something changed since the loop last looked (an event, a part that ended): it looks again before it waits. */
+  #dirty = false;
+  #concurrency = MAP_CONCURRENCY;
+  /** Whether a request of this run has passed the screen before sending (the others wait for it). */
+  #cleared = false;
+  /**
+   * The run stopped starting parts: the BCBA pressed Cancel or changed the sheet on a screen before sending (review of item 153 PR 2,
+   * M1), or a usage limit that waiting cannot lift was reached (S1). The parts not started end as stopped (or failed with it).
+   */
+  #halted = false;
+  #thrown: unknown = null;
+
+  /** Whether the run stopped starting parts (it may still finish the parts at work). */
+  get halted(): boolean {
+    return this.#halted;
+  }
+  /** Whether this run is one focused request (Complete or Correct on a field, an item or a part's AI result). */
+  get focused(): boolean {
+    return this.#options.request?.focus !== undefined;
+  }
+  ended = false;
+
+  constructor(options: MapDraftOptions, run: string, before: ReadonlySet<MapPartId>, settingsHeld = false) {
+    this.#settingsHeld = settingsHeld;
+    this.#options = options;
+    this.#run = run;
+    this.#before = before;
+  }
+
+  add(request: MapRunRequest): void {
+    if (this.#halted) return;
+    let added = false;
+    const inRun = (unit: MapUnitId) => this.#working.has(unit) || this.#queue.some((task) => task.unit === unit);
+    for (const unit of request.units) {
+      // The behaviors' request writes the risks too: the risks alone are not asked for while it is in the run (S8).
+      if (inRun(unit) || (unit === "risks" && inRun("behaviors"))) continue;
+      this.#done.delete(unit);
+      this.#queue.push({ unit, onlySourceId: request.onlySourceId, attempt: 0 });
+      if (request.onlySourceId) this.#onlySources[unit] = request.onlySourceId;
+      else delete this.#onlySources[unit];
+      if (!this.#planned.includes(unit)) this.#planned.push(unit);
+      added = true;
+    }
+    if (added) this.#push(this.#plan());
+  }
+
+  /** The run's parts, and the one document a part reads alone (so "Try again" keeps it: S5). */
+  #plan(): RunEvent {
+    return { type: "map-plan", units: [...this.#planned], concurrency: this.#concurrency, onlySources: { ...this.#onlySources } };
+  }
+
+  readonly #onlySources: Partial<Record<MapUnitId, string>> = {};
+
+  /**
+   * Stops starting parts (M1, S1): the queue is dropped. With `cancel` (the BCBA pressed Cancel, or the sheet changed, on a screen), the
+   * run's screens that wait for the BCBA's close and its later requests are refused: nothing more is sent.
+   */
+  #halt(cancel: boolean): void {
+    this.#halted = true;
+    this.#queue.length = 0;
+    if (cancel) cancelSends(this.#options.signal);
+  }
+
+  #push(event: RunEvent): void {
+    this.#events.push(event);
+    this.#poke();
+  }
+
+  #poke(): void {
+    this.#dirty = true;
+    this.#wake?.();
+  }
+
+  /**
+   * A part need not wait for one it builds on when the map already holds what it needs (S6): the behaviors name the settings the
+   * map holds when they start, so with settings already in the map they do not wait the ~100 s of the settings' request.
+   */
+  #waitsNotFor(unit: MapUnitId, dep: MapUnitId): boolean {
+    return unit === "behaviors" && dep === "settings" && this.#settingsHeld;
+  }
+
+  #settingsHeld = false;
+
+  /** Starts what may start: up to the concurrency, each part once the parts it builds on in this run are done. */
+  #schedule(): void {
+    if (this.#options.signal.aborted || this.#halted) return;
+    // Until a request has passed the screen before sending, one goes at a time: the BCBA answers one screen, and a Cancel stops the
+    // run before anything else is prepared (M1).
+    while (this.#working.size < (this.#cleared ? this.#concurrency : 1) && this.#queue.length > 0) {
+      const index = this.#queue.findIndex((task) => MAP_UNIT_SPECS[task.unit].after.every((dep) => !this.#planned.includes(dep) || this.#done.has(dep) || this.#waitsNotFor(task.unit, dep)));
+      if (index < 0) return;
+      const [task] = this.#queue.splice(index, 1);
+      const work = this.#work(task)
+        .catch((error: unknown) => {
+          this.#thrown ??= error;
+          // Prepared again (the BCBA changed the sheet on the first screen): no part of this run starts beside the new run (M1).
+          this.#halt(false);
+        })
+        .finally(() => {
+          this.#working.delete(task.unit);
+          // Only a send that cleared opens the way for the others (onCleared); a part that ended before its screen lets the next
+          // one go alone.
+          this.#poke();
+        });
+      this.#working.set(task.unit, work);
+    }
+  }
+
+  async #work(task: UnitTask): Promise<void> {
+    const { unit } = task;
+    const failure = await this.#request(task);
+    if (failure === null) {
+      this.#done.add(unit);
+      return;
+    }
+    if (this.#options.signal.aborted) return;
+    // Cancel, or the sheet changed, on any screen of the run: the whole run stops (M1).
+    if (failure.code === "send_cancelled" || failure.code === "sheet_changed") {
+      this.#push({ type: "map-unit-failed", step: unit, code: failure.code, message: failure.message, status: failure.status });
+      this.#done.add(unit);
+      this.#halt(true);
+      return;
+    }
+    // A limit that waiting cannot lift (the plan's usage limit, no quota left): the parts not started fail with it (S1).
+    if (FINAL_LIMITS.has(failure.code)) {
+      const waiting = this.#queue.map((queued) => queued.unit);
+      this.#halt(false);
+      for (const step of [unit, ...waiting]) {
+        this.#push({ type: "map-unit-failed", step, code: failure.code, message: failure.message, status: failure.status });
+        this.#done.add(step);
+      }
+      return;
+    }
+    if (failure.code === "rate_limited" && task.attempt < RATE_LIMIT_WAIT.length) {
+      // Back off and lower the concurrency for the rest of this run, instead of failing the map (item 153, PR 2).
+      this.#concurrency = Math.max(1, this.#concurrency - 1);
+      const wait = rateLimitWait(task.attempt);
+      this.#push({ type: "map-progress", step: unit, phase: "waiting", characters: 0, retryInSeconds: Math.round(wait / 1000) });
+      await abortableSleep(wait, this.#options.signal);
+      if (this.#options.signal.aborted) return;
+      if (this.#halted) {
+        this.#push({ type: "map-unit-failed", step: unit, code: failure.code, message: failure.message, status: failure.status });
+        this.#done.add(unit);
+        return;
+      }
+      this.#queue.unshift({ ...task, attempt: task.attempt + 1 });
+      return;
+    }
+    // This part failed, with its retry; a part that waited for it goes on without it (the behaviors without new settings).
+    this.#push({ type: "map-unit-failed", step: unit, code: failure.code, message: failure.message, status: failure.status });
+    this.#done.add(unit);
+  }
+
+  /** One part request, its events passed on; null when it saved, else why it did not. */
+  async #request(task: UnitTask): Promise<{ code: string; message: string; status: number | null } | null> {
+    let failure: { code: string; message: string; status: number | null } | null = null;
+    let saved = false;
+    const onCleared = () => {
+      this.#cleared = true;
+      this.#poke();
+    };
+    const generator = runUnit({ ...this.#options, onCleared }, task.unit, task.onlySourceId, this.#run, this.#before);
+    for await (const event of generator) {
+      if (event.type === "error") failure = { code: event.code, message: event.message, status: event.status };
+      else if (event.type === "refusal") failure = { code: "refused", message: "The AI refused to write this part.", status: null };
+      else {
+        if (event.type === "map-saved") saved = event.result.outcome === "saved";
+        this.#push(event);
+      }
+    }
+    if (saved) return null;
+    return failure ?? (this.#options.signal.aborted ? null : { code: "incomplete", message: "The answer was cut short or refused, so nothing was saved.", status: null });
+  }
+
+  async *events(): AsyncGenerator<RunEvent> {
+    if (this.#options.runId) RUNS.set(this.#options.runId, this);
+    try {
+      for (;;) {
+        this.#dirty = false;
+        this.#schedule();
+        while (this.#events.length > 0) yield this.#events.shift()!;
+        if (this.#thrown) throw this.#thrown;
+        if (this.#options.signal.aborted && this.#working.size === 0) return;
+        if (this.#working.size === 0 && this.#queue.length === 0) return;
+        if (this.#dirty) continue;
+        await new Promise<void>((resolve) => {
+          this.#wake = resolve;
+          if (this.#dirty) resolve();
+        });
+        this.#wake = null;
+      }
+    } finally {
+      this.ended = true;
+      if (this.#options.runId && RUNS.get(this.#options.runId) === this) RUNS.delete(this.#options.runId);
+    }
+  }
+}
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted || ms <= 0) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+/**
+ * "Draft the whole map with the AI", or "Propose this part with the AI" (item 153, PR 2): the part requests asked for (the whole
+ * map's when none are named), up to three at a time, each part saved as soon as it passes. The review of the definitions follows
+ * the behaviors.
+ */
 export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<RunEvent> {
   const run = randomUUID();
   const start = await readCase(options);
@@ -117,55 +409,79 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
     yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
     return;
   }
-  const before = partsWithVersions(start.data);
-  for (const kind of ["map-facts", "map-behaviors"] as const) {
-    const current = kind === "map-facts" ? start : await readCase(options);
-    if (!current) {
-      yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
-      return;
-    }
-    const outcome: RequestOutcome | null = yield* request(options, kind, current.data);
-    if (!outcome || options.signal.aborted) return;
-    const notesSession = current.data.sessionNotes?.startedAt ?? null;
-    const sectionVersions = new Map(herSectionsOf(current.data).map((section) => [section.id, section.version]));
-    const facts = kind === "map-behaviors" ? mapFactsForPrompt(current.data) : null;
-    const parts = toAnswerParts(kind, outcome.answer, outcome.checks, { notesSession, sectionVersions, settingIds: facts?.settingIds ?? new Set<string>(), behaviorIds: behaviorIdsOf(current.data) });
-    const record: MapExtractionRecord = {
-      id: randomUUID(),
-      kind,
-      at: "",
-      run,
-      generation: outcome.generation,
-      format: outcome.format,
-      repaired: outcome.repaired,
-      ...(outcome.repaired
-        ? { repairUsed: outcome.repairUsed, problemsBeforeRepair: outcome.problemsBeforeRepair, repairScope: outcome.repairScope ?? "whole", repairCauses: outcome.repairCauses, repairValues: outcome.repairValues }
-        : {}),
-      problems: outcome.checks.problems,
-      seconds: outcome.seconds,
-    };
-    if (options.signal.aborted) return;
-    let written: MapPartId[] = [];
-    let kept: MapPartId[] = [];
-    let problemsLeft = outcome.checks.problems.length;
-    const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
-      const applied = applyMapAnswer(data, parts, { ...record, at: now }, before, now);
-      written = applied.written;
-      kept = applied.kept;
-      // What the save itself left out (links, items over the limits) counts too (review round 2, M4).
-      problemsLeft = applied.problems.length;
-      return { save: applied.data, value: null };
-    });
-    if (saved.kind === "unavailable") {
-      yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
-      return;
-    }
-    const result = saved.kind === "failed" ? { outcome: saved.outcome } : { outcome: "saved" as const, map: caseMapView(saved.data), summary: caseMapSummary(saved.data), version: null, itemId: null, plan: planView(saved.data), planSummary: planSummaryOf(saved.data) };
-    yield { type: "map-saved", step: kind, result, written, kept, problems: problemsLeft };
-    if (saved.kind === "failed") return;
+  const request = options.request ?? { units: [], onlySourceId: null };
+  const focusUnit = request.focus ? mapFocusUnit(request.focus.part) : null;
+  const units = focusUnit ? [focusUnit] : request.units.length > 0 ? request.units : wholeMapUnits(start.data);
+  const mapRun = new MapRun(options, run, partsWithVersions(start.data), mapFactsForPrompt(start.data).settingIds.size > 0);
+  mapRun.add({ units, onlySourceId: request.onlySourceId });
+  yield* mapRun.events();
+}
+
+/** One part request: read the case as it is now, ask, save what passes; then, after the behaviors, the review of the definitions. */
+async function* runUnit(options: MapDraftOptions & { onCleared: () => void }, unit: MapUnitId, onlySourceId: string | null, run: string, before: ReadonlySet<MapPartId>): AsyncGenerator<RunEvent> {
+  const current = await readCase(options);
+  if (!current) {
+    yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
+    return;
   }
-  // One review of the definitions per draft (T3), once the behaviors are saved. It never fails the draft.
+  const spec = MAP_UNIT_SPECS[unit];
+  const kind = spec.kind;
+  const outcome: RequestOutcome | null = yield* request(options, unit, onlySourceId, current.data);
+  if (!outcome || options.signal.aborted) return;
+  const notesSession = current.data.sessionNotes?.startedAt ?? null;
+  const sectionVersions = new Map(herSectionsOf(current.data).map((section) => [section.id, section.version]));
+  const facts = kind === "map-behaviors" ? mapFactsForPrompt(current.data) : null;
+  const all = toAnswerParts(kind, outcome.answer, outcome.checks, { notesSession, sectionVersions, settingIds: facts?.settingIds ?? new Set<string>(), behaviorIds: behaviorIdsOf(current.data) });
+  // Only this part's lists: every item the map holds stays, the answer fills what is missing (the BCBA's text wins); open items join.
+  // The BCBA's items as the request saw them: one the BCBA changed while it ran is left as the BCBA left it (item 157, PR C).
+  const herBefore = herItemsSnapshot(current.data, spec.parts);
+  const focus = options.request?.focus ?? null;
+  const parts: Partial<Record<MapPartId, AnswerPart>> = {};
+  if (focus) {
+    // Complete or Correct (item 157, PR 2): only the part asked about, each item only while it is as it was when the request started.
+    const before = mapItemsSnapshot(current.data, focus.part);
+    if (all[focus.part]) parts[focus.part] = { ...all[focus.part]!, mode: "focus", focus: { collection: focus.collection, itemId: focus.itemId, fields: focus.fields, action: focus.action, approvedConfirmed: focus.approvedConfirmed, before } };
+  } else for (const part of spec.parts) if (all[part]) parts[part] = { ...all[part]!, mode: "fill", herBefore };
+  if (all.openItems) parts.openItems = { ...all.openItems, mode: "join" };
+  const record: MapExtractionRecord = {
+    id: randomUUID(),
+    kind,
+    unit,
+    ...(onlySourceId ? { onlySourceId } : {}),
+    // What was asked, never her words: a correction is not stored (the owner's decision of 5 Dec 2026).
+    ...(focus ? { focus: { part: focus.part, collection: focus.collection, itemId: focus.itemId, fields: [...focus.fields], action: focus.action } } : {}),
+    at: "",
+    run,
+    generation: outcome.generation,
+    format: outcome.format,
+    repaired: outcome.repaired,
+    ...(outcome.repaired
+      ? { repairUsed: outcome.repairUsed, problemsBeforeRepair: outcome.problemsBeforeRepair, repairScope: outcome.repairScope ?? "whole", repairCauses: outcome.repairCauses, repairValues: outcome.repairValues }
+      : {}),
+    problems: outcome.checks.problems,
+    seconds: outcome.seconds,
+  };
   if (options.signal.aborted) return;
+  let written: MapPartId[] = [];
+  let kept: MapPartId[] = [];
+  let problemsLeft = outcome.checks.problems.length;
+  const saved = await options.cases.changeCase(options.caseId, (data, _folder, now) => {
+    const applied = applyMapAnswer(data, parts, { ...record, at: now }, before, now);
+    written = applied.written;
+    kept = applied.kept;
+    // What the save itself left out (links, items over the limits) counts too (review round 2, M4).
+    problemsLeft = applied.problems.length;
+    return { save: applied.data, value: null };
+  });
+  if (saved.kind === "unavailable") {
+    yield { type: "error", code: "case_unavailable", message: "The case could not be read.", status: null };
+    return;
+  }
+  const result = saved.kind === "failed" ? { outcome: saved.outcome } : { outcome: "saved" as const, map: caseMapView(saved.data), summary: caseMapSummary(saved.data), version: null, itemId: null, plan: planView(saved.data), planSummary: planSummaryOf(saved.data) };
+  yield { type: "map-saved", step: unit, result, written, kept, problems: problemsLeft };
+  if (saved.kind === "failed") return;
+  // One review of the definitions after the behaviors (T3), not after one small focused request. It never fails the part.
+  if (unit !== "behaviors" || focus || options.signal.aborted) return;
   yield* runDefinitionReview({ ...options, run });
 }
 
@@ -174,7 +490,7 @@ export async function* runMapDraft(options: MapDraftOptions): AsyncGenerator<Run
  * placeholders for every try, its engine ended when the request is done. Null when it failed (the error is reported); a
  * request that could not be de-identified sends nothing and says why.
  */
-async function* request(options: MapDraftOptions, kind: MapRequestKind, data: CaseData): AsyncGenerator<RunEvent, RequestOutcome | null> {
+async function* request(options: MapDraftOptions, unit: MapUnitId, onlySourceId: string | null, data: CaseData): AsyncGenerator<RunEvent, RequestOutcome | null> {
   let privacy: OutgoingPrivacy;
   let sources: OutgoingSource[];
   try {
@@ -184,8 +500,12 @@ async function* request(options: MapDraftOptions, kind: MapRequestKind, data: Ca
     return null;
   }
   try {
-    sources = outgoingSourcesOf(data);
-    return yield* requestWith(options, kind, data, privacy, sources);
+    sources = unitSources(outgoingSourcesOf(data), onlySourceId);
+    if (sources.length === 0 && onlySourceId !== null) {
+      yield { type: "error", code: "source_unavailable", message: "The document chosen for this part is no longer in the case, or its text could not be read.", status: null };
+      return null;
+    }
+    return yield* requestWith(options, unit, onlySourceId !== null, data, privacy, sources);
   } catch (error) {
     const event = privacyFailureEvent(error);
     if (!event) throw error;
@@ -196,11 +516,19 @@ async function* request(options: MapDraftOptions, kind: MapRequestKind, data: Ca
   }
 }
 
-async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data: CaseData, privacy: OutgoingPrivacy, sources: OutgoingSource[]): AsyncGenerator<RunEvent, RequestOutcome | null> {
-  const herSections = herSectionsOf(data);
+async function* requestWith(options: MapDraftOptions, unit: MapUnitId, oneDocument: boolean, data: CaseData, privacy: OutgoingPrivacy, sources: OutgoingSource[]): AsyncGenerator<RunEvent, RequestOutcome | null> {
+  const spec = MAP_UNIT_SPECS[unit];
+  const kind = spec.kind;
+  const focus = options.request?.focus ?? null;
+  // A focused request answers in the list of the item asked for only (item 157, PR 2).
+  const lists = focus ? mapFocusLists(focus) : spec.lists;
+  // "Use only this document": that document and what the map holds, nothing else (item 153, PR 2).
+  const herSections = oneDocument ? [] : herSectionsOf(data);
   const facts = kind === "map-behaviors" ? mapFactsForPrompt(data) : null;
-  const herMap = herMapForPrompt(data, PARTS_OF_REQUEST[kind]);
-  const notes = sessionNotes(data);
+  const mapSoFar = mapSoFarForPrompt(data, spec.parts);
+  const notes = oneDocument ? "" : sessionNotes(data);
+  // The rest of the assessment (item 157): every part but this one, the Plan and the report so far; none under "Use only this document".
+  const assessment = oneDocument ? null : assessmentContextOf(data, { kind: "map", parts: spec.parts }, { sections: herSections.map((section) => section.id) }).source;
   const context: CheckContext & { behaviorIds: ReadonlySet<string> } = {
     sources: sources.map((source) => ({ id: source.id, title: source.title, text: source.text })),
     sections: herSections,
@@ -261,19 +589,24 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
   for (let attempt = 0; attempt < 4; attempt++) {
     const phase = repair ? "repairing" : switched ? "plain-json" : "writing";
     const started = Date.now();
-    yield { type: "map-progress", step: kind, phase, characters: 0, ...(repair ? { values: repairValues, scope: repairScope ?? "whole" } : { arrived: 0, shown: 0 }) };
+    yield { type: "map-progress", step: unit, phase, characters: 0, ...(repair ? { values: repairValues, scope: repairScope ?? "whole" } : { arrived: 0, shown: 0 }) };
     let prepared;
     try {
       prepared = await prepareMapRequest({
         kind,
         sources,
         herSections,
-        herMap,
+        herMap: null,
         instructions: kind === "map-behaviors" ? options.instructions : null,
         notes,
         mapFacts: facts?.text ?? null,
+        unit,
+        mapSoFar,
+        assessment,
         format,
         repair,
+        lists: focus ? lists : null,
+        focus: focus ? focusPrompt(focus, data) : null,
         rulesDir: options.rulesDir,
         privacy,
       });
@@ -286,7 +619,7 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
     }
     rulesVersions = prepared.rulesVersions;
     deidentified = prepared.deidentified;
-    // The checks read exactly what was sent: the sources, her sections, her notes and her instructions in placeholder form.
+    // The checks read exactly what was sent: the sources, the BCBA's sections, the BCBA's notes and the BCBA's instructions in placeholder form.
     const sent = prepared.sent;
     context.sources = sent.sources.map((source) => ({ id: source.id, title: source.title, text: source.text }));
     context.sections = sent.herSections;
@@ -298,7 +631,8 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
     let characters = 0;
     let reported = 0;
     // A first answer is read item by item as it arrives; a repair is small and is not.
-    const preview = repair === null ? new ArrivingItems(kind, context, convert, savedOf(data), privacy) : null;
+    // A focused request is small and changes saved items: nothing is shown before it saves.
+    const preview = repair === null && !focus ? new ArrivingItems(unit, context, convert, savedOf(data), privacy) : null;
     for await (const event of runSectionGeneration<FinishedText>({
       prepared,
       provider: options.provider,
@@ -309,7 +643,8 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
       section: `case-map:${kind}`,
       signal: options.signal,
       cacheKey: options.credential.kind === "chatgpt" ? caseCacheKey(options.caseId) : null,
-      outputFormat: format === "json-schema" ? { name: MAP_SCHEMA_NAMES[kind], schema: mapAnswerSchema(kind) } : null,
+      outputFormat: format === "json-schema" ? { name: `${MAP_SCHEMA_NAMES[kind]}_${focus ? lists.join("_") : unit}`, schema: mapAnswerSchema(kind, lists) } : null,
+      onCleared: options.onCleared,
       save: async (text) => text,
       // JSON: parsed, checked and repaired in placeholder form, restored only after.
       restore: "none",
@@ -317,10 +652,10 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
       if (event.type === "text") {
         characters += event.delta.length;
         const arrivedBefore = preview?.arrived ?? 0;
-        if (preview) for (const shown of preview.feed(event.delta)) yield { type: "map-preview", step: kind, ...shown };
+        if (preview) for (const shown of preview.feed(event.delta)) yield { type: "map-preview", step: unit, ...shown };
         if (characters - reported >= PROGRESS_STEP || (preview?.arrived ?? 0) > arrivedBefore) {
           reported = characters;
-          yield { type: "map-progress", step: kind, phase, characters, ...(preview ? { arrived: preview.arrived, shown: preview.shown } : { values: repairValues, scope: repairScope ?? "whole" }) };
+          yield { type: "map-progress", step: unit, phase, characters, ...(preview ? { arrived: preview.arrived, shown: preview.shown } : { values: repairValues, scope: repairScope ?? "whole" }) };
         }
       } else if (event.type === "error") failure = event;
       else if (event.type === "refusal") yield event;
@@ -349,7 +684,7 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
       else yield { type: "error", code: "incomplete", message: "The answer was cut short or refused, so nothing was saved.", status: null };
       return null;
     }
-    const parsed = parseMapAnswer(kind, finished.text);
+    const parsed = parseMapAnswer(kind, finished.text, lists);
     if (repair !== null) {
       if (!parsed.ok) {
         if (first) return outcome(first.answer, first.checks, false);
@@ -386,6 +721,24 @@ async function* requestWith(options: MapDraftOptions, kind: MapRequestKind, data
   return null;
 }
 
+/** What a focused request tells the prompt: the action, the list and item, the fields, and her correction (de-identified when sent). */
+export function focusPrompt(focus: MapFocus, data: CaseData): { action: MapFocus["action"]; list: string; itemId: string | null; fields: string[]; correction: string | null } {
+  return { action: focus.action, list: mapFocusLists(focus).join(" and "), itemId: focus.itemId, fields: focusFieldsOf(focus, data), correction: focus.correction };
+}
+
+/**
+ * The fields a focused request names in its prompt (review of PR 2, M1): those she asked for, or, for "Complete this item", the
+ * item's completable fields as the case is read now. Named, so an item of hers in an approved part (whose `emptyFields` the map
+ * so far leaves out) is still asked for them. The save checks them again.
+ */
+export function focusFieldsOf(focus: MapFocus, data: CaseData): string[] {
+  if (focus.fields.length > 0 || focus.action !== "complete" || focus.itemId === null) return [...focus.fields];
+  const list = mapFillListOf(focus.part, focus.collection);
+  const view = caseMapView(data).parts[focus.part];
+  const item = (focus.collection === "groups" ? view.groups : view.items).find((entry) => entry.id === focus.itemId);
+  return list && item ? mapCompletableFields(list, item as unknown as Record<string, unknown>) : [];
+}
+
 /**
  * A problem's place with its item's key ("caregivers[0].role…: … (item "new-1")"), since a
  * repair's quote holds only the items that failed, so their places in the first answer no
@@ -415,7 +768,7 @@ const PREVIEW_PARTS: Partial<Record<string, MapPartId>> = {
   risks: "risks",
 };
 
-/** What the map holds before a request, for its previews: the parts she approved, and each part's items, hers (changed by hand) apart. */
+/** What the map holds before a request, for its previews: the parts the BCBA approved, and each part's items, the BCBA's (changed by hand) apart. */
 interface SavedItems {
   approved: ReadonlySet<MapPartId>;
   items: ReadonlyMap<MapPartId, ReadonlySet<string>>;
@@ -451,13 +804,14 @@ interface ShownItem {
  * answer, as does every save.
  *
  * Only what the save would write is shown (review round 1 of case map speed, S4): nothing
- * of a part she approved, nothing under the id of an item she changed by hand (hers is
+ * of a part the BCBA approved, nothing under the id of an item the BCBA changed by hand (the BCBA's is
  * kept), and no client when one is saved (the screen shows the saved one). An item under
  * the id of a saved item is that item's new version, and says which it replaces.
  */
 class ArrivingItems {
   readonly #scanner = new JsonItemScanner();
   readonly #kind: MapRequestKind;
+  readonly #unit: MapUnitId;
   readonly #context: CheckContext & { behaviorIds: ReadonlySet<string> };
   readonly #convert: ConvertContext;
   readonly #saved: SavedItems;
@@ -467,7 +821,9 @@ class ArrivingItems {
   arrived = 0;
   shown = 0;
 
-  constructor(kind: MapRequestKind, context: CheckContext & { behaviorIds: ReadonlySet<string> }, convert: ConvertContext, saved: SavedItems, privacy: OutgoingPrivacy) {
+  constructor(unit: MapUnitId, context: CheckContext & { behaviorIds: ReadonlySet<string> }, convert: ConvertContext, saved: SavedItems, privacy: OutgoingPrivacy) {
+    const kind = MAP_UNIT_SPECS[unit].kind;
+    this.#unit = unit;
     this.#privacy = privacy;
     this.#kind = kind;
     this.#context = context;
@@ -499,7 +855,8 @@ class ArrivingItems {
     if (!part || this.#saved.approved.has(part)) return null;
     if (part === "client" && (this.#saved.items.get("client")?.size ?? 0) > 0) return null;
     const alone: Record<string, unknown> = this.#kind === "map-facts" ? { client: null, caregivers: [], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] } : { behaviors: [], groups: [], risks: [], openItems: [] };
-    if (!(closed.list in alone)) return null;
+    // Only the lists of this part request, and its open items.
+    if (!(closed.list in alone) || (closed.list !== "openItems" && !MAP_UNIT_SPECS[this.#unit].lists.includes(closed.list))) return null;
     alone[closed.list] = closed.index === null ? value : [value];
     const parsed = parseMapAnswer(this.#kind, JSON.stringify(alone));
     if (!parsed.ok) return null;
@@ -514,7 +871,7 @@ class ArrivingItems {
     const key = part === "openItems" ? null : String(item.key);
     if (key !== null && this.#saved.hers.get(part)?.has(key)) return null;
     const replaces = key !== null && this.#saved.items.get(part)?.has(key) ? key : null;
-    return { part, id: `preview:${this.#kind}:${closed.list}:${closed.index ?? 0}`, item, replaces };
+    return { part, id: `preview:${this.#unit}:${closed.list}:${closed.index ?? 0}`, item, replaces };
   }
 }
 
@@ -534,9 +891,9 @@ interface ConvertContext {
   behaviorIds: ReadonlySet<string>;
 }
 
-const UNFOUND_CHECK = "A quote of this value was not found word for word in what it cites: check it against the source.";
-const NUMBER_CHECK = "This number is not written in the quote it cites: check it against the source.";
-const NO_REF_CHECK = "No quote supports this value: check it against the sources.";
+const UNFOUND_CHECK = MAP_UNFOUND_CHECK;
+const NUMBER_CHECK = MAP_NUMBER_CHECK;
+const NO_REF_CHECK = MAP_NO_REF_CHECK;
 const PDF_NUMBER_CHECK = "A number of this value is only in a PDF's quote, which the app cannot check yet: check it against the PDF.";
 const CUT_CHECK = "This value was longer than the map allows, even after the AI was asked to shorten it, so it was cut: check it against the source.";
 const QUOTE_CUT_CHECK = "This quote was cut to fit: check the value against the source.";
@@ -586,7 +943,7 @@ export function cutQuote(quote: string, numbers: readonly string[] = []): { quot
   if (holding.length === 0) return { quote: first, lost: true };
   return { quote: windowAt(quote, holding[Math.floor(holding.length / 2)]), lost: false };
 }
-const NOT_HERS_CHECK = "Marked as hers, but no quote of her section or her notes was found: check it.";
+const NOT_HERS_CHECK = "Marked as yours, but it names none of your sections or your notes: check it.";
 
 /** The answer's parts as the map stores them, with each item's key (src/main/case-map.ts turns keys into ids). */
 export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: CheckResult, context: ConvertContext): Partial<Record<MapPartId, AnswerPart>> {
@@ -600,6 +957,16 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
     const cut = cutQuote(item.quote, numbers);
     if (cut.lost && checked === "found") quoteLost = true;
     const quote = cut.quote;
+    // The BCBA's own text needs no quote (owner's decision 2, 2026-12-04): the ref names the BCBA's section or the BCBA's notes. A quote the AI added
+    // anyway is dropped, never stored unchecked under the BCBA's text (review of item 153 PR 2, N2).
+    if (checked === "hers") {
+      const own = {};
+      if (item.kind === "section") {
+        const version = context.sectionVersions.get(item.id);
+        return { kind: "section", sectionId: item.id, ...(version ? { version } : {}), ...own };
+      }
+      return { kind: "note", ...(context.notesSession ? { session: context.notesSession } : {}), ...own };
+    }
     if (item.kind === "source") return { kind: "source", sourceId: item.id, quote, checked };
     if (item.kind === "section") {
       const version = context.sectionVersions.get(item.id);
@@ -618,8 +985,9 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
   const baseOf = (value: AnswerClaim, options: { proposedUnlessSourced?: boolean } = {}) => {
     let check = value.check;
     let origin: string = value.origin;
-    // "her" only when a quote of her section or her notes was found (review round 1, S2).
-    if (origin === "her" && !value.refs.some((item) => item.kind !== "source" && checkOf(item) === "found")) {
+    // "her" only when it names a section of hers or the BCBA's notes that was sent (review round 1, S2; owner's decision 2 of
+    // 2026-12-04: no quote is needed for the BCBA's own text).
+    if (origin === "her" && !value.refs.some((item) => item.kind !== "source" && (checkOf(item) === "found" || checkOf(item) === "hers"))) {
       origin = "extracted";
       check ??= NOT_HERS_CHECK;
     }
@@ -673,8 +1041,23 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
       }),
     );
   };
-  const openItems = (items: ReadonlyArray<{ kind: string; text: string; homeSection: number | null }>): AnswerItem[] =>
-    items.map((item, index) => ({ key: `new-open-${kind}-${index + 1}`, kind: item.kind, text: item.text, itemRef: null, homeSection: item.homeSection, status: "open" }));
+  // An open item's question, choices, group and weight are kept when the AI gave them (item 155); its target names an item by
+  // its key in this answer (or its id in the map), which the save turns into the item's id (applyMapAnswer).
+  type OpenIn = { kind: string; text: string; homeSection: number | null; question?: string; choices?: string[]; group?: string; weight?: string; target?: { part: string; key: string; field: string } };
+  const openItems = (items: ReadonlyArray<OpenIn>): AnswerItem[] =>
+    items.map((item, index) => ({
+      key: `new-open-${kind}-${index + 1}`,
+      kind: item.kind,
+      ...(item.question ? { question: item.question } : {}),
+      text: item.text,
+      ...(item.choices && item.choices.length > 0 ? { choices: item.choices } : {}),
+      ...(item.group ? { group: item.group } : {}),
+      ...(item.weight ? { weight: item.weight } : {}),
+      itemRef: null,
+      ...(item.target ? { target: item.target } : {}),
+      homeSection: item.homeSection,
+      status: "open",
+    }));
 
   if (kind === "map-facts") {
     const facts = answer as FactsAnswer;
@@ -687,7 +1070,8 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
                 key: "client",
                 age: claim(client.age),
                 diagnosis: claim(client.diagnosis),
-                severityLevel: claim(client.severityLevel),
+                // Never the AI's, even in its own client item: the BCBA never uses it (item 157, PR C, S4).
+                severityLevel: null,
                 evaluator: claim(client.evaluator),
                 evaluationDate: claim(client.evaluationDate),
                 medications: claims(client.medications),
@@ -796,13 +1180,13 @@ export function toAnswerParts(kind: MapRequestKind, answer: MapAnswer, checks: C
         }),
         other: claims(item.baseline.other),
       },
-      // Intensity is hers only (D19).
+      // Intensity is the BCBA's only (D19).
       intensity: null,
       settingIds,
       antecedents: claims(item.antecedents),
       consequences: claims(item.consequences),
       function: functionOf(item.function),
-      // Barrier tags from her list, as proposals (D18).
+      // Barrier tags from the BCBA's list, as proposals (D18).
       barriers: item.barriers.length > 0 ? { value: item.barriers, refs: [], origin: "proposed", check: null } : null,
       risks: claims(item.risks),
     };

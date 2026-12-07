@@ -25,27 +25,27 @@ import { MAX_CONFIRMED_HASHES, type ConfirmationStore, type SendConfirmation } f
  * The screen before each send (T9, PR 5; item 62, decision 6, accepted 2026-11-29). Every request
  * about a case, once prepared (de-identified), passes here before it reaches a provider
  * (runSectionGeneration calls clearToSend):
- * - the first send in a case shows the full screen, and so does a send with something new since her
- *   last confirmation in the case: an edited sheet, a new or changed source, a value found that she
- *   has not seen, or a value listed for her review she has not decided on;
+ * - the first send in a case shows the full screen, and so does a send with something new since the BCBA
+ *   last confirmation in the case: an edited sheet, a new or changed source, a value found that the BCBA
+ *   has not seen, or a value listed for the BCBA's review the BCBA has not decided on;
  * - otherwise it goes, and the window shows one line, "Se envía sin identificar · N datos ocultos ·
  *   Revisar", whose "Revisar" opens the screen of that send;
- * - a value listed for her review is never sent before she decides on it: she hides it (it joins the
+ * - a value listed for the BCBA's review is never sent before the BCBA decides on it: the BCBA hides it (it joins the
  *   sheet, and the request is prepared again), or says it may go as it is. Until then the request waits.
  * A request the app starts by itself (the consistency check after a version, a repair, the second
  * request of a draft) follows the same rule: it goes only when nothing is new, and otherwise it waits
- * for her on the same screen, which says the app started it. There is no "do not show again".
+ * for the BCBA on the same screen, which says the app started it. There is no "do not show again".
  *
  * Which request is hers: the first send of a run (a button she pressed); every later send of that run
  * is the app's. A run is known by its AbortSignal, which the window's IPC handler attaches (run()).
  * A request whose run is not attached (the tests' and scripts' own calls, which have no window) is not
- * held: there is no one to ask. Her confirmation is kept per case (src/main/send-review-store.ts),
+ * held: there is no one to ask. The BCBA's confirmation is kept per case (src/main/send-review-store.ts),
  * as hashes only.
  */
 
 type RunEvent = Exclude<GenerationUpdateEvent, { type: "finished" }>;
 
-/** Why a request was not sent from the screen: she cancelled it, or she changed the sheet (it is prepared again, or, for the app's own request, not sent). */
+/** Why a request was not sent from the screen: the BCBA cancelled it, or the BCBA changed the sheet (it is prepared again, or, for the app's own request, not sent). */
 export type SendHeldCode = "send_cancelled" | "prepare_again" | "sheet_changed" | "not_reviewed";
 
 export class SendHeld extends Error {
@@ -54,12 +54,12 @@ export class SendHeld extends Error {
   constructor(code: SendHeldCode) {
     super(
       code === "send_cancelled"
-        ? "She cancelled the send on the screen before sending, so nothing was sent."
+        ? "You cancelled the send on the screen before sending, so nothing was sent."
         : code === "prepare_again"
-          ? "She changed what is hidden; the request is prepared again."
+          ? "You changed what is hidden; the request is prepared again."
           : code === "not_reviewed"
             ? "The request did not come through the screen before sending, so nothing was sent."
-            : "She changed what is hidden while the app waited to send its own request, so it was not sent.",
+            : "You changed what is hidden while the app waited to send its own request, so it was not sent.",
     );
     this.name = "SendHeld";
     this.code = code;
@@ -91,7 +91,7 @@ export interface SendKeys {
   sources: string;
   /** Each value found, by its kind and value (however it was written). */
   found: string[];
-  /** Each value listed for her review, by its text. */
+  /** Each value listed for the BCBA's review, by its text. */
   listed: Map<string, string>;
 }
 
@@ -111,7 +111,7 @@ function sameBasis(confirmation: SendConfirmation | null, keys: SendKeys): confi
 
 /**
  * Why the full screen shows for a send, or nothing when it may go with the one-line summary: never confirmed in the case
- * ("first"), the sheet or the sources changed since, a value found she has not confirmed, or a value listed for her review she
+ * ("first"), the sheet or the sources changed since, a value found the BCBA has not confirmed, or a value listed for the BCBA's review the BCBA
  * has not said may go as it is.
  */
 export function reviewReasons(confirmation: SendConfirmation | null, keys: SendKeys): ReviewReason[] {
@@ -126,21 +126,21 @@ export function reviewReasons(confirmation: SendConfirmation | null, keys: SendK
   return reasons;
 }
 
-/** Whether her "Puede ir tal cual" choices still hold: the same sheet. A new or changed source keeps them (each is the same text of the same case). */
+/** Whether the BCBA's "Puede ir tal cual" choices still hold: the same sheet. A new or changed source keeps them (each is the same text of the same case). */
 function sameSheet(confirmation: SendConfirmation | null, keys: SendKeys): confirmation is SendConfirmation {
   return confirmation !== null && confirmation.sheet === keys.sheet;
 }
 
-/** The listed texts she has not decided on: every one when the sheet changed since her confirmation. */
+/** The listed texts the BCBA has not decided on: every one when the sheet changed since the BCBA's confirmation. */
 export function pendingListed(confirmation: SendConfirmation | null, keys: SendKeys): string[] {
   const asIs = new Set(sameSheet(confirmation, keys) ? confirmation.asIs : []);
   return [...keys.listed].filter(([, hash]) => !asIs.has(hash)).map(([text]) => text);
 }
 
 /**
- * Her confirmation after she sends from the screen: this sheet and these sources, every value found so far (with what she
+ * The BCBA's confirmation after the BCBA sends from the screen: this sheet and these sources, every value found so far (with what the BCBA
  * confirmed before on the same sheet and sources: a request of another kind sends other texts, and they were seen), and the listed
- * values she said may go as they are (with those she let go before on the same sheet, whatever the sources).
+ * values the BCBA said may go as they are (with those the BCBA let go before on the same sheet, whatever the sources).
  */
 export function confirmationAfter(previous: SendConfirmation | null, keys: SendKeys, asIs: readonly string[], now: string): SendConfirmation {
   const same = sameBasis(previous, keys);
@@ -210,7 +210,7 @@ function listedValue(finding: ListedFinding, hide: ListedValue["hide"]): ListedV
   return { text: finding.text, reasons: [...finding.reasons], placeholder: finding.placeholder, kind: finding.kind, count: finding.count, hide, words: [...finding.words] };
 }
 
-/* "Ocultar" on a value listed for her review */
+/* "Ocultar" on a value listed for the BCBA's review */
 
 const PERSON_GROUP_OF: Partial<Record<FoundKind, SheetPersonRef["group"]>> = { client: "client", caregiver: "caregivers", family: "family", professional: "professionals" };
 /**
@@ -261,7 +261,7 @@ function holdsWord(text: string, value: string): boolean {
 
 /**
  * Whether `sheet` hides `value` in every text of the request that holds it: it is no longer listed, and no longer there as a word.
- * Checked with the request's own engine before anything is written to her sheet, so "Ocultar" never adds what hides nothing.
+ * Checked with the request's own engine before anything is written to the BCBA's sheet, so "Ocultar" never adds what hides nothing.
  */
 export async function sheetHides(sheet: ClientSheet, value: string, texts: readonly string[], today: Date): Promise<boolean> {
   const lower = value.toLowerCase();
@@ -299,7 +299,7 @@ export function sheetPeople(sheet: ClientSheet): SheetPersonRef[] {
 /* "Ocultar" and "¿Algo más que ocultar?": the sheet changed */
 
 /**
- * The sheet with `text` added where she chose: the "other" list, a new person (a professional: "el nombre de la maestra"; first word
+ * The sheet with `text` added where the BCBA chose: the "other" list, a new person (a professional: "el nombre de la maestra"; first word
  * the first name, the rest the last name), or another name of a person already on it. Null when it cannot be added: empty, too
  * long, or the list is full. Already there: the sheet as it is.
  */
@@ -337,10 +337,12 @@ type Answer = { kind: "send"; asIs: string[] } | { kind: "cancel" } | { kind: "c
 interface RunState {
   owner: number;
   notify: (update: SendReviewUpdate) => void;
-  /** How many of the run's requests have gone: the first is hers, the others the app's. */
+  /** How many of the run's requests have gone: the first is the BCBA's, the others the app's. */
   sends: number;
-  /** A screen left "preparing" (she changed the sheet): closed when the run ends without a new one. */
+  /** A screen left "preparing" (the BCBA changed the sheet): closed when the run ends without a new one. */
   preparing: string | null;
+  /** The BCBA pressed Cancel on one of its screens (the map's run, by parts): no request of the run goes after it (M1). */
+  cancelled?: boolean;
 }
 
 interface Waiting {
@@ -351,6 +353,8 @@ interface Waiting {
   /** What "Ocultar" on a listed value needs: the request's sheet, restore map, texts as written, date and listed values. */
   privacy: OutgoingPrivacy;
   sheet: ClientSheet;
+  /** The run it belongs to: Cancel on one screen of the map's run closes the run's other screens (review of item 153 PR 2, M1). */
+  signal: AbortSignal;
   resolve: (answer: Answer) => void;
 }
 
@@ -373,7 +377,7 @@ export class SendReviews {
     this.#now = options.now ?? (() => new Date().toISOString());
   }
 
-  /** The run started by a window: its requests are held for her answer. */
+  /** The run started by a window: its requests are held for the BCBA's answer. */
   attach(signal: AbortSignal, owner: number, notify: (update: SendReviewUpdate) => void): void {
     this.#runs.set(signal, { owner, notify, sends: 0, preparing: null });
   }
@@ -386,7 +390,7 @@ export class SendReviews {
   }
 
   /**
-   * A run from a window, its requests held for her answer. When she changes the sheet on the screen of the run's first request,
+   * A run from a window, its requests held for the BCBA's answer. When the BCBA changes the sheet on the screen of the run's first request,
    * the run is prepared again (`again`: the case read anew, with the new sheet) and started over; nothing was sent before it.
    */
   async *run(options: {
@@ -423,7 +427,7 @@ export class SendReviews {
   }
 
   /**
-   * Before a prepared request is sent: returns when it may go; throws SendHeld when she cancelled it or changed the sheet. A
+   * Before a prepared request is sent: returns when it may go; throws SendHeld when the BCBA cancelled it or changed the sheet. A
    * request whose run no window attached is not held (a script's, a test's).
    */
   async clear(privacy: OutgoingPrivacy, signal: AbortSignal): Promise<void> {
@@ -432,6 +436,7 @@ export class SendReviews {
     // Fail closed (review round 1 of PR 5, S3): with the screen in the app, a request about a case goes only through it. One whose run
     // no window attached, or with no case to review, is a path that skipped the screen: nothing is sent.
     if (!run || !review) throw new SendHeld("not_reviewed");
+    if (run.cancelled) throw new SendHeld("send_cancelled");
     const startedBy: SendStarter = run.sends === 0 ? "her" : "app";
     const found = privacy.foundValues;
     const listed = privacy.listedFindings;
@@ -471,6 +476,7 @@ export class SendReviews {
         pending: [...pending],
         privacy,
         sheet: review.sheet,
+        signal,
         resolve: (value) => {
           signal.removeEventListener("abort", stop);
           resolve(value);
@@ -495,7 +501,7 @@ export class SendReviews {
     throw new SendHeld(answer.kind === "changed" ? "sheet_changed" : "send_cancelled");
   }
 
-  /** Her answer on the screen of a request that waits. */
+  /** The BCBA's answer on the screen of a request that waits. */
   async answer(owner: number, reviewId: string, answer: SendReviewAnswer): Promise<SendReviewAnswerResult> {
     const waiting = this.#waiting.get(reviewId);
     if (!waiting || waiting.owner !== owner) return { outcome: "not-waiting" };
@@ -550,7 +556,14 @@ export class SendReviews {
     return source ? { outcome: "read", title: source.title, text: source.text } : { outcome: "not-found" };
   }
 
-  /** How many requests wait for her answer (tests). */
+  /** Closes every screen of a run that waits for the BCBA's answer, as Cancel does, and refuses the run's later requests: none is sent. */
+  cancelRun(signal: AbortSignal): void {
+    const run = this.#runs.get(signal);
+    if (run) run.cancelled = true;
+    for (const waiting of [...this.#waiting.values()]) if (waiting.signal === signal) waiting.resolve({ kind: "cancel" });
+  }
+
+  /** How many requests wait for the BCBA's answer (tests). */
   get waiting(): number {
     return this.#waiting.size;
   }
@@ -572,6 +585,11 @@ export function installSendReviews(reviews: SendReviews | null): () => void {
   return () => {
     installed = before;
   };
+}
+
+/** Cancel on one screen of a run stops the whole run: its other waiting screens close and send nothing (SendReviews.cancelRun). */
+export function cancelSends(signal: AbortSignal): void {
+  installed?.cancelRun(signal);
 }
 
 /** Before a prepared request is sent (runSectionGeneration): see SendReviews.clear. */

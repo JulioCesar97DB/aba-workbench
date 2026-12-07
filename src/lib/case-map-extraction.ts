@@ -20,7 +20,9 @@ import { BARRIER_TAGS, EVIDENCE_TOOLS, FUNCTION_NAMES, MAP_PART_LIMITS, MAP_TEXT
 
 export { MAP_REQUEST_KINDS, type MapRequestKind } from "../shared/case-map.ts";
 import type { MapRequestKind } from "../shared/case-map.ts";
+import { reviewSpans } from "../shared/section-text.ts";
 import { allowedThresholds, withoutAllowedThresholds, type ThresholdField } from "../shared/case-map-thresholds.ts";
+import { CLIENT_SHEET_PART, isAnswerTarget, OPEN_ITEM_GROUPS, OPEN_ITEM_LIMITS, OPEN_ITEM_WEIGHTS } from "../shared/open-items.ts";
 
 /** The parts each request returns. Risks name behaviors, so they come with the behaviors. */
 export const PARTS_OF_REQUEST = {
@@ -63,7 +65,19 @@ const claims = list(claimSchema);
  * under the quotes of that row. Stored as today's five claims, each with the row's refs.
  */
 const scoreRowSchema = object({ instrument: str, scale: str, score: str, percentile: str, level: str, refs: list(refSchema), origin: choice(ORIGIN_VALUES), check: str });
-const openItemSchema = object({ kind: choice(OPEN_ITEM_KINDS), text: str, homeSection: int });
+/** What an open item is about (item 155): a part and an item's key, and the field its answer writes; "none" when it names no value. */
+// No "behaviors" and no "facts": an answer never writes them (review of item 155, S1, S6), so they are not offered.
+export const OPEN_TARGET_PARTS = [NONE, "client", "caregivers", "settings", "deficits", "strengths", "risks", "client-name"] as const;
+const openItemSchema = object({
+  kind: choice(OPEN_ITEM_KINDS),
+  question: str,
+  text: str,
+  choices: list(str),
+  group: choice(OPEN_ITEM_GROUPS),
+  weight: choice(OPEN_ITEM_WEIGHTS),
+  homeSection: int,
+  target: object({ part: choice(OPEN_TARGET_PARTS), key: str, field: str }),
+});
 
 const factsSchema = object({
   client: object({
@@ -130,9 +144,22 @@ const behaviorsSchema = object({
   openItems: list(openItemSchema),
 });
 
-export function mapAnswerSchema(kind: MapRequestKind): Schema {
-  return kind === "map-facts" ? factsSchema : behaviorsSchema;
+/**
+ * The schema of a request; of a part request (item 153, PR 2), only the lists of its part and the open items, so the AI writes
+ * nothing else.
+ */
+export function mapAnswerSchema(kind: MapRequestKind, lists: readonly string[] | null = null): Schema {
+  const whole = kind === "map-facts" ? factsSchema : behaviorsSchema;
+  if (!lists) return whole;
+  const properties = whole.properties as Record<string, Schema>;
+  return object(Object.fromEntries(Object.keys(properties).filter((key) => key === "openItems" || lists.includes(key)).map((key) => [key, properties[key]])));
 }
+
+/** The empty form of each list of an answer: what a part request leaves out reads as nothing. */
+const EMPTY_LISTS: Record<MapRequestKind, Record<string, unknown>> = {
+  "map-facts": { client: null, caregivers: [], settings: [], deficits: [], strengths: [], facts: [], openItems: [], report: [] },
+  "map-behaviors": { behaviors: [], groups: [], risks: [], openItems: [] },
+};
 
 /*
  * The same shape, checked with Zod, with the map's limits (D6). Absent forms become null;
@@ -221,8 +248,44 @@ const rowValue = (row: Record<(typeof SCORE_FIELDS)[number], string | null>) =>
   SCORE_FIELDS.map((field) => row[field])
     .filter((text): text is string => text !== null)
     .join(" · ");
-/** An open item is never repaired (it is the AI's note to her, not a sourced value): one over the limit is cut to fit. */
-const OpenItemZ = z.strictObject({ kind: z.enum(OPEN_ITEM_KINDS), text: z.string().transform((text) => cutText(text, TEXT_LIMITS.openItem)), homeSection: HomeSectionZ });
+/**
+ * An open item is never repaired (it is the AI's note to the BCBA, not a sourced value): one over the limit is cut to fit. Its
+ * question, choices, group, weight and target (item 155) are optional, so an answer without them (plain JSON, an older
+ * route) still reads; a target the answer cannot write (an unknown part or field) is dropped.
+ */
+const OpenItemZ = z
+  .strictObject({
+  kind: z.enum(OPEN_ITEM_KINDS),
+  question: z
+    .string()
+    .optional()
+    .transform((text) => (text && text.trim() !== "" ? cutText(text.trim(), OPEN_ITEM_LIMITS.question) : undefined)),
+  text: z.string().transform((text) => cutText(text, TEXT_LIMITS.openItem)),
+  choices: z
+    .array(z.string())
+    .optional()
+    .transform((choices) => {
+      const kept = [...new Set((choices ?? []).map((choice) => cutText(choice.trim(), OPEN_ITEM_LIMITS.choice)).filter((choice) => choice !== ""))].slice(0, OPEN_ITEM_LIMITS.choices);
+      return kept.length > 0 ? kept : undefined;
+    }),
+  group: z.enum(OPEN_ITEM_GROUPS).optional(),
+  weight: z.enum(OPEN_ITEM_WEIGHTS).optional(),
+  homeSection: HomeSectionZ,
+  target: z
+    // Any part reads (a plain-JSON answer may name one the schema does not offer): one an answer cannot write is dropped below.
+    .strictObject({ part: z.string().max(40), key: z.string().max(64), field: z.string().max(40) })
+    .optional()
+    .transform((target) => {
+      if (!target || target.part === NONE) return undefined;
+      if (target.part === "client-name") return isAnswerTarget(CLIENT_SHEET_PART, target.field) ? { part: CLIENT_SHEET_PART, key: "client", field: target.field } : undefined;
+      return isAnswerTarget(target.part, target.field) && (target.part === "client" || target.key.trim() !== "") ? { part: target.part, key: target.part === "client" ? "client" : target.key.trim(), field: target.field } : undefined;
+    }),
+  });
+// An item about the client's name keeps its target as a marker even without two names to choose from: its answer may be a
+// name, so it is never sent; the app writes the sheet only from two names or more (openItemDisplay; review of item 155, M1, S3).
+/** The question of the one open item that gathers the AI's notes on empty values. */
+export const OTHER_DETAILS = "Other details to confirm";
+
 /** A text cut to its limit, at a word when it can be, ending with "…". */
 export function cutText(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -339,20 +402,32 @@ function jsonText(answer: string): string {
  * are what the repair request says. `raw` is the JSON as the AI wrote it, for the repair
  * to quote the items that failed.
  */
-export function parseMapAnswer(kind: MapRequestKind, text: string): { ok: true; answer: MapAnswer; raw: Record<string, unknown> } | { ok: false; problems: string[] } {
+export function parseMapAnswer(kind: MapRequestKind, text: string, lists: readonly string[] | null = null): { ok: true; answer: MapAnswer; raw: Record<string, unknown> } | { ok: false; problems: string[] } {
   let value: unknown;
   try {
     value = JSON.parse(jsonText(text));
   } catch {
     return { ok: false, problems: ["The answer is not valid JSON."] };
   }
+  // A part request reads only its own lists and the open items; the others are empty, whatever the answer holds (a plain-JSON
+  // answer may hold more than it was asked for).
+  if (lists && isPlain(value)) {
+    const own = value;
+    value = Object.fromEntries(Object.entries(EMPTY_LISTS[kind]).map(([key, empty]) => [key, key === "openItems" || lists.includes(key) ? (own[key] ?? empty) : empty]));
+  }
   const parsed = (kind === "map-facts" ? FactsAnswerSchema : BehaviorsAnswerSchema).safeParse(value);
   if (!parsed.success) return { ok: false, problems: parsed.error.issues.slice(0, 20).map((issue) => `${issue.path.join(".") || "(answer)"}: ${issue.message}`) };
   // An empty value is left out, but its note is not lost: it becomes an open item (review round 2, M3).
   const answer = parsed.data;
-  for (const note of notesOfEmptyValues(value as Record<string, unknown>)) {
-    if (answer.openItems.length >= MAP_PART_LIMITS.openItems) break;
-    if (!answer.openItems.some((item) => item.text === note)) answer.openItems.push({ kind: "check", text: note.slice(0, T.text), homeSection: null });
+  // One note stays an item of its own; several are one item, "Other details to confirm", so they do not swell the count of
+  // questions the BCBA answers (review of item 155, S6).
+  const notes = notesOfEmptyValues(value as Record<string, unknown>).filter((note) => !answer.openItems.some((item) => item.text === note));
+  if (notes.length > 0 && answer.openItems.length < MAP_PART_LIMITS.openItems) {
+    answer.openItems.push(
+      notes.length === 1
+        ? { kind: "check", question: undefined, text: notes[0].slice(0, T.text), choices: undefined, homeSection: null, target: undefined }
+        : { kind: "check", question: OTHER_DETAILS, text: cutText(notes.map((note) => "- " + note).join("\n"), T.text), choices: undefined, group: "answer-now", weight: "detail", homeSection: null, target: undefined },
+    );
   }
   return { ok: true, answer, raw: value as Record<string, unknown> };
 }
@@ -392,19 +467,19 @@ function notesOfEmptyValues(answer: Record<string, unknown>): string[] {
 /* The code checks (D4) */
 
 /**
- * What the quotes are checked against: every source's text, a PDF's included (T9, PR 3 lifts D32: a PDF's text is read on her
+ * What the quotes are checked against: every source's text, a PDF's included (T9, PR 3 lifts D32: a PDF's text is read on the BCBA
  * computer, so its quotes are checked like any other). A source with no text (null) still gives "not checked".
  */
 export interface CheckContext {
   sources: ReadonlyArray<{ id: string; title: string; text: string | null }>;
-  /** Her sections sent, by id. */
+  /** The BCBA's sections sent, by id. */
   sections: ReadonlyArray<{ id: string; text: string }>;
   notes: string;
   /** Setting ids a behavior may name (the settings part as saved). */
   settingIds: ReadonlySet<string>;
   /** Behaviors already in the map (on an update): a group or a risk may name them by id. */
   behaviorIds?: ReadonlySet<string>;
-  /** Her own thresholds, as sent (behaviors only): each line takes the place of the default it changes (D16; review of T2, finding 3). */
+  /** The BCBA's own thresholds, as sent (behaviors only): each line takes the place of the default it changes (D16; review of T2, finding 3). */
   instructions?: string;
   /**
    * What in a text of the answer looks like a placeholder and is not one the request sent (T9, PR 4): the model invented or
@@ -419,8 +494,11 @@ export function placeholderMessage(found: readonly string[]): string {
   return `${found.map((text) => `“ ${text.slice(0, 60)}”`).join(", ")} reads as a placeholder the sources do not have: write it exactly as the place it comes from writes it, with a placeholder only as the sources write it, never one of your own.`;
 }
 
-/** How a ref's quote was checked. */
-export type QuoteCheck = "found" | "not-found" | "not-checked";
+/**
+ * How a ref's quote was checked. "hers": a ref to the BCBA's own text (a section of hers, the BCBA's notes) on a value marked as hers, which
+ * needs no quote (owner's decision 2, 2026-12-04): only that the place was sent is checked.
+ */
+export type QuoteCheck = "found" | "not-found" | "not-checked" | "hers";
 
 /**
  * Text as compared for quotes, the same on both sides: one kind of quote mark, of dash and
@@ -475,7 +553,10 @@ const PLACEHOLDER_SHAPE = new RegExp(String.raw`\[(?:${PLACEHOLDER_SHAPE_WORDS.j
 
 export function numbersIn(text: string): string[] {
   // The checks read texts in placeholder form (T9, PR 4): a placeholder's number ("[FAMILY 1]", "[DATE 2]") is not a number of the text.
-  const withoutMarkers = text.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
+  // A [REVIEW: …] note's numbers are read as the value's own (item 157, review S3): a note names what the content rests on, and a
+  // number in it must be in a quote like any other, so an invented one is flagged and repaired.
+  const notesRead = reviewSpans(text).reduceRight((out, span) => `${out.slice(0, span.start)} ${span.note} ${out.slice(span.end)}`, text);
+  const withoutMarkers = notesRead.replace(/\[(?:MISSING|CHECK):[^\]]*\]/gu, " ").replace(PLACEHOLDER_SHAPE, " ");
   const out: string[] = [];
   const rest = withoutMarkers
     .replace(DATE, (_match, month: string, day: string, year: string | undefined) => {
@@ -511,7 +592,7 @@ export function sameNumber(wanted: string, quoted: string): boolean {
 
 const THRESHOLD = /\d+(?:\.\d+)?\s*(?:-\s*)?(?:seconds?|secs?|s\b|feet|foot|ft\b|minutes?|mins?\b|meters?|m\b)/iu;
 
-/** A definition, onset or offset: the field, and whether the behavior is a tantrum (her 30 s offset). */
+/** A definition, onset or offset: the field, and whether the behavior is a tantrum (the BCBA's 30 s offset). */
 interface ThresholdOptions {
   threshold?: ThresholdField;
   tantrum?: boolean;
@@ -578,7 +659,7 @@ const LISTS = ["caregivers", "settings", "deficits", "strengths", "facts", "repo
  * The checks after Zod: every ref names a place that was sent and quotes it word for word
  * in at least three words (a PDF's quotes are not checked yet); every claim with a source's
  * value has a ref; every number of a claim is written in one of its quotes (an AI-drafted
- * definition, onset or offset may also state her default thresholds or her own, each as the
+ * definition, onset or offset may also state the BCBA's default thresholds or the BCBA's own, each as the
  * threshold it is, in its place); every link between items is
  * known; keys are unique; a group's members share its function and measure.
  */
@@ -628,8 +709,8 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
   const sourceTexts = new Map(context.sources.filter((source) => source.text !== null).map((source) => [source.id, normalizeForQuote(source.text ?? "")]));
   const sectionTexts = new Map(context.sections.map((section) => [section.id, normalizeForQuote(section.text)]));
   const notes = normalizeForQuote(context.notes);
-  // An AI-drafted definition, onset or offset may state her default thresholds (owner's decision,
-  // 2026-11-28) or her own (D16), each only as the threshold it is: the number with its unit, in
+  // An AI-drafted definition, onset or offset may state the BCBA's default thresholds (owner's decision,
+  // 2026-11-28) or the BCBA's own (D16), each only as the threshold it is: the number with its unit, in
   // the field it belongs in, 30 s only for a tantrum (review of T2, finding 1). Nothing else is
   // allowed a number no quote gives.
   const instructions = kind === "map-behaviors" ? (context.instructions ?? "") : "";
@@ -683,11 +764,11 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       place = `the source “ ${source.title}”`;
     } else if (ref.kind === "section") {
       text = sectionTexts.get(ref.id);
-      if (text === undefined) return fail(`“ ${ref.id}” is not one of her sections that were sent.`, "unknown-ref");
-      place = `her section “ ${ref.id}”`;
+      if (text === undefined) return fail(`“ ${ref.id}” is not one of the BCBA's sections that were sent.`, "unknown-ref");
+      place = `the BCBA's section “ ${ref.id}”`;
     } else {
       text = notes;
-      place = "her session notes";
+      place = "the BCBA's session notes";
     }
     const words = quote.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word));
     if (words.length < MIN_QUOTE_WORDS || !words.some((word) => /\p{L}/u.test(word))) {
@@ -705,8 +786,26 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     inClaim = false;
     if (problems.length > before) failedClaims.add(claim);
   };
+  /**
+   * A ref to the BCBA's own text on a value marked as hers (owner's decision 2, 2026-12-04): no quote is needed, and none is checked;
+   * the place must be one that was sent.
+   */
+  const checkHerRef = (ref: AnswerRef, where: string) => {
+    if (ref.kind === "section" && !sectionTexts.has(ref.id)) {
+      problem(where, `“ ${ref.id}” is not one of the BCBA's sections that were sent.`, "unknown-ref");
+      quotes.set(ref, "not-found");
+      return;
+    }
+    if (ref.kind === "note" && notes === "") {
+      problem(where, "the BCBA's session notes were not sent.", "unknown-ref");
+      quotes.set(ref, "not-found");
+      return;
+    }
+    quotes.set(ref, "hers");
+  };
   const checkOneClaim = (claim: AnswerClaim, where: string, options: ThresholdOptions) => {
-    claim.refs.forEach((ref, index) => checkRef(ref, `${where}.refs[${index}]`));
+    const hers = claim.origin === "her";
+    claim.refs.forEach((ref, index) => (hers && ref.kind !== "source" ? checkHerRef(ref, `${where}.refs[${index}]`) : checkRef(ref, `${where}.refs[${index}]`)));
     // A placeholder the model invented or garbled, in the value or its check: the value's own problem (T9, PR 4).
     const texts = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]) : [claim.value];
     const garbled = [...texts, claim.check].flatMap((text) => placeholdersOf(text));
@@ -719,7 +818,27 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       }
     } else if (claim.value.length > limitOf(claim)) problem(`${where}.value`, longMessage(claim.value.length, limitOf(claim)), "too-long");
     if (claim.check !== null && claim.check.length > TEXT_LIMITS.check) problem(`${where}.check`, longMessage(claim.check.length, TEXT_LIMITS.check), "too-long");
-    if ((claim.origin === "extracted" || claim.origin === "her") && claim.refs.length === 0) problem(where, "a value a source or her text states needs a ref with its quote.", "no-ref");
+    // Quotes only for what other people's documents state (owner's decision 2, 2026-12-04): a value of the BCBA's names the BCBA's section or
+    // the BCBA's notes, with no quote; its numbers are the BCBA's, not checked against a quote.
+    if (claim.origin === "extracted" && claim.refs.length === 0) problem(where, "a value a source states needs a ref with its quote.", "no-ref");
+    if (hers) {
+      if (claim.refs.length === 0) problem(where, "a value from the BCBA's text needs a ref naming the BCBA's section (its id) or the BCBA's notes (id notes); no quote is needed.", "no-ref");
+      if (claim.refs.length === 0) return;
+      // Named in the BCBA's own text: no quote, but its numbers must be in the text it names (the BCBA's section, the BCBA's notes) or in a found quote
+      // of a document it also cites (review of item 153 PR 2, S2), or the AI could slip in a number nobody wrote. A value marked
+      // the BCBA's that cites only documents is checked as theirs, below.
+      if (claim.refs.some((ref) => ref.kind !== "source")) {
+        const herNumbers = claim.refs.flatMap((ref) => (ref.kind === "section" ? numbersIn(sectionTexts.get(ref.id) ?? "") : ref.kind === "note" ? numbersIn(notes) : quotes.get(ref) === "found" ? numbersIn(ref.quote) : []));
+        const values = isScoreRow(claim) ? SCORE_FIELDS.map((field) => claim[field]).filter((text): text is string => text !== null) : [claim.value];
+        const notHers = [...new Set(values.flatMap((text) => numbersIn(text)).filter((number) => !herNumbers.some((written) => sameNumber(number, written))))];
+        if (notHers.length > 0) {
+          numbers.add(claim);
+          unquotedNumbers.set(claim, notHers);
+          problem(where, `the number ${notHers.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in the text of the BCBA's it names.`, "number-not-quoted");
+        }
+        return;
+      }
+    }
     // Only sources with no text cited: nothing can be checked (D32 before PR 3; every source has text since).
     if (claim.refs.length > 0 && claim.refs.every((ref) => quotes.get(ref) === "not-checked")) return;
     const quotedIn = (state: QuoteCheck, strip: (quote: string) => string = (quote) => quote) => claim.refs.filter((ref) => quotes.get(ref) === state).flatMap((ref) => numbersIn(strip(ref.quote)));
@@ -758,7 +877,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     numbers.add(claim);
     unquotedNumbers.set(claim, missing);
     if (options.threshold && THRESHOLD.test(claim.value)) {
-      problem(where, `“ ${claim.value.slice(0, 80)}” gives a threshold that no quote gives and that is not her default or her own for this place: use her threshold for it, or write [MISSING: your threshold for …] in its place.`, "threshold");
+      problem(where, `“ ${claim.value.slice(0, 80)}” gives a threshold that no quote gives and that is not the BCBA's default or the BCBA's own for this place: use the BCBA's threshold for it, or write [MISSING: your threshold for …] in its place.`, "threshold");
     } else {
       problem(where, `the number ${missing.map((number) => number.replace(/^d:/u, "")).join(", ")} in “ ${claim.value.slice(0, 80)}” is not written in any of its quotes.`, "number-not-quoted");
     }
@@ -820,7 +939,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
       if (item.text.length > TEXT_LIMITS.report) problem(`report[${index}].text`, longMessage(item.text.length, TEXT_LIMITS.report), "too-long");
       const garbled = placeholdersOf(item.text);
       if (garbled.length > 0) problem(`report[${index}].text`, placeholderMessage(garbled), "placeholder");
-      for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `“ ${id}” is not one of her sections that were sent.`, "unknown-ref");
+      for (const id of item.sections) if (!sectionTexts.has(id)) problem(`report[${index}]`, `“ ${id}” is not one of the BCBA's sections that were sent.`, "unknown-ref");
     });
     uniqueKeys(facts.caregivers, "caregivers");
     uniqueKeys(facts.settings, "settings");
@@ -869,7 +988,7 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
         if (!named(key)) problem(where, `“ ${key}” is not the key of a behavior in this answer or the id of one in the map.`, "unknown-link");
         if (grouped.has(key)) problem(where, `the behavior “ ${key}” is in two groups (${grouped.get(key)} and ${group.key}).`, "group-rule");
         grouped.set(key, group.key);
-        // Her rule: one function and one measure for the whole group (review round 1, S8).
+        // The BCBA's rule: one function and one measure for the whole group (review round 1, S8).
         const member = byKey.get(key);
         if (!member) continue;
         if (group.function && !member.function.primary.includes(group.function)) problem(where, `the group's function ${group.function} is not a primary function of “ ${key}”.`, "group-rule");
@@ -887,8 +1006,8 @@ export function checkMapAnswer(kind: MapRequestKind, answer: MapAnswer, context:
     uniqueKeys(found.risks, "risks (keys)");
   }
   // An open item with a placeholder that was not sent: asked again with the whole answer (an open item has no key).
-  (answer as { openItems: ReadonlyArray<{ text: string }> }).openItems.forEach((item, index) => {
-    const garbled = placeholdersOf(item.text);
+  (answer as { openItems: ReadonlyArray<{ text: string; question?: string; choices?: string[] }> }).openItems.forEach((item, index) => {
+    const garbled = placeholdersOf([item.question ?? "", item.text, ...(item.choices ?? [])].join("\n"));
     if (garbled.length > 0) problem(`openItems[${index}].text`, placeholderMessage(garbled), "placeholder");
   });
   return { problems, quotes, numbers, unquotedNumbers, unquotedFields, pdfNumbers, failedClaims, failing, whole, itemLevel, causes, failedValues: failedClaims.size + fieldProblems + itemProblems, failedFields };

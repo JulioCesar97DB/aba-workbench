@@ -62,8 +62,8 @@ for (const language of ["en", "es"] as Language[]) {
     await shot(page, "05-drafted-paragraph-marked");
     await page.getByRole("button", { name: es ? "Cambiar" : "Change", exact: true }).click();
     await expect(page.getByTestId("version-menu")).toContainText(es ? "Versión 2 de 2" : "Version 2 of 2", { timeout: 20_000 });
-    await page.getByLabel(es ? "Pide cambios a la IA con tus palabras" : "Ask the AI for changes in your own words").fill(es ? "más corto y menciona la escuela" : "shorter, and mention the school");
-    await page.getByRole("button", { name: es ? "Crear versión 3" : "Create version 3" }).click();
+    await page.getByLabel(es ? "¿Qué quieres cambiar?" : "What do you want to change?").fill(es ? "más corto y menciona la escuela" : "shorter, and mention the school");
+    await page.getByRole("button", { name: es ? "Corregir" : "Correct", exact: true }).click();
     await expect(page.getByTestId("version-menu")).toContainText(es ? "Versión 3 de 3" : "Version 3 of 3", { timeout: 20_000 });
     await expect(page.getByTestId("section-checks")).toContainText(es ? "Contradice tus secciones" : "Contradicts your sections", { timeout: 20_000 });
     await page.waitForTimeout(400);

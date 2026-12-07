@@ -4,6 +4,7 @@ import type { GetPlanResult, MapSaveResult } from "../../../shared/api.ts";
 import { caseCopyGroups, isCopied, type CopyGroup } from "../../../shared/plan-copy.ts";
 import type { PlanView } from "../../../shared/plan.ts";
 import { Button } from "../components/Button.tsx";
+import { ReviewCount } from "../components/ReviewMark.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { usePatchOpenedCase } from "../open-case.tsx";
 import { useCopyFields } from "./copy.tsx";
@@ -80,6 +81,7 @@ export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly C
                     {field.label}
                   </span>
                   {field.markers > 0 ? <span className="text-xs text-warning">{t("planStep.copy.markers", { count: field.markers })}</span> : null}
+                  <ReviewCount count={field.reviews} />
                   {isCopied(plan, field) ? <CopiedMark /> : null}
                   <Button size="sm" aria-label={t("planStep.copy.fieldNamed", { name: `${group.label} · ${field.label}` })} onClick={() => onCopy([field.id])}>
                     <Icon name="copy" />
@@ -106,6 +108,7 @@ export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly C
             {lastHere ? (
               <p data-testid="field-copied-line" className="text-sm">
                 {lastHere.ok ? (lastHere.markers > 0 ? t("planStep.copy.doneMarked", { count: lastHere.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed")}
+                {lastHere.ok && lastHere.reviews > 0 ? ` ${t("reviewMark.copied", { count: lastHere.reviews })}` : ""}
                 {lastHere.ok && !lastHere.marked ? ` ${t("planStep.copy.notMarked")}` : ""}
               </p>
             ) : null}

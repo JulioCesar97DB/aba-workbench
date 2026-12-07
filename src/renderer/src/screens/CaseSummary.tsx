@@ -42,7 +42,7 @@ export function CaseSummaryScreen() {
   return (
     <WorkArea header={<PageHeader eyebrow={opened.label} title={t("summary.title")} />} contentClassName="max-w-list">
       <div className="flex flex-col gap-7">
-        <NextCard caseId={opened.id} inputs={inputs} />
+        <NextCard caseId={opened.id} inputs={inputs} reviews={opened.sections.reduce((sum, section) => sum + (section.reviews ?? 0), 0)} />
         <Steps caseId={opened.id} inputs={inputs} types={active.map((source) => source.type)} />
         <WaysLegend />
       </div>
@@ -102,7 +102,7 @@ function useReadAgainAfterRetry(caseId: string) {
 }
 
 /** "LO SIGUIENTE": one sentence, one more, and the screen's one primary button. */
-function NextCard({ caseId, inputs }: { caseId: string; inputs: NextInputs }) {
+function NextCard({ caseId, inputs, reviews }: { caseId: string; inputs: NextInputs; reviews: number }) {
   const { t } = useTranslation();
   const headingId = useId();
   const thing = nextThing(inputs);
@@ -137,6 +137,12 @@ function NextCard({ caseId, inputs }: { caseId: string; inputs: NextInputs }) {
         </Eyebrow>
         <p className="text-md font-semibold">{words.title}</p>
         <p className="text-sm text-fg-muted">{words.body}</p>
+        {/* Text the AI wrote for her to review (item 157): said, never in the way of the next thing. */}
+        {reviews > 0 ? (
+          <p data-testid="next-reviews" className="text-sm text-fg-on-accent-subtle">
+            {t("reviewMark.next", { count: reviews })}
+          </p>
+        ) : null}
       </div>
       <div className="shrink-0">{action}</div>
     </section>

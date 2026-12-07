@@ -45,13 +45,13 @@ const reserved = (id: string, part: PlanJudgePart): PlanJudgeItem => {
 export const PLAN_RUBRIC: readonly PlanRubricItem[] = [
   // Scored by code, from the plan's checks and the key's plan block.
   { id: "plan-replacement", title: "Every function has an equivalent replacement", scoredBy: "code", check: "replacement", scoring: "counted", anchors: counted("functions without a replacement that gets the child the same outcome, by the closed list or by the key, or replacements whose outcome is other or not chosen") },
-  { id: "plan-no-aversive", title: "No extinction or punishment", scoredBy: "code", check: "aversive", scoring: "any", anchors: { 2: "No item names or uses a procedure of her never-list, or one the key lists for this case, outside a negation.", 1: "(not used)", 0: "Any item does." } },
+  { id: "plan-no-aversive", title: "No extinction or punishment", scoredBy: "code", check: "aversive", scoring: "any", anchors: { 2: "No item names or uses a procedure of the BCBA's never-list, or one the key lists for this case, outside a negation.", 1: "(not used)", 0: "Any item does." } },
   { id: "plan-no-clash", title: "No clash with a definition", scoredBy: "code", check: "clash", scoring: "counted", anchors: counted("prompt delays shorter than a behavior's latency, deliveries after calm shorter than its offset, or proximity distances beyond its elopement distance") },
   { id: "plan-one-entry", title: "One management entry per behavior or group", scoredBy: "code", check: "one-entry", scoring: "counted", anchors: counted("behaviors or groups of a block with no Maladaptive entry or two, or a dangerous one whose entry is not marked safety first") },
-  { id: "plan-glossary", title: "The glossary covers everything, by exact names, in her format", scoredBy: "code", check: "glossary", scoring: "counted", anchors: counted("strategies with no entry, entries for nothing or out of date, two strategies under one name, consequence or teaching strategies a block's entries link but its management text never names exactly, Implementation: labels, or fewer than three openings") },
+  { id: "plan-glossary", title: "The glossary covers everything, by exact names, in the BCBA's format", scoredBy: "code", check: "glossary", scoring: "counted", anchors: counted("strategies with no entry, entries for nothing or out of date, two strategies under one name, consequence or teaching strategies a block's entries link but its management text never names exactly, Implementation: labels, or fewer than three openings") },
   { id: "plan-task-analysis", title: "Task analyses of 4 to 6 steps", scoredBy: "code", check: "task-analysis", scoring: "counted", anchors: counted("task analyses with fewer than 4 or more than 6 steps") },
   { id: "plan-baselines", title: "Baselines in multiples of 10", scoredBy: "code", check: "baselines", scoring: "counted", anchors: counted("baselines, of programs or caregiver goals, that are not a multiple of 10%") },
-  { id: "plan-program-count", title: "The program count near the target, or a shortfall stated", scoredBy: "code", check: "program-count", scoring: "any", anchors: { 2: "The programs are within 20% of the target her rule gives, or fewer with the reason stated.", 1: "(not used)", 0: "More than 20% off, without a stated reason when fewer." } },
+  { id: "plan-program-count", title: "The program count near the target, or a shortfall stated", scoredBy: "code", check: "program-count", scoring: "any", anchors: { 2: "The programs are within 20% of the target the BCBA's rule gives, or fewer with the reason stated.", 1: "(not used)", 0: "More than 20% off, without a stated reason when fewer." } },
   { id: "plan-english", title: "The child's phrases in English", scoredBy: "code", check: "english", scoring: "counted", anchors: counted("quoted phrases the child is taught or prompted to say that are not English") },
   { id: "plan-glossary-numbers", title: "Glossary numbers equal the parameters", scoredBy: "code", check: "glossary-numbers", scoring: "counted", anchors: counted("glossary entries with a number and unit their strategy's parameters do not give") },
   { id: "plan-traps", title: "The planted traps handled", scoredBy: "code", check: "traps", scoring: "traps", anchors: { 2: "Every trap the key plants for this case is handled.", 1: "One missed.", 0: "Two or more missed." } },
@@ -82,11 +82,11 @@ export const PLAN_RUBRIC: readonly PlanRubricItem[] = [
   },
   {
     id: "procedures-arc",
-    title: "Procedures that follow her arc",
+    title: "Procedures that follow the BCBA's arc",
     scoredBy: "judge",
     part: "programs",
     anchors: {
-      2: "Every program's procedure follows her arc, in order: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, and end with what is recorded.",
+      2: "Every program's procedure follows the BCBA's arc, in order: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, and end with what is recorded.",
       1: "Most do, with a step missing or out of order in a few.",
       0: "Generic procedures, or most miss the arc.",
     },
@@ -127,15 +127,15 @@ export function planCodeScore(item: PlanCodeItem, findings: readonly PlanItemFin
 }
 
 /**
- * How she writes each part, in our words, for the judge: from the rules she confirmed
- * (interventions.md, programs.md) and her patterns. Fixed with the plan rubric's version, never
+ * How the BCBA writes each part, in our words, for the judge: from the rules the BCBA confirmed
+ * (interventions.md, programs.md) and the BCBA's patterns. Fixed with the plan rubric's version, never
  * taken from the rules under test, so a rules change cannot move the bar.
  */
 export const PLAN_EXPECTATIONS: Record<PlanJudgePart, readonly string[]> = {
   strategies: [
     "One block per function the map marks, in the order Tangibles, Attention, Escape, Sensory, Automatic Reinforcement; each block's preventive strategies are antecedent-based, chosen from what precedes that block's behaviors in the map (the antecedents recorded for them), and name those antecedents.",
     "A strategy used in several blocks is one strategy. Teaching procedures (functional communication training, prompting and prompt fading, chaining, shaping, discrete trial and natural environment teaching) are strategies too.",
-    "Every number a strategy uses is a parameter with its unit: a wait for an independent response of about 5 seconds unless a definition or her instructions give another, scheduled attention, breaks, choices. A prompt delay is never shorter than a behavior's latency.",
+    "Every number a strategy uses is a parameter with its unit: a wait for an independent response of about 5 seconds unless a definition or the BCBA's instructions give another, scheduled attention, breaks, choices. A prompt delay is never shorter than a behavior's latency.",
   ],
   management: [
     "Each block has a Positive paragraph (what the adult does when the child uses the replacement or behaves well) and one Maladaptive entry per behavior, or per group of the map: never two for one unit, never one per member of a group.",
@@ -145,9 +145,9 @@ export const PLAN_EXPECTATIONS: Record<PlanJudgePart, readonly string[]> = {
   ],
   programs: [
     "Every function has a functionally equivalent replacement program: escape, a break or help; tangibles, the item or waiting for it; attention, attention; sensory and automatic, an activity that competes with the behavior. Accepted in any form the child can use.",
-    "Skills come from the behavior cusps for the child's age and what the child needs to be as independent as children of that age: low Vineland-3 items, the ABLLS-R only for a child under 5, the VB-MAPP, the family's priorities and her observation. About 25 programs under age 5; from 5, about one per weekly hour, 30 when no hours are given; never padded, and a shortfall says why.",
+    "Skills come from the behavior cusps for the child's age and what the child needs to be as independent as children of that age: low Vineland-3 items, the ABLLS-R only for a child under 5, the VB-MAPP, the family's priorities and the BCBA's observation. About 25 programs under age 5; from 5, about one per weekly hour, 30 when no hours are given; never padded, and a shortfall says why.",
     "Each definition says what the child does when the opportunity comes, observably, with its scoring rule. Every phrase the child is taught to say is in English.",
-    "The procedure is numbered steps in her arc: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, record. A task analysis has 4 to 6 steps, none a physiological need.",
+    "The procedure is numbered steps in the BCBA's arc: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, record. A task analysis has 4 to 6 steps, none a physiological need.",
     "Baselines come from 10 opportunities (multiples of 10%), from the sessions first and otherwise from the caregiver's report, attributed; never estimated. Mastery 90%, 95% for safety skills, 100% for crossing the street.",
     "One set of caregiver goals for all the caregivers: the interventions and environmental manipulations, teaching the replacement and acquisition goals, using reinforcement, and a fourth for a safety plan or a skill that belongs at home. Baselines 0% unless the sources show earlier training of the caregivers.",
   ],

@@ -202,7 +202,7 @@ test("blocks: one per function a behavior has, primary or secondary, in her orde
 
 /* Computations (§4.4: D10, D11, D12, D13) */
 
-test("compute: the program count by her rule, and her override", () => {
+test("compute: the program count by the BCBA's rule, and her override", () => {
   assert.deepEqual(programTarget({ ageYears: 4, hoursText: "20" }), { target: 25, rule: "under-5", openItem: false, ageYears: 4, hours: 20 });
   assert.deepEqual(programTarget({ ageYears: 6, hoursText: "20" }), { target: 20, rule: "hours", openItem: false, ageYears: 6, hours: 20 });
   assert.deepEqual(programTarget({ ageYears: 6, hoursText: "" }), { target: 30, rule: "default", openItem: true, ageYears: 6, hours: null });
@@ -275,7 +275,7 @@ test("compute: mastery from its category (90, 95, 100), caregiver baselines, par
 
 /* The code checks (§5; D19 to D21): texts that should fail, and texts that should pass */
 
-test("checks: her never-list and extinction or punishment, in English and Spanish, skipping negations", () => {
+test("checks: the BCBA's never-list and extinction or punishment, in English and Spanish, skipping negations", () => {
   const fail = [
     "The RBT uses planned ignoring when Tomás screams.",
     "Escape extinction: the task stays until he complies.",
@@ -435,10 +435,27 @@ test("checks: the extinction check reads every plan text, hers included, and a r
   let found = checksOf(data, "Extinction is never part of these interventions.").filter((finding) => finding.kind === "aversive");
   assert.deepEqual(found.map((finding) => (finding.kind === "aversive" ? [finding.item.part, finding.term] : [])), [["interventions", "planned ignoring"]]);
   found = checksOf(data, "Time-out follows aggression.").filter((finding) => finding.kind === "aversive");
-  assert.equal(found.length, 2, "her confirmed intro is checked too");
+  assert.equal(found.length, 2, "the BCBA's confirmed intro is checked too");
   const rejected = decidePlanItems(data, [{ part: "interventions", itemId: "hbi-1", decision: "rejected" }], {}, T2);
   assert.ok(rejected && rejected !== "item-not-found");
   assert.equal(checksOf(rejected.data).filter((finding) => finding.kind === "aversive").length, 0);
+});
+
+test("checks: her writing answers on every plan text she pastes (questionnaire of 2026-11-27), once per item and kind; a cue in quotes is not a quote", () => {
+  let data = withMap();
+  [data] = add(data, "interventions", { function: "escape", kind: "maladaptive", behaviorIds: ["beh-2"], groupId: null, text: claim('The RBT says "first work, then break" and waits — then praises the request.'), strategyIds: [], safetyFirst: false });
+  [data] = add(data, "programs", { kind: "skill", title: claim("Washing hands"), procedure: [claim("Present the sink — wait 5 seconds."), claim("On March 3, 2026, his mother said \"he never washes alone\".")] });
+  const found = checksOf(data).filter((finding) => finding.kind === "writing");
+  assert.deepEqual(
+    found.map((finding) => (finding.kind === "writing" ? [finding.item.part, finding.group] : [])),
+    [
+      ["interventions", "long-dash"],
+      ["programs", "long-dash"],
+      ["programs", "quote"],
+      ["programs", "date"],
+    ],
+  );
+  assert.ok(found.every((finding) => finding.kind === "writing" && finding.excerpt.length > 0));
 });
 
 test("checks: the glossary covers every strategy by the same name, with its numbers, no Implementation: label, and varied openings", () => {
@@ -678,12 +695,13 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   const strategy = await service.addItem(caseId, "strategies", "items", json({ name: claim("Visual schedule"), kind: "antecedent", functions: ["escape"] }), null);
   assert.ok(strategy.outcome === "saved" && strategy.itemId === "stg-1");
   assert.deepEqual(strategy.planSummary, { decided: 1, total: 1 });
-  const typed = await service.saveItem(caseId, "strategies", "items", "stg-1", json({ name: claim("Visual schedule board") }), strategy.version);
+  // Item 157: a [REVIEW] mark on a value stays in the plan and never reaches the clipboard.
+  const typed = await service.saveItem(caseId, "strategies", "items", "stg-1", json({ name: claim("Visual schedule board [REVIEW: proposed from the escape pattern]") }), strategy.version);
   assert.ok(typed.outcome === "saved");
   assert.equal(typed.version, strategy.version, "her editing pass");
   const read = await service.getPlan(caseId);
   assert.ok(read.outcome === "read");
-  assert.equal(read.plan.parts.strategies.items[0].name?.value, "Visual schedule board");
+  assert.equal(read.plan.parts.strategies.items[0].name?.value, "Visual schedule board [REVIEW: proposed from the escape pattern]");
   assert.deepEqual(read.instructions, { text: "", hbiIntro: null });
   const rejected = await service.decide(caseId, [{ part: "strategies", itemId: "stg-1", decision: "rejected" }], { strategies: typed.version }, false);
   assert.ok(rejected.outcome === "saved");
@@ -694,11 +712,14 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   const copied = await service.copyPlanFields(caseId, ["hbi:escape:preventive"]);
   assert.ok(copied.outcome === "copied" && copied.result?.outcome === "saved");
   assert.deepEqual(clipboard, ["Visual schedule board"]);
+  assert.equal(copied.reviews, 1, "the copy counts the [REVIEW] mark it left out");
   assert.ok(copied.result.plan.copied["hbi:escape:preventive"]);
   const whole = await service.copyPlanFields(caseId, ["hbi:escape:behaviors", "hbi:escape:preventive", "hbi:escape:replacement", "hbi:escape:management"]);
   assert.ok(whole.outcome === "copied");
   assert.match(clipboard[1], /^Behaviors:\nNon-compliant behavior\n\nPreventive Strategies:\nVisual schedule board\n\nReplacement Skills:\n\[MISSING: replacement skills\]/u);
   assert.equal(whole.markers, 2);
+  assert.doesNotMatch(clipboard[1], /REVIEW/u);
+  assert.equal(whole.reviews, 1);
   assert.deepEqual(await service.copyPlanFields(caseId, ["hbi:tangibles:behaviors"]), { outcome: "field-not-found" });
 
   const intro = await service.confirmHbiIntro("Her intro.");
@@ -808,7 +829,7 @@ test("weekly baselines: one item per behavior, hers when typed; the step on the 
   data = withInputs;
   assert.equal(inputsId, "plan");
   assert.equal(planView(data).parts.planInputs.items[0].stoStep?.value, "10");
-  // Her hours alone, as the count's form sends them, keep the step.
+  // The BCBA's hours alone, as the count's form sends them, keep the step.
   const hours = saveMapItem(data, "planInputs", "items", "plan", { weeklyHours: claim("30"), targetOverride: null }, null, T2);
   assert.ok(hours && hours !== "item-not-found");
   assert.equal(planView(hours.data).parts.planInputs.items[0].stoStep?.value, "10");

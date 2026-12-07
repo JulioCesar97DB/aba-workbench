@@ -1,15 +1,15 @@
 /*
- * The weekly baseline and STO#1 of a maladaptive behavior (T7; her questionnaire answers of
+ * The weekly baseline and STO#1 of a maladaptive behavior (T7; the BCBA's questionnaire answers of
  * 2026-11-27, p6q4 to p6q10). Code computes them, never the AI. ABA Matrix generates the STO
  * ladder and the LTO itself from STO#1 and the period, so the app gives only these numbers
- * and never a ladder, an LTO, hours, units or a date of mastery. The period is hers alone:
+ * and never a ladder, an LTO, hours, units or a date of mastery. The period is the BCBA's alone:
  * nothing here proposes it.
  *
- * Her formula, and the readings chosen where her answers leave room (each one is said on
- * screen in one plain line next to the value, so she can correct it):
+ * The BCBA's formula, and the readings chosen where the BCBA's answers leave room (each one is said on
+ * screen in one plain line next to the value, so the BCBA can correct it):
  *
- * - Frequency. She observes three sessions of 2 hours. "The total" is read as the session
- *   mean: her weekly schedule puts the RBT on five days a week, one session a day, so
+ * - Frequency. The BCBA observes three sessions of 2 hours. "The total" is read as the session
+ *   mean: the BCBA's weekly schedule puts the RBT on five days a week, one session a day, so
  *   mean x 5 is a week (the sum x 5 would count 15 sessions). Weekly baseline = mean x 5,
  *   rounded to a whole number. The three baseline points are each session's count x 5 (a
  *   week at that session's rate), so the weekly baseline is their mean.
@@ -29,13 +29,13 @@
  *   (93 to 80). Whole numbers, never below 0; a STO#1 of 0 is said on screen, to check.
  *
  * When in doubt the code gives nothing and says why: a count that is not one plain number
- * gives no baseline (baselineMean's reading), and she types the value herself.
+ * gives no baseline (baselineMean's reading), and the BCBA types the value.
  */
 
 import { baselineDurationMean, baselineMean } from "./case-map.ts";
 import type { BehaviorGoalItem, PlanMapInput } from "./plan.ts";
 
-/** Her week: one 2-hour session a day, five days. */
+/** The BCBA's week: one 2-hour session a day, five days. */
 export const SESSIONS_PER_WEEK = 5;
 /** The weekly baseline never passes 90 incidents (p6q4). */
 export const WEEKLY_CAP = 90;
@@ -55,7 +55,7 @@ export type NoProposal =
   | "unreadable"
   /** A duration that does not say per incident or total per session. */
   | "duration-per"
-  /** Measured by latency or intensity: her formula says nothing for them. */
+  /** Measured by latency or intensity: the BCBA's formula says nothing for them. */
   | "measure";
 
 /** Which reading gave the values: the line shown next to them. */
@@ -177,13 +177,13 @@ export function firstSto(weekly: number | null, step: AgencyStep): { sto1: numbe
   return { sto1, floor: sto1 === 0 };
 }
 
-/** A whole number she typed, alone (spaces around are fine): anything else is not read. */
+/** A whole number the BCBA typed, alone (spaces around are fine): anything else is not read. */
 export function wholeNumber(text: string | null | undefined): number | null {
   const match = /^(\d{1,5})$/u.exec((text ?? "").trim());
   return match ? Number(match[1]) : null;
 }
 
-/** One value of a behavior's goal: hers when she accepted or typed it, otherwise the app's proposal (or none). */
+/** One value of a behavior's goal: the BCBA's when the BCBA accepted or typed it, otherwise the app's proposal (or none). */
 export interface GoalValue {
   proposed: number | null;
   hers: string | null;
@@ -197,7 +197,7 @@ export interface BehaviorGoalView {
   weekly: GoalValue;
   /** Always three, each with its session's date when the map gives one. */
   points: Array<GoalValue & { date: string | null }>;
-  /** STO#1 proposed from her weekly baseline when she gave one, otherwise from the proposal. */
+  /** STO#1 proposed from the BCBA's weekly baseline when the BCBA gave one, otherwise from the proposal. */
   sto1: GoalValue & { floor: boolean };
   period: string | null;
   step: AgencyStep;
@@ -210,14 +210,14 @@ const hersOf = (claim: { value: string } | null | undefined) => {
 
 type MapBehavior = PlanMapInput["behaviors"][number];
 
-/** A behavior's weekly baseline, points, STO#1 and period: hers where she gave them, the app's proposal elsewhere. */
+/** A behavior's weekly baseline, points, STO#1 and period: the BCBA's where the BCBA gave them, the app's proposal elsewhere. */
 type GoalValues = Pick<BehaviorGoalItem, "weekly" | "point1" | "point2" | "point3" | "sto1" | "period">;
 
 export function behaviorGoalView(behavior: MapBehavior, goal: GoalValues | undefined, step: AgencyStep): BehaviorGoalView {
   const observations = behavior.baseline?.observations ?? [];
   const proposal = weeklyBaseline({ measure: behavior.measure?.value ?? null, observations, caregiver: behavior.baseline?.other ?? [] });
   const weeklyHers = hersOf(goal?.weekly);
-  // STO#1 follows the weekly baseline she accepted or typed; one she typed that is not a whole number gives none.
+  // STO#1 follows the weekly baseline the BCBA accepted or typed; one the BCBA typed that is not a whole number gives none.
   const weeklyUsed = weeklyHers === null ? proposal.weekly : wholeNumber(weeklyHers);
   const sto = firstSto(weeklyUsed, step);
   const pointsHers = [goal?.point1, goal?.point2, goal?.point3].map(hersOf);

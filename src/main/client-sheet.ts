@@ -17,21 +17,21 @@ import type { CaseData } from "./case-file.ts";
 import type { CaseLibrary } from "./cases.ts";
 
 /*
- * The client sheet in the case's file (schema version 7; T9, PR 2): what she types for the
+ * The client sheet in the case's file (schema version 7; T9, PR 2): what the BCBA types for the
  * app to hide, in the de-identification core's own shape (ClientSheet,
- * src/main/deidentify/sheet.ts). It is saved like her session notes: through the case's save
+ * src/main/deidentify/sheet.ts). It is saved like the BCBA's session notes: through the case's save
  * queue, durably, and through FailedSaves when a save fails, so "Try again" and a reload
- * keep what she typed. Each editing pass's earlier sheet goes into its history, as her
+ * keep what the BCBA typed. Each editing pass's earlier sheet goes into its history, as the BCBA
  * standing instructions do (src/main/instructions.ts).
  *
- * It holds real client data and only ever sits on her disk. Nothing here logs it or puts any
+ * It holds real client data and only ever sits on the BCBA's disk. Nothing here logs it or puts any
  * of it in an error message: a refusal says what was wrong in general words only. No request
  * reads it yet (the wiring is PR 4). Nothing here imports Electron, so it is unit-tested.
  */
 
 /** Saves closer together than this are one editing pass: one entry in the history. */
 export const SHEET_EDITING_PASS_MS = 10 * 60 * 1000;
-/** Earlier sheets kept: as many as her standing instructions keep (MAX_HISTORY in instructions.ts). */
+/** Earlier sheets kept: as many as the BCBA's standing instructions keep (MAX_HISTORY in instructions.ts). */
 export const MAX_SHEET_HISTORY = 1000;
 
 const TimestampSchema = z.iso.datetime();
@@ -78,7 +78,7 @@ const SheetInputSchema = z.strictObject({
 /** The sheet's place in the file: the sheet, when it was last saved, and the earlier sheets. */
 export const StoredClientSheetSchema = z.looseObject({
   sheet: StoredSheetSchema,
-  /** Absent until she first saves it (a new case, or one migrated from version 6). */
+  /** Absent until the BCBA first saves it (a new case, or one migrated from version 6). */
   updatedAt: TimestampSchema.optional(),
   /** Earlier sheets, oldest first, each with the time it was last saved. */
   history: z.array(z.looseObject({ sheet: StoredSheetSchema, savedAt: TimestampSchema })).max(MAX_SHEET_HISTORY),
@@ -185,7 +185,7 @@ export class ClientSheetService {
     return "saved";
   }
 
-  /** Saves the sheet she typed (JSON text): the whole sheet, as the form holds it. */
+  /** Saves the sheet the BCBA typed (JSON text): the whole sheet, as the form holds it. */
   async save(caseId: unknown, text: unknown): Promise<ClientSheetSaveResult> {
     const sheet = sheetInput(text);
     const result = await this.cases.changeCase(caseId, (data, _folder, now) => ({ save: setClientSheet(data, sheet, now), value: null }));

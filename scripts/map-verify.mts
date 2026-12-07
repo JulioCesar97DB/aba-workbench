@@ -2,7 +2,7 @@
  * pnpm map-verify: one "Draft the map" through the real app, hidden, on an invented case
  * (step 1, pull request 2; the owner's decision D33). It starts the built app with
  * --hidden (no window shown, no Dock icon, never the focus; checked at launch, every few
- * seconds and at the end, as pnpm eval does), creates the case through window.aba as she
+ * seconds and at the end, as pnpm eval does), creates the case through window.aba as the BCBA
  * would, and asks for the draft. It writes what happened to eval-results/map-verify-<time>/:
  * the format the route took, the repairs, the problems the checks left, the tokens, and the
  * map itself (invented data only).
@@ -13,9 +13,10 @@
  *   --planted file.json                           no draft: the behaviors in the file typed in by hand, then
  *                                                 "Review the definitions again" (T3) on them
  *
- * Requests on the real route: 3 (the facts, the behaviors, then the review of the definitions,
- * T3); at most 8 if all three are asked again as plain JSON and both map requests need their
- * one repair. With --planted: 1 (2 if asked again as plain JSON).
+ * Requests on the real route (item 153, PR 2): 8 on case B, one per part of the map (the client,
+ * caregivers, settings, deficits, strengths, facts, the behaviors with their risks), up to three
+ * at a time, then the review of the definitions (T3); each part may add one repair, and one plain-
+ * JSON resend if the route refuses the schema. With --planted: 1 (2 if asked again as plain JSON).
  *
  * The summary also gives the review's findings and the code's checks before QA on the
  * behaviors saved (src/shared/definition-checks.ts).
@@ -26,6 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AbaApi, GenerationUpdateEvent } from "../src/shared/api.ts";
+import { MAP_UNITS } from "../src/shared/case-map.ts";
 import { definitionWarnings, type CheckedBehavior } from "../src/shared/definition-checks.ts";
 import { installRehearsalProvider, REHEARSAL_CLAUDE_KEY } from "../eval/rehearsal.ts";
 import { fixtureSheet, saveFixtureSheet } from "../eval/client-sheet.ts";
@@ -104,6 +106,11 @@ const cleanUp = async () => {
   rmSync(home, { recursive: true, force: true });
   if (args.rehearse) rmSync(profile, { recursive: true, force: true });
 };
+// On macOS the app may never become the active app nor show a Dock icon, as check:pdf-reader does (review of item 153 PR 2, S7):
+// the real run of 2026-12-04 was stopped by this guard with no cause found in the app.
+await app.evaluate(({ app: electronApp }) => {
+  if (process.platform === "darwin") electronApp.setActivationPolicy("prohibited");
+});
 await stubDialogs(app);
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((window) => window.setIgnoreMouseEvents(true)));
 const page = await app.firstWindow();
@@ -118,7 +125,14 @@ const watch = setInterval(() => {
   void windowState(app)
     .then((state) => {
       if (!showsSomething(state)) return;
-      stoppedBecause = "the app showed a window, its Dock icon, took the focus or asked for a dialog";
+      // Which condition fired, with its counts, so a stop says what it saw (S7).
+      const fired = [
+        state.visibleWindows > 0 ? `${state.visibleWindows} visible window(s)` : null,
+        state.focusedWindows > 0 ? `${state.focusedWindows} focused window(s)` : null,
+        state.dockVisible === true ? "the Dock icon visible" : null,
+        state.dialogs.length > 0 ? `dialog(s): ${state.dialogs.join(" | ").slice(0, 300)}` : null,
+      ].filter((entry): entry is string => entry !== null);
+      stoppedBecause = `the app showed something: ${fired.join("; ")}`;
       console.error(`STOPPED: ${stoppedBecause}.`);
       app.process().kill("SIGKILL");
     })
@@ -141,14 +155,14 @@ if (args.rehearse) {
   }
 }
 
-// The invented case, as she would make it; behaviors.md (ready-made definitions) is left out: raw behaviors only.
+// The invented case, as the BCBA would make it; behaviors.md (ready-made definitions) is left out: raw behaviors only.
 const created = await aba(page, (api, label) => api.createCase({ label: label as string, clientAge: null }), `Map verify, ${args.case} (invented)`);
 if ((created as { outcome: string }).outcome !== "created") fail(`could not create the case (${JSON.stringify(created)}).`);
 const caseId = (created as unknown as { case: { id: string } }).case.id;
-// Her client sheet, as she fills in the form (T9, PR 4): every request is de-identified with it.
+// The BCBA's client sheet, as the BCBA fills in the form (T9, PR 4): every request is de-identified with it.
 const sheet = fixtureSheet(caseFolder);
 if (sheet) await saveFixtureSheet(page, caseId, sheet);
-// --planted: the behaviors of the file, typed in by hand as hers, and no sources: only the review runs.
+// --planted: the behaviors of the file, typed in by hand as the BCBA's, and no sources: only the review runs.
 const planted = args.planted ? (JSON.parse(readFileSync(path.resolve(args.planted), "utf8")) as { behaviors: Array<Record<string, string | string[]>> }).behaviors : null;
 for (const behavior of planted ?? []) {
   const value = (text: unknown) => ({ value: typeof text === "string" ? text : "", check: null });
@@ -242,13 +256,15 @@ const summary = {
   errors: outcome.events.filter((event) => event.type === "error"),
   saved: outcome.events.filter((event) => event.type === "map-saved").map((event) => event.type === "map-saved" && { step: event.step, written: event.written, problems: event.problems, seconds: (event as { seconds?: number }).seconds }),
   finished: outcome.events.find((event) => event.type === "finished") ?? null,
-  // The items shown as they arrived, checked and not saved yet: how many, and when the first of each request showed.
-  previews: (["map-facts", "map-behaviors"] as const).map((step) => {
+  failedParts: outcome.events.filter((event) => event.type === "map-unit-failed"),
+  // The items shown as they arrived, checked and not saved yet: how many, and when the first of each part showed (item 153, PR 2).
+  previews: MAP_UNITS.map((step) => {
     const shown = outcome.events.filter((event) => event.type === "map-preview" && event.step === step) as Array<{ seconds?: number }>;
     return { step, shown: shown.length, firstSeconds: shown[0]?.seconds ?? null };
   }),
   requests: (map?.extractions ?? []).map((record: Record<string, unknown>) => ({
     kind: record.kind,
+    unit: record.unit,
     format: record.format,
     repaired: record.repaired,
     repairUsed: record.repairUsed,

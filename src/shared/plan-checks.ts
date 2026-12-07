@@ -1,7 +1,7 @@
 /*
  * The plan's code checks (proposal §5; D19 to D21): what the code catches in the plan before
- * her agency's QA does. Free, run on every plan item that is not rejected, hers included,
- * after every change, and soft: they only flag, she can accept with them open, and nothing is
+ * the BCBA's agency's QA does. Free, run on every plan item that is not rejected, the BCBA's included,
+ * after every change, and soft: they only flag, the BCBA can accept with them open, and nothing is
  * ever rewritten. The AI review (PR 2) catches the subtle cases.
  *
  * Kept cautious on purpose (the T2 and T3 lesson): when the code cannot read a number, a
@@ -13,7 +13,7 @@
  *   behavior through its blocks, and only parameters whose role says what they are.
  * - Replacement (§5.2): a block with no functionally equivalent replacement, or one whose
  *   outcome is "other" (check it).
- * - Extinction and punishment (D21): her never-list plus the names of extinction and
+ * - Extinction and punishment (D21): the BCBA's never-list plus the names of extinction and
  *   punishment, in English and in Spanish, on every plan text; a name inside a negation ("no
  *   extinction is used", "instead of time-out") is not flagged.
  * - The cheap ones of §5.4: management entries per behavior or group, the safety step first,
@@ -37,6 +37,7 @@ import {
   type PlanPartId,
   type PlanView,
 } from "./plan.ts";
+import { writingFindings, type WritingGroup } from "./writing-checks.ts";
 
 export interface ItemRef {
   part: PlanPartId;
@@ -66,20 +67,23 @@ export type PlanFinding = { view: PlanViewId; function: FunctionName | null } & 
   | { kind: "few-openings"; distinct: number; total: number }
   | { kind: "task-analysis-steps"; item: ItemRef; itemName: string; steps: number }
   | { kind: "baseline-not-ten"; item: ItemRef; itemName: string; percent: number }
+  /** The BCBA's writing answers on a text the BCBA pastes into ABA Matrix (src/shared/writing-checks.ts): one per item and kind. */
+  | { kind: "writing"; item: ItemRef; itemName: string; group: WritingGroup; excerpt: string; detail?: string }
   /** A finding of the AI review (PR 2, D19), on the items it names; `stale` when one of them changed since the review read it. */
   | { kind: "ai-review"; review: PlanReviewFinding["kind"]; items: ItemRef[]; why: string; procedure: string | null; behaviorName: string | null; stale: boolean }
 );
 
 export type PlanFindingKind = PlanFinding["kind"];
 
-/** The four groups of the "Antes de QA" view, in its order. */
-export const FINDING_GROUPS = ["clash", "replacement", "aversive", "other"] as const;
+/** The groups of the "Antes de QA" view, in its order. */
+export const FINDING_GROUPS = ["clash", "replacement", "aversive", "writing", "other"] as const;
 export type FindingGroup = (typeof FINDING_GROUPS)[number];
 
 export function findingGroup(kind: PlanFindingKind): FindingGroup {
   if (kind === "prompt-before-latency" || kind === "delivery-before-offset" || kind === "proximity-beyond-elopement") return "clash";
   if (kind === "no-replacement" || kind === "no-equivalent-replacement" || kind === "replacement-outcome-other" || kind === "replacement-no-outcome") return "replacement";
   if (kind === "aversive") return "aversive";
+  if (kind === "writing") return "writing";
   return "other";
 }
 
@@ -109,7 +113,7 @@ export interface CheckedMapBehavior {
 export interface PlanCheckInput {
   plan: PlanView;
   map: Omit<PlanMapInput, "behaviors"> & { behaviors: ReadonlyArray<PlanMapInput["behaviors"][number] & CheckedMapBehavior> };
-  /** The HBI intro she confirmed, when she did: her text is checked too. */
+  /** The HBI intro the BCBA confirmed, when the BCBA did: the BCBA's text is checked too. */
   hbiIntro?: string | null;
 }
 
@@ -172,7 +176,7 @@ export function elopementFeet(behavior: CheckedMapBehavior): number | null {
 
 const B = "(?<!\\p{L})";
 const E = "(?!\\p{L})";
-/** Her never-list (rules/interventions.md) and the names of extinction and punishment, English then Spanish. */
+/** The BCBA's never-list (rules/interventions.md) and the names of extinction and punishment, English then Spanish. */
 const AVERSIVE_TERMS: ReadonlyArray<{ term: string; pattern: RegExp }> = [
   ["extinction", `(?:escape\\s+|sensory\\s+|attention\\s+|automatic\\s+)?extinction`],
   ["punishment", `punish(?:ment|ments|ing|ed|es)?`],
@@ -228,13 +232,13 @@ const NEGATION_BEFORE = new RegExp(
 const NEGATION_AFTER =
   /^[\s,)"']*(?:\p{L}+\s+)?(?:(?:is|are|was|were|will|would|should|shall|must|can|may)\s+)?(?:not|never|no)\s+(?:be\s+)?(?:used|implemented|applied|included|recommended|part|an?\s+option|considered)|^[\s,)"']*(?:\p{L}+\s+)?(?:is|are)\s+(?:never|not)(?!\p{L})|^[\s,)"']*(?:\p{L}+\s+)?(?:(?:is|are|will\s+be)\s+)?avoided(?!\p{L})|^[\s,)"']*(?:no|nunca)\s+(?:se\s+)?(?:usa|utiliza|aplica|emplea|incluye|recomienda)/iu;
 
-/** The first name of her never-list a text uses, not inside a negation; null when none. */
+/** The first name of the BCBA's never-list a text uses, not inside a negation; null when none. */
 export function aversiveTerm(value: string): string | null {
   for (const { term, pattern } of AVERSIVE_TERMS) if (namedOutsideNegation(value, pattern)) return term;
   return null;
 }
 
-/** Whether a text names what a pattern (global) matches at least once outside a negation, read as aversiveTerm reads her never-list. */
+/** Whether a text names what a pattern (global) matches at least once outside a negation, read as aversiveTerm reads the BCBA's never-list. */
 export function namedOutsideNegation(value: string, pattern: RegExp): boolean {
   pattern.lastIndex = 0;
   for (const match of value.matchAll(pattern)) {
@@ -393,6 +397,30 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     // The intro is on the rail of the function views: "Ver" opens the first block (review nit 17).
     const first = blocks[0]?.function ?? null;
     if (term) findings.push({ view: first ? `fn:${first}` : "glossary", function: first, kind: "aversive", item: { part: "planInputs", id: "plan" }, itemName: "Hypothesis Based Interventions", term });
+  }
+
+  // The BCBA's writing answers on the texts the BCBA pastes into ABA Matrix (p1q4, p1q13 and the rest): one finding per item and kind.
+  const write = (part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>) => {
+    const seen = new Set<WritingGroup>();
+    for (const value of texts) {
+      for (const found of writingFindings(value, { kind: "field" })) {
+        if (seen.has(found.group)) continue;
+        seen.add(found.group);
+        findings.push({ view, function: fn, kind: "writing", item: { part, id }, itemName: name, group: found.group, excerpt: found.excerpt, ...(found.detail !== undefined ? { detail: found.detail } : {}) });
+      }
+    }
+  };
+  for (const entry of plan.parts.interventions.items.filter((item) => !isRejected(item))) {
+    const where = blockOf(entry.function);
+    const unitName = entry.behaviorIds.map((id) => nameOf(behaviorsById.get(id)?.name, id)).join("; ") || "Positive";
+    write("interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
+  }
+  for (const program of programs) write("programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
+  for (const entry of glossary) write("glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)]);
+  for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write("caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
+  if (input.hbiIntro) {
+    const first = blocks[0]?.function ?? null;
+    write("planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
   }
 
   // The glossary (D13, D15; §5.4).

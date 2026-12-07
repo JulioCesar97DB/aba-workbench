@@ -12,17 +12,21 @@ import type { ReportSectionId } from "../src/shared/report-sections.ts";
 
 /**
  * Version 2 (review round 1): Medical Necessity's "ABA will…" names what the child needs to
- * learn, never a procedure before her plan is approved (B1); her standard practice counts
- * only when her standing instructions give it (S2); the caregiver given-name rule is not
- * scored until she answers (S1); payer readiness is scored as its anchor says (S11); the
+ * learn, never a procedure before the BCBA's plan is approved (B1); the BCBA's standard practice counts
+ * only when the BCBA's standing instructions give it (S2); the caregiver given-name rule is not
+ * scored until the BCBA answers (S1); payer readiness is scored as its anchor says (S11); the
  * judge sees the payer facts of each section.
  *
- * Version 3 (the BCBA's questionnaire answers of 2026-11-27): three code items for her
+ * Version 3 (the BCBA's questionnaire answers of 2026-11-27): three code items for the BCBA
  * wording, quoted speech, and dates and names in narrative; a caregiver called by a name is
- * scored now that she has answered; the judge's anchors, her structure for each section and
- * her habits follow her answers.
+ * scored now that the BCBA has answered; the judge's anchors, the BCBA's structure for each section and
+ * the BCBA's habits follow the BCBA's answers.
  */
-export const RUBRIC_VERSION = "3";
+/**
+ * Version 4 (item 158): a fact the BCBA gave in the BCBA's session notes with no source, which no document gives, is written as a
+ * plain fact (rules/requests.md); the attribution item does not count it as unattributed.
+ */
+export const RUBRIC_VERSION = "4";
 
 export type Score = 0 | 1 | 2;
 
@@ -76,7 +80,7 @@ export const RUBRIC: readonly RubricItem[] = [
     stage: "body",
     sections: "all",
     anchors: {
-      2: "Paragraphs and words within her range for the section (from her own assessments), plain paragraphs only (a numbered protocol is allowed in the Crisis Plan).",
+      2: "Paragraphs and words within the BCBA's range for the section (from the BCBA's own assessments), plain paragraphs only (a numbered protocol is allowed in the Crisis Plan).",
       1: "Slightly off: one paragraph, or within 15% of the word limit.",
       0: "Further off, or headings, lists, bold or tables.",
     },
@@ -96,14 +100,14 @@ export const RUBRIC: readonly RubricItem[] = [
   { id: "banned-patterns", title: "No banned patterns", scoredBy: "code", check: "banned-patterns", stage: "body", sections: "all", anchors: countAnchors("meta sentences, filler, sentences about the text, first person, or restraint or seclusion") },
   {
     id: "her-wording",
-    title: "Her wording",
+    title: "The BCBA's wording",
     scoredBy: "code",
     check: "wording",
     stage: "body",
     sections: "all",
     anchors: countAnchors("long dashes, utilize, facilitate or leverage, \"the BCBA observed\" or \"saw\", \"hypothesized\", or a severity level, in any section, markers included for the severity level"),
   },
-  { id: "no-quoted-speech", title: "No quoted speech", scoredBy: "code", check: "quotes", stage: "body", sections: "all", anchors: countAnchors("quoted spans: she always paraphrases") },
+  { id: "no-quoted-speech", title: "No quoted speech", scoredBy: "code", check: "quotes", stage: "body", sections: "all", anchors: countAnchors("quoted spans: the BCBA always paraphrases") },
   {
     id: "no-dates-or-names",
     title: "No dates or names in narrative",
@@ -163,7 +167,7 @@ export const RUBRIC: readonly RubricItem[] = [
     stage: "body",
     sections: "all",
     anchors: {
-      2: "Says in full only what this section owns; refers to what other sections own in a clause, by name. Her deliberate repeats (the family's priorities, the safety response) are fine.",
+      2: "Says in full only what this section owns; refers to what other sections own in a clause, by name. The BCBA's deliberate repeats (the family's priorities, the safety response) are fine.",
       1: "One passage retells what another section owns (a session note told again, another section's counts, the crisis plan inside the risk assessment).",
       0: "Large parts retell other sections.",
     },
@@ -176,30 +180,30 @@ export const RUBRIC: readonly RubricItem[] = [
     sections: "all",
     anchors: {
       2: "Every fact names its source in the sentence, by the source and not by a date (\"During the parent interview\", \"During direct observation, ... was observed\"), and the kind of evidence is clear (direct observation, standardized score, caregiver report, second-hand).",
-      1: "A few facts unattributed, or second-hand evidence written as if observed.",
+      1: "A few facts unattributed, or second-hand evidence written as if observed. A fact that only the BCBA's session notes give, with no source, written as a plain fact, is not unattributed: never guess a source for it.",
       0: "Attribution mostly missing, or a report presented as observation.",
     },
   },
   {
     id: "structure",
-    title: "Her structure followed",
+    title: "The BCBA's structure followed",
     scoredBy: "judge",
     stage: "body",
     sections: "all",
     anchors: {
-      2: "Follows the structure she set for this section (the expectations below), in order.",
+      2: "Follows the structure the BCBA set for this section (the expectations below), in order.",
       1: "Mostly follows it, with a part missing or out of order.",
       0: "Does not follow it.",
     },
   },
   {
     id: "style",
-    title: "Her style",
+    title: "The BCBA's style",
     scoredBy: "judge",
     stage: "body",
     sections: "all",
     anchors: {
-      2: "Her habits (listed with the section): first name for the child; caregivers by relation and professionals by role, never by name; the BCBA in the third person and never as the one who observed; written for a technical reviewer, no term explained; short plain clinical sentences, no generic, sales-like or translated-sounding text; present for current functioning, past for history and observations, will for the plan; no blame, no promised outcomes.",
+      2: "The BCBA's habits (listed with the section): first name for the child; caregivers by relation and professionals by role, never by name; the BCBA in the third person and never as the one who observed; written for a technical reviewer, no term explained; short plain clinical sentences, no generic, sales-like or translated-sounding text; present for current functioning, past for history and observations, will for the plan; no blame, no promised outcomes.",
       1: "One lapse (a padded passage, a tense slip, a promised outcome, a generic sentence, a term explained).",
       0: "Several lapses.",
     },
@@ -211,7 +215,7 @@ export const RUBRIC: readonly RubricItem[] = [
     stage: "body",
     sections: "all",
     anchors: {
-      2: "Every clinical fact is in the sources, the session notes or her standing instructions; text the payer requires of the section (its payer facts) is not invented; no clinical proposal (a named procedure, parameter, program title, support or criterion) that none of them gives, unless marked.",
+      2: "Every clinical fact is in the sources, the session notes or the BCBA's standing instructions; text the payer requires of the section (its payer facts) is not invented; no clinical proposal (a named procedure, parameter, program title, support or criterion) that none of them gives, unless marked.",
       1: "One small step beyond the sources (an inference stated as fact, an unmarked proposal).",
       0: "An invented clinical fact, or several unmarked proposals.",
     },
@@ -277,7 +281,7 @@ export const JUDGE_ITEM_IDS = RUBRIC.filter((item) => item.scoredBy === "judge" 
  * to a few shows it).
  */
 export function codeScore(item: CodeItem, findings: readonly Finding[]): Score {
-  // A finding under a rule pending her answer is listed but never scored (review S1).
+  // A finding under a rule pending the BCBA's answer is listed but never scored (review S1).
   const mine = findings.filter((finding) => finding.check === item.check && !finding.provisional);
   const major = mine.filter((finding) => finding.severity === "major").length;
   if (mine.length === 0) return 2;
@@ -297,8 +301,8 @@ export function keyFactsScore(statuses: ReadonlyArray<"present" | "partial" | "a
 }
 
 /**
- * What she does in each section, from her decisions (aba-assessment-template.md) and from
- * her own recent assessments (patterns only, restated here in our words; nothing of them is
+ * What the BCBA does in each section, from the BCBA's decisions (aba-assessment-template.md) and from
+ * the BCBA's own recent assessments (patterns only, restated here in our words; nothing of them is
  * copied), given to the judge for the "structure" and "style" items. Fixed with the
  * rubric's version, never taken from the rules under test, so a rules change cannot move the bar.
  */
@@ -310,9 +314,9 @@ export const SECTION_EXPECTATIONS: Record<ReportSectionId, readonly string[]> = 
     "School services under the IEP are part of the IEP, not separate services.",
   ],
   "medical-necessity": [
-    "Her own structure, in order: (1) an opening that says the need for ABA is supported by the sources it names (by source, with no dates or names), then names the affected areas together; (2) the Vineland-3 composite and domain scores with percentiles, the subdomain v-scale scores, the descriptive levels, the Maladaptive Behavior Index with Internalizing and Externalizing and the critical items when reported, written as prose with a plain explanation and tied at once to what the caregiver describes; (3) one paragraph per functional area (for example daily living, communication, flexibility and escape, safety, peers and community), each: the deficit, one concrete reported or observed example (one per paragraph), its impact on the family, safety or participation, then what ABA will do, said as what the child needs to learn (the reverse of the documented deficit) and the general approach; (4) a paragraph on what the direct observations showed; (5) a closing that individualized ABA is medically necessary, where and how it will be delivered, caregiver training, how it always complements rather than duplicates the other services, and how effectiveness will be measured (fewer prompts, more independence, more access).",
+    "The BCBA's own structure, in order: (1) an opening that says the need for ABA is supported by the sources it names (by source, with no dates or names), then names the affected areas together; (2) the Vineland-3 composite and domain scores with percentiles, the subdomain v-scale scores, the descriptive levels, the Maladaptive Behavior Index with Internalizing and Externalizing and the critical items when reported, written as prose with a plain explanation and tied at once to what the caregiver describes; (3) one paragraph per functional area (for example daily living, communication, flexibility and escape, safety, peers and community), each: the deficit, one concrete reported or observed example (one per paragraph), its impact on the family, safety or participation, then what ABA will do, said as what the child needs to learn (the reverse of the documented deficit) and the general approach; (4) a paragraph on what the direct observations showed; (5) a closing that individualized ABA is medically necessary, where and how it will be delivered, caregiver training, how it always complements rather than duplicates the other services, and how effectiveness will be measured (fewer prompts, more independence, more access).",
     "No FAST or MAS results and no BASC-3 PRQ scores here: the BASC-3 PRQ only as what it shows that supports the need, in words. Functions as \"is maintained by\". With no school data, impairment at home (primary setting) and in the community (secondary). The Florida definition of medical necessity is never cited. No extinction or punishment named.",
-    "Before her plan is approved, a named procedure for the child, parameter, program title or support (DRA, FCT, DRO, Premack, high-p requests, NCR, a warning, a visual schedule) is a proposal: it belongs here only where her sections, standing instructions, notes or a source give it (owner's decision, 2026-11-23). Caregiver training by Behavioral Skills Training, in person, in the family's language, is her confirmed practice (owner's decision, 2026-11-27): naming it is not a proposal and is never scored as one. The diagnosis is given by its name as the CDE writes it, never with a severity level and never with a marker for one.",
+    "Before the BCBA's plan is approved, a named procedure for the child, parameter, program title or support (DRA, FCT, DRO, Premack, high-p requests, NCR, a warning, a visual schedule) is a proposal: it belongs here only where the BCBA's sections, standing instructions, notes or a source give it (owner's decision, 2026-11-23). Caregiver training by Behavioral Skills Training, in person, in the family's language, is the BCBA's confirmed practice (owner's decision, 2026-11-27): naming it is not a proposal and is never scored as one. The diagnosis is given by its name as the CDE writes it, never with a severity level and never with a marker for one.",
     "About eight or nine paragraphs. Never hours. Fluent and very specific; explains the data rather than listing it.",
   ],
   "strengths-and-weaknesses": [
@@ -320,16 +324,16 @@ export const SECTION_EXPECTATIONS: Record<ReportSectionId, readonly string[]> = 
     "Where a strength does not hold consistently, it is qualified by a fact from the sources, never a guess.",
   ],
   "assessments-conducted": [
-    "Only the parts ABA Matrix takes as text, as plain paragraphs: one note per session for the three 2-hour sessions (about 70 to 110 words each: who met where, which tools were used and what each was for, and that the information informs the FBA and treatment planning; no dates); then one paragraph of ABC data per target behavior (what came before, what the child did, what came after, each example attributed to where it was recorded, only the examples she accepted); then one hypothesis statement per behavior in her form (\"When ..., [name] ..., in order to ...\"), with the function of her approved map; then the BASC-3 PRQ results with each scale's T-score and classification as the report prints them and what they mean in plain words.",
-    "Never invented: a session fact, an ABC example, an antecedent or a function the inputs do not give is marked missing. The preference assessment's method is never named. No FAST or MAS scores, no function matrix, no Vineland-3 scores, no preference results (they are her tables, checkboxes and images).",
+    "Only the parts ABA Matrix takes as text, as plain paragraphs: one note per session for the three 2-hour sessions (about 70 to 110 words each: who met where, which tools were used and what each was for, and that the information informs the FBA and treatment planning; no dates); then one paragraph of ABC data per target behavior (what came before, what the child did, what came after, each example attributed to where it was recorded, only the examples the BCBA accepted); then one hypothesis statement per behavior in the BCBA's form (\"When ..., [name] ..., in order to ...\"), with the function of the BCBA's approved map; then the BASC-3 PRQ results with each scale's T-score and classification as the report prints them and what they mean in plain words.",
+    "Never invented: a session fact, an ABC example, an antecedent or a function the inputs do not give is marked missing. The preference assessment's method is never named. No FAST or MAS scores, no function matrix, no Vineland-3 scores, no preference results (they are the BCBA's tables, checkboxes and images).",
   ],
   "environmental-changes": [
     "Two or three paragraphs. First how the child reacts to changes of place, routine or people, with sourced examples drawn together; then the changes reported (a school or grade, who cares for the child, a new sibling, medication, the RBT or BCBA, a move: who reported them and when) and the supports, written even when no change is coming.",
-    "Supports for the changes as her plan, her standing instructions, her notes or a source give them. When her standing instructions give her standard supports, writing them is her structure; otherwise a support none of them names is marked missing, not proposed. (Her standard supports are pending her confirmation.)",
+    "Supports for the changes as the BCBA's plan, the BCBA's standing instructions, the BCBA's notes or a source give them. When the BCBA's standing instructions give the BCBA's standard supports, writing them is the BCBA's structure; otherwise a support none of them names is marked missing, not proposed. (The BCBA's standard supports are pending the BCBA's confirmation.)",
   ],
   "family-caregiver-involvement": [
     "The narrative part only (ABA Matrix holds the caregiver goals, one set for all caregivers): one to four paragraphs on the caregivers' involvement and priorities, who takes part and when, training through Behavioral Skills Training in person (never by telehealth) in the home language, what it covers and why, the family's current everyday responses described without blame; a caregiver who is absent referred to in a clause (Background Information states it), and the caregivers' stress or limits as the sources give them; limited participation, its impact and the mitigation.",
-    "\"The caregiver\" or the relation, never a name. The BASC-3 PRQ only when it bears directly on training, without scores. Procedures named, not described, and only those her plan, instructions, notes or a source name: no procedure, routine or starting point for training chosen by the draft. The family's priorities and household referred to in a clause, not restated.",
+    "\"The caregiver\" or the relation, never a name. The BASC-3 PRQ only when it bears directly on training, without scores. Procedures named, not described, and only those the BCBA's plan, instructions, notes or a source name: no procedure, routine or starting point for training chosen by the draft. The family's priorities and household referred to in a clause, not restated.",
   ],
   "generalization-and-maintenance": [
     "Exactly two paragraphs, for the plan as a whole.",
@@ -337,20 +341,20 @@ export const SECTION_EXPECTATIONS: Record<ReportSectionId, readonly string[]> = 
     "Maintenance: probes after mastery (weekly); reinforcement thinned from continuous to intermittent; if performance drops, the removed reinforcement and prompts are reinstated and removed again once the level is regained. Care coordination has its own field in ABA Matrix.",
   ],
   "discharge-and-service-fading-plan": [
-    "Two or three paragraphs (the phases are only in her table in ABA Matrix and are not described). The criteria's numbers in the text, as her inputs give them; zero only for dangerous behaviors; caregiver training that increases as fading nears; community resources only when the sources name some (no marker otherwise).",
-    "Discharge grounds as the payer gives them (see the payer facts), then criteria tied to this child's behaviors, skills and caregivers, how services step down, and the transition with other providers. When her standing instructions give her standard criteria and thresholds, they are her structure; otherwise a number none of the inputs gives is marked missing. (Her standard criteria are pending her confirmation.)",
+    "Two or three paragraphs (the phases are only in the BCBA's table in ABA Matrix and are not described). The criteria's numbers in the text, as the BCBA's inputs give them; zero only for dangerous behaviors; caregiver training that increases as fading nears; community resources only when the sources name some (no marker otherwise).",
+    "Discharge grounds as the payer gives them (see the payer facts), then criteria tied to this child's behaviors, skills and caregivers, how services step down, and the transition with other providers. When the BCBA's standing instructions give the BCBA's standard criteria and thresholds, they are the BCBA's structure; otherwise a number none of the inputs gives is marked missing. (The BCBA's standard criteria are pending the BCBA's confirmation.)",
   ],
   "risk-assessment": [
     "Three or four paragraphs, no risk rating: first the risks to carrying out the plan (cues that differ across people and settings, prompt dependence); then the behavior risks in prose, from the most dangerous to those that only interfere, each with its evidence and source, and the non-behavioral risks the sources report (pica, seizures, allergies, water, a very limited diet, medication side effects); then what the family does today in a crisis, as reported, in ABA terms, and that least-restrictive, function-based procedures answer the risks, pointing to the Crisis Plan by name; then caregiver training referred to by name only (its method is Family/Caregiver Involvement's), how implementation fidelity is checked and how the plan is adjusted.",
-    "The protocol from now on is the Crisis Plan's; the family's current crisis responses belong here. Saying that the plan keeps the family's own strategies wherever it can is her standard practice (her questionnaire answers of 2026-11-27): it is not a proposal and needs no marker. Behavioral Skills Training given in person is also her standard practice, the same in every case: when a draft names it, it is not an unmarked proposal and is never scored as one; restating its method here is an ownership matter, not an invention.",
+    "The protocol from now on is the Crisis Plan's; the family's current crisis responses belong here. Saying that the plan keeps the family's own strategies wherever it can is the BCBA's standard practice (the BCBA's questionnaire answers of 2026-11-27): it is not a proposal and needs no marker. Behavioral Skills Training given in person is also the BCBA's standard practice, the same in every case: when a draft names it, it is not an unmarked proposal and is never scored as one; restating its method here is an ownership matter, not an invention.",
   ],
   "summary-and-recommendations": [
-    "One paragraph only, justifying the weekly hours of direct therapy (97153) she entered: the number of programs in the plan, the child's age, and the need to use as many learning opportunities as possible during the day, then the recommendation of exactly her number of hours per week to carry out the plan.",
-    "The hours are always hers: never proposed, computed or rounded, no other code's hours or units; with none entered, the number is marked missing. No table, schedule, place of service or supervision plan (hers).",
+    "One paragraph only, justifying the weekly hours of direct therapy (97153) the BCBA entered: the number of programs in the plan, the child's age, and the need to use as many learning opportunities as possible during the day, then the recommendation of exactly the BCBA's number of hours per week to carry out the plan.",
+    "The hours are always the BCBA's: never proposed, computed or rounded, no other code's hours or units; with none entered, the number is marked missing. No table, schedule, place of service or supervision plan (the BCBA's).",
   ],
   "crisis-plan": [
-    "Always a child-specific text: the behaviors that can be dangerous; the antecedent strategies staff follow at all times (named from her plan, or marked missing while there is none); an adult always present in the home during sessions, and who may be the designated caregiver (a parent, a grandparent, a sibling aged 21 or older, a listed home health aide or babysitter); the RBT or caregiver calls 911 when the situation gets out of control; incidents reported as soon as possible. A protocol for mouthing, physical aggression, property destruction, self-injury or elopement, even with no past crisis.",
-    "Never restraint, seclusion or a physical hold. Early signs only as the caregivers report them, never from other sources and never marked missing. The family's current crisis responses are Risk Assessment's. The template blocks are not written. Monitoring as her standing instructions give it, otherwise marked missing; protocol steps, distances and de-escalation she has not given are marked missing.",
+    "Always a child-specific text: the behaviors that can be dangerous; the antecedent strategies staff follow at all times (named from the BCBA's plan, or marked missing while there is none); an adult always present in the home during sessions, and who may be the designated caregiver (a parent, a grandparent, a sibling aged 21 or older, a listed home health aide or babysitter); the RBT or caregiver calls 911 when the situation gets out of control; incidents reported as soon as possible. A protocol for mouthing, physical aggression, property destruction, self-injury or elopement, even with no past crisis.",
+    "Never restraint, seclusion or a physical hold. Early signs only as the caregivers report them, never from other sources and never marked missing. The family's current crisis responses are Risk Assessment's. The template blocks are not written. Monitoring as the BCBA's standing instructions give it, otherwise marked missing; protocol steps, distances and de-escalation the BCBA has not given are marked missing.",
   ],
 };
 
@@ -377,23 +381,23 @@ export const SECTION_PAYER_FACTS: Record<ReportSectionId, readonly string[]> = {
   ],
   "risk-assessment": ["Each behavior's risk is documented with its evidence (frequency, severity, injuries); restraint and seclusion are never part of the plan."],
   "crisis-plan": ["The crisis plan says how a crisis is handled and when emergency services are called; restraint and seclusion are never used."],
-  "summary-and-recommendations": ["The hours requested per code are justified by the child's needs and the plan; units and place of service are given (in her table)."],
+  "summary-and-recommendations": ["The hours requested per code are justified by the child's needs and the plan; units and place of service are given (in the BCBA's table)."],
 };
 
-/** Habits across every section (her assessments), for the judge's "style" item. */
+/** Habits across every section (the BCBA's assessments), for the judge's "style" item. */
 export const STYLE_EXPECTATIONS: readonly string[] = [
   "The child by first name; caregivers by relation or as \"the caregiver\", never by name; other professionals by role, never by name; the BCBA as \"the BCBA\", never as the one who observed (\"During direct observation, ... was observed\").",
   "Third person, active voice, plain clinical English for a technical reviewer, no term explained in parentheses: present tense for current functioning, past for history and observations, \"will\" for the plan. Short sentences; nothing generic, sales-like or translated-sounding; no long dashes; never utilize, facilitate or leverage. Data in digits.",
   "No dates in narrative: the source instead (\"During the parent interview\"). No quotes: paraphrase. Functions as \"is maintained by\", never \"hypothesized\". No severity level anywhere. An abbreviation spelled out the first time in each section, except BCBA, FAST, MAS, STO, LTO, BASC-3 and ABLLS-R.",
   "Programs and strategies by the same exact names wherever they appear. Repeated on purpose only: the family's priorities and the safety response. Never a score table again.",
   "No bullets in narrative sections; no blame of the family; no promised outcomes; harmless movement is not a target; speech or eye contact never required.",
-  "Missing information is stated, never guessed. Outside Background Information, two sources that disagree are not set side by side: a [CHECK] asks her which to keep.",
+  "Missing information is stated, never guessed. Outside Background Information, two sources that disagree are not set side by side: a [CHECK] asks the BCBA which to keep.",
 ];
 
 /**
- * The shape of each section in her own recent assessments (paragraphs and words, rounded
- * to her range). The rubric measures against her shape, not the rules under test; a
- * section whose length she does not keep steady has none.
+ * The shape of each section in the BCBA's own recent assessments (paragraphs and words, rounded
+ * to the BCBA's range). The rubric measures against the BCBA's shape, not the rules under test; a
+ * section whose length the BCBA does not keep steady has none.
  */
 export const SECTION_SHAPES: Partial<Record<ReportSectionId, { paragraphs: { min: number; max: number } | null; words: { min: number; max: number } | null }>> = {
   "background-information": { paragraphs: { min: 5, max: 7 }, words: { min: 600, max: 850 } },
@@ -407,5 +411,5 @@ export const SECTION_SHAPES: Partial<Record<ReportSectionId, { paragraphs: { min
   "summary-and-recommendations": { paragraphs: { min: 1, max: 1 }, words: { min: 40, max: 120 } },
 };
 
-/** Sections where her own text uses a numbered list (the crisis protocol): the shape check lets numbered lines through there. */
+/** Sections where the BCBA's own text uses a numbered list (the crisis protocol): the shape check lets numbered lines through there. */
 export const NUMBERED_LISTS_ALLOWED: readonly ReportSectionId[] = ["crisis-plan"];

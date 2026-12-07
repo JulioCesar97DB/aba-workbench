@@ -23,7 +23,8 @@ test("case B's accepted plan fixture: every behavior it names is in the approved
 });
 
 test("judge v5: the accepted plan is its own document after the case's sources, without what she left undecided or rejected", () => {
-  assert.equal(JUDGE_PROMPT_VERSION, "5");
+  // v5 added the accepted plan; v6 (item 157) reads [REVIEW: ...] as marked, and keeps it.
+  assert.equal(JUDGE_PROMPT_VERSION, "6");
   const fixture = readPlanFixture(process.cwd(), FILE);
   const text = acceptedPlanForJudge(fixture)!;
   assert.match(text, /- Requesting a break: replacement for escape, area communication/);
@@ -35,13 +36,13 @@ test("judge v5: the accepted plan is its own document after the case's sources, 
     keyFacts: [],
     caseNotes: [],
     payerFacts: [],
-    practice: [{ title: "rules", text: "Her practice." }],
+    practice: [{ title: "rules", text: "The BCBA's practice." }],
     acceptedPlan: text,
     format: "json-schema",
     repair: null,
   });
   const prompt = buildJudgePrompt(input, "medical-necessity", [{ id: "medical-necessity", text: "Text." }], [{ id: "s1", title: "Notes", kind: "text", text: "Notes." }]);
   assert.deepEqual(prompt.sources.map((source) => source.id), ["practice-1", "s1", "accepted-plan"]);
-  assert.match(prompt.system, /Her accepted plan for this case/);
+  assert.match(prompt.system, /The BCBA's accepted plan for this case/);
   assert.equal(acceptedPlanForJudge(null), null);
 });

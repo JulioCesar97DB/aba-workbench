@@ -23,6 +23,7 @@ import { sessionPercent } from "../../../shared/plan-compute.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { useAutosave, useKeptText } from "../autosave.tsx";
 import { Button } from "../components/Button.tsx";
+import { ReviewMarks } from "../components/ReviewMark.tsx";
 import { FUNCTION_TITLES } from "../../../shared/plan-copy.ts";
 import type { PlanData } from "./data.ts";
 
@@ -163,6 +164,7 @@ export function TextBox({ label, value, onChange, multiline = false, max = T.tex
         </p>
       ) : null}
       {value?.check ? <CheckNote text={value.check} onResolve={() => onChange(text === "" ? null : { value: text, check: null })} /> : null}
+      <ReviewMarks text={text} onChange={set} />
     </Row>
   );
 }
@@ -200,7 +202,10 @@ export function Lines({ label, value, onChange, max = T.text, limit, numbered = 
               {index + 1}.
             </span>
           ) : null}
-          <textarea lang="en" aria-label={`${label} ${index + 1}`} value={line.value} maxLength={max} onChange={(event) => set(index, event.target.value)} className={`${inputClass} field-sizing-content min-h-control-sm max-h-60 resize-y`} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <textarea lang="en" aria-label={`${label} ${index + 1}`} value={line.value} maxLength={max} onChange={(event) => set(index, event.target.value)} className={`${inputClass} field-sizing-content min-h-control-sm max-h-60 resize-y`} />
+            <ReviewMarks text={line.value} onChange={(next) => set(index, next)} />
+          </div>
           <Button size="sm" aria-label={t("caseMap.removeLine", { number: index + 1 })} onClick={() => onChange(value.filter((_line, at) => at !== index))}>
             {t("caseMap.remove")}
           </Button>

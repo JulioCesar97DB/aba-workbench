@@ -19,11 +19,12 @@ import {
   type UnreadableReason,
 } from "../shared/api.ts";
 import { errorCode as syncErrorCode } from "./synced-folder.ts";
-import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
+import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadDocumentTablesResult, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
+import { tablesFromPipes } from "../shared/table-import.ts";
 import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData, type StoredFileSource, type StoredPdfText } from "./case-file.ts";
 import { checkDocument, copyPdfIntoFolder, findSamePdf, isDocumentFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
-import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, sameRecord, type ReadPdfText } from "./pdf-sources.ts";
-import { DOCX_TEXT_EXTRACTOR, docxTextRecord, hasCurrentDocxText, type ReadDocxText } from "./docx-sources.ts";
+import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, sameRecord, sendablePdfText, type ReadPdfText } from "./pdf-sources.ts";
+import { DOCX_TEXT_EXTRACTOR, docxTextRecord, hasCurrentDocxText, sendableDocxText, type ReadDocxText } from "./docx-sources.ts";
 import { MAX_READERS } from "./pdf-text/isolated.ts";
 import {
   addPdfSource,
@@ -267,6 +268,9 @@ type CaseWork<T> =
   | { kind: "unchanged"; value: T; sources: CaseSources; data: CaseData }
   | { kind: "saved"; sources: CaseSources; data: CaseData; value: T }
   | { kind: "failed"; outcome: "not-saved" | "case-full"; sources: CaseSources };
+
+/** The most tables "Use a table from a document" lists from one document. */
+const MAX_DOCUMENT_TABLES = 40;
 
 function checkCaseId(caseId: unknown): string {
   if (!isCaseId(caseId)) throw new Error("Refused: not a case id.");
@@ -635,6 +639,25 @@ export class CaseLibrary {
     const result = await this.withCase(id, async (data) => ({ save: null, value: sourceText(data, source) }));
     if (result.kind !== "unchanged") return { outcome: "case-unavailable" };
     return result.value === null ? { outcome: "source-not-found" } : { outcome: "read", text: result.value };
+  }
+
+  /**
+   * The tables in a Word document's or a PDF's text as the app read it (item 153): the text already kept in the case, never
+   * read again from the file, and nothing sent. Its " | " rows, as tablesFromPipes reads them; at most MAX_DOCUMENT_TABLES.
+   */
+  async readDocumentTables(caseId: unknown, sourceId: unknown): Promise<ReadDocumentTablesResult> {
+    const id = checkCaseId(caseId);
+    const source = checkSourceId(sourceId);
+    const { pdfExtractor, docxExtractor } = this.options;
+    const result = await this.withCase(id, async (data) => {
+      const entry = data.sources.find((candidate) => candidate.id === source);
+      // A removed document is not offered: its tables are not read.
+      const current = entry && entry.removedAt == null ? entry : undefined;
+      const text = current?.kind === "pdf" ? sendablePdfText(current, pdfExtractor) : current?.kind === "docx" ? sendableDocxText(current, docxExtractor) : null;
+      return { save: null, value: text };
+    });
+    if (result.kind !== "unchanged") return { outcome: "case-unavailable" };
+    return result.value === null ? { outcome: "source-not-found" } : { outcome: "read", tables: tablesFromPipes(result.value).slice(0, MAX_DOCUMENT_TABLES) };
   }
 
   /**

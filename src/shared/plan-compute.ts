@@ -1,8 +1,8 @@
 /*
  * What code computes in the plan instead of the AI (proposal §4.4; D10, D11, D12, D13).
  * Every value here is computed when it is shown or copied, never stored, so it cannot go
- * stale (coordinator's answer of 2026-11-28 to PR 1's question 4). She can override a
- * computed baseline, mastery or program target for a case: the override is her value,
+ * stale (coordinator's answer of 2026-11-28 to PR 1's question 4). The BCBA can override a
+ * computed baseline, mastery or program target for a case: the override is the BCBA's value,
  * stored and marked hers, and wins; clearing it brings the computation back.
  *
  * When in doubt the code gives nothing and says so: a count that is not a plain number
@@ -25,7 +25,7 @@ export function plainCount(text: string | null | undefined): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/** Rounded to the nearest 10% (D11): her baselines are multiples of 10, from 10 opportunities. A half rounds up. */
+/** Rounded to the nearest 10% (D11): the BCBA's baselines are multiples of 10, from 10 opportunities. A half rounds up. */
 export function roundToTen(percent: number): number {
   // A hair above, so an exact half that floating point left a hair below still rounds up (review of PR 1, finding 5).
   return Math.min(100, Math.max(0, Math.round(percent / 10 + 1e-9) * 10));
@@ -48,17 +48,17 @@ export type TargetRule = "under-5" | "hours" | "default" | "unreadable-hours" | 
 export interface ProgramTarget {
   target: number;
   rule: TargetRule;
-  /** No weekly hours from a child of 5 or more (or of unknown age): the app counts 30, her usual plan, and says so as an open item. */
+  /** No weekly hours from a child of 5 or more (or of unknown age): the app counts 30, the BCBA's usual plan, and says so as an open item. */
   openItem: boolean;
   ageYears: number | null;
   hours: number | null;
 }
 
-/** Her usual plan when she gives no weekly hours (programs.md). */
+/** The BCBA's usual plan when the BCBA gives no weekly hours (programs.md). */
 export const DEFAULT_PROGRAMS = 30;
 export const UNDER_FIVE_PROGRAMS = 25;
 
-/** Weekly hours of 97153 she typed: a number from 1 to 60, alone or with its unit ("20", "20 h", "20 horas"), or null. */
+/** Weekly hours of 97153 the BCBA typed: a number from 1 to 60, alone or with its unit ("20", "20 h", "20 horas"), or null. */
 export function weeklyHours(text: string | null | undefined): number | null {
   const match = /^(\d+(?:[.,]\d+)?)\s*(?:h|hrs?|hours?|horas?)?\.?$/iu.exec((text ?? "").trim());
   const hours = match ? Number(match[1].replace(",", ".")) : null;
@@ -66,8 +66,8 @@ export function weeklyHours(text: string | null | undefined): number | null {
 }
 
 /**
- * How many programs, by her rule (D10; programs.md): about 25 under age 5; from 5, about one
- * per weekly hour of direct therapy; 30 with an open item when she gives no hours. Her
+ * How many programs, by the BCBA's rule (D10; programs.md): about 25 under age 5; from 5, about one
+ * per weekly hour of direct therapy; 30 with an open item when the BCBA gives no hours. The BCBA
  * override, a plain whole number from 1 to 99, wins.
  */
 export function programTarget(input: { ageYears: number | null; hoursText: string | null | undefined; overrideText?: string | null }): ProgramTarget {
@@ -76,7 +76,7 @@ export function programTarget(input: { ageYears: number | null; hoursText: strin
   if (override !== null && override >= 1 && override <= 99) return { target: override, rule: "override", openItem: false, ageYears: input.ageYears, hours };
   if (input.ageYears !== null && input.ageYears < 5) return { target: UNDER_FIVE_PROGRAMS, rule: "under-5", openItem: false, ageYears: input.ageYears, hours };
   if (hours !== null) return { target: Math.round(hours), rule: "hours", openItem: false, ageYears: input.ageYears, hours };
-  // Hours she typed that the app cannot read are said so, not taken for none (review nit 12).
+  // Hours the BCBA typed that the app cannot read are said so, not taken for none (review nit 12).
   const typed = (input.hoursText ?? "").trim() !== "";
   return { target: DEFAULT_PROGRAMS, rule: typed ? "unreadable-hours" : "default", openItem: true, ageYears: input.ageYears, hours: null };
 }
@@ -118,7 +118,7 @@ export interface SkillBaseline {
   /** The baseline as a percent, or null when nothing gives one ([MISSING]). */
   percent: number | null;
   source: "sessions" | "caregiver" | "override" | "none";
-  /** The caregiver's report gives it: marked [CHECK] for her (D11). */
+  /** The caregiver's report gives it: marked [CHECK] for the BCBA (D11). */
   check: boolean;
   /** Each session's percent, unrounded, or null when that session cannot be read. */
   sessions: Array<number | null>;
@@ -133,8 +133,8 @@ export interface SkillBaseline {
  * session that gave no opportunity (0 of 0) is left out of the mean; when every session gave
  * none, or there are none, the caregiver's report gives it, rounded the same way, with a
  * [CHECK] (proposal §9.3; review of PR 1, finding 4). When a session cannot be read, there is
- * no baseline from the sessions and the report is not used in their place: she fixes the
- * session. Her override wins.
+ * no baseline from the sessions and the report is not used in their place: the BCBA fixes the
+ * session. The BCBA's override wins.
  */
 export function skillBaseline(baseline: ProgramItem["baseline"]): SkillBaseline {
   const counts = baseline.sessions.map((session) => sessionCounts(session.correct?.value, session.opportunities?.value));
@@ -152,17 +152,17 @@ export function skillBaseline(baseline: ProgramItem["baseline"]): SkillBaseline 
 }
 
 export const MASTERY_PERCENT: Readonly<Record<MasteryCategory, number>> = { general: 90, safety: 95, "street-crossing": 100 };
-/** Caregiver goals' mastery, by her patterns' LTO (reading 4). */
+/** Caregiver goals' mastery, by the BCBA's patterns' LTO (reading 4). */
 export const CAREGIVER_MASTERY = 95;
 
-/** A mastery criterion from its category (D12), or her override. An unknown category reads as general. */
+/** A mastery criterion from its category (D12), or the BCBA's override. An unknown category reads as general. */
 export function masteryPercent(category: string, overrideText?: string | null): { percent: number; source: "category" | "override" } {
   const override = plainNumber(overrideText, { percent: true });
   if (override !== null && override > 0 && override <= 100) return { percent: override, source: "override" };
   return { percent: MASTERY_PERCENT[category as MasteryCategory] ?? MASTERY_PERCENT.general, source: "category" };
 }
 
-/** A caregiver goal's mastery: her override when it reads, otherwise 95% (review nit 15). */
+/** A caregiver goal's mastery: the BCBA's override when it reads, otherwise 95% (review nit 15). */
 export function caregiverMastery(overrideText?: string | null): number {
   const override = plainNumber(overrideText, { percent: true });
   return override !== null && override > 0 && override <= 100 ? override : CAREGIVER_MASTERY;

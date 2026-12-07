@@ -2,11 +2,12 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useParams, useSearchParams } from "react-router";
 import type { DraftingProvider } from "../../../shared/api.ts";
 import { modelLabel } from "../../../shared/models.ts";
 import { findReportSection, REPORT_SECTIONS, type ReportSection } from "../../../shared/report-sections.ts";
-import { checkStructure, countWords, findMarkers, hasLinesInParagraphs, linesAsParagraphs, MAX_REQUEST_LENGTH, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
+import { checkStructure, countWords, findBcbaAttributions, findMarkers, hasLinesInParagraphs, linesAsParagraphs, markerSpans, MAX_REQUEST_LENGTH, reviewNumbers, splitParagraphs, type StructureIssue } from "../../../shared/section-text.ts";
+import { openWritingFindings, writingFindings, type WritingFinding } from "../../../shared/writing-checks.ts";
 import { isOlderRevision, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion } from "../../../shared/sections.ts";
 import type { FailedSave } from "../../../shared/sources.ts";
 import { aiErrorCanRetry, aiErrorKind, aiErrorNeedsSettings } from "../ai-errors.ts";
@@ -14,13 +15,14 @@ import { useAutosave, useKeptText, type AutosaveStatus } from "../autosave.tsx";
 import { onRetried, retry, useFailedSavesLoaded, useSectionFailures } from "../case-saves.tsx";
 import { casePath } from "../case-steps.tsx";
 import { Button } from "../components/Button.tsx";
+import { CorrectBox } from "../components/CorrectBox.tsx";
+import { reviewChipClass } from "../components/ReviewMark.tsx";
 import { cn } from "../components/cn.ts";
 import { Icon } from "../components/Icon.tsx";
 import { ButtonLink, TextLink } from "../components/Link.tsx";
 import { NextStepCard } from "../components/NextStepCard.tsx";
 import { Select } from "../components/Select.tsx";
 import { StateChip } from "../components/StateChip.tsx";
-import { TwoWays } from "../components/TwoWays.tsx";
 import { PROVIDER_NAMES, useProviders } from "../drafting-provider.tsx";
 import { formatShortDate, formatTime, relativeDay } from "../format.ts";
 import { useLanguage } from "../language.tsx";
@@ -36,32 +38,33 @@ import {
   useSectionGeneration,
   type SectionGeneration,
 } from "../section-generation.tsx";
-import { canImproveFromEditor, changedParagraphs, copiedLead, improveFromEditorVersion, isAiVersion, isCorrection, nextSection, nextStep, paragraphBeingWritten, versionChip } from "../section-view.ts";
+import { canImproveFromEditor, changedParagraphs, completeFromEditorVersion, copiedLead, improveFromEditorVersion, isAiVersion, isCorrection, nextSection, nextStep, paragraphBeingWritten, versionChip } from "../section-view.ts";
 import { sourceName, sourceNameLang } from "../source-labels.tsx";
 import { Mono, StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { failedLine } from "../ai-errors-line.ts";
+import { writingExcerpt, writingLine } from "../writing-text.ts";
 
 /*
  * One section of the report (#/cases/<id>/report/<section id>), as in the owner's proposal
  * §4 "4 · Informe" and its mockups 07, 08 and 09:
  *
- * - not started: the two ways, "A mano" (paste or type what she already wrote) and "Con la
- *   IA" (draft it), as two cards (TwoWays);
+ * - not started: one start panel (item 157, PR 4; the owner's decision of 5 Dec 2026: one mode, she and the AI work
+ *   together, so no "A mano / Con la IA" choice): paste or type what she already wrote, or have the AI draft it;
  * - the AI writing: an amber band, the text streaming with its paragraph numbers, the
  *   request box waiting at the foot, Stop in the header;
- * - written by hand: the two-ways bar, an editor that fills the pane and is its only scroll
- *   (T16), "Listo" in the header, "Mejorarla con la IA" at the foot;
+ * - written by hand: an editor that fills the pane and is its only scroll (T16), "Listo" in the
+ *   header, "Completarla con la IA" and "Mejorarla con la IA" at the foot (a draft while it is empty);
  * - a version to review: the version menu (T3), one muted line on what this version is,
- *   numbered paragraphs (click one to change only it), the request box docked at the foot,
- *   Approve then Copy (P2).
+ *   numbered paragraphs (click one to change only it), Edit by hand, Complete and the Correct box
+ *   docked at the foot, Approve then Copy (P2).
  *
  * The rail: "Antes de aprobar", her instructions for the section, what the version used,
  * which AI writes; "Siguiente paso" first once the section is approved (§3.3).
  * Nothing is lost: every change is a new version (src/main/case-sections.ts).
  */
 
-type Mode = "choose" | "paste" | "view" | "edit";
+type Mode = "start" | "paste" | "view" | "edit";
 
 export function SectionScreen() {
   const opened = useOpenedCase();
@@ -140,6 +143,8 @@ interface EditorState {
   status: AutosaveStatus;
   saved: number | null;
   canImprove: boolean;
+  /** The editor holds text: "Complete it with the AI" can send it (item 157, PR 4). */
+  hasText: boolean;
 }
 
 /** What a copy on this screen did: the version, what was still marked in it (the main process's count), and whether its mark was saved (T8). */
@@ -149,6 +154,8 @@ interface Copied {
   serial: number;
   markers: number;
   allMissing: boolean;
+  /** [REVIEW] marks taken out of what was copied (item 157). */
+  reviews: number;
   marked: boolean;
 }
 
@@ -162,7 +169,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   const running = isRunning(generation);
   // While the AI only checks the new version against her sections, she can already read, compare, approve and copy.
   const writing = running && generation?.phase !== "checking";
-  const [mode, setMode] = useState<Mode>(initial.versions.length === 0 ? "choose" : "view");
+  const [mode, setMode] = useState<Mode>(initial.versions.length === 0 ? "start" : "view");
   const [viewed, setViewed] = useState<number | null>(initial.currentVersion);
   const [actionFailed, setActionFailed] = useState(false);
   const [copied, setCopied] = useState<Copied | "failed" | null>(null);
@@ -179,16 +186,28 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   const editingSaved = useRef<number | null>(null);
   /** The version the editor opened on ("Editar a mano"); none when she pastes a new text. */
   const [editOpened, setEditOpened] = useState<SectionVersion | null>(null);
-  const [editor, setEditor] = useState<EditorState>({ status: "idle", saved: null, canImprove: false });
+  const [editor, setEditor] = useState<EditorState>({ status: "idle", saved: null, canImprove: false, hasText: false });
   /** What the editor holds now, for "Mejorarla con la IA" at the moment she presses it (the editor keeps it up to date). */
   const editorText = useRef("");
   const onEditorState = useCallback((state: EditorState) => {
-    setEditor((previous) => (previous.status === state.status && previous.saved === state.saved && previous.canImprove === state.canImprove ? previous : state));
+    setEditor((previous) => (previous.status === state.status && previous.saved === state.saved && previous.canImprove === state.canImprove && previous.hasText === state.hasText ? previous : state));
   }, []);
   const copies = useRef(0);
   /** After a copy that finished the section, the focus goes to what is now the primary (review round 1, S3). */
   const focusAfterCopy = useRef(false);
   const editorFlush = useRef<() => Promise<boolean>>(async () => true);
+  // "Go there" from a finding of the AI's review (item 157, PR 5): ?paragraph=N brings that paragraph into view and puts the focus on it.
+  const [params] = useSearchParams();
+  const goToParagraph = params.get("paragraph");
+  useEffect(() => {
+    if (!goToParagraph) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById("paragraph-" + goToParagraph);
+      target?.scrollIntoView({ block: "center" });
+      target?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [goToParagraph]);
   /** The version whose changed paragraphs are marked ("ver qué cambió"); another version shown starts with none. */
   const [changesFor, setChangesFor] = useState<number | null>(null);
 
@@ -226,8 +245,8 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     (next: SectionDetail, sections?: SectionSummary[]) => {
       const newest = take(next, sections) ? next : shown.current;
       setViewed(newest.currentVersion);
-      // A version saved from elsewhere (Try again after a reload) shows the text instead of the two ways to start.
-      setMode((current) => (current === "choose" && newest.versions.length > 0 ? "view" : current));
+      // A version saved from elsewhere (Try again after a reload) shows the text instead of the start panel.
+      setMode((current) => (current === "start" && newest.versions.length > 0 ? "view" : current));
     },
     [take],
   );
@@ -254,7 +273,6 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   }
 
   const current = detail.versions.find((version) => version.number === viewed) ?? detail.versions.at(-1) ?? null;
-  const nextNumber = detail.versions.reduce((max, v) => Math.max(max, v.number), 0) + 1;
 
   async function run(request: SectionRequestInput) {
     if (!providers.provider) return;
@@ -322,7 +340,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     // The line names where to paste it, what is still marked, and whether this is the approved version (P2).
     const done = result?.outcome === "copied";
     focusAfterCopy.current = done && finishes;
-    setCopied(result?.outcome === "copied" ? { number: version.number, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, marked: result.marked !== null } : "failed");
+    setCopied(result?.outcome === "copied" ? { number: version.number, serial: ++copies.current, markers: result.markers, allMissing: result.allMissing, reviews: result.reviews, marked: result.marked !== null } : "failed");
     setCopyAnnounced(true);
   }
 
@@ -359,7 +377,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   async function doneEditing() {
     await editorFlush.current();
     if (mode === "paste") {
-      setMode(editingSaved.current !== null ? "view" : "choose");
+      setMode(editingSaved.current !== null ? "view" : "start");
       return;
     }
     setKeptOpen((open) => (open && keptText?.id === open.id ? open : null));
@@ -381,7 +399,21 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     if (from !== null) void run({ kind: "improve", fromVersion: from });
   }
 
-  const display: Mode | "writing" = writing ? "writing" : detail.versions.length === 0 && mode !== "paste" ? "choose" : mode === "edit" && !current ? "choose" : mode;
+  /**
+   * "Completarla con la IA" (item 157, PR 4): what she has on screen is saved first, then that version is completed. Her paragraphs
+   * stay word for word; the AI adds only what the section's rules ask for that is missing, as a new version.
+   */
+  async function completeFromEditor() {
+    const from = await completeFromEditorVersion({
+      onScreen: editorText.current,
+      opened: mode === "edit" ? editOpened : null,
+      flush: () => editorFlush.current(),
+      passVersion: () => editingSaved.current,
+    });
+    if (from !== null) void run({ kind: "complete", fromVersion: from });
+  }
+
+  const display: Mode | "writing" = writing ? "writing" : detail.versions.length === 0 && mode !== "paste" ? "start" : mode === "edit" && !current ? "start" : mode;
   const approvedHere = current !== null && detail.approvedVersion === current.number;
   const changesShown = current !== null && changesFor === current.number;
   const copiedHere = copied !== null && copied !== "failed" ? copied : null;
@@ -397,7 +429,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   const chip: ReactNode =
     display === "writing" ? (
       <StateChip state="writing" />
-    ) : display === "choose" ? (
+    ) : display === "start" ? (
       <StateChip state="not-started" />
     ) : display === "paste" ? (
       <StateChip state="hers" detail={t("section.chipEditing")} />
@@ -488,45 +520,21 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
 
   let body: ReactNode = null;
   let footer: ReactNode = null;
-  if (display === "choose") {
+  if (display === "start") {
     body = (
       <>
         {generation && !running ? <GenerationOutcomeMessage generation={generation} providers={providers} /> : null}
-        <TwoWays
-          layout="cards"
-          aiConnected={providers.provider !== null || providers.loading}
-          hand={{
-            title: t("section.startHandTitle"),
-            body: t("section.startHandBody"),
-            actions: (
-              <Button onClick={() => startEditing("paste")}>
-                <Icon name="pencil" />
-                {t("section.startHandAction")}
-              </Button>
-            ),
-          }}
-          ai={{
-            title: t("section.startAiTitle"),
-            body: t("section.startAiBody"),
-            actions: (
-              <Button variant="ai" disabled={providers.provider === null} onClick={() => void run({ kind: "draft" })}>
-                <Icon name="sparkle" />
-                {t("section.startAiAction")}
-              </Button>
-            ),
-          }}
-        />
+        <SectionStart providers={providers} onPaste={() => startEditing("paste")} onDraft={() => void run({ kind: "draft" })} />
       </>
     );
   } else if (display === "writing" && generation) {
     body = <WritingView generation={generation} base={current} />;
-    footer = <WaitingComposer nextNumber={nextNumber} />;
+    footer = <WaitingComposer />;
   } else if (display === "paste" || (display === "edit" && current)) {
     // A kept text pasted in "Pegar lo que ya escribiste" is saved as hers, not as a correction (review round 2, S1).
     const correcting = display === "edit" && current !== null && keptOpen?.pasted !== true && (isAiVersion(current) || isCorrection(detail.versions, current));
     body = (
       <>
-        <TwoWays layout="bar" active="hand" hand={{ body: t("section.handBarBody") }} ai={{ body: t("section.handBarAi") }} />
         {display === "paste" ? (
           <OwnTextEditor
             {...editorProps}
@@ -557,16 +565,28 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
         <p className="text-sm text-fg-muted">{withSlot(t(correcting ? "section.composerDoneCorrected" : "section.composerDone", { done: SLOT }), <strong className="font-semibold text-fg">{t("section.doneEditing")}</strong>)}</p>
         {providers.provider === null && !providers.loading ? (
           <ConnectButton />
-        ) : (
-          <Button
-            variant="ai"
-            data-testid="improve-from-editor"
-            disabled={providers.provider === null || !editor.canImprove}
-            onClick={() => void improveFromEditor()}
-          >
+        ) : display === "paste" && detail.versions.length === 0 && !editor.hasText ? (
+          // Nothing written yet: the AI's way is the normal draft (item 157, PR 4).
+          <Button variant="ai" data-testid="draft-from-editor" disabled={providers.provider === null} onClick={() => void run({ kind: "draft" })}>
             <Icon name="sparkle" />
-            {t("section.improve")}
+            {t("section.startAiAction")}
           </Button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ai" data-testid="complete-from-editor" disabled={providers.provider === null || !editor.hasText} onClick={() => void completeFromEditor()}>
+              <Icon name="sparkle" />
+              {t("section.complete")}
+            </Button>
+            <Button
+              variant="ai"
+              data-testid="improve-from-editor"
+              disabled={providers.provider === null || !editor.canImprove}
+              onClick={() => void improveFromEditor()}
+            >
+              <Icon name="sparkle" />
+              {t("section.improve")}
+            </Button>
+          </div>
         )}
       </div>
     );
@@ -583,7 +603,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
         onTreatLines={() => void linesToParagraphs(current.text)}
       />
     );
-    footer = <Composer key={current.number} version={current} nextNumber={nextNumber} providers={providers} onRequest={(request) => void run(request)} onEdit={() => startEditing("edit")} />;
+    footer = <Composer key={current.number} version={current} providers={providers} onRequest={(request) => void run(request)} onEdit={() => startEditing("edit")} />;
   }
 
   return (
@@ -649,6 +669,40 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
         {body}
       </div>
     </WorkArea>
+  );
+}
+
+/**
+ * The empty section (item 157, PR 4; the owner's decision of 5 Dec 2026: one mode, she and the AI work together, so no "A mano / Con la
+ * IA" choice): one panel, as the map's and the plan's start panels, with her text and the AI's draft side by side. With no AI
+ * connected, a link to Settings stands in for the AI's button (P7).
+ */
+function SectionStart({ providers, onPaste, onDraft }: { providers: Providers; onPaste: () => void; onDraft: () => void }) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const connected = providers.provider !== null || providers.loading;
+  return (
+    <section data-testid="section-start" aria-labelledby={headingId} className="flex max-w-list flex-col items-start gap-3 rounded-lg border border-border-control bg-surface p-4.5">
+      <h2 id={headingId} className="text-md font-semibold">
+        {t("section.start.title")}
+      </h2>
+      <p className="max-w-measure text-sm text-fg-muted">{t("section.start.body")}</p>
+      <div className="flex flex-wrap items-start gap-2">
+        <Button variant="primary" onClick={onPaste}>
+          <Icon name="pencil" />
+          {t("section.startHandAction")}
+        </Button>
+        {connected ? (
+          <Button variant="ai" disabled={providers.provider === null} onClick={onDraft}>
+            <Icon name="sparkle" />
+            {t("section.startAiAction")}
+          </Button>
+        ) : (
+          <ConnectButton />
+        )}
+      </div>
+      {connected ? null : <p className="text-sm text-fg-muted">{t("section.start.connect")}</p>}
+    </section>
   );
 }
 
@@ -773,6 +827,8 @@ export function versionLabel(t: TFunction, version: SectionVersion): string {
       return t("section.labelParagraph", { number: (version.paragraphIndex ?? 0) + 1, request: shorten(version.request ?? "") });
     case "improve":
       return t("section.labelImprove");
+    case "complete":
+      return t("section.labelComplete");
     default:
       return t("section.labelEdited");
   }
@@ -869,10 +925,11 @@ function CopiedLine({ copied, section, approvedVersion, next, caseId }: { copied
     );
   }
   const lead = copiedLead(copied);
-  const warn = lead.key !== "copiedLead" || approvedVersion !== copied.number;
+  const warn = lead.key !== "copiedLead" || copied.reviews > 0 || approvedVersion !== copied.number;
   return (
     <p data-testid="copied-line" className={cn("max-w-reading text-sm font-medium", warn ? "text-warning" : "text-success")}>
       {lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })}{" "}
+      {copied.reviews > 0 ? `${t("reviewMark.copied", { count: copied.reviews })} ` : null}
       {withSlot(t("section.pasteWhere", { section: SLOT }), <span lang="en">{section.title}</span>)}
       {approvedVersion === null ? ` ${t("section.copiedNotApprovedYet")}` : approvedVersion !== copied.number ? ` ${t("section.copiedOtherVersion", { number: copied.number, approved: approvedVersion })}` : null}
       {next ? (
@@ -906,7 +963,9 @@ export function MarkNotSaved({ className }: { className?: string }) {
 function copiedSentence(t: TFunction, copied: Copied | "failed", section: ReportSection, approvedVersion: number | null, next: ReportSection | null): string {
   if (copied === "failed") return t("section.copyFailed");
   const lead = copiedLead(copied);
-  const parts = [lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count }), t("section.pasteWhere", { section: section.title })];
+  const parts = [lead.key === "copiedLead" ? t("section.copiedLead") : t(`section.${lead.key}`, { count: lead.count })];
+  if (copied.reviews > 0) parts.push(t("reviewMark.copied", { count: copied.reviews }));
+  parts.push(t("section.pasteWhere", { section: section.title }));
   if (approvedVersion === null) parts.push(t("section.copiedNotApprovedYet"));
   else if (approvedVersion !== copied.number) parts.push(t("section.copiedOtherVersion", { number: copied.number, approved: approvedVersion }));
   if (next) parts.push(t("section.nextSectionLink", { section: next.title }));
@@ -997,9 +1056,10 @@ function OwnTextEditor({
     if (keptId) void window.aba.failedSaveShown(keptId).catch(() => undefined);
   }, [keptId]);
   const canImprove = canImproveFromEditor(text.value, opened);
+  const hasText = text.value.trim() !== "";
   useEffect(() => {
-    onState({ status: text.status, saved, canImprove });
-  }, [onState, text.status, saved, canImprove]);
+    onState({ status: text.status, saved, canImprove, hasText });
+  }, [onState, text.status, saved, canImprove, hasText]);
   useEffect(() => {
     textRef.current = text.value;
   }, [textRef, text.value]);
@@ -1122,19 +1182,20 @@ function bandTitle(t: TFunction, generation: SectionGeneration): string {
   return t("section.bandReading");
 }
 
-/** The request box while the AI writes: visible, waiting. */
-function WaitingComposer({ nextNumber }: { nextNumber: number }) {
+/** The "Correct" box while the AI writes: visible, waiting. */
+function WaitingComposer() {
   const { t } = useTranslation();
   return (
     <div className="flex max-w-list items-center gap-2">
       <input
         disabled
-        aria-label={t("section.askLabel")}
+        aria-label={t("correct.label")}
         placeholder={t("section.composerWaiting")}
         className="min-h-control min-w-0 flex-1 rounded-md border border-border-control bg-surface px-3 text-base disabled:cursor-not-allowed disabled:opacity-60"
       />
       <Button variant="ai" disabled>
-        {t("section.createVersion", { number: nextNumber })}
+        <Icon name="sparkle" />
+        {t("correct.button")}
       </Button>
     </div>
   );
@@ -1278,72 +1339,58 @@ function SectionText({
   );
 }
 
-/** The request box, docked at the foot of the pane (layout rule 3): Edit by hand on the left, the AI request on the right. */
-function Composer({ version, nextNumber, providers, onRequest, onEdit }: { version: SectionVersion; nextNumber: number; providers: Providers; onRequest: (request: SectionRequestInput) => void; onEdit: () => void }) {
+/**
+ * The foot of the pane (layout rule 3): Edit by hand on the left, and the shared "Correct" box (item 157): her correction of the
+ * text, applied as a new version that keeps everything else and her own paragraphs word for word. It stays under each new version.
+ */
+function Composer({ version, providers, onRequest, onEdit }: { version: SectionVersion; providers: Providers; onRequest: (request: SectionRequestInput) => void; onEdit: () => void }) {
   const { t } = useTranslation();
-  const [request, setRequest] = useState("");
-  const askId = useId();
-  const hintId = useId();
   return (
-    <form
-      data-testid="composer"
-      className="flex max-w-list flex-col gap-1.5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const asked = request.trim();
-        if (!asked || !providers.provider) return;
-        onRequest({ kind: "change", fromVersion: version.number, request: asked });
-        setRequest("");
-      }}
-    >
-      {/* One row beside the rail (mockup 09): the request box gives way, the two buttons keep their width. */}
-      <div className="flex flex-wrap items-center gap-2 @split:flex-nowrap">
-        <Button onClick={onEdit} className="shrink-0">
-          <Icon name="pencil" />
-          {t("section.editByHand")}
-        </Button>
-        <div className="relative min-w-48 flex-1 @split:min-w-0">
-          <Icon name="sparkle" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-fg-on-accent-subtle" />
-          <label htmlFor={askId} className="sr-only">
-            {t("section.askLabel")}
-          </label>
-          <input
-            id={askId}
-            aria-describedby={hintId}
-            value={request}
-            maxLength={MAX_REQUEST_LENGTH}
-            placeholder={t("section.askPlaceholder")}
-            onChange={(event) => setRequest(event.target.value)}
-            className="min-h-control w-full rounded-md border border-border-control bg-surface pr-3 pl-9 text-base"
-          />
-        </div>
-        {providers.provider === null && !providers.loading ? (
-          <ConnectButton />
-        ) : (
-          <Button type="submit" variant="ai" disabled={request.trim() === "" || providers.provider === null} className="shrink-0">
-            {t("section.createVersion", { number: nextNumber })}
+    <CorrectBox
+      testId="composer"
+      // A text all hers: the AI changes her text as she asks (review of PR 1, S1); otherwise her paragraphs stay word for word.
+      hint={t(version.allHers ? "correct.hintHers" : "correct.hint") + " " + t("section.paragraphTip")}
+      disabled={providers.provider === null}
+      onCorrect={(correction) => onRequest({ kind: "change", fromVersion: version.number, request: correction })}
+      before={
+        <>
+          <Button onClick={onEdit} className="shrink-0">
+            <Icon name="pencil" />
+            {t("section.editByHand")}
           </Button>
-        )}
-      </div>
-      <p id={hintId} className="text-xs text-fg-muted">
-        {t("section.askHint")}
-      </p>
-    </form>
+          {/* "Complete" on any text (item 157, PR 4): her paragraphs stay word for word, only what is missing is added. */}
+          <Button variant="ai" data-testid="complete-section" disabled={providers.provider === null} onClick={() => onRequest({ kind: "complete", fromVersion: version.number })} className="shrink-0">
+            <Icon name="sparkle" />
+            {t("section.complete")}
+          </Button>
+        </>
+      }
+      after={providers.provider === null && !providers.loading ? <ConnectButton /> : undefined}
+    />
   );
 }
 
-/** The markers the model leaves stand out in the text. Also "Leer todo" (Review.tsx). */
+/** The markers the model leaves stand out in the text: [MISSING] and [CHECK] in amber, [REVIEW] (the AI wrote it, item 157) as the AI's chip. Also "Leer todo" (Review.tsx). */
 export function Highlighted({ text }: { text: string }) {
-  const parts = text.split(/(\[(?:MISSING|CHECK)\s*:[^\]]*\])/u);
+  // The shared reader (markerSpans), so a nested note ("[REVIEW: is [CLIENT]'s routine]") is marked whole (review N3).
+  const parts: Array<{ text: string; kind: "missing" | "check" | "review" | null }> = [];
+  let at = 0;
+  for (const span of markerSpans(text)) {
+    const start = span.kind === "review" ? text.indexOf("[", span.start) : span.start;
+    if (start > at) parts.push({ text: text.slice(at, start), kind: null });
+    parts.push({ text: text.slice(start, span.end), kind: span.kind });
+    at = span.end;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), kind: null });
   return (
     <>
       {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <mark key={index} className="rounded-sm bg-warning-subtle px-0.5 text-warning">
-            {part}
+        part.kind ? (
+          <mark key={index} data-marker={part.kind === "review" ? "review" : undefined} className={part.kind === "review" ? `${reviewChipClass} px-0.5` : "rounded-sm bg-warning-subtle px-0.5 text-warning"}>
+            {part.text}
           </mark>
         ) : (
-          part
+          part.text
         ),
       )}
     </>
@@ -1354,6 +1401,13 @@ function GenerationOutcomeMessage({ generation, providers }: { generation: Secti
   const { t } = useTranslation();
   const outcome = generation.outcome;
   if (!outcome || outcome.kind === "saved" || outcome.kind === "checked") return null;
+  if (outcome.kind === "unchanged") {
+    return (
+      <p role="status" data-testid="complete-unchanged" className="max-w-reading rounded-md border border-border px-3.5 py-2 text-sm font-medium text-fg">
+        {t("section.completeUnchanged")}
+      </p>
+    );
+  }
   if (outcome.kind === "saved-before-stop") {
     return (
       <p role="status" className="max-w-reading rounded-md border border-border px-3.5 py-2 text-sm font-medium text-fg">
@@ -1372,6 +1426,8 @@ function GenerationOutcomeMessage({ generation, providers }: { generation: Secti
             ? t("section.saveFailed")
             : outcome.kind === "not-one-paragraph"
               ? t("section.notOneParagraph")
+              : outcome.kind === "her-text-changed"
+                ? t("section.herTextChanged")
               : outcome.kind === "too-long"
                 ? t("section.tooLong")
                 : t("section.failed");
@@ -1661,6 +1717,41 @@ function CheckItem({ tone, children }: { tone: "warning" | "success" | "neutral"
   );
 }
 
+/** One finding of her writing checks: what is wrong, the words it is about and a link to the paragraph. */
+function WritingItem({ finding }: { finding: WritingFinding }) {
+  const { t } = useTranslation();
+  return (
+    <CheckItem tone="warning">
+      <span className="flex items-baseline gap-1.5">
+        <Icon name="pencil" className="shrink-0 text-fg-muted" />
+        <span>{writingLine(t, finding)}</span>
+      </span>
+      <span lang="en" className="text-xs text-fg-muted">
+        {writingExcerpt(finding.excerpt)}
+      </span>
+      <ParagraphLink number={finding.paragraph + 1} />
+    </CheckItem>
+  );
+}
+
+/** The sentences over her length, in one soft line: how many, and a link to each paragraph. */
+function LongSentences({ findings }: { findings: readonly WritingFinding[] }) {
+  const { t } = useTranslation();
+  const long = findings.filter((finding) => finding.soft);
+  if (long.length === 0) return null;
+  const paragraphs = [...new Set(long.map((finding) => finding.paragraph))];
+  return (
+    <CheckItem tone="neutral">
+      <span data-testid="section-long-sentences">{t("section.longSentences", { count: long.length })}</span>
+      <span className="flex flex-wrap gap-x-2">
+        {paragraphs.map((paragraph) => (
+          <ParagraphLink key={paragraph} number={paragraph + 1} />
+        ))}
+      </span>
+    </CheckItem>
+  );
+}
+
 /** A link to a paragraph of the text: it scrolls there and takes the focus. */
 function ParagraphLink({ number }: { number: number }) {
   const { t } = useTranslation();
@@ -1709,6 +1800,10 @@ function BeforeApprove({
   const headingId = useId();
   const issues = checkStructure(version.text, detail.shape);
   const markers = findMarkers(version.text);
+  const noteNumbers = reviewNumbers(version.text);
+  const attributions = findBcbaAttributions(version.text);
+  const writing = writingFindings(version.text, { kind: "section", section: detail.id });
+  const hardWriting = writing.filter((finding) => !finding.soft);
   const consistency = version.consistency;
   const contradictions = consistency?.status === "found" ? consistency.items.length : 0;
   const recheck =
@@ -1724,9 +1819,18 @@ function BeforeApprove({
         {markers.map((marker, index) => (
           <CheckItem key={`marker-${index}`} tone="warning">
             <span>
-              {marker.kind === "missing" ? t("section.missingLabel") : t("section.checkLabel")}: <span lang="en">{marker.note}</span>
+              {marker.kind === "missing" ? t("section.missingLabel") : marker.kind === "review" ? t("reviewMark.label") : t("section.checkLabel")}: <span lang="en">{marker.note}</span>
             </span>
             <ParagraphLink number={marker.paragraph + 1} />
+          </CheckItem>
+        ))}
+        {attributions.map((attribution, index) => (
+          <CheckItem key={`bcba-${index}`} tone="warning">
+            <span data-testid="section-bcba-source">
+              {t("section.bcbaSourceLabel")}: <span lang="en">“{attribution.sentence}”</span>
+            </span>
+            <span className="text-xs text-fg-muted">{t("section.bcbaSourceHint")}</span>
+            <ParagraphLink number={attribution.paragraph + 1} />
           </CheckItem>
         ))}
         {issues.map((issue, index) => (
@@ -1737,7 +1841,17 @@ function BeforeApprove({
             {issue.kind === "formatting" ? <ParagraphLink number={issue.paragraph + 1} /> : null}
           </CheckItem>
         ))}
-        {markers.length === 0 && issues.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
+        {noteNumbers.map((item) => (
+          <CheckItem key={`review-number-${item.paragraph}`} tone="warning">
+            <span data-testid="review-number">{t("reviewMark.numbers", { numbers: item.numbers.join(", ") })}</span>
+            <ParagraphLink number={item.paragraph + 1} />
+          </CheckItem>
+        ))}
+        {hardWriting.map((finding, index) => (
+          <WritingItem key={`writing-${index}`} finding={finding} />
+        ))}
+        <LongSentences findings={writing} />
+        {markers.length === 0 && issues.length === 0 && noteNumbers.length === 0 && attributions.length === 0 && hardWriting.length === 0 ? <CheckItem tone="success">{t("section.nothingMarked")}</CheckItem> : null}
         {version.planChanged && version.planChanged.length > 0 ? (
           <CheckItem tone="warning">
             <span data-testid="section-plan-changed">{t("section.planChanged", { parts: version.planChanged.map((part) => t(`planStep.partNames.${part as "programs"}`)).join(", ") })}</span>
@@ -1778,7 +1892,7 @@ function BeforeApprove({
           </CheckItem>
         )}
       </ul>
-      {!approved && (markers.length > 0 || issues.length > 0 || contradictions > 0) ? <p className="text-xs text-fg-muted">{t("section.approveAnyway")}</p> : null}
+      {!approved && (markers.length > 0 || issues.length > 0 || attributions.length > 0 || hardWriting.length > 0 || contradictions > 0) ? <p className="text-xs text-fg-muted">{t("section.approveAnyway")}</p> : null}
     </section>
   );
 }
@@ -1802,6 +1916,10 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
   const text = version?.text ?? "";
   const issues = checkStructure(text, detail.shape);
   const markers = findMarkers(text);
+  const attributions = findBcbaAttributions(text);
+  const writing = writingFindings(text, { kind: "section", section: detail.id });
+  const hardWriting = writing.filter((finding) => !finding.soft);
+  const long = writing.length - hardWriting.length;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1.5">
       <RailHeading id={headingId}>{t("section.checksHeading")}</RailHeading>
@@ -1816,6 +1934,32 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
           ) : null}
         </CheckRow>
         <CheckRow name={t("section.checkMissing")} value={markers.length === 0 ? t("section.missingNone") : t("section.missingCount", { count: markers.length })} tone={markers.length === 0 ? "success" : "warning"} />
+        <CheckRow name={t("section.checkBcbaSource")} value={attributions.length === 0 ? t("section.missingNone") : t("section.structureIssues", { count: attributions.length })} tone={attributions.length === 0 ? "success" : "warning"}>
+          {attributions.length > 0 ? (
+            <>
+              <ul data-testid="section-bcba-source" className="flex flex-col gap-0.5 text-xs text-fg-muted">
+                {attributions.map((attribution, index) => (
+                  <li key={index} lang="en">
+                    “{attribution.sentence}”
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-fg-muted">{t("section.bcbaSourceHint")}</p>
+            </>
+          ) : null}
+        </CheckRow>
+        <CheckRow name={t("section.checkWriting")} value={hardWriting.length === 0 ? t("section.writingNone") : t("section.structureIssues", { count: hardWriting.length })} tone={hardWriting.length === 0 ? "success" : "warning"}>
+          {hardWriting.length > 0 || long > 0 ? (
+            <ul data-testid="section-writing" className="flex flex-col gap-0.5 text-xs text-fg-muted">
+              {hardWriting.map((finding, index) => (
+                <li key={index}>
+                  {writingLine(t, finding)} <span lang="en">({writingExcerpt(finding.excerpt, 60)})</span>
+                </li>
+              ))}
+              {long > 0 ? <li>{t("section.longSentences", { count: long })}</li> : null}
+            </ul>
+          ) : null}
+        </CheckRow>
         <CheckRow name={t("section.checkConsistency")} value={t("section.consistencyAtEnd")} tone="neutral" />
       </div>
     </section>
@@ -1823,7 +1967,8 @@ function LiveChecks({ detail, version }: { detail: SectionDetail; version: Secti
 }
 
 /**
- * How many checks are open on the text shown (what is marked, what the structure lacks, what
+ * How many checks are open on the text shown (what is marked, what the structure lacks, the
+ * sentences that give "the BCBA" as a source, what
  * contradicts her sections): the count on the rail's button below 1024 px (T2, mockup 13),
  * where the rail is a panel and its checks are out of view. While she writes by hand, her text
  * as last saved, as the rail's live checks read it. None while the AI writes or before a start.
@@ -1832,7 +1977,7 @@ function openChecks(detail: SectionDetail, version: SectionVersion | null, editi
   if (!version) return null;
   // While she edits, the consistency check waits for the end (LiveChecks): it is not counted.
   const contradictions = !editing && version.consistency?.status === "found" ? version.consistency.items.length : 0;
-  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + contradictions;
+  return checkStructure(version.text, detail.shape).length + findMarkers(version.text).length + reviewNumbers(version.text).length + findBcbaAttributions(version.text).length + openWritingFindings(writingFindings(version.text, { kind: "section", section: detail.id })) + contradictions;
 }
 
 function structureIssueText(t: TFunction, issue: StructureIssue): string {

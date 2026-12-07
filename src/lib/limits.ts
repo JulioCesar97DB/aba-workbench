@@ -2,7 +2,7 @@ import type { PromptParts, ProviderId } from "./providers/types.ts";
 
 /**
  * Each provider's documented limits for one generation request, checked before anything is sent. Every source is text since
- * T9, PR 3 (a PDF's text is read on her computer, never sent as a file), so the limits are on text: Claude's on the whole
+ * T9, PR 3 (a PDF's text is read on the BCBA's computer, never sent as a file), so the limits are on text: Claude's on the whole
  * request and on its context window, which holds the request and the output room it asks for; OpenAI's on its models' maximum
  * input, the smaller of the models the app offers (review round 1 of PR 3, S7). One entry per provider, next to its source:
  * update the entry, its source and checkedOn together when a provider changes its limits.
