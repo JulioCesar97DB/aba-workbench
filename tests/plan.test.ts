@@ -453,9 +453,30 @@ test("checks: her writing answers on every plan text she pastes (questionnaire o
       ["programs", "long-dash"],
       ["programs", "quote"],
       ["programs", "date"],
+      // Item 179: RBT is never written in full in section 14's texts.
+      ["interventions", "acronym"],
     ],
   );
   assert.ok(found.every((finding) => finding.kind === "writing" && finding.excerpt.length > 0));
+});
+
+test("checks (item 179): abbreviations in the plan's texts are written in full once per section, a glossary entry's name included; the intro is checked and our draft passes", () => {
+  let data = withMap();
+  [data] = add(data, "strategies", { name: claim("Functional communication training (FCT)"), kind: "teaching", functions: [] });
+  [data] = add(data, "strategies", { name: claim("Differential reinforcement of other behavior"), kind: "consequence", functions: [] });
+  [data] = add(data, "glossary", { strategyId: "stg-1", definition: claim("Teaching a request that gets the same outcome as the behavior."), implementation: claim("With Tomás, the registered behavior technician (RBT) prompts FCT for breaks.") });
+  [data] = add(data, "glossary", { strategyId: "stg-2", definition: claim("Reinforcing the absence of a behavior for an interval."), implementation: claim("The RBT resets the timer; DRO starts at a short interval.") });
+  [data] = add(data, "interventions", { function: "escape", kind: "maladaptive", behaviorIds: ["beh-2"], groupId: null, text: claim("The RBT uses FCT and DRA."), strategyIds: [], safetyFirst: false });
+  const acronyms = (found: ReturnType<typeof checksOf>) => found.flatMap((finding) => (finding.kind === "writing" && finding.group === "acronym" ? [[finding.item.part, finding.item.id, finding.detail]] : []));
+  assert.deepEqual(acronyms(checksOf(data)), [
+    ["interventions", "hbi-1", "RBT"],
+    ["glossary", "glo-2", "DRO"],
+  ], "FCT and RBT are spelled out in the glossary; DRO is not; section 14 starts again, flagged once per item");
+  assert.deepEqual(acronyms(checksOf(data, "Interventions follow the BCBA's plan; PECS is used.")).filter(([part]) => part === "planInputs"), [["planInputs", "plan", "PECS"]], "the intro is read with section 14");
+  const intro = checksOf(withMap(), "The interventions below are organized by the hypothesized function of each behavior.").filter((finding) => finding.kind === "writing");
+  assert.deepEqual(intro.map((finding) => (finding.kind === "writing" ? finding.group : "")), ["hypothesized"], "a saved intro is never rewritten: the check flags it");
+  assert.deepEqual(checksOf(withMap(), HBI_INTRO_DRAFT).filter((finding) => finding.kind === "writing"), [], "our draft passes her writing checks");
+  assert.doesNotMatch(HBI_INTRO_DRAFT, /hypothes/i);
 });
 
 test("checks: the glossary covers every strategy by the same name, with its numbers, no Implementation: label, and varied openings", () => {
@@ -467,6 +488,7 @@ test("checks: the glossary covers every strategy by the same name, with its numb
   assert.deepEqual(
     found.filter((finding) => finding.view === "glossary").map((finding) => [finding.kind, "itemName" in finding ? finding.itemName : ""]),
     [
+      ["writing", "Effective instruction delivery"], // item 179: RBT is never written in full in the glossary
       ["glossary-missing", "Visual timer"],
       ["glossary-number", "Effective instruction delivery"],
     ],

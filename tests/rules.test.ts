@@ -235,7 +235,7 @@ test("T2 (owner's decision, 2026-11-28): the BCBA's default thresholds are in th
   assert.match(behaviors, /first to last: a threshold the BCBA's sections give for this child, then one the sources give for this child, then one in `<standing-instructions>`/);
   assert.match(behaviors, /one threshold at a time/);
   assert.doesNotMatch(behaviors, /passive or precursor form/);
-  assert.match(behaviors, /^version: 6$/m, "v6: item 157, a primary function proposed and marked [REVIEW] when none meets the bar");
+  assert.match(behaviors, /^version: 7$/m, "v6: item 157, a primary function proposed and marked [REVIEW] when none meets the bar; v7: item 179, the definition's length");
 });
 
 test("T2: the behaviors rules carry the BCBA's confirmed defaults: 8 to 14 behaviors, examples across functions, three non-examples, precursors inside, frequency first, the caregiver's count", () => {

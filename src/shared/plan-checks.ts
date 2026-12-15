@@ -37,7 +37,7 @@ import {
   type PlanPartId,
   type PlanView,
 } from "./plan.ts";
-import { writingFindings, type WritingGroup } from "./writing-checks.ts";
+import { acronymHits, writingFindings, type WritingGroup } from "./writing-checks.ts";
 
 export interface ItemRef {
   part: PlanPartId;
@@ -400,7 +400,12 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
   }
 
   // The BCBA's writing answers on the texts the BCBA pastes into ABA Matrix (p1q4, p1q13 and the rest): one finding per item and kind.
-  const write = (part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>) => {
+  // Abbreviations (p1q7) are read per section of the report the texts are pasted into (item 179): one written in full, in
+  // parentheses after its name, anywhere in that section's texts is spelled out (a glossary entry's name counts); one never
+  // spelled out there is flagged once, on the first item that uses it.
+  type Abbreviation = { part: PlanPartId; id: string; name: string; view: PlanViewId; fn: FunctionName | null; token: string; excerpt: string };
+  const abbreviations = new Map<string, { texts: string[]; used: Abbreviation[] }>();
+  const write = (part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>, lead = "") => {
     const seen = new Set<WritingGroup>();
     for (const value of texts) {
       for (const found of writingFindings(value, { kind: "field" })) {
@@ -409,6 +414,12 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
         findings.push({ view, function: fn, kind: "writing", item: { part, id }, itemName: name, group: found.group, excerpt: found.excerpt, ...(found.detail !== undefined ? { detail: found.detail } : {}) });
       }
     }
+    const section = part === "planInputs" ? "interventions" : part;
+    const group = abbreviations.get(section) ?? { texts: [], used: [] };
+    abbreviations.set(section, group);
+    const own = [lead, ...texts].filter((value) => value.trim() !== "").join("\n\n");
+    group.texts.push(own);
+    for (const hit of acronymHits(own)) if (hit.detail) group.used.push({ part, id, name, view, fn, token: hit.detail, excerpt: hit.sentence });
   };
   for (const entry of plan.parts.interventions.items.filter((item) => !isRejected(item))) {
     const where = blockOf(entry.function);
@@ -416,11 +427,22 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     write("interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
   }
   for (const program of programs) write("programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
-  for (const entry of glossary) write("glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)]);
+  for (const entry of glossary) write("glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)], strategyName(entry.strategyId) + ":");
   for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write("caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
   if (input.hbiIntro) {
     const first = blocks[0]?.function ?? null;
     write("planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
+  }
+  for (const { texts, used } of abbreviations.values()) {
+    const all = texts.join("\n\n");
+    const flagged = new Set<string>();
+    const items = new Set<string>();
+    for (const use of used) {
+      if (flagged.has(use.token) || items.has(use.part + ":" + use.id) || all.includes("(" + use.token + ")") || all.includes("(" + use.token + "s)")) continue;
+      flagged.add(use.token);
+      items.add(use.part + ":" + use.id);
+      findings.push({ view: use.view, function: use.fn, kind: "writing", item: { part: use.part, id: use.id }, itemName: use.name, group: "acronym", excerpt: use.excerpt, detail: use.token });
+    }
   }
 
   // The glossary (D13, D15; §5.4).
