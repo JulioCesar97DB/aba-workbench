@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { aiReviewSchema, AI_REVIEW_RULES_FILE, AI_REVIEW_SCHEMA_NAME, parseAiReviewAnswer, type AiReviewFormat, type AiReviewSent, type ParsedFinding } from "../lib/ai-review.ts";
 import { refusedFormat } from "../lib/case-map-extraction.ts";
-import { loadRulesFile, SECTIONS, sectionRequestSystem } from "../lib/rules.ts";
+import { joinedRules, loadRulesFile, PLAN_RULES_FILES, SECTIONS, sectionRequestSystem } from "../lib/rules.ts";
 import type { Effort, Provider, ProviderCredential } from "../lib/providers/types.ts";
 import { AI_REVIEW_CONCURRENCY, reviewGroups, type AiReviewFinding } from "../shared/ai-review.ts";
 import type { DraftingProvider, GenerationUpdateEvent } from "../shared/api.ts";
@@ -101,21 +101,22 @@ function reviewedSections(data: CaseData): Omit<Reviewed, "size">[] {
 
 /**
  * Every request of a review, in order. What each request carries counts in each (the coordinator's decisions of 6 Dec 2026, the
- * second after the review of PR 5, S5): the cached system rules, the review's rules, the documents, the Plan, the notes and the
+ * second after the review of PR 5, S5): the cached system rules, the review's rules, the plan rules when the Plan is sent, the documents, the Plan, the notes and the
  * summary (measured with no section sent in full, its largest), then each section's text and rules.
  */
 export async function reviewPlanOf(data: CaseData, rulesDir: string, plan: string | null = acceptedPlanForReview(data).json): Promise<{ sections: Reviewed[]; groups: Reviewed[][]; sources: OutgoingSource[] }> {
   const sources = outgoingSourcesOf(data);
   const listed = reviewedSections(data);
-  const [rules, system, review] = await Promise.all([
+  const [rules, system, review, planRules] = await Promise.all([
     Promise.all(listed.map((section) => loadRulesFile(rulesDir, SECTIONS[section.id].file))),
     sectionRequestSystem(rulesDir),
     loadRulesFile(rulesDir, AI_REVIEW_RULES_FILE),
+    plan ? joinedRules(PLAN_RULES_FILES, rulesDir) : null,
   ]);
   const sections = listed.map((section, index) => ({ ...section, size: section.text.length + rules[index].body.length }));
   const documents = sources.reduce((sum, source) => sum + source.text.length + source.title.length, 0);
   const summary = assessmentContextOf(data, { kind: "plan", parts: FILL_PARTS }, { sections: [] }).summary ?? "";
-  const base = system.system.length + review.body.length + documents + (plan?.length ?? 0) + (sessionNotes(data)?.length ?? 0) + summary.length;
+  const base = system.system.length + review.body.length + (planRules?.body.length ?? 0) + documents + (plan?.length ?? 0) + (sessionNotes(data)?.length ?? 0) + summary.length;
   return { sections, groups: reviewGroups(sections, base), sources };
 }
 

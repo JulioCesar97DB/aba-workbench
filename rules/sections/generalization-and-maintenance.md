@@ -1,10 +1,10 @@
 ---
 id: section-generalization-and-maintenance
-version: 12
-updated: 2026-12-04
+version: 13
+updated: 2026-12-15
 paragraphs: 2-2
 words: 150-320
-sources: The BCBA's questionnaire answers of 2026-11-27 (a general plan suffices), the BCBA's own description of this section (2026-11-21), the BCBA's corrected example (read 2026-11-21), and the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of the BCBA's gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
+sources: The BCBA's questionnaire answers of 2026-11-27 (a general plan suffices), the BCBA's own description of this section (2026-11-21), the BCBA's corrected example (read 2026-11-21), and the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of the BCBA's gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...]; natural consequences, common stimuli and visual supports kept while prompts fade are the owner's brief of 2026-12-15 (item 179), from the owner's notes on the BCBA's patterns.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
@@ -20,7 +20,7 @@ Exactly two paragraphs.
 
 It is written for the whole plan, not goal by goal (the BCBA's answer: the general plan is enough), in about 150 to 300 words.
 
-1. Generalization. Skills and replacement behaviors are taught with the same discriminative stimulus (SD) and then practiced across settings and people: name this child's settings (home, school, community, as the assessment names them) and people (the caregivers, siblings, teachers, RBTs the sources name). The prompt hierarchy is adjusted as the child's proficiency grows. One or two brief examples taken from this child's own goals and replacement behaviors, as named elsewhere in the assessment, make it this child's.
+1. Generalization. Skills and replacement behaviors are taught with the same discriminative stimulus (SD) and then practiced across settings and people: name this child's settings (home, school, community, as the assessment names them) and people (the caregivers, siblings, teachers, RBTs the sources name). Teaching uses common stimuli (the same materials, cues and visual supports in sessions, at home and in the other settings) and ends in natural consequences (the request gets the real item, break or help, the routine's own outcome), so the skill keeps working outside sessions. The prompt hierarchy is adjusted as the child's proficiency grows, and prompts fade while the visual supports stay in place. One or two brief examples taken from this child's own goals and replacement behaviors, as named elsewhere in the assessment, make it this child's.
 
 2. Maintenance. After mastery, weekly probes check that each skill is still performed. The reinforcement schedule is thinned from continuous to intermittent, and prompts are faded. Close by saying that if performance drops, the reinforcement schedule and the prompts that were removed are reinstated, and removed again once the level is regained.
 

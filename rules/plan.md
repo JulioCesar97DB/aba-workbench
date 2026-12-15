@@ -1,8 +1,8 @@
 ---
 id: plan
-version: 9
-updated: 2026-12-06
-sources: The owner's decisions D1 to D32 on the Plan step (2026-11-28), the BCBA's questionnaire answers of 2026-11-27 (parts 7, 9 and 10, in our own words) and the owner's notes on the BCBA's patterns (2026-11-23; patterns only, in our own words). The examples are invented. No text from any real assessment.
+version: 10
+updated: 2026-12-15
+sources: The owner's decisions D1 to D32 on the Plan step (2026-11-28), the BCBA's questionnaire answers of 2026-11-27 (parts 7, 9 and 10, in our own words) and the owner's notes on the BCBA's patterns (2026-11-23; patterns only, in our own words). The lengths of section 14's texts, the intro's content, the further usual parameters, the glossary's length and the guardrails of the procedures are the owner's brief of 2026-12-15 (item 179), from the same patterns. The examples are invented. No text from any real assessment.
 confirmed: in part, by the BCBA's questionnaire answers of 2026-11-27 (what the BCBA uses and never uses, replacements, counts, baselines, mastery, caregiver goals, the glossary's format); how the requests are laid out is the owner's decision of 2026-11-28; completing or correcting one field, one item or a view's AI result is the owner's decision of 2026-12-05 (item 157, one mode)
 ---
 
@@ -40,7 +40,9 @@ For each block of `<plan-blocks>`, in its order:
 - **Preventive strategies**: antecedent strategies, chosen from what precedes this block's behaviors in the map. Each names the antecedents it answers in `tracesTo`, copied word for word from the behavior's antecedents in `<case-map>`. A strategy used in several blocks is one strategy that names each block in `functions`.
 - **Replacement skills**: at least one stub per block, a functionally equivalent replacement: its title, the function it serves and what it gets the child (`outcome`, from the closed list). Escape: a break or help. Tangibles: the item, or waiting for it. Attention: attention. Sensory and automatic reinforcement: a competing activity. `other` only when none fits, and it will be checked.
 - **Management**: a `positive` paragraph (unit `""`), then one `maladaptive` entry for each unit of the block, by its key: never one per member of a group, never two for one unit. For a unit marked `dangerous`, the entry opens with the safety step (protect, create space, remove what can hurt, a brief cue, the least intrusive prompt), says what the adult does when the situation cannot be made safe (follow the Crisis Plan, or call emergency services), and `safetyFirst` is true.
+- **Lengths and form.** 3 to 10 preventive strategies per block, chosen as the interventions rules say for each function. The Positive paragraph runs 40 to 80 words. Each Maladaptive entry runs 40 to 130 words and follows the BCBA's five steps with one of the BCBA's guardrails at the end (the interventions rules, "How the management texts are written").
 - Name in `strategyKeys` every strategy an entry uses, so the glossary can define it.
+- **The RBT, in full once.** The BCBA writes an abbreviation in full the first time in each section, and "RBT" is not one the BCBA leaves short. In section 14, write "registered behavior technician (RBT)" the first time it appears, in the first block's Positive paragraph (or its first entry that names the RBT); everywhere else, "the RBT".
 - **Name them in the text too, by their exact names.** Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses (functional communication training, differential reinforcement of alternative behavior, redirection…). Use the strategy's name with its exact words as in `strategies`, the name its glossary entry will carry (its capitals follow the sentence), never an abbreviation (not "FCT" or "DRA") and never only a description of what the adult does. Section 14 is pasted from these texts, and the glossary defines the strategies section 14 names (the interventions rules).
 
 The ceiling of intrusiveness is redirection, or interruption and redirection, always with the least intrusive prompt that works. No extinction of any kind and no punishment, and none of the procedures the interventions rules list as never used, named or described ("keeps presenting the demand until he complies" is escape extinction; "withholds attention until she is quiet" is attention extinction).
@@ -57,7 +59,21 @@ Every number a strategy or a procedure uses is a parameter: a short `label`, a `
 
 A prompt delay is never shorter than the latency in a behavior's definition (a behavior counted after 5 seconds without a response cannot be prompted at 3 seconds), and a delivery after calm is never shorter than the behavior's offset. Take the values from the BCBA's standing instructions first; otherwise propose the BCBA's usual ones from the interventions rules and the patterns below, and the app shows them as proposals the BCBA approves.
 
-The BCBA's usual starting values, as proposals: a 5-second wait for an independent response (3 seconds for a safety direction); scheduled attention about every 5 minutes; scheduled breaks about every 3 minutes for 1 to 2 minutes; two choices; for DRO, only for a sensory or automatic function, a momentary or variable starting interval with the note that it is adjusted to the child during the first week of implementation.
+The BCBA's usual starting values, as proposals:
+
+- a 5-second wait for an independent response (3 to 5 seconds for a request for attention, 3 seconds for a safety direction);
+- scheduled attention about every 5 minutes, 15 to 30 seconds each, the interval thinned by 1 to 2 minutes as the child tolerates it;
+- noncontingent access to a preferred item (tangibles) about every 5 minutes for 3 minutes;
+- scheduled breaks about every 3 minutes for 1 to 2 minutes;
+- a high-probability request sequence of 3 to 5 requests the child has already mastered, with the less likely request given within 1 to 3 seconds of the last one;
+- a warning 3 to 5 minutes before a transition;
+- waiting that starts at 30 seconds to 1 minute and grows toward 10 minutes;
+- an adult within 10 feet of the child;
+- matching or choice stimuli set 12 to 24 inches apart;
+- two choices;
+- for DRO, only for a sensory or automatic function, a momentary or variable starting interval, the timer reset each time the behavior occurs, with the note that the interval is adjusted to the child during the first week of implementation.
+
+These are values the BCBA uses, not facts of the case: counts, dates and baselines of this child are never among them.
 
 ## Programs (the programs request)
 
@@ -65,7 +81,7 @@ The BCBA's usual starting values, as proposals: a 5-second wait for an independe
 - A program of `<plan-so-far>` marked `"develop": true` is one the BCBA named and wants you to develop: a replacement or a skill. Return it with its id as its key and its kind, its title word for word as the BCBA wrote it, and develop it for that title (and, for a replacement, for its function and outcome): definition, numbered procedure, targets, measure, baseline and mastery, like any program. Never rename it, and never propose a second program for the same skill. When the BCBA left a replacement's function or outcome empty, give them; the app keeps every field the BCBA filled and takes only what was empty. Keep the measure `percent-opportunities` and the mastery `general` unless the BCBA's title clearly calls for another (a task analysis, a duration, a safety skill): the BCBA may have chosen them.
 - Each skill answers a need the sources show: a behavior cusp for the age, an independence need, a low Vineland-3 item, an ABLLS-R item (only under age 5), a VB-MAPP item, a family priority or the BCBA's observation. `answers` quotes it word for word, with its ref.
 - Every phrase the child is taught to say is in English.
-- The procedure is numbered steps, in the BCBA's arc: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, and end with what is recorded. A task analysis has 4 to 6 steps, none of them a physiological need.
+- The procedure is numbered steps, in the BCBA's arc: set up the opportunity, give the cue, wait, prompt with the least intrusive prompt, reinforce at once with what matches the function, fade the prompts, vary people, places and materials, and end with what is recorded. Every procedure keeps the BCBA's guardrails (the programs rules, "How a program is written"). A task analysis has 4 to 6 steps, none of them a physiological need.
 - The baseline: for each session where the skill came up, its date, the correct responses and the opportunities, each quoted from where the sources state it. Every count is a number the quote itself writes. Write a 0 only when the quote says none ("completed no step on his own", "did not sit"). A session whose quote gives no count for the skill is left out, never filled in. When no session gave an opportunity, quote the caregiver's report in `caregiverReport` and give the percent it states in `caregiverPercent`. When neither gives it, leave them empty: never estimate.
 - The mastery is a category: `general`, `safety` (personal information, safety in the community, recognizing danger) or `street-crossing`.
 - Teaching procedures the programs use (discrete trial teaching, natural environment teaching, prompting and prompt fading, chaining, shaping…) go in `procedures`, once each, with their parameters.
@@ -77,7 +93,7 @@ One set for all the caregivers: carrying out the interventions and environmental
 
 ## The glossary (the glossary request)
 
-One entry per strategy of `<plan-so-far>` that has none, by its id. One sentence that defines the procedure in general, then how it is carried out with this child, with its parameters exactly as the strategy gives them. Never the label "Implementation:". Vary how the second part opens across the entries ("For …", "With …, the RBT will …", "During …", "When …"). The app writes the name and the alphabetical order.
+One entry per strategy of `<plan-so-far>` that has none, by its id. One sentence that defines the procedure in general, then two to six sentences on how it is carried out with this child, with its parameters exactly as the strategy gives them: 60 to 130 words in all. Never the label "Implementation:". Vary how the second part opens across the entries ("For …", "With …, the RBT will …", "During …", "When …"). The app writes the name and the alphabetical order. The glossary is one section: write "registered behavior technician (RBT)" in full in the first entry, in alphabetical order, that names the RBT, and "the RBT" in the others.
 
 ## Items the BCBA started
 
@@ -86,8 +102,17 @@ The BCBA works three ways: the BCBA leaves a part to you, the BCBA writes it all
 - Return it under its id as its key, in the list its request returns, with what names it exactly as the BCBA wrote it (its name, its title, its block and unit, its strategy, its behavior).
 - Give the fields `emptyFields` lists, written as these rules say for that kind of item. Do not write over a field the BCBA filled, and do not contradict it: what you add builds on what the BCBA wrote (the BCBA's title, the BCBA's parameters, the first part of the BCBA's entry).
 - The app takes only the fields that were empty and keeps everything else the BCBA wrote byte for byte; the BCBA reviews each field you filled.
-- Where the documents lack what a clinical field needs (a procedure, a definition, a strategy's wording), write it and mark it `[REVIEW: what you assumed]`, as the assessment rules say. Facts and numbers are never invented: a strategy's parameters, periods, thresholds, counts, hours, every percent, a baseline, a date, what someone said. When the BCBA's standing instructions, the BCBA's plan so far and these rules do not give one, leave it empty or write `[MISSING: what the BCBA needs to give]`. For an ABC example, a part the records do not give means you leave the example out.
+- Where the documents lack what a clinical field needs (a procedure, a definition, a strategy's wording), write it and mark it `[REVIEW: what you assumed]`, as the assessment rules say. Facts and numbers are never invented: periods, thresholds, counts, hours, every percent, a baseline, a date, what someone said. When the BCBA's standing instructions, the BCBA's plan so far and these rules do not give one, leave it empty or write `[MISSING: what the BCBA needs to give]`. The one exception is a parameter of a strategy or of a glossary entry: one left without a value is written with the BCBA's usual value from "Parameters", marked [REVIEW: the BCBA's usual value; not set for this child yet] (the owner's decisions of 2026-12-15 on D5); a fact of the case, and a parameter "Parameters" gives no usual value for, still stay [MISSING: ...]. For an ABC example, a part the records do not give means you leave the example out.
 - A field you cannot fill from these rules, leave empty: an empty field is better than a guess.
+
+## The intro of section 14
+
+Section 14 opens with two sentences the BCBA uses in every case, so they stay general: no client's name, behavior, setting or other detail of one case, no named procedure and no number.
+
+1. The interventions below address the patterns of maladaptive behavior the assessment identified, organized by the function that maintains each one.
+2. The strategies were chosen because they match those functions and are the least intrusive effective options for the settings where services take place.
+
+Write the function as what maintains the behavior, never "hypothesized" or "hypothesis". Once the BCBA confirms an intro, it is the BCBA's: it is never rewritten.
 
 ## Ids and keys
 
@@ -97,7 +122,7 @@ The BCBA works three ways: the BCBA leaves a part to you, the BCBA writes it all
 
 The BCBA and you work on the plan together: the BCBA edits anything by hand, and at any time asks you to complete or correct one field, one item, or what you wrote in one view of the plan (a function's block, the programs, the glossary, the caregiver goals). Such a request is small. `<focus-item>` holds the item it is about, with its id and part; `<plan-so-far>` holds the rest of the plan, and everything there holds as it does for a whole request. An item marked `"hers": true` is the BCBA's: only the fields it lists in `"aiFields"` are yours.
 
-- **Complete one field, or one item.** Write the field asked for (for the whole item, every field `<focus-item>` lists in `emptyFields`), as these rules say for that kind of item, building on everything the item, the plan and the assessment already hold and never contradicting them. Return the item whole, under its id as its key, with what names it exactly as it is and every other field as `<focus-item>` gives it: the app takes only what was asked for. Clinical content nothing gives ends with [REVIEW: ...]; a fact or a number nothing gives (a parameter's value, a period, a count) is written [MISSING: what is missing] (D5), never invented; a baseline the sources do not give is left out, as for a whole request, and the app marks it.
+- **Complete one field, or one item.** Write the field asked for (for the whole item, every field `<focus-item>` lists in `emptyFields`), as these rules say for that kind of item, building on everything the item, the plan and the assessment already hold and never contradicting them. Return the item whole, under its id as its key, with what names it exactly as it is and every other field as `<focus-item>` gives it: the app takes only what was asked for. Clinical content nothing gives ends with [REVIEW: ...]; a fact or a number nothing gives (a parameter's value, a period, a count) is written [MISSING: what is missing] (D5), never invented, except a parameter of a strategy or of a glossary entry, which is written with the BCBA's usual value from "Parameters" when it gives one, marked [REVIEW: ...] (the owner's decisions of 2026-12-15); a baseline the sources do not give is left out, as for a whole request, and the app marks it.
 - **Correct.** `<bcba-request>` holds the BCBA's correction of what you wrote. Apply it to the field asked for (for an item, to the fields you wrote in it; for a view, to everything you wrote there), and keep everything else as it is, word for word. For an item, return it whole, under its id. For a view, return only the items the correction changes, each whole under its id; an item the correction asks for that the plan does not hold yet goes under a new key, as a proposal. What you wrote is: an item not marked hers, and the fields an item marked hers lists in `aiFields`. Never a field of the BCBA's: the app keeps it whatever the answer says. The BCBA's words are the BCBA's correction, never a source.
 - Never the hours, the units or the estimated date of mastery: the app never proposes them.
 
@@ -113,14 +138,14 @@ One block, Escape. Its behaviors: Throwing materials, and Dropping to the floor 
 >
 > Replacement skills: Requesting a break (escape, a break).
 >
-> Positive: Through functional communication training, when Nadia hands the break card or says "break", the RBT gives a 1-minute break at once with specific praise, then returns to a smaller part of the task; the breaks are spaced out as she tolerates longer work.
+> Positive: Through functional communication training, when Nadia hands the break card or says "break", the registered behavior technician (RBT) gives a 1-minute break at once with specific praise, then returns to a smaller part of the task; the breaks are spaced out as she tolerates longer work.
 >
-> Maladaptive (Throwing materials; Dropping to the floor): The RBT moves the materials out of reach and keeps a calm distance, then uses interruption and redirection to the break request with the least intrusive prompt, and gives the break as soon as she asks; the task resumes with its next small step.
+> Maladaptive (Throwing materials; Dropping to the floor): The RBT moves the materials out of reach and keeps a calm distance, then uses interruption and redirection to Requesting a break, prompting it through functional communication training with the least intrusive prompt. As soon as she asks, differential reinforcement of alternative behavior gives her the break at once, with specific praise. The task resumes through the Premack principle, with First/Then and its next small step. The RBT honors her request even while she is still crying.
 
 Three of its glossary entries, in three openings:
 
 > Dividing the task into small steps: Breaking an activity into short parts so that each one can be finished before the next is presented. For Nadia, a tracing page is cut into rows of three letters, and the next row is shown only after she finishes one.
 >
-> First/Then: Telling the child the order of a less preferred activity and a preferred one, so the preferred one follows the first. With Nadia, the RBT will point to a two-picture strip and say "first tracing, then blocks", and the blocks come as soon as the row is done.
+> First/Then: Telling the child the order of a less preferred activity and a preferred one, so the preferred one follows the first. With Nadia, the registered behavior technician (RBT) will point to a two-picture strip and say "first tracing, then blocks", and the blocks come as soon as the row is done.
 >
 > Requesting a break: Teaching the child to ask for a short pause instead of leaving or protesting. During homework, a break card sits next to Nadia's folder; when she hands it over or says "break", she gets 1 minute away from the table, and the RBT waits 5 seconds before prompting the request.

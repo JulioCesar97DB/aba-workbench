@@ -22,7 +22,8 @@ import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sect
  * rules/assessment.md's kind 3 as she confirmed it (2026-11-27): change it only with her confirmation (review r1 of T9 PR 6, N3).
  * Changed by the owner's decision of 2026-12-04 (item 157): what the BCBA's instructions do not give is written and marked [REVIEW: ...].
  */
-const KIND3_HASH = "9e0101826cb7cd36";
+// Item 179 (the owner's brief of 2026-12-15): kind 3 names the usual practice a section's rules give (Discharge, the Crisis Plan's monitoring, Risk Assessment's fidelity checks), marked [REVIEW: ...].
+const KIND3_HASH = "7e4d010cd7296621";
 /**
  * Each confirmed section's practice as the judge reads it (herPractice), as of T9's accepted baseline: sha256, first 16 hex digits.
  * Environmental Changes, Generalization and Maintenance, Discharge and Crisis Plan changed by the owner's decision of 2026-12-04
@@ -37,11 +38,13 @@ const PRACTICE_HASHES: Record<string, string> = {
   "environmental-changes": "af2ab6695b464de0",
   "assessments-conducted": "c6254462a13553f4",
   "family-caregiver-involvement": "42a2535228de6efd",
-  "generalization-and-maintenance": "3b588bc969005d95",
+  // Item 179 (the owner's brief of 2026-12-15): natural consequences, common stimuli, and visual supports kept while prompts fade.
+  "generalization-and-maintenance": "073a526e24e55350",
   // The BCBA's usual numbers (p11q2, p11q6), offered as the BCBA's defaults marked [REVIEW: ...]: the owner's decision of 2026-12-04, which replaces item 157's [MISSING: ...] for them.
   "discharge-and-service-fading-plan": "e2ea5b1bd70bc132",
-  "risk-assessment": "f3e171f1cd029016",
-  "crisis-plan": "8e84498fe1372f4a",
+  // Item 179 (the owner's brief of 2026-12-15): fidelity and adjustment, and the monitoring with its weekly review, written from the BCBA's usual practice and marked [REVIEW: ...].
+  "risk-assessment": "7905ac93e1add7ce",
+  "crisis-plan": "8006549a38653f65",
   "summary-and-recommendations": "c62ca080fd3cae7b"
 };
 

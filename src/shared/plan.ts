@@ -288,10 +288,11 @@ export interface PlanInstructionsView {
 
 /**
  * Our draft of the two fixed sentences at the top of section 14 (D16; reading 15): not the BCBA
- * confirmed practice, so it shows as a proposal until the BCBA confirms or replaces it once.
+ * confirmed practice, so it shows as a proposal until the BCBA confirms or replaces it once. What
+ * it says follows rules/plan.md ("The intro of section 14"); never "hypothesized" (item 179).
  */
 export const HBI_INTRO_DRAFT =
-  "The interventions below are organized by the hypothesized function of each maladaptive behavior identified in this assessment. For each function, preventive strategies, replacement skills and management strategies are described, so that every behavior is addressed by what maintains it.";
+  "The interventions below address the patterns of maladaptive behavior identified in this assessment, organized by the function that maintains each behavior. The strategies were chosen because they match those functions and are the least intrusive effective options for the settings where services take place.";
 
 /** Items that count for the decisions: every plan part but planInputs. */
 export const DECIDED_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples"] as const satisfies readonly PlanPartId[];

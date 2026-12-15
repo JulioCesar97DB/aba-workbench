@@ -135,6 +135,8 @@ export function quoteForReview(text: string): string {
 export interface AiReviewPromptInput {
   system: string;
   reviewRules: string;
+  /** The plan rules (plan, interventions, programs), sent with the accepted plan; null without it. */
+  planRules?: string | null;
   sources: SourceDocument[];
   sections: readonly ReviewedSection[];
   /** The accepted Plan's items as JSON, with their ids and parts; null when nothing is accepted. */
@@ -154,7 +156,9 @@ export function buildAiReviewPrompt(input: AiReviewPromptInput): PromptParts {
     const paragraphs = splitParagraphs(section.text).map((paragraph, index) => '<paragraph n="' + (index + 1) + '"' + (hers.has(index) ? ' by="bcba"' : "") + ">\n" + quoteForReview(paragraph) + "\n</paragraph>");
     return '<report-section id="' + section.id + '" title="' + section.title + '" number="' + section.number + '" state="' + section.state + '">\n' + paragraphs.join("\n") + "\n</report-section>";
   });
-  const parts: string[] = [input.reviewRules, "---", rules, "---", "<report>\n" + report.join("\n\n") + "\n</report>"];
+  const parts: string[] = [input.reviewRules, "---", rules];
+  if (input.plan && input.planRules) parts.push("---", "## Rules of the plan (plan, interventions and programs)\n\n" + input.planRules);
+  parts.push("---", "<report>\n" + report.join("\n\n") + "\n</report>");
   if (input.plan) parts.push("<plan-items>\n" + quoteForReview(input.plan) + "\n</plan-items>");
   const notes = input.notes?.trim();
   if (notes) parts.push("<session-notes>\n" + quoteForReview(notes) + "\n</session-notes>");

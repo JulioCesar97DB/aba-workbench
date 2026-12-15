@@ -1485,6 +1485,11 @@ test("T3: each draft ends with one review of the definitions, stored as a map-re
   assert.equal(review.prompt.kind, "definition-review");
   assert.deepEqual(review.prompt.sources, [], "no sources: the definitions alone");
   assert.match(review.prompt.system, /# Reviewing the behaviors' definitions before QA/);
+  // Item 179: its suggested definition follows the definition rules and the writing rules, which come after its own.
+  assert.ok(review.prompt.system.startsWith("# Reviewing the behaviors' definitions before QA"));
+  assert.match(review.prompt.system, /---\n\n# Target behaviors: definitions, functions and groups[\s\S]*---\n\n# /);
+  assert.match(review.prompt.system, /never as "hypothesized"/);
+  assert.match(review.prompt.system, /Long dashes/, "the style guide is sent");
   assert.match(review.prompt.task, /<behaviors>[\s\S]*"id": "beh-1"[\s\S]*"name": "Spitting"/);
   assert.doesNotMatch(review.prompt.task, /refs|quote|origin/, "values only: no refs, quotes or origins");
   assert.equal(review.outputFormat?.name, "definition_review");

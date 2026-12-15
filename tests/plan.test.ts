@@ -453,9 +453,54 @@ test("checks: her writing answers on every plan text she pastes (questionnaire o
       ["programs", "long-dash"],
       ["programs", "quote"],
       ["programs", "date"],
+      // Item 179: RBT is never written in full in section 14's texts.
+      ["interventions", "acronym"],
     ],
   );
   assert.ok(found.every((finding) => finding.kind === "writing" && finding.excerpt.length > 0));
+});
+
+test("checks (item 179): abbreviations in the plan's texts are written in full once per section, a glossary entry's name included; the intro is checked and our draft passes", () => {
+  let data = withMap();
+  [data] = add(data, "strategies", { name: claim("Functional communication training (FCT)"), kind: "teaching", functions: [] });
+  [data] = add(data, "strategies", { name: claim("Differential reinforcement of other behavior"), kind: "consequence", functions: [] });
+  [data] = add(data, "glossary", { strategyId: "stg-1", definition: claim("Teaching a request that gets the same outcome as the behavior."), implementation: claim("With Tomás, the registered behavior technician (RBT) prompts FCT for breaks.") });
+  [data] = add(data, "glossary", { strategyId: "stg-2", definition: claim("Reinforcing the absence of a behavior for an interval."), implementation: claim("The RBT resets the timer; DRO starts at a short interval.") });
+  [data] = add(data, "interventions", { function: "escape", kind: "maladaptive", behaviorIds: ["beh-2"], groupId: null, text: claim("The RBT uses FCT and DRA."), strategyIds: [], safetyFirst: false });
+  const acronyms = (found: ReturnType<typeof checksOf>) => found.flatMap((finding) => (finding.kind === "writing" && finding.group === "acronym" ? [[finding.item.part, finding.item.id, finding.detail]] : []));
+  assert.deepEqual(acronyms(checksOf(data)), [
+    ["interventions", "hbi-1", "RBT"],
+    ["glossary", "glo-2", "DRO"],
+  ], "FCT and RBT are spelled out in the glossary; DRO is not; section 14 starts again, flagged once per item");
+  assert.deepEqual(acronyms(checksOf(data, "Interventions follow the BCBA's plan; PECS is used.")).filter(([part]) => part === "planInputs"), [["planInputs", "plan", "PECS"]], "the intro is read with section 14");
+  assert.deepEqual(acronyms(checksOf(data, "The registered behavior technician (RBT) follows the plan; the RBT uses PECS.")), [
+    ["planInputs", "plan", "PECS"],
+    ["interventions", "hbi-1", "FCT"],
+    ["glossary", "glo-2", "DRO"],
+  ], "the intro opens section 14: an abbreviation it spells out holds for the entries, and one it uses first is flagged on it");
+  // Review of item 179: replacement programs go to section 11, skills to 12; a preventive strategy's name is pasted into 14.
+  let programs = withMap();
+  [programs] = add(programs, "programs", { kind: "replacement", title: claim("Requesting a break"), definition: claim("Uses functional communication training (FCT) to ask for a break.") });
+  [programs] = add(programs, "programs", { kind: "skill", title: claim("Washing hands"), definition: claim("Washes hands; FCT prompts are faded.") });
+  [programs] = add(programs, "strategies", { name: claim("Picture Exchange Communication System (PECS)"), kind: "antecedent", functions: ["escape"] });
+  [programs] = add(programs, "interventions", { function: "escape", kind: "positive", behaviorIds: [], groupId: null, text: claim("Through PECS, a break follows each exchange."), strategyIds: [], safetyFirst: false });
+  assert.deepEqual(acronyms(checksOf(programs)), [["programs", "prg-2", "FCT"]], "FCT spelled out in section 11 does not cover section 12; PECS spelled out in a block's strategy name covers section 14");
+  const intro = checksOf(withMap(), "The interventions below are organized by the hypothesized function of each behavior.").filter((finding) => finding.kind === "writing");
+  assert.deepEqual(intro.map((finding) => (finding.kind === "writing" ? finding.group : "")), ["hypothesized"], "a saved intro is never rewritten: the check flags it");
+  assert.deepEqual(checksOf(withMap(), HBI_INTRO_DRAFT).filter((finding) => finding.kind === "writing"), [], "our draft passes her writing checks");
+  assert.doesNotMatch(HBI_INTRO_DRAFT, /hypothes/i);
+});
+
+test("checks (item 179, real run): a parameter with her usual value marked [REVIEW] is read by its number, in the glossary and against a definition", () => {
+  let data = withMap();
+  const review = " [REVIEW: usual value]";
+  [data] = add(data, "strategies", { name: claim("Transition warning"), kind: "antecedent", functions: ["escape"], parameters: [param("Warning", "interval", "3 to 5" + review, "min")] });
+  [data] = add(data, "strategies", { name: claim("Functional communication training"), kind: "teaching", functions: [], parameters: [param("Wait", "prompt-delay", "5" + review, "s")] });
+  [data] = add(data, "glossary", { strategyId: "stg-1", definition: claim("A warning signals a change before it comes."), implementation: claim("The RBT warns Tomás 3 to 5 minutes before the tablet ends." + review) });
+  [data] = add(data, "glossary", { strategyId: "stg-2", definition: claim("Teaching a request that gets the same outcome."), implementation: claim("The RBT waits 5 seconds for a request." + review) });
+  assert.deepEqual(checksOf(data).filter((finding) => finding.kind === "glossary-number"), [], "3 to 5 min and 5 s are the strategies' own numbers");
+  assert.equal(parameterSeconds({ value: { value: "5" + review, refs: [], origin: "her", check: null }, unit: "s" }), 5, "the latency and offset checks read it too");
+  assert.equal(parameterSeconds({ value: { value: "[MISSING: the wait]", refs: [], origin: "her", check: null }, unit: "s" }), null, "a missing value is still no number");
 });
 
 test("checks: the glossary covers every strategy by the same name, with its numbers, no Implementation: label, and varied openings", () => {
@@ -467,6 +512,7 @@ test("checks: the glossary covers every strategy by the same name, with its numb
   assert.deepEqual(
     found.filter((finding) => finding.view === "glossary").map((finding) => [finding.kind, "itemName" in finding ? finding.itemName : ""]),
     [
+      ["writing", "Effective instruction delivery"], // item 179: RBT is never written in full in the glossary
       ["glossary-missing", "Visual timer"],
       ["glossary-number", "Effective instruction delivery"],
     ],

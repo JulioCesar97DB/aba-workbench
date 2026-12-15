@@ -1,8 +1,8 @@
 ---
 id: section-crisis-plan
-version: 16
-updated: 2026-12-04
-sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by the BCBA's agency (section 20, read 2026-11-21), the payer facts (Florida Medicaid policy 5.2), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), and the owner's decision that clinical proposals live only in the case formulation (2026-11-23); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of the BCBA's gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...].
+version: 17
+updated: 2026-12-15
+sources: The BCBA's questionnaire answers of 2026-11-27 (in our own words), the ABA Matrix template as exported by the BCBA's agency (section 20, read 2026-11-21), the payer facts (Florida Medicaid policy 5.2), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), and the owner's decision that clinical proposals live only in the case formulation (2026-11-23); for its "From the accepted plan" part, the owner's decisions on the accepted plan in section requests (the Plan step, D24 and D25; 2026-12-02: the block carries the accepted plan only, no part of the map); the owner's decision of 2026-12-04 (item 157) that clinical content nothing of the BCBA's gives is written and marked [REVIEW: ...], while facts and numbers stay [MISSING: ...]; the monitoring part written from the BCBA's pattern, with its weekly review, marked [REVIEW: ...], is the owner's brief of 2026-12-15 (item 179).
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27; filling its clinical gaps with [REVIEW: ...], facts and numbers kept [MISSING: ...], is the owner's decision of 2026-12-04 (item 157)
 ---
 
@@ -40,11 +40,11 @@ Never restraint or seclusion of any kind, and no physical hold or physical proce
 
 ## The monitoring part
 
-How the plan is monitored is the BCBA's standard practice (see the four kinds of content). When the BCBA's standing instructions for this section describe it, write it as the BCBA's practice, in the BCBA's order. When they do not, write the monitoring this plan needs (how incidents are recorded, how the data are reviewed, how fidelity is checked) and mark the part once: [REVIEW: monitoring proposed; not in the BCBA's standing instructions]. How often and how many stay [MISSING: ...].
+How the plan is monitored is the BCBA's standard practice (see the four kinds of content). When the BCBA's standing instructions for this section describe it, write it as the BCBA's practice, in the BCBA's order. When they do not, write the BCBA's usual monitoring for this plan, in this order: data recorded on each behavior as its definition says; the BCBA reviewing the data and the graphs every week; the BCBA observing the RBT and the caregivers carrying out the plan to check fidelity; whether the caregivers find the plan practical to carry out; what changes when progress is slow; and how incidents and changes are documented. Mark the part once: [REVIEW: monitoring proposed from the BCBA's usual practice; not in the BCBA's standing instructions]. The weekly review is the BCBA's usual frequency and is written as part of that proposal; any other frequency or count stays [MISSING: ...].
 
 ## Not yet settled with the BCBA
 
-The BCBA's standard protocol wording and the BCBA's monitoring routine (the BCBA's standing instructions for this section are the place for them), and to whom incidents are reported.
+The BCBA's standard protocol wording and whether the BCBA's monitoring routine differs from the usual one above (the BCBA's standing instructions for this section are the place for them), and to whom incidents are reported.
 
 ## From the accepted plan
 

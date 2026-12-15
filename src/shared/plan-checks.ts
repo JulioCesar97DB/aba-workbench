@@ -24,7 +24,7 @@
 import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
 import { thresholdPairs } from "./case-map-thresholds.ts";
 import { partOfItem, reviewedBeforeEdit, type PlanReviewFinding } from "./plan-review.ts";
-import { plainNumber, parameterFeet, parameterSeconds } from "./plan-compute.ts";
+import { plainNumber, parameterFeet, parameterSeconds, parameterValueText } from "./plan-compute.ts";
 import {
   EQUIVALENT_OUTCOMES,
   blockContent,
@@ -37,7 +37,7 @@ import {
   type PlanPartId,
   type PlanView,
 } from "./plan.ts";
-import { writingFindings, type WritingGroup } from "./writing-checks.ts";
+import { acronymHits, writingFindings, type WritingGroup } from "./writing-checks.ts";
 
 export interface ItemRef {
   part: PlanPartId;
@@ -400,7 +400,20 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
   }
 
   // The BCBA's writing answers on the texts the BCBA pastes into ABA Matrix (p1q4, p1q13 and the rest): one finding per item and kind.
-  const write = (part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>) => {
+  // Abbreviations (p1q7) are read per section of the report the texts are pasted into (item 179): one written in full, in
+  // parentheses after its name, anywhere in that section's texts is spelled out (a glossary entry's name counts); one never
+  // spelled out there is flagged once, on the first item that uses it.
+  type Abbreviation = { part: PlanPartId; id: string; name: string; view: PlanViewId; fn: FunctionName | null; token: string; excerpt: string };
+  const abbreviations = new Map<string, { texts: string[]; used: Abbreviation[] }>();
+  /** Adds a text to its report section's pool, by the section ABA Matrix receives it in (plan-copy.ts). */
+  const pool = (section: number, part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, own: string) => {
+    const key = String(section);
+    const group = abbreviations.get(key) ?? { texts: [], used: [] };
+    abbreviations.set(key, group);
+    group.texts.push(own);
+    for (const hit of acronymHits(own)) if (hit.detail) group.used.push({ part, id, name, view, fn, token: hit.detail, excerpt: hit.sentence });
+  };
+  const write = (section: number, part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>, lead = "") => {
     const seen = new Set<WritingGroup>();
     for (const value of texts) {
       for (const found of writingFindings(value, { kind: "field" })) {
@@ -409,18 +422,37 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
         findings.push({ view, function: fn, kind: "writing", item: { part, id }, itemName: name, group: found.group, excerpt: found.excerpt, ...(found.detail !== undefined ? { detail: found.detail } : {}) });
       }
     }
+    pool(section, part, id, name, view, fn, [lead, ...texts].filter((value) => value.trim() !== "").join("\n\n"));
   };
+  // Section 14 in the order it is pasted: the intro, then the blocks' strategy names and replacement titles, then the entries.
+  if (input.hbiIntro) {
+    const first = blocks[0]?.function ?? null;
+    write(14, "planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
+  }
+  for (const strategy of strategies) {
+    if (strategy.kind !== "antecedent" || strategy.functions.length === 0) continue;
+    const where = blockOf(strategy.functions[0]);
+    pool(14, "strategies", strategy.id, nameOf(strategy.name, strategy.id), where.view, where.fn, text(strategy.name));
+  }
+  for (const program of programs) if (program.kind === "replacement") pool(14, "programs", program.id, nameOf(program.title, program.id), "programs", null, text(program.title));
   for (const entry of plan.parts.interventions.items.filter((item) => !isRejected(item))) {
     const where = blockOf(entry.function);
     const unitName = entry.behaviorIds.map((id) => nameOf(behaviorsById.get(id)?.name, id)).join("; ") || "Positive";
-    write("interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
+    write(14, "interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
   }
-  for (const program of programs) write("programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
-  for (const entry of glossary) write("glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)]);
-  for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write("caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
-  if (input.hbiIntro) {
-    const first = blocks[0]?.function ?? null;
-    write("planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
+  for (const program of programs) write(program.kind === "replacement" ? 11 : 12, "programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
+  for (const entry of glossary) write(15, "glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)], strategyName(entry.strategyId) + ":");
+  for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write(16, "caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
+  for (const { texts, used } of abbreviations.values()) {
+    const all = texts.join("\n\n");
+    const flagged = new Set<string>();
+    const items = new Set<string>();
+    for (const use of used) {
+      if (flagged.has(use.token) || items.has(use.part + ":" + use.id) || all.includes("(" + use.token + ")") || all.includes("(" + use.token + "s)")) continue;
+      flagged.add(use.token);
+      items.add(use.part + ":" + use.id);
+      findings.push({ view: use.view, function: use.fn, kind: "writing", item: { part: use.part, id: use.id }, itemName: use.name, group: "acronym", excerpt: use.excerpt, detail: use.token });
+    }
   }
 
   // The glossary (D13, D15; §5.4).
@@ -442,7 +474,7 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     const body = `${text(entry.definition)} ${text(entry.implementation)}`;
     if (/(?:^|\n|\.\s+)\s*implementation\s*:/iu.test(body)) findings.push({ view: "glossary", function: null, kind: "implementation-label", item, itemName });
     if (entry.writtenFrom !== null && entry.writtenFrom !== strategyFingerprint(strategy)) findings.push({ view: "glossary", function: null, kind: "glossary-stale", item, itemName });
-    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(text(parameter.value), parameter.unit).map((value) => ({ value, unit: parameter.unit })));
+    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(parameterValueText(text(parameter.value)), parameter.unit).map((value) => ({ value, unit: parameter.unit })));
     for (const pair of thresholdPairs(body)) {
       const unit = pair.unit === "m" ? null : pair.unit;
       if (unit === null) continue;

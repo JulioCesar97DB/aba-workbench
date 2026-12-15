@@ -509,6 +509,10 @@ test("a proposal: three requests in order, each saved as AI versions of proposed
   const review = model.sent[3];
   assert.equal(review.prompt.sources.length, 0);
   assert.match(review.prompt.system, /# Reviewing the plan before QA/);
+  // Item 179: the writing rules follow its own; not the plan rules.
+  assert.ok(review.prompt.system.startsWith("# Reviewing the plan before QA"));
+  assert.match(review.prompt.system, /Long dashes/, "the style guide is sent");
+  assert.doesNotMatch(review.prompt.system, /# Proposing the plan/);
   assert.equal(review.prompt.kind, "plan-review");
   assert.ok(plan.review);
   assert.equal(plan.review.status, "done");
@@ -1371,7 +1375,7 @@ test("the plan judge (pnpm eval-plan, development only): refuses what is not a p
 
 test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and 6): section 14's entries name the strategies they use by their exact names, in the rules, the interventions request and the rules' own example", async () => {
   const rules = readFileSync(path.join(process.cwd(), "rules", "plan.md"), "utf8");
-  assert.match(rules, /^version: 9$/m); // v6 (item 155): her answers to the map's open questions; v7: what a dangerous entry says when the situation can't be made safe; v8 (item 157): items she started; v9 (item 157, PR 3): one field or one item
+  assert.match(rules, /^version: 10$/m); // v6 (item 155): her answers to the map's open questions; v7: what a dangerous entry says when the situation can't be made safe; v8 (item 157): items she started; v9 (item 157, PR 3): one field or one item; v10 (item 179): section 14's lengths and intro, her usual parameters, the glossary's length
   assert.match(rules, /its capitals follow the sentence/);
   assert.match(rules, /Each Maladaptive entry names, in its text, every consequence strategy it uses, and each Positive paragraph names every teaching strategy it uses/);
   assert.match(rules, /never an abbreviation/);
@@ -1381,7 +1385,7 @@ test("plan rules v3 and v4 (PR 3, the owner's choice; review round 2, nits 5 and
   assert.match(rules, /Three of its glossary entries/, "the example's glossary is a part of it: it names strategies the three entries do not define");
   const base = { sources: [{ id: "s1", title: "Notes", kind: "text" as const, text: "x" }], herSections: [], caseMap: "{}", blocks: "[]", planSoFar: null, doNotPropose: null, instructions: null, notes: null, target: null, focus: null, format: "json-schema" as const, repair: null };
   const { prompt, rulesVersions } = await buildPlanPrompt({ kind: "plan-interventions", ...base });
-  assert.equal(rulesVersions.plan, "9");
+  assert.equal(rulesVersions.plan, "10");
   assert.match(prompt.task, /every Maladaptive entry names, in its text, each consequence strategy it uses, and every Positive paragraph each teaching strategy it uses, by the exact words of the name the strategy has in strategies, its capitals following the sentence/);
 });
 
