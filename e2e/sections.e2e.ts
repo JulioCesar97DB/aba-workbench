@@ -165,6 +165,9 @@ test("draft a section, change one paragraph, ask for changes, go back, approve a
   await expect(page.getByTestId("state-chip")).toHaveText("Approved");
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Copy for ABA Matrix" }).click();
+  // A [MISSING] is still in it: the copy asks first, naming it (item 178).
+  await expect(page.getByRole("alertdialog").getByTestId("copy-guard-missing")).toHaveText("percentile rank, not on the score report");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Copy anyway" }).click();
   await expect(page.getByTestId("copied-line")).toHaveText(
     "Copied with 1 detail to complete: look for [MISSING: …] when you paste. Paste it into ABA Matrix, in “Medical Necessity Criteria”. Next: Strengths and Weaknesses",
   );

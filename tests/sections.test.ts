@@ -417,7 +417,11 @@ test("a check records its tokens and cost, as a version does", async () => {
 test("copy for ABA Matrix puts plain text only on the clipboard and counts the markers", async () => {
   const { service, caseId, clipboard } = await setup();
   saved(await service.saveText(caseId, "crisis-plan", "One <b> & [MISSING: x].\n\nTwo\nlines [CHECK: y].", null));
-  const copied = await service.copy(caseId, "crisis-plan", 1);
+  // Item 178: a [MISSING] she was not asked about copies nothing; the answer names it, and the same copy with it confirmed goes.
+  assert.deepEqual(await service.copy(caseId, "crisis-plan", 1), { outcome: "missing", missing: ["x"] });
+  assert.deepEqual(await service.copy(caseId, "crisis-plan", 1, ["other"]), { outcome: "missing", missing: ["x"] });
+  assert.deepEqual(clipboard, []);
+  const copied = await service.copy(caseId, "crisis-plan", 1, ["x"]);
   assert.ok(copied.outcome === "copied");
   // The [CHECK] stays on screen but never reaches the clipboard (task 8, step 2): only the [MISSING] is counted.
   assert.equal(copied.markers, 1);
@@ -425,6 +429,10 @@ test("copy for ABA Matrix puts plain text only on the clipboard and counts the m
   // Plain text only (owner's decision, 2026-12-03): no HTML, and nothing escaped.
   assert.deepEqual(clipboard, ["One <b> & [MISSING: x].\n\nTwo\nlines."]);
   assert.deepEqual(await service.copy(caseId, "crisis-plan", 9), { outcome: "version-not-found" });
+  // A bare [MISSING] asks too (rules/style.md), and a list that is not notes is refused.
+  saved(await service.saveText(caseId, "risk-assessment", "Risk [MISSING] here.", null));
+  assert.deepEqual(await service.copy(caseId, "risk-assessment", 1), { outcome: "missing", missing: [""] });
+  await assert.rejects(service.copy(caseId, "risk-assessment", 1, [42]), /Refused/u);
   // Nothing more on the clipboard for a version that is not there.
   assert.equal(clipboard.length, 1);
   assert.equal(abaMatrixText("\n\nA\n\n\nB\n"), "A\n\nB");
@@ -434,7 +442,7 @@ test("item 157: a [REVIEW] mark is never in what is copied; the copy counts it, 
   const { service, caseId, clipboard } = await setup();
   const result = saved(await service.saveText(caseId, "crisis-plan", "Staff follow a visual schedule at all times. [REVIEW: proposed from the reported triggers; not in the BCBA's plan]\n\nThe adult stays within [MISSING: feet] of him. [REVIEW: is [CLIENT] right?]", null));
   assert.equal(result.sections.find((section) => section.id === "crisis-plan")?.reviews, 2);
-  const copied = await service.copy(caseId, "crisis-plan", 1);
+  const copied = await service.copy(caseId, "crisis-plan", 1, ["feet"]);
   assert.ok(copied.outcome === "copied");
   assert.equal(copied.reviews, 2);
   assert.equal(copied.markers, 1, "only the [MISSING] stays");
@@ -507,7 +515,7 @@ test("T8: the clipboard is written before the mark; a clipboard that fails marks
 test("S1: a copy answers what it put on the clipboard: how many markers, and whether all are [MISSING]", async () => {
   const { service, caseId } = await setup();
   saved(await service.saveText(caseId, "risk-assessment", "Risk [MISSING: last episode].\n\nAnd [MISSING: phone].", null));
-  const copied = await service.copy(caseId, "risk-assessment", 1);
+  const copied = await service.copy(caseId, "risk-assessment", 1, ["last episode", "phone"]);
   assert.ok(copied.outcome === "copied");
   assert.deepEqual({ markers: copied.markers, allMissing: copied.allMissing }, { markers: 2, allMissing: true });
 });

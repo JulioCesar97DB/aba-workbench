@@ -225,6 +225,7 @@ test("Review and copy: the eleven sections in order, one primary Copy on the fir
   await expect(row(1).getByTestId("review-copy")).not.toHaveClass(/bg-accent/);
   const rail = page.getByRole("complementary");
   await expect(rail.getByTestId("review-progress")).toContainText("0 of 11 copied");
+  await expect(page.getByTestId("review-undecided")).toHaveCount(0);
   await expect(rail.getByTestId("before-pasting")).toContainText("Medical Necessity Criteria: complete the marked detail in ABA Matrix or here.");
 
   // Copy the first: the section screen's copy, marked in the case, and the primary moves on.
@@ -242,8 +243,18 @@ test("Review and copy: the eleven sections in order, one primary Copy on the fir
   const steps = page.getByRole("navigation", { name: "Steps of the case" });
   await expect(steps.getByRole("link", { name: /Review and copy/ })).toContainText("1/11");
 
-  // Her text, not approved: copied, with the note of P2 and the marker counted.
+  // Her text, not approved, with a [MISSING]: the copy asks first and names what is missing (item 178). "Go back and fill it
+  // in" copies nothing; "Copy anyway" copies it with the note of P2 and the marker counted.
   await row(1).getByTestId("review-copy").click();
+  const ask = page.getByRole("alertdialog");
+  await expect(ask).toContainText("Something is still missing");
+  await expect(ask.getByTestId("copy-guard-missing")).toHaveText("Vineland-3 percentile");
+  await ask.getByRole("button", { name: "Go back and fill it in" }).click();
+  await expect(ask).toHaveCount(0);
+  expect(await copied()).toEqual(["Background paragraph one.\n\nBackground paragraph two."]);
+  await expect(row(1).getByTestId("copied-line")).toHaveCount(0);
+  await row(1).getByTestId("review-copy").click();
+  await ask.getByRole("button", { name: "Copy anyway" }).click();
   await expect(row(1).getByTestId("copied-line")).toHaveText(
     "Copied with 1 detail to complete: look for [MISSING: …] when you paste. Paste it into ABA Matrix, in “Medical Necessity Criteria”. You have not approved it yet: read it through before you paste it.",
   );
@@ -251,7 +262,10 @@ test("Review and copy: the eleven sections in order, one primary Copy on the fir
   // Read all: every section, read only, in one scroll; and back.
   await page.getByTestId("read-all").click();
   await expect(heading(page)).toHaveText("The whole assessment");
-  await expect(page.locator("article")).toHaveCount(REPORT_SECTIONS.length);
+  // Everything that goes to ABA Matrix, in its order (item 178): its 22 sections, the eleven of the report among them.
+  await expect(page.locator("article")).toHaveCount(22);
+  await expect(page.locator("article[data-section]")).toHaveCount(REPORT_SECTIONS.length);
+  await expect(page.locator("article[data-matrix='22']")).toContainText("nothing to write");
   await expect(page.locator(`article[data-section='${first.id}']`)).toContainText("Background paragraph two.");
   await expect(page.locator(`article[data-section='${third.id}']`)).toContainText("Not started yet.");
   await expect(page.locator("main textarea, main input")).toHaveCount(0);

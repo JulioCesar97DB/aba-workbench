@@ -510,9 +510,9 @@ export function registerIpc(options: {
     return sectionCall(() => options.sections.startNewSession(caseId), "A new session could not be started.");
   });
 
-  ipcMain.handle(IPC_CHANNELS.copySection, (event, caseId: unknown, sectionId: unknown, version: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.copySection, (event, caseId: unknown, sectionId: unknown, version: unknown, confirmedMissing: unknown) => {
     assertTrusted(event);
-    return sectionCall(() => options.sections.copy(caseId, sectionId, version), "The section could not be copied.");
+    return sectionCall(() => options.sections.copy(caseId, sectionId, version, confirmedMissing), "The section could not be copied.");
   });
 
   ipcMain.handle(IPC_CHANNELS.readReport, (event, caseId: unknown) => {
@@ -576,9 +576,9 @@ export function registerIpc(options: {
     return sectionCall(() => options.caseMap.decide(caseId, changes, editing, onlyUndecided), "The decision could not be saved.");
   });
 
-  ipcMain.handle(IPC_CHANNELS.copyPlanFields, (event, caseId: unknown, fieldIds: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.copyPlanFields, (event, caseId: unknown, fieldIds: unknown, confirmedMissing: unknown) => {
     assertTrusted(event);
-    return sectionCall(() => options.caseMap.copyPlanFields(caseId, fieldIds), "The field could not be copied.");
+    return sectionCall(() => options.caseMap.copyPlanFields(caseId, fieldIds, confirmedMissing), "The field could not be copied.");
   });
 
   ipcMain.handle(IPC_CHANNELS.confirmHbiIntro, (event, text: unknown) => {

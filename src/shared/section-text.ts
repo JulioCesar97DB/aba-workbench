@@ -121,8 +121,11 @@ export interface SectionMarker {
   paragraph: number;
 }
 
-/** A [MISSING: ...] or [CHECK: ...] marker, in any case and with spaces after its bracket ("[ check: x]"). */
-const MARKER = /\[[ \t]*(MISSING|CHECK)\s*:\s*([^\]]*)\]/giu;
+/**
+ * A [MISSING: ...] or [CHECK: ...] marker, in any case and with spaces after its bracket ("[ check: x]"), or a bare
+ * [MISSING] or [CHECK] (rules/style.md). Its note holds at most one level of brackets ("[CHECK: is [CLIENT] right]").
+ */
+const MARKER = /\[[ \t]*(MISSING|CHECK)(?:\s*:\s*((?:[^[\]]|\[[^[\]]*\])*)|[ \t]*)\]/giu;
 
 /** A marker in a text: where it is, its kind and its note. */
 export interface MarkerSpan {
@@ -185,7 +188,7 @@ export function markerSpans(text: string): MarkerSpan[] {
   const inReview = (at: number) => reviews.some((span) => at >= span.start && at < span.end);
   const others: MarkerSpan[] = [...text.matchAll(MARKER)]
     .filter((match) => !inReview(match.index))
-    .map((match) => ({ kind: match[1].toUpperCase() === "MISSING" ? "missing" : "check", start: match.index, end: match.index + match[0].length, note: match[2].trim() }));
+    .map((match) => ({ kind: match[1].toUpperCase() === "MISSING" ? "missing" : "check", start: match.index, end: match.index + match[0].length, note: (match[2] ?? "").trim() }));
   return [...others, ...reviews].sort((a, b) => a.start - b.start);
 }
 

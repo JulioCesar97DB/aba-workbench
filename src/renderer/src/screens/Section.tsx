@@ -43,6 +43,7 @@ import { sourceName, sourceNameLang } from "../source-labels.tsx";
 import { Mono, StepHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { failedLine } from "../ai-errors-line.ts";
+import { DECLINED, useGuardedCopy } from "../copy-guard.tsx";
 import { writingExcerpt, writingLine } from "../writing-text.ts";
 
 /*
@@ -173,6 +174,7 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
   const [viewed, setViewed] = useState<number | null>(initial.currentVersion);
   const [actionFailed, setActionFailed] = useState(false);
   const [copied, setCopied] = useState<Copied | "failed" | null>(null);
+  const guardedCopy = useGuardedCopy();
   /** Whether the live region says what the last copy did: emptied while a copy runs, so the same sentence is announced again. */
   const [copyAnnounced, setCopyAnnounced] = useState(false);
   const failures = useSectionFailures(caseId);
@@ -334,7 +336,14 @@ function SectionWorkspace({ caseId, section, initial }: { caseId: string; sectio
     // The live region is emptied first, so the same sentence after "Copiar otra vez" is announced again (review round 1,
     // S2). The visible line and the header stay as they are meanwhile.
     setCopyAnnounced(false);
-    const result = await window.aba.copySection(caseId, section.id, version.number).catch(() => null);
+    // A [MISSING] still in what the main process would copy: asked first, so you can fill it before you paste (item 178).
+    const answer = await guardedCopy((confirmed) => window.aba.copySection(caseId, section.id, version.number, confirmed)).catch(() => null);
+    if (answer === DECLINED) {
+      // Nothing copied: the line and the live region stay as they were.
+      setCopyAnnounced(true);
+      return;
+    }
+    const result = answer;
     // The copy is marked in the case (T8): the section as saved, and the sidebar's and the summary's states.
     if (result?.outcome === "copied" && result.marked) take(result.marked.section, result.marked.sections);
     // The line names where to paste it, what is still marked, and whether this is the approved version (P2).

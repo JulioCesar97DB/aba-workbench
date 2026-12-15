@@ -29,6 +29,7 @@
     "src/renderer/src/i18n/es.ts",
     "src/renderer/src/steps.ts",
     "src/renderer/src/step-states.ts",
+    "src/renderer/src/guarded-copy.ts",
     "src/renderer/src/next-thing.ts",
     "src/renderer/src/bulk-paste.ts",
     "src/renderer/src/client-sheet-form.ts",

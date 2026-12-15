@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { reviewNotes } from "../src/shared/section-text.ts";
-import { clipboardText, resolveItemIds, stepWithoutNumber, withoutCheckNotes, withoutCopyNotes, withoutReviewNotes } from "../src/shared/copy-text.ts";
+import { clipboardText, confirmedMissingOf, missingNotes, missingToConfirm, resolveItemIds, stepWithoutNumber, withoutCheckNotes, withoutCopyNotes, withoutReviewNotes } from "../src/shared/copy-text.ts";
 
 // Invented names only.
 const names = new Map([
@@ -71,4 +71,27 @@ test("review S1: every form of a [REVIEW] mark is taken out of copied text and c
   }
   // Her own word is not a mark.
   assert.equal(clipboardText("[Reviewed by the team] the plan.", names), "[Reviewed by the team] the plan.");
+});
+
+test("missingNotes: what each [MISSING] says, in order and once, for the question before a copy (item 178)", () => {
+  assert.deepEqual(missingNotes("Seen at [MISSING: school name]. Age [missing: age in years] [CHECK: confirm the date]. Again [MISSING: school name]."), ["school name", "age in years"]);
+  assert.deepEqual(missingNotes("A bare one [MISSING:] here."), [""]);
+  // [CHECK] and [REVIEW] never ask: they do not go to the clipboard.
+  assert.deepEqual(missingNotes("Plain text [CHECK: a doubt] with [REVIEW: the AI's guess]."), []);
+  // A [MISSING] inside a [REVIEW] mark goes with the mark, so it does not ask either.
+  assert.deepEqual(missingNotes("Text [REVIEW: proposed [MISSING: dose]] end."), []);
+  assert.equal(withoutCopyNotes("Text [REVIEW: proposed [MISSING: dose]] end."), "Text end.");
+  assert.deepEqual(missingNotes(""), []);
+  // A bare [MISSING] asks too; a note over several lines is named on one; nested brackets stay whole.
+  assert.deepEqual(missingNotes("Age [MISSING]. Seen by [MISSING: the\nBCBA's name] at [MISSING: is [CLIENT]'s school]."), ["", "the BCBA's name", "is [CLIENT]'s school"]);
+});
+
+test("missingToConfirm: asks about every [MISSING] not confirmed; copies once all are", () => {
+  assert.equal(missingToConfirm("No gaps.", null), null);
+  assert.deepEqual(missingToConfirm("A [MISSING: a] and [MISSING: b].", null), ["a", "b"]);
+  assert.deepEqual(missingToConfirm("A [MISSING: a] and [MISSING: b].", ["a"]), ["a", "b"]);
+  assert.equal(missingToConfirm("A [MISSING: a] and [MISSING: b].", ["b", "a"]), null);
+  assert.deepEqual(confirmedMissingOf(undefined), null);
+  assert.deepEqual(confirmedMissingOf(["a"]), ["a"]);
+  assert.throws(() => confirmedMissingOf("a"), /Refused/u);
 });

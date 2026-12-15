@@ -31,6 +31,16 @@ export function copiedSections(sections: ReadonlyArray<Pick<SectionSummary, "cop
   return sections.filter((section) => section.copied).length;
 }
 
+/**
+ * Everything Revisión y copia copies, and how much of it is copied as it is now (item 178): the eleven sections and every
+ * field of the behaviors' blocks and the accepted plan ("12 of 40 copied").
+ */
+export function reviewProgress(inputs: Pick<StepInputs, "sections" | "plan">): { copied: number; total: number; sections: number; fields: { copied: number; total: number } } {
+  const sections = copiedSections(inputs.sections);
+  const fields = inputs.plan?.fields ?? { copied: 0, total: 0 };
+  return { copied: sections + fields.copied, total: REPORT_SECTIONS.length + fields.total, sections, fields };
+}
+
 export function stepState(step: CaseStep, inputs: StepInputs): StepState {
   switch (step) {
     case "sources":
@@ -42,10 +52,10 @@ export function stepState(step: CaseStep, inputs: StepInputs): StepState {
       if (readySections(inputs.sections) === REPORT_SECTIONS.length) return "done";
       return inputs.sections.some((section) => section.state !== "not-started") ? "in-progress" : "not-started";
     case "review": {
-      // Done once every section is copied as it is now; under way from the first copy.
-      const copied = copiedSections(inputs.sections);
-      if (copied === REPORT_SECTIONS.length) return "done";
-      return copied > 0 ? "in-progress" : "not-started";
+      // Done once every section and every field is copied as it is now (item 178); under way from the first copy.
+      const progress = reviewProgress(inputs);
+      if (progress.copied === progress.total) return "done";
+      return progress.copied > 0 ? "in-progress" : "not-started";
     }
     case "interventions": {
       // The plan (step 3): done once every item is decided (accepted or rejected), under way from the first item.
@@ -73,10 +83,10 @@ export function stepCount(step: CaseStep, inputs: StepInputs): { shown: string; 
     const done = readySections(inputs.sections);
     return { shown: `${done}/${REPORT_SECTIONS.length}`, spoken: { key: "report", values: { done, total: REPORT_SECTIONS.length } } };
   }
-  // Review and copy: the sections copied, once there is one to copy (mockup 10: "6/9").
-  if (step === "review" && (readySections(inputs.sections) > 0 || copiedSections(inputs.sections) > 0)) {
-    const copied = copiedSections(inputs.sections);
-    return { shown: `${copied}/${REPORT_SECTIONS.length}`, spoken: { key: "review", values: { copied, total: REPORT_SECTIONS.length } } };
+  // Review and copy: the sections and fields copied, once there is one to copy (mockup 10: "6/9"; item 178).
+  if (step === "review" && (readySections(inputs.sections) > 0 || reviewProgress(inputs).copied > 0)) {
+    const { copied, total } = reviewProgress(inputs);
+    return { shown: `${copied}/${total}`, spoken: { key: "review", values: { copied, total } } };
   }
   return null;
 }

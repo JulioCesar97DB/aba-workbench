@@ -22,10 +22,11 @@ import {
   type PlanPartId,
 } from "../shared/plan.ts";
 import { MAX_REQUEST_LENGTH } from "../shared/section-text.ts";
-import { caseCopyGroups, planItemNames } from "../shared/plan-copy.ts";
+import { caseCopyGroups, copiedFieldsText, planItemNames } from "../shared/plan-copy.ts";
 import { reportCopyGroups } from "../shared/report-copy.ts";
 import { textToCopy } from "./case-sections.ts";
-import { withoutCopyNotes } from "../shared/copy-text.ts";
+import { confirmedMissingOf, missingToConfirm, withoutCopyNotes } from "../shared/copy-text.ts";
+import { rememberHbiIntro } from "./hbi-intro.ts";
 import { reviewNotes } from "../shared/section-text.ts";
 import { defaultModel } from "../shared/models.ts";
 import { addMapRunUnits, runMapDraft } from "./case-map-draft.ts";
@@ -188,7 +189,10 @@ export class CaseMapService {
   }
 
   private async planInstructions() {
-    return (await this.instructions?.plan()) ?? { text: "", hbiIntro: null };
+    const plan = (await this.instructions?.plan()) ?? { text: "", hbiIntro: null };
+    // Every plan summary counts the intro field with the intro as read now (item 178).
+    rememberHbiIntro(plan.hbiIntro?.text);
+    return plan;
   }
 
   /** The plan (step 3), the map it is built from, and the BCBA's plan instructions. */
@@ -216,8 +220,9 @@ export class CaseMapService {
    * fields that make up a block go as the whole block's text. The report's parts copied one by
    * one (section 5's medications, section 13's paragraphs; src/shared/report-copy.ts) go the same way.
    */
-  async copyPlanFields(caseId: unknown, fieldIds: unknown): Promise<PlanCopyResult> {
+  async copyPlanFields(caseId: unknown, fieldIds: unknown, confirmedMissing: unknown = null): Promise<PlanCopyResult> {
     const ids = parse(FieldIdsSchema, fieldIds, "not fields of the plan.");
+    const confirmed = confirmedMissingOf(confirmedMissing);
     const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
     const instructions = await this.planInstructions();
@@ -227,12 +232,14 @@ export class CaseMapService {
     const report = reportCopyGroups({ map, assessments: textToCopy(read.data, "assessments-conducted"), names: planItemNames(plan, planMapInputOf(map).behaviors) });
     const groups = [...caseCopyGroups(plan, map, instructions.hbiIntro?.text ?? null), ...report];
     const fields = ids.map((id) => groups.flatMap((group) => group.fields).find((field) => field.id === id));
-    if (fields.some((field) => field === undefined)) return { outcome: "field-not-found" };
+    const shown = copiedFieldsText(groups, ids);
+    if (shown === null || fields.some((field) => field === undefined)) return { outcome: "field-not-found" };
     const chosen = fields as NonNullable<(typeof fields)[number]>[];
-    const block = groups.find((group) => group.whole !== null && group.fields.length === chosen.length && group.fields.every((field) => ids.includes(field.id)));
     // The [CHECK] notes and [REVIEW] marks stay on screen; the clipboard gets the text without them (task 8, step 2; item 157).
-    const shown = chosen.length === 1 ? chosen[0].text : (block?.whole ?? chosen.map((field) => field.text).join("\n\n"));
     const text = withoutCopyNotes(shown);
+    // A [MISSING] the BCBA was not asked about: nothing is copied, the interface asks (item 178).
+    const missing = missingToConfirm(text, confirmed);
+    if (missing) return { outcome: "missing", missing };
     await this.writeClipboard(text);
     // Marked only once the clipboard holds it (as T8): a mark never says more than happened.
     const marked = await this.change(caseId, (data, now) => ({ data: markPlanCopied(data, chosen.map((field) => ({ id: field.id, fingerprint: fingerprint(field.text) })), now), version: null }));
@@ -244,6 +251,7 @@ export class CaseMapService {
     const intro = parse(IntroSchema, typeof text === "string" ? text.trim() : text, "the intro must be text, and not that long.");
     if (!this.instructions) refuse("the instructions are not set up.");
     const saved = await this.instructions.saveHbiIntro(intro);
+    if (saved) await this.planInstructions();
     return saved ? { outcome: "saved", instructions: await this.planInstructions() } : { outcome: "not-saved" };
   }
 

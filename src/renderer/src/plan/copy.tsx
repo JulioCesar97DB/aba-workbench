@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { MapSaveResult } from "../../../shared/api.ts";
 import { TEMPLATE_SECTIONS } from "../../../shared/case-map.ts";
 import { isCopied, type CopyField, type CopyGroup } from "../../../shared/plan-copy.ts";
+import { DECLINED, useGuardedCopy } from "../copy-guard.tsx";
 import type { PlanView } from "../../../shared/plan.ts";
 import { Button } from "../components/Button.tsx";
 import { ReviewCount } from "../components/ReviewMark.tsx";
@@ -28,9 +29,20 @@ export function sectionTitle(section: number): string {
 export function useCopyFields(caseId: string, onSaved: (result: MapSaveResult) => void) {
   const [last, setLast] = useState<{ ids: string[]; ok: boolean; marked: boolean; markers: number; reviews: number; serial: number } | null>(null);
   const serial = useRef(0);
-  /** Copies, and answers what happened (as `last`), so a screen can say it in its own live region. */
-  const copy = async (ids: string[]) => {
-    const result = await window.aba.copyPlanFields(caseId, ids).catch(() => null);
+  const guardedCopy = useGuardedCopy();
+  /** The copies asked for, one after another: a second press while one runs (or asks) waits its turn, never dropped (item 178). */
+  const running = useRef<Promise<unknown>>(Promise.resolve());
+  /** Copies, and answers what happened (as `last`), so a screen can say it in its own live region; null when you chose not to copy. */
+  const copy = (ids: string[]) => {
+    const next = running.current.then(() => copyNow(ids));
+    running.current = next.catch(() => undefined);
+    return next;
+  };
+  const copyNow = async (ids: string[]) => {
+    // A [MISSING] still in what the main process would copy: asked first (item 178).
+    const answer = await guardedCopy((confirmed) => window.aba.copyPlanFields(caseId, ids, confirmed)).catch(() => null);
+    if (answer === DECLINED) return null;
+    const result = answer;
     const done =
       result?.outcome === "copied"
         ? { ids, ok: true, marked: result.result !== null, markers: result.markers, reviews: result.reviews, serial: ++serial.current }

@@ -19,7 +19,7 @@ import { nextThing, nextThingPath, type NextInputs } from "../next-thing.ts";
 import { useNextWords } from "../next-thing-words.tsx";
 import { useOpenedCase, usePatchOpenedCase } from "../open-case.tsx";
 import { SourceTypeLabel } from "../source-labels.tsx";
-import { copiedSections, readySections, stepState, type StepState } from "../step-states.ts";
+import { copiedSections, readySections, reviewProgress, stepState, type StepState } from "../step-states.ts";
 import { PageHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 
@@ -247,9 +247,10 @@ function StepSentence({ step, inputs, types }: { step: CaseStep; inputs: NextInp
       );
     }
     case "review": {
-      const copied = copiedSections(inputs.sections);
-      if (copied === total) return <>{t("summary.reviewAllCopied", { total })}</>;
-      if (copied > 0) return <>{t("summary.reviewCopied", { copied, total })}</>;
+      // The sections and the fields (item 178): the step is done only once both are copied.
+      const { copied, total: all, fields } = reviewProgress(inputs);
+      if (copied === all) return <>{fields.total > 0 ? t("summary.reviewAllCopiedFields", { total: all }) : t("summary.reviewAllCopied", { total })}</>;
+      if (copied > 0) return <>{fields.total > 0 ? t("summary.reviewCopiedFields", { copied, total: all }) : t("summary.reviewCopied", { copied, total })}</>;
       return <>{readySections(inputs.sections) > 0 ? t("summary.reviewNoneCopied") : t("summary.reviewNothingYet")}</>;
     }
   }

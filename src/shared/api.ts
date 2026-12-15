@@ -252,7 +252,14 @@ export interface PlanDecisionInput {
  * AI's text went without its mark: the BCBA is warned); `result` is the plan as saved with its marks
  * (null when the mark could not be saved, though the clipboard holds the text).
  */
-export type PlanCopyResult = { outcome: "copied"; markers: number; reviews: number; result: MapSaveResult | null } | { outcome: "field-not-found" } | { outcome: "case-unavailable" };
+export type PlanCopyResult = { outcome: "copied"; markers: number; reviews: number; result: MapSaveResult | null } | CopyMissingResult | { outcome: "field-not-found" } | { outcome: "case-unavailable" };
+
+/**
+ * [MISSING] on copy (item 178): the text a copy would put on the clipboard still has [MISSING: ...] the BCBA has not
+ * confirmed. Nothing was copied; `missing` names each (missingNotes). The same copy sent again with these notes as
+ * `confirmedMissing` copies, unless the text changed meanwhile and has others: then this answer comes again.
+ */
+export type CopyMissingResult = { outcome: "missing"; missing: string[] };
 
 /** The HBI intro confirmed: the BCBA's plan instructions as saved now. */
 export type HbiIntroResult = { outcome: "saved"; instructions: PlanInstructionsView } | { outcome: "not-saved" };
@@ -317,6 +324,7 @@ export interface AiPreferences {
  */
 export type CopySectionResult =
   | { outcome: "copied"; markers: number; allMissing: boolean; reviews: number; marked: { section: SectionDetail; sections: SectionSummary[] } | null }
+  | CopyMissingResult
   | { outcome: "version-not-found" }
   | { outcome: "case-unavailable" };
 
@@ -750,7 +758,8 @@ export interface AbaApi {
   /** Chooses the model for a provider among the ones offered (src/shared/models.ts). */
   setModel(provider: DraftingProvider, model: string): Promise<AiPreferences>;
   /** Puts a version on the clipboard the way ABA Matrix takes it; says how many markers are left. */
-  copySection(caseId: string, sectionId: ReportSectionId, version: number): Promise<CopySectionResult>;
+  /** `confirmedMissing`: the [MISSING] notes the BCBA chose to copy anyway (item 178); null asks first. */
+  copySection(caseId: string, sectionId: ReportSectionId, version: number, confirmedMissing: string[] | null): Promise<CopySectionResult>;
   /** Every section's summary and the text of the version the BCBA would copy, in ABA Matrix's order (Revisión y copia). Read only. */
   readReport(caseId: string): Promise<ReadReportResult>;
   /**
@@ -802,7 +811,7 @@ export interface AbaApi {
    */
   decidePlanItems(caseId: string, changes: PlanDecisionInput[], editing: Partial<Record<PlanPartId, number | null>>, onlyUndecided: boolean): Promise<MapSaveResult>;
   /** Copies plan fields for ABA Matrix, by id (several: "the whole block"), as plain text, and marks them copied. */
-  copyPlanFields(caseId: string, fieldIds: string[]): Promise<PlanCopyResult>;
+  copyPlanFields(caseId: string, fieldIds: string[], confirmedMissing: string[] | null): Promise<PlanCopyResult>;
   /** Confirms (or replaces) the HBI intro, once for all the BCBA's cases. */
   confirmHbiIntro(text: string): Promise<HbiIntroResult>;
   /**

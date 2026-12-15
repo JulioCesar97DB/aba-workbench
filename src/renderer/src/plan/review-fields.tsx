@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GetPlanResult, MapSaveResult } from "../../../shared/api.ts";
 import { caseCopyGroups, isCopied, type CopyGroup } from "../../../shared/plan-copy.ts";
@@ -6,8 +6,10 @@ import type { PlanView } from "../../../shared/plan.ts";
 import { Button } from "../components/Button.tsx";
 import { ReviewCount } from "../components/ReviewMark.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
+import { cn } from "../components/cn.ts";
 import { usePatchOpenedCase } from "../open-case.tsx";
 import { useCopyFields } from "./copy.tsx";
+import { Highlighted } from "../screens/Section.tsx";
 
 /*
  * Revisión y copia's fields (T5): the behaviors' blocks and the plan's fields, as the Plan's
@@ -40,8 +42,8 @@ export function useReviewPlan(caseId: string) {
     },
     [caseId, patch],
   );
-  const { copy, last } = useCopyFields(caseId, onSaved);
   const groups: CopyGroup[] = read ? caseCopyGroups(read.plan, read.map, read.instructions.hbiIntro?.text ?? null) : [];
+  const { copy, last } = useCopyFields(caseId, onSaved);
   return { read, groups, copy, last };
 }
 
@@ -87,26 +89,26 @@ export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly C
               ) : null}
             </div>
             <ul className="flex flex-col gap-1">
-              {group.fields.map((field) => (
-                <li key={field.id} data-field={field.id} className="flex flex-wrap items-center gap-2 text-sm">
-                  <span lang="en" className="min-w-0 flex-1">
-                    {field.label}
-                  </span>
-                  {field.markers > 0 ? <span className="text-xs text-warning">{t("planStep.copy.markers", { count: field.markers })}</span> : null}
-                  <ReviewCount count={field.reviews} />
-                  {isCopied(plan, field) ? <CopiedMark /> : null}
-                  <Button size="sm" aria-label={t("planStep.copy.fieldNamed", { name: `${group.label} · ${field.label}` })} onClick={() => onCopy([field.id])}>
-                    <Icon name="copy" />
-                    {t("section.copyShort")}
-                  </Button>
-                  {/* A medication or a paragraph of section 13: its text, so you see which one you copy. */}
-                  {field.preview ? (
-                    <p data-testid="field-preview" lang="en" className="line-clamp-2 w-full text-fg-muted">
-                      {field.text}
-                    </p>
-                  ) : null}
-                </li>
-              ))}
+              {group.fields.map((field) => {
+                const copied = isCopied(plan, field);
+                return (
+                  <li key={field.id} data-field={field.id} data-copied={copied || undefined} className="flex flex-col gap-1 border-t border-border pt-1.5 first:border-t-0 first:pt-0">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span lang="en" className="min-w-0 flex-1 font-medium">
+                        {field.label}
+                      </span>
+                      {field.markers > 0 ? <span className="text-xs text-warning">{t("planStep.copy.markers", { count: field.markers })}</span> : null}
+                      <ReviewCount count={field.reviews} />
+                      {copied ? <CopiedMark /> : null}
+                      <Button size="sm" aria-label={t("planStep.copy.fieldNamed", { name: `${group.label} · ${field.label}` })} onClick={() => onCopy([field.id])}>
+                        <Icon name="copy" />
+                        {copied ? t("section.copyAgain") : t("section.copyShort")}
+                      </Button>
+                    </div>
+                    <FieldText text={field.text} />
+                  </li>
+                );
+              })}
             </ul>
             {group.values.length > 0 ? (
               <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -134,5 +136,34 @@ export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly C
         );
       })}
     </ul>
+  );
+}
+
+/** A field's text longer than this, or with more lines, starts folded to its first lines. */
+const FOLD_CHARS = 320;
+const FOLD_LINES = 4;
+
+/**
+ * A field's text as it is copied (item 178), its markers highlighted; a long one folded to its first lines, with
+ * "Show all" to read the rest in place.
+ */
+export function FieldText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const long = text.length > FOLD_CHARS || text.split("\n").length > FOLD_LINES;
+  const [open, setOpen] = useState(false);
+  const folded = long && !open;
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <p id={id} data-testid="field-text" data-folded={folded || undefined} lang="en" className={cn("w-full rounded-sm bg-surface-muted px-2 py-1.5 text-sm break-words whitespace-pre-line", folded && "line-clamp-4")}>
+        <Highlighted text={text} />
+      </p>
+      {long ? (
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 rounded-sm text-xs font-medium text-accent hover:underline">
+          <Icon name="chevron" className={cn("size-3 transition-transform", open ? "-rotate-90" : "rotate-90")} />
+          {open ? t("review.fieldLess") : t("review.fieldMore")}
+        </button>
+      ) : null}
+    </div>
   );
 }

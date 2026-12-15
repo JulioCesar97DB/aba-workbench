@@ -5,6 +5,7 @@ import type { PlanInstructionsView } from "../shared/plan.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
 import { MAX_INSTRUCTIONS_LENGTH, normalizeLineEndings } from "../shared/section-text.ts";
 import { removeLeftoverAppDataTemporaryFiles, writeFileDurably } from "./durable-write.ts";
+import { rememberHbiIntro } from "./hbi-intro.ts";
 
 /*
  * The BCBA's standing instructions for each section, remembered for all the BCBA's cases (owner's
@@ -142,12 +143,16 @@ export class InstructionsStore {
   async plan(): Promise<PlanInstructionsView> {
     await this.queue;
     const read = await this.read();
-    return read.ok ? planInstructionsOf(read.file) : { text: "", hbiIntro: null };
+    const plan = read.ok ? planInstructionsOf(read.file) : { text: "", hbiIntro: null };
+    rememberHbiIntro(plan.hbiIntro?.text);
+    return plan;
   }
 
   /** Saves the HBI intro the BCBA confirmed; false when the file could not be written or cannot be read whole. */
-  saveHbiIntro(text: string): Promise<boolean> {
-    return this.write((file) => confirmHbiIntro(file, text, this.now()));
+  async saveHbiIntro(text: string): Promise<boolean> {
+    const saved = await this.write((file) => confirmHbiIntro(file, text, this.now()));
+    if (saved) await this.plan();
+    return saved;
   }
 
   /** Every section's instructions, by id. */
