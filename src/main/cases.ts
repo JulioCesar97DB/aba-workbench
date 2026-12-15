@@ -22,7 +22,7 @@ import { errorCode as syncErrorCode } from "./synced-folder.ts";
 import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadDocumentTablesResult, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
 import { tablesFromPipes } from "../shared/table-import.ts";
 import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData, type StoredFileSource, type StoredPdfText } from "./case-file.ts";
-import { checkDocument, copyPdfIntoFolder, findSamePdf, isDocumentFile, isExportedBytes, isExportedFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
+import { checkDocument, copyPdfIntoFolder, exportedFiles, findSamePdf, isDocumentFile, isExportedBytes, isExportedFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
 import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, sameRecord, sendablePdfText, type ReadPdfText } from "./pdf-sources.ts";
 import { DOCX_TEXT_EXTRACTOR, docxTextRecord, hasCurrentDocxText, sendableDocxText, type ReadDocxText } from "./docx-sources.ts";
 import { MAX_READERS } from "./pdf-text/isolated.ts";
@@ -192,7 +192,19 @@ export async function scanCaseFiles(folder: string): Promise<CaseFile[]> {
     }
   }
   files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return files.slice(0, MAX_LISTED_FILES);
+  // A copy of an export (of this case or another) put at the top of the folder is not offered either: only PDFs the size of an export are read.
+  const exports = (await exportedFiles(folder)).filter((item) => /\.pdf$/iu.test(item.name));
+  if (exports.length === 0) return files.slice(0, MAX_LISTED_FILES);
+  const sizes = new Set(exports.map((item) => item.bytes));
+  const kept: CaseFile[] = [];
+  for (const item of files) {
+    if (sizes.has(item.bytes) && /\.pdf$/iu.test(item.name)) {
+      const bytes = await readFile(path.join(folder, item.name)).catch(() => null);
+      if (bytes !== null && (await isExportedBytes(folder, bytes, exports))) continue;
+    }
+    kept.push(item);
+  }
+  return kept.slice(0, MAX_LISTED_FILES);
 }
 
 /*
@@ -855,13 +867,19 @@ export class CaseLibrary {
       };
       if (isExportedPath(name)) return refuse("exported-pdf");
       const entry = files.find((file) => file.name === name);
-      if (!entry) return refuse("cannot-read");
+      if (!entry) {
+        // The listing leaves out a copy of an export: say so rather than that it cannot be read.
+        const unlisted = /\.pdf$/iu.test(name) ? await readChosenDocument(path.join(folder, name)) : null;
+        return refuse(unlisted?.ok && (await isExportedBytes(folder, unlisted.bytes)) ? "exported-pdf" : "cannot-read");
+      }
       const user = data.sources.find((source) => source.kind !== "text" && source.file === name);
       if (user) return refuse(user.removedAt ? "already-removed" : "already-added");
       if (data.sources.length >= MAX_SOURCES) return refuse("too-many-sources");
       // Read only to check it is a PDF or a Word document; the file stays exactly as it is.
       const loaded = await readChosenDocument(path.join(folder, name));
       if (!loaded.ok) return refuse(loaded.problem);
+      // A copy of an export (of this case or another) put here in Finder or Explorer: told by its bytes, never a source.
+      if (await isExportedBytes(folder, loaded.bytes)) return refuse("exported-pdf");
       const sourceId = this.options.newId();
       added.push(sourceId);
       return { save: addPdfSource(data, { id: sourceId, file: name, bytes: loaded.bytes.byteLength, type: guessPdfType(name), now: this.nextTime(data), kind: loaded.kind }), value: null };

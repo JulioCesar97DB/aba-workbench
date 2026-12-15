@@ -262,3 +262,62 @@ test("export: an exported PDF is never offered or added as a source", async () =
   assert.deepEqual(readdirSync(caseFolder).sort(), [EXPORT_FOLDER, "IEP.pdf", "Vineland-3.pdf", "aba-case.json"].sort());
   assert.deepEqual(readFileSync(exported), PDF("export"));
 });
+
+test("export: a copy of an export put at the top of the case folder is neither offered nor added (review F1)", async () => {
+  const { lib, id, caseFolder } = await newCase(tempFolder());
+  const saved = await service(lib).exporter.export(id, { marks: false });
+  assert.ok(saved.outcome === "saved");
+  // Copied in Finder or Explorer to the case's top, under another name, beside a PDF of the same size that is not an export.
+  writeFileSync(path.join(caseFolder, "Assessment copy.pdf"), readFileSync(path.join(caseFolder, EXPORT_FOLDER, saved.fileName)));
+  const sameSize = Buffer.from(PDF("export"));
+  sameSize[sameSize.length - 2] ^= 1;
+  writeFileSync(path.join(caseFolder, "Same size.pdf"), sameSize);
+  writeFileSync(path.join(caseFolder, "Vineland-3.pdf"), PDF("vineland"));
+
+  assert.deepEqual((await scanCaseFiles(caseFolder)).map((item) => item.name), ["Same size.pdf", "Vineland-3.pdf"]);
+  const copy = await lib.addFolderPdf(id, "Assessment copy.pdf");
+  assert.ok(copy.outcome === "done");
+  assert.deepEqual(copy.problems, [{ name: "Assessment copy.pdf", problem: "exported-pdf" }]);
+  assert.deepEqual(copy.added, []);
+  // The PDFs that are not exports are still added with one click.
+  for (const name of ["Same size.pdf", "Vineland-3.pdf"]) {
+    const added = await lib.addFolderPdf(id, name);
+    assert.ok(added.outcome === "done");
+    assert.deepEqual(added.problems, []);
+    assert.equal(added.added.length, 1);
+  }
+});
+
+test("export: one case's export is not added to another case, dropped, chosen, or copied into its folder (review F2)", async () => {
+  const root = tempFolder();
+  const { lib, id: caseA } = await newCase(root);
+  const saved = await service(lib).exporter.export(caseA, { marks: true });
+  assert.ok(saved.outcome === "saved");
+  const exportedA = readFileSync(path.join(root, "Leo R. (invented)", EXPORT_FOLDER, saved.fileName));
+  const created = await lib.create({ label: "Mia S. (invented)" });
+  assert.ok(created.outcome === "created");
+  const caseB = created.case.id;
+  const folderB = path.join(root, "Mia S. (invented)");
+
+  const dropped = await lib.addDroppedPdf(caseB, { name: "assessment.pdf", data: exportedA });
+  assert.ok(dropped.outcome === "done");
+  assert.deepEqual(dropped.problems, [{ name: "assessment.pdf", problem: "exported-pdf" }]);
+  assert.deepEqual(dropped.added, []);
+  const elsewhere = path.join(tempFolder(), "assessment.pdf");
+  writeFileSync(elsewhere, exportedA);
+  const chosen = await lib.addChosenPdfs(caseB, [elsewhere]);
+  assert.ok(chosen.outcome === "done");
+  assert.deepEqual(chosen.problems, [{ name: "assessment.pdf", problem: "exported-pdf" }]);
+  writeFileSync(path.join(folderB, "assessment.pdf"), exportedA);
+  assert.deepEqual(await scanCaseFiles(folderB), []);
+  const oneClick = await lib.addFolderPdf(caseB, "assessment.pdf");
+  assert.ok(oneClick.outcome === "done");
+  assert.deepEqual(oneClick.problems, [{ name: "assessment.pdf", problem: "exported-pdf" }]);
+  // An Exportaciones folder in a folder that is not a case does not count.
+  const notACase = path.join(root, "Notes");
+  mkdirSync(path.join(notACase, EXPORT_FOLDER), { recursive: true });
+  writeFileSync(path.join(notACase, EXPORT_FOLDER, "x.pdf"), PDF("iep"));
+  const iep = await lib.addDroppedPdf(caseB, { name: "IEP.pdf", data: PDF("iep") });
+  assert.ok(iep.outcome === "done");
+  assert.equal(iep.added.length, 1);
+});
