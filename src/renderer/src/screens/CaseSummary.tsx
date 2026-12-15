@@ -13,6 +13,7 @@ import { ButtonLink } from "../components/Link.tsx";
 import { StateChip } from "../components/StateChip.tsx";
 import { STEP_STATE_KEYS, StepCircle } from "../components/StepMarks.tsx";
 import { TwoWays } from "../components/TwoWays.tsx";
+import { ExportPdfButton } from "../review/ExportPdf.tsx";
 import { CHECKLIST, checklistTypeOf } from "../document-checklist.ts";
 import { nextThing, nextThingPath, type NextInputs } from "../next-thing.ts";
 import { useNextWords } from "../next-thing-words.tsx";
@@ -40,7 +41,7 @@ export function CaseSummaryScreen() {
   const active = opened.sources.sources.filter((source) => !source.removedAt);
   const inputs: NextInputs = { unsaved, sources: active.length, caseMap: map.caseMap, mapPartToApprove: map.mapPartToApprove, plan: opened.plan, sections: opened.sections };
   return (
-    <WorkArea header={<PageHeader eyebrow={opened.label} title={t("summary.title")} />} contentClassName="max-w-list">
+    <WorkArea header={<PageHeader eyebrow={opened.label} title={t("summary.title")} actions={<ExportPdfButton caseId={opened.id} />} />} contentClassName="max-w-list">
       <div className="flex flex-col gap-7">
         <NextCard caseId={opened.id} inputs={inputs} reviews={opened.sections.reduce((sum, section) => sum + (section.reviews ?? 0), 0)} />
         <Steps caseId={opened.id} inputs={inputs} types={active.map((source) => source.type)} />

@@ -53,6 +53,8 @@ const PATHS = {
   note: <path d="M3.5 2.5h9v11h-9z M5.75 5.5h4.5 M5.75 8h4.5 M5.75 10.5h2.5" />,
   flag: <path d="M3.5 14V2.5 M3.5 3h8.5l-1.75 3 1.75 3H3.5" />,
   report: <path d="M5.5 2.5h5v2h-5z M5.5 3.5h-2v10h9v-10h-2 M5.75 9l1.5 1.5 3-3" />,
+  // "Exportar a PDF": a page with an arrow down, saved to the computer.
+  export: <path d="M4 2.5h5.5L12 5v8.5H4z M9.5 2.5V5H12 M8 7v4.5 M6.25 9.75 8 11.5l1.75-1.75" />,
   // "⋯": a row's other actions (layout rule 5).
   more: (
     <g fill="currentColor" stroke="none">
