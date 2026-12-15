@@ -129,6 +129,9 @@ const api: AbaApi = {
   },
   answerSendReview: (reviewId, answer) => ipcRenderer.invoke(IPC_CHANNELS.answerSendReview, reviewId, answer),
   readSentSource: (reviewId, sourceId) => ipcRenderer.invoke(IPC_CHANNELS.readSentSource, reviewId, sourceId),
+  previewAssessmentExport: (caseId) => ipcRenderer.invoke(IPC_CHANNELS.previewAssessmentExport, caseId),
+  exportAssessmentPdf: (caseId, options) => ipcRenderer.invoke(IPC_CHANNELS.exportAssessmentPdf, caseId, options),
+  showExportedPdf: (caseId, fileName) => ipcRenderer.invoke(IPC_CHANNELS.showExportedPdf, caseId, fileName),
   onGenerationUpdate: (listener) => {
     const handler = (_event: IpcRendererEvent, update: GenerationUpdate) => listener(update);
     ipcRenderer.on(IPC_CHANNELS.generationUpdate, handler);

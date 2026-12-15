@@ -22,6 +22,7 @@ import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 import { copiedSections } from "../step-states.ts";
 import { Highlighted, MarkNotSaved } from "./Section.tsx";
 import { AiFindings, useAiReviewCard, useFindingsFor } from "../review/AiReview.tsx";
+import { ExportPdfButton } from "../review/ExportPdf.tsx";
 import { FieldGroups, useReviewPlan } from "../plan/review-fields.tsx";
 import { TextLink } from "../components/Link.tsx";
 import { caseFacts, fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
@@ -159,7 +160,7 @@ export function ReviewScreen() {
     setSaid(done.ok && !done.marked ? `${words} ${t("planStep.copy.notMarked")}` : words);
   }
 
-  const header = <StepHeader eyebrow={reviewEyebrow(t)} title={stepTitle(t, "review")} />;
+  const header = <StepHeader eyebrow={reviewEyebrow(t)} title={stepTitle(t, "review")} secondary={<ExportPdfButton caseId={opened.id} />} />;
   return (
     <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} groups={groups} plan={plan.read?.plan ?? null} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
       <div className="flex flex-col gap-5">

@@ -149,7 +149,7 @@ test("raw input: 0 false positives on every fixture, rule, eval file, the app's 
   // The app's text: every string and template literal outside the core; a regular expression's source and the HTML the app writes
   // for a browser (the OAuth callback page) are not text it sends.
   const regexSource = /\\[pbsdwSDW]|\(\?[:=!<]|\[\^/u;
-  const htmlOutput = new Set(["src/main/oauth-callback.ts"]);
+  const htmlOutput = new Set(["src/main/oauth-callback.ts", "src/main/assessment-html.ts"]);
   const sources = gitFiles("src", "e2e/plan-fixture.ts").filter((f) => /\.tsx?$/u.test(f) && !/^src\/main\/(?:deidentify|pdf-text)\//u.test(f) && !htmlOutput.has(f));
   for (const f of sources) {
     const source = ts.createSourceFile(f, readFileSync(ROOT + f, "utf8"), ts.ScriptTarget.Latest, true);

@@ -1,6 +1,8 @@
-import { lstat, open, readdir, readFile, rm, stat } from "node:fs/promises";
+import { lstat, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { documentKind, looksLikePdf, MAX_PDF_BYTES } from "../shared/sources.ts";
+import { isExportFolderName } from "../shared/assessment-export.ts";
+import { CASE_FILE_NAME } from "./case-file.ts";
 import { pdfFileNames } from "./case-folder-name.ts";
 import { flushFolder } from "./durable-write.ts";
 
@@ -81,7 +83,82 @@ export function checkDroppedPdf(bytes: Uint8Array): LoadedPdf {
 }
 
 /** A PDF or a Word document to add: its bytes and its kind, or why it cannot be added. */
-export type LoadedDocument = { ok: true; bytes: Uint8Array; kind: "pdf" | "docx" } | { ok: false; problem: "too-large" | "cannot-read" | "not-a-pdf" | "word-doc" };
+export type LoadedDocument = { ok: true; bytes: Uint8Array; kind: "pdf" | "docx" } | { ok: false; problem: "too-large" | "cannot-read" | "not-a-pdf" | "word-doc" | "exported-pdf" };
+
+/** A PDF in a case's Exportaciones: its folder, name and size. */
+export type ExportedFile = { folder: string; name: string; bytes: number };
+
+/**
+ * The PDFs in the Exportaciones folder of every case next to this one (the cases folder's subfolders that hold
+ * aba-case.json, this case too): an export of one case dropped onto another, or copied to the top of a case's folder,
+ * is told by its bytes. Only names and sizes are read here; links are not followed.
+ */
+export async function exportedFiles(caseFolder: string): Promise<ExportedFile[]> {
+  const root = path.dirname(caseFolder);
+  let cases: string[];
+  try {
+    cases = (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => path.join(root, entry.name));
+  } catch {
+    cases = [caseFolder];
+  }
+  if (!cases.includes(caseFolder)) cases.push(caseFolder);
+  const found: ExportedFile[] = [];
+  for (const folder of cases) {
+    let names: string[];
+    try {
+      names = await readdir(folder);
+    } catch {
+      continue;
+    }
+    if (!names.includes(CASE_FILE_NAME)) continue;
+    for (const name of names.filter(isExportFolderName)) {
+      const exports = path.join(folder, name);
+      try {
+        if (!(await lstat(exports)).isDirectory()) continue;
+        for (const entry of await readdir(exports, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          const size = await stat(path.join(exports, entry.name)).then((s) => s.size, () => -1);
+          if (size >= 0) found.push({ folder: exports, name: entry.name, bytes: size });
+        }
+      } catch {
+        // Unreadable: nothing in it can be told apart.
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Whether these bytes are an export of any case (exportedFiles): a dropped file arrives with no path, and an export
+ * copied elsewhere keeps its bytes. Only exports of the same size are read. Give `exports` to check many files at once.
+ */
+export async function isExportedBytes(caseFolder: string, bytes: Uint8Array, exports?: ReadonlyArray<ExportedFile>): Promise<boolean> {
+  const sameSize = (exports ?? (await exportedFiles(caseFolder))).filter((item) => item.bytes === bytes.byteLength);
+  for (const item of sameSize) {
+    if ((await findSamePdf(item.folder, bytes, [item])) !== null) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a file is one the app exported: inside a folder named Exportaciones (any case) whose parent folder holds a
+ * case's data file. Checked on the path as given and on the file's real path, so a link to an export is caught too.
+ * An export never becomes a source (owner's decision of 2026-12-15).
+ */
+export async function isExportedFile(file: string): Promise<boolean> {
+  const inExport = async (start: string) => {
+    for (let dir = path.dirname(path.resolve(start)); ; dir = path.dirname(dir)) {
+      if (isExportFolderName(path.basename(dir))) {
+        const caseFile = path.join(path.dirname(dir), CASE_FILE_NAME);
+        if (await lstat(caseFile).then(() => true, () => false)) return true;
+      }
+      if (path.dirname(dir) === dir) return false;
+    }
+  };
+  if (await inExport(file)) return true;
+  const real = await realpath(file).catch(() => null);
+  return real !== null && real !== file && (await inExport(real));
+}
 
 /** Bytes checked as a document named `name`: a PDF, a Word document (.docx), or refused (an old .doc, anything else). */
 export function checkDocument(bytes: Uint8Array, name: string): LoadedDocument {

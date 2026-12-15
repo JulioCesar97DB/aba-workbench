@@ -20,6 +20,8 @@ import { openaiProvider } from "../lib/providers/openai.ts";
 import { INSTRUCTIONS_FILE_NAME, InstructionsStore } from "./instructions.ts";
 import { SectionService } from "./sections.ts";
 import { CaseMapService } from "./case-map-service.ts";
+import { AssessmentExportService } from "./assessment-export.ts";
+import { exportFontFaces, renderPdf } from "./pdf-render.ts";
 import { IPC_CHANNELS } from "../shared/api.ts";
 import { defaultCasesFolder, installFolder, isInsideOnDisk } from "./cases-folder.ts";
 import { registerIpc } from "./ipc.ts";
@@ -190,6 +192,16 @@ const caseMap = new CaseMapService({
   },
 });
 
+// Export of the whole assessment to a PDF (src/main/assessment-export.ts): made in a hidden window, saved in the case's folder, sent nowhere.
+const assessmentExport = new AssessmentExportService({
+  cases,
+  hbiIntro: async () => (await instructionsStore.plan()).hbiIntro?.text ?? null,
+  language: async () => (await settings.get()).language,
+  render: renderPdf,
+  fontFaces: exportFontFaces,
+  log: (message) => console.error(message),
+});
+
 /*
  * The screen before each send (T9, PR 5; src/main/send-review.ts): every request of a case waits for the BCBA when something is new.
  * A development build that a script drives hidden (pnpm eval) may start with --send-unreviewed: nothing is held, as no one is
@@ -254,6 +266,7 @@ const ipcHandles = registerIpc({
   sections,
   caseMap,
   clientSheet,
+  assessmentExport,
   isTrustedSender: (event) => mainWindow !== null && event.sender === mainWindow.webContents && isTrustedFrame(event.senderFrame, trustedOrigin),
   insideApp,
   // The evaluation's judge (pnpm eval) only where scripts drive the app: development, hidden.

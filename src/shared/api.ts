@@ -7,6 +7,7 @@ import type { ReportSectionId } from "./report-sections.ts";
 import type { AiReviewFinding } from "./ai-review.ts";
 import type { SendReviewAnswer, SendReviewAnswerResult, SendReviewUpdate, SentSourceResult } from "./send-review.ts";
 import type { SectionDetail, SectionRequestInput, SectionSummary } from "./sections.ts";
+import type { ExportSummary } from "./assessment-export.ts";
 import type { AddPdfsResult, CaseSources, DroppedPdf, FailedSave, NewTextSource, ReadDocumentTablesResult, ReadSourceTextResult, SourceChange, SourceSaveResult } from "./sources.ts";
 
 /*
@@ -318,6 +319,15 @@ export type CopySectionResult =
   | { outcome: "copied"; markers: number; allMissing: boolean; reviews: number; marked: { section: SectionDetail; sections: SectionSummary[] } | null }
   | { outcome: "version-not-found" }
   | { outcome: "case-unavailable" };
+
+/** The export panel's summary (src/shared/assessment-export.ts): each section's state and the marks left. */
+export type ExportPreviewResult = { outcome: "read"; summary: ExportSummary } | { outcome: "case-unavailable" };
+
+/**
+ * An export of the whole assessment to a PDF, saved in the case folder's Exportaciones: the file's name (never a path),
+ * or why it was not saved: a full disk, a folder the app may not write in, the case not readable, or anything else.
+ */
+export type ExportPdfResult = { outcome: "saved"; fileName: string } | { outcome: "case-unavailable" } | { outcome: "failed"; problem: "disk-full" | "not-allowed" | "failed" };
 
 /** A section as Revisión y copia shows it: its summary and the text of the version the BCBA would copy (versionToCopy), null when none. */
 export interface ReportSectionText {
@@ -843,6 +853,12 @@ export interface AbaApi {
   answerSendReview(reviewId: string, answer: SendReviewAnswer): Promise<SendReviewAnswerResult>;
   /** "Ver el texto tal como se envía": one source of a send, exactly as sent. */
   readSentSource(reviewId: string, sourceId: string): Promise<SentSourceResult>;
+  /** The export panel's summary of the whole assessment: what goes in the PDF, and the marks left. */
+  previewAssessmentExport(caseId: string): Promise<ExportPreviewResult>;
+  /** Saves the whole assessment as a PDF in the case folder's Exportaciones (the main process names the file); `marks`: the marks shown highlighted, or removed. */
+  exportAssessmentPdf(caseId: string, options: { marks: boolean }): Promise<ExportPdfResult>;
+  /** Shows an exported PDF in Finder or Explorer: a file name the export gave, found again in the case's Exportaciones. */
+  showExportedPdf(caseId: string, fileName: string): Promise<boolean>;
 }
 
 export const IPC_CHANNELS = {
@@ -935,6 +951,9 @@ export const IPC_CHANNELS = {
   sendReviewUpdate: "send-review:update",
   answerSendReview: "send-review:answer",
   readSentSource: "send-review:read-source",
+  previewAssessmentExport: "export:preview",
+  exportAssessmentPdf: "export:pdf",
+  showExportedPdf: "export:show",
 } as const;
 
 /** Generation ids are UUIDs (crypto.randomUUID()); anything else is refused. */
