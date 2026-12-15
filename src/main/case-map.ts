@@ -342,6 +342,8 @@ const BehaviorGoalSchema = z.looseObject({
   period: text(T.short),
   ...decided,
 });
+/** A program's or a caregiver goal's STO#1 and period as the BCBA accepted or typed them (item 178, schema version 15). */
+const ProgramGoalSchema = z.looseObject({ id: ItemIdSchema, itemId: ItemIdSchema.optional(), sto1: text(T.short), period: text(T.short), ...decided });
 const PlanInputsSchema = z.looseObject({ id: z.literal("plan"), weeklyHours: text(T.short), targetOverride: text(T.short), stoStep: text(T.short), ...decided });
 
 const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
@@ -352,6 +354,7 @@ const ITEM_SCHEMAS: Record<PartId, z.ZodType> = {
   caregiverGoals: CaregiverGoalSchema,
   abcExamples: AbcExampleSchema,
   behaviorGoals: BehaviorGoalSchema,
+  programGoals: ProgramGoalSchema,
   planInputs: PlanInputsSchema,
   client: ClientSchema,
   caregivers: CaregiverSchema,
@@ -507,6 +510,8 @@ function blankItem(part: PartId, id: string): Record<string, unknown> {
       return { id, weeklyHours: null, targetOverride: null, stoStep: null, ...UNDECIDED };
     case "behaviorGoals":
       return { id, behaviorId: "", weekly: null, point1: null, point2: null, point3: null, sto1: null, period: null, ...UNDECIDED };
+    case "programGoals":
+      return { id, itemId: "", sto1: null, period: null, ...UNDECIDED };
     case "client":
       return { id, age: null, diagnosis: null, severityLevel: null, evaluator: null, evaluationDate: null, medications: [], school: null, grade: null, schedule: null, iep: null, otherServices: [], languages: [] };
     case "caregivers":
@@ -849,6 +854,7 @@ const ITEM_INPUTS: Record<PartId, z.ZodType> = {
   caregiverGoals: z.strictObject({ kind: WordSchema, title: textIn(T.name), procedure: textIn(T.definition), baselinePercent: textIn(T.short), masteryOverride: textIn(T.short) }),
   abcExamples: z.strictObject({ behaviorId: ItemIdSchema, antecedent: textIn(T.text), response: textIn(T.text), consequence: textIn(T.text) }),
   behaviorGoals: z.strictObject({ behaviorId: ItemIdSchema, weekly: textIn(T.short), point1: textIn(T.short), point2: textIn(T.short), point3: textIn(T.short), sto1: textIn(T.short), period: textIn(T.short) }),
+  programGoals: z.strictObject({ itemId: ItemIdSchema, sto1: textIn(T.short), period: textIn(T.short) }),
   planInputs: z.strictObject({ weeklyHours: textIn(T.short), targetOverride: textIn(T.short), stoStep: textIn(T.short).optional() }),
   client: z.strictObject({
     age: textIn(T.name),
@@ -986,7 +992,7 @@ export function saveMapItem<D extends WithCaseMap>(
   const input = parseItemInput(part, collection, rawInput);
   const stored = storedPart(data, part);
   const content = currentContent(stored);
-  const items = itemsOf(content, collection);
+  const items = collection === "items" ? withRoomForProgramGoals(data, part, itemsOf(content, collection)) : itemsOf(content, collection);
   let index = items.findIndex((item) => item.id === itemId);
   if (index === -1) {
     // An edit of an item the version shown does not hold (the BCBA showed an older version, or
@@ -1097,12 +1103,29 @@ export function removeAnsweredEntry<D extends WithCaseMap>(data: D, target: { pa
   }
 }
 
+/**
+ * Room in a full programGoals part (item 178): the STO#1 and period of programs and caregiver goals that are no longer in the plan, or
+ * that the BCBA rejected, go from the version the BCBA works in (earlier versions keep them). Live programs (60) and goals (6) always
+ * fit under the limit, so a full part only ever holds such entries. Any other part, or a part with room, is left as it is.
+ */
+function withRoomForProgramGoals(data: WithCaseMap, part: PartId, items: StoredItem[]): StoredItem[] {
+  if (part !== "programGoals" || items.length < PART_LIMITS.programGoals) return items;
+  const live = new Set(
+    (["programs", "caregiverGoals"] as const).flatMap((owner) =>
+      currentContent(storedPart(data, owner))
+        .items.filter((item) => item.decision !== "rejected")
+        .map((item) => item.id),
+    ),
+  );
+  return items.filter((item) => typeof item.itemId === "string" && live.has(item.itemId));
+}
+
 /** Adds an item (or a group) the BCBA typed or started: the BCBA's, with a new id. */
 export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, rawInput: unknown, editing: number | null, now: string): { data: D; version: number; itemId: string } {
   const input = parseItemInput(part, collection, rawInput);
   const stored = storedPart(data, part);
   const content = currentContent(stored);
-  const items = itemsOf(content, collection);
+  const items = collection === "items" ? withRoomForProgramGoals(data, part, itemsOf(content, collection)) : itemsOf(content, collection);
   const limit = collection === "groups" ? MAX_MAP_GROUPS : PART_LIMITS[part];
   if (SINGLE_ITEM[part] && items.length > 0) refuse("this part has one item.");
   if (items.length >= limit) refuse("this part is full.");
@@ -1187,8 +1210,9 @@ function withAiLists(item: StoredItem, filled: readonly string[], declined: read
 }
 
 function planEdited(data: WithCaseMap, part: PartId, item: StoredItem, now: string): StoredItem {
-  // The BCBA's weekly baselines are not decided item by item (T7): a value the BCBA types is the BCBA's, the rest stays the app's proposal.
-  if (!isPlanPartId(part) || part === "planInputs" || part === "behaviorGoals") return item;
+  // The BCBA's weekly baselines, and the programs' and goals' STO#1 and period, are not decided item by item (T7, item 178): a value the
+  // BCBA types is the BCBA's, the rest stays the app's proposal.
+  if (!isPlanPartId(part) || part === "planInputs" || part === "behaviorGoals" || part === "programGoals") return item;
   const out: StoredItem = { ...item, decision: "accepted", decidedAt: item.decision === "accepted" && typeof item.decidedAt === "string" ? item.decidedAt : now };
   if (part === "glossary") {
     const strategy = currentContent(storedPart(data, "strategies")).items.find((candidate) => candidate.id === item.strategyId);
@@ -1243,7 +1267,7 @@ export function planSummaryOf(data: WithCaseMap, hbiIntro: string | null = confi
  * decision on fields the AI filled in the BCBA's item (item 157, D1), never on the item: "accepted" keeps them as the BCBA's, "rejected"
  * removes them (each back to empty, and the AI does not fill it again).
  */
-export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed"; fields?: readonly string[] };
+export type PlanDecisionChange = { part: Exclude<PlanPartId, "planInputs" | "behaviorGoals" | "programGoals">; itemId: string; decision: "accepted" | "rejected" | "proposed"; fields?: readonly string[] };
 
 /**
  * The BCBA's decisions on plan items (D2, D4): each part written once, into the BCBA's editing pass (a

@@ -17,6 +17,9 @@
  * - behaviorGoals: the BCBA's weekly baseline, its three points, STO#1 and the period, one item per behavior of the map (T7,
  *   schema version 11). Not decided item by item: each value is the app's proposal until the BCBA accepts or types it. Never
  *   sent to the AI.
+ * - programGoals: STO#1 and the period of each replacement, skill and caregiver goal, one item per program or goal (item 178,
+ *   schema version 15), as behaviorGoals: STO#1 is the app's proposal (the baseline plus 10, never above the mastery level) until
+ *   the BCBA accepts or types it, and the period is the BCBA's only. Never sent to the AI.
  * - planInputs: one item, "plan": the weekly hours the BCBA types (D10), the BCBA's override of the
  *   program target, and (T7) the agency's step for STO#1.
  *
@@ -29,7 +32,7 @@
 import type { PlanReviewView } from "./plan-review.ts";
 import { FUNCTION_NAMES, type BehaviorItem, type CaseMapView, type FunctionName, type MapPartVersionInfo, type RiskItem, type TextClaim } from "./case-map.ts";
 
-export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "behaviorGoals", "planInputs"] as const;
+export const PLAN_PARTS = ["strategies", "interventions", "programs", "glossary", "caregiverGoals", "abcExamples", "behaviorGoals", "programGoals", "planInputs"] as const;
 export type PlanPartId = (typeof PLAN_PARTS)[number];
 
 export function isPlanPartId(value: unknown): value is PlanPartId {
@@ -45,6 +48,7 @@ export const PLAN_ID_PREFIX: Readonly<Record<PlanPartId, string>> = {
   caregiverGoals: "cgg",
   abcExamples: "abc",
   behaviorGoals: "bgl",
+  programGoals: "pgl",
   planInputs: "plan",
 };
 
@@ -61,6 +65,8 @@ export const PLAN_PART_LIMITS: Readonly<Record<PlanPartId, number>> = {
   // One per behavior of the map (T7). Goals of behaviors that left the map stay in the part (earlier versions keep them),
   // so the limit leaves room for a map redrafted a few times, as abcExamples (review of T7, S4).
   behaviorGoals: 90,
+  // One per program (60) and caregiver goal (6); those of items removed since stay, as behaviorGoals.
+  programGoals: 90,
   planInputs: 1,
 };
 /** Steps and targets of a program, parameters of a strategy or a program, sessions of a baseline. */
@@ -237,6 +243,19 @@ export interface BehaviorGoalItem extends PlanDecisionFields {
   period: TextClaim | null;
 }
 
+/**
+ * STO#1 and the period of a replacement, a skill or a caregiver goal (item 178), by the program's or the goal's id. As behaviorGoals:
+ * STO#1 left empty is the app's proposal, computed when shown (src/shared/program-goals.ts) and never stored; "Accept" or an edit
+ * stores it as the BCBA's, and clearing it brings the proposal back. The period is the BCBA's only. Never sent to the AI.
+ */
+export interface ProgramGoalItem extends PlanDecisionFields {
+  id: string;
+  /** The program's or the caregiver goal's id. */
+  itemId: string;
+  sto1: TextClaim | null;
+  period: TextClaim | null;
+}
+
 export interface PlanItemByPart {
   strategies: StrategyItem;
   interventions: ManagementItem;
@@ -245,6 +264,7 @@ export interface PlanItemByPart {
   caregiverGoals: CaregiverGoalItem;
   abcExamples: AbcExampleItem;
   behaviorGoals: BehaviorGoalItem;
+  programGoals: ProgramGoalItem;
   planInputs: PlanInputsItem;
 }
 

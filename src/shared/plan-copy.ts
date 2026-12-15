@@ -4,12 +4,12 @@
  *
  * - 11 Replacement Behaviors Info and 12 Skills Acquisition Info: per program, its name,
  *   definition, procedure (numbered steps, then its targets) and baseline; its measure and
- *   mastery criterion are shown as values the BCBA enters;
+ *   mastery criterion are shown as values the BCBA enters; then its STO#1 and period (item 178);
  * - 14 Hypothesis Based Interventions: the intro, then per function block one field per
  *   column (Behaviors, Preventive Strategies, Replacement Skills, Management Strategies),
  *   and "the whole block" (reading 5, until the BCBA's paste test says how ABA Matrix's fields are);
  * - 15 Interventions: the glossary, alphabetical, one field;
- * - 16 Family/Caregiver Involvement: per goal, its title, procedure and baseline.
+ * - 16 Family/Caregiver Involvement: per goal, its title, procedure and baseline, then its STO#1 and period (item 178).
  *
  * Tables 9 and the STO/LTO ladders are never written: ABA Matrix builds them. No markdown.
  * The same function runs in the main process (what goes to the clipboard, and the copied
@@ -20,6 +20,7 @@ import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
 import { resolveItemIds, stepWithoutNumber } from "./copy-text.ts";
 import { reviewNotes } from "./section-text.ts";
 import { agencyStep, behaviorGoalView, goalValueText } from "./weekly-baseline.ts";
+import { caregiverGoalView, programGoalView, storedGoalOf } from "./program-goals.ts";
 import { byName, caregiverBaseline, caregiverMastery, masteryPercent, skillBaseline } from "./plan-compute.ts";
 import type { CaseMapView } from "./case-map.ts";
 import { acceptedPlan, entryCovers, fingerprint, functionBlocks, HBI_INTRO_DRAFT, isAccepted, planMapInputOf, type PlanMapInput, type PlanView, type ProgramItem } from "./plan.ts";
@@ -248,6 +249,12 @@ export function planCopy(input: PlanCopyInput): CopyGroup[] {
 function renderPlanCopy(input: PlanCopyInput): CopyGroup[] {
   const accepted = acceptedPlan(input.plan);
   const groups: CopyGroup[] = behaviorCopy(input);
+  // STO#1 and the period of each program and caregiver goal (item 178): a STO#1 the BCBA has not accepted carries a [CHECK].
+  const stoGoals = input.plan.parts.programGoals?.items ?? [];
+  const stoFields = (id: string, goal: ReturnType<typeof programGoalView>) => [
+    field(`${id}:sto1`, "STO#1", goalValueText(goal.sto1, "STO#1")),
+    field(`${id}:period`, "Period", goal.period ?? "[MISSING: period to reach the objective]"),
+  ];
 
   for (const kind of ["replacement", "skill"] as const) {
     for (const program of accepted.programs.filter((item) => item.kind === kind)) {
@@ -261,6 +268,7 @@ function renderPlanCopy(input: PlanCopyInput): CopyGroup[] {
           field(`${program.id}:definition`, "Definition", or(value(program.definition), "definition")),
           field(`${program.id}:procedure`, "Procedure", procedureText(program)),
           field(`${program.id}:baseline`, "Baseline", baselineSentence(program)),
+          ...stoFields(program.id, programGoalView(program, storedGoalOf(stoGoals, program.id))),
         ],
         values: [
           { label: "Measure", value: MEASURE_TITLES[program.measure] ?? MEASURE_TITLES["percent-opportunities"] },
@@ -321,6 +329,7 @@ function renderPlanCopy(input: PlanCopyInput): CopyGroup[] {
         field(`${goal.id}:procedure`, "Procedure", or(value(goal.procedure), "procedure")),
         // Above 0: earlier training, marked; a 0 the AI gave with no evidence keeps its own [CHECK] (D5; review of item 157, M1).
         field(`${goal.id}:baseline`, "Baseline", baseline === null ? "[MISSING: baseline]" : `A baseline of ${baseline.percent}%.${baseline.check ? " [CHECK: the caregivers were trained before]" : goal.baselinePercent?.check ? " [CHECK: no earlier training was found in the sources]" : ""}`),
+        ...stoFields(goal.id, caregiverGoalView(goal, storedGoalOf(stoGoals, goal.id))),
       ],
       values: [{ label: "Mastery criterion", value: `${mastery.percent}%` }],
       whole: null,

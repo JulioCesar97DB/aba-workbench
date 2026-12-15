@@ -149,7 +149,7 @@ function BehaviorCard({ caseId, data, goal, behaviorId, view }: { caseId: string
   );
 }
 
-function ValueRow({ label, testId, text, proposed, unit, onChange, line }: { label: string; testId: string; text: string; proposed: number | null; unit: string; onChange: (text: string) => void; line: ReactNode }) {
+export function ValueRow({ label, testId, text, proposed, unit, onChange, line }: { label: string; testId: string; text: string; proposed: number | null; unit: string; onChange: (text: string) => void; line: ReactNode }) {
   const { t } = useTranslation();
   const id = useId();
   return (
@@ -192,7 +192,7 @@ function PointBox({ index, date, text, proposed, onChange }: { index: number; da
   );
 }
 
-function PeriodRow({ text, onChange }: { text: string; onChange: (text: string) => void }) {
+export function PeriodRow({ text, onChange }: { text: string; onChange: (text: string) => void }) {
   const { t } = useTranslation();
   const id = useId();
   return (

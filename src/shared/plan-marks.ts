@@ -18,6 +18,8 @@ export const PLAN_MAP_DEPENDENCIES: Readonly<Record<PlanPartId, readonly MapPart
   caregiverGoals: ["caregivers", "behaviors"],
   abcExamples: ["behaviors"],
   behaviorGoals: ["behaviors"],
+  // Built from the plan's own programs and goals, not from the map.
+  programGoals: [],
   planInputs: [],
 };
 
