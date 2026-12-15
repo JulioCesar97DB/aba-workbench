@@ -142,6 +142,17 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await expect(matrix.locator('[data-matrix="13"] [data-note="functionsTick"]').first()).toContainText("tick");
   await expect(matrix.locator('[data-matrix="20"] [data-note="crisisBlocks"]')).toBeVisible();
   await expect(matrix.locator('[data-matrix="22"]')).toContainText("nothing to write");
+  // Item 178: each behavior's Status to select; 5's medications from the case map (none here: where to add them); the tables you fill in 13, 18 and 21.
+  await expect(behavior).toContainText("Status (select):Ongoing");
+  const diagnosis = matrix.locator('[data-matrix="5"]');
+  await expect(diagnosis.locator('[data-note="diagnosis"]')).toContainText("the agency fills it in");
+  await expect(diagnosis).toContainText("The case map has no medications.");
+  await expect(diagnosis.getByRole("link", { name: "Go to the case map" })).toBeVisible();
+  for (const note of ["observationTable", "preferenceTable"]) await expect(matrix.locator(`[data-matrix="13"] [data-note="${note}"]`)).toBeVisible();
+  await expect(matrix.locator('[data-matrix="13"] [data-note^="tools"]')).toContainText("Tools list");
+  await expect(matrix.locator('[data-matrix="18"] [data-note="dischargePhases"]')).toContainText("proposes no hours");
+  await expect(matrix.locator('[data-matrix="21"] [data-note="servicesTable"]')).toContainText("never proposes hours or units");
+  await expect(matrix.locator('[data-matrix="21"] [data-note="weeklySchedule"]')).toBeVisible();
 }
 
 /** An empty plan, written by hand: the two ways, her weekly hours and the count, a strategy, a program with its computed baseline and mastery. */

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ContextSection } from "../lib/rules.ts";
 import { REPORT_SECTIONS, type ReportSectionId } from "../shared/report-sections.ts";
 import { MAX_NOTES_LENGTH, MAX_REQUEST_LENGTH, MAX_SECTION_TEXT_LENGTH, normalizeLineEndings, reviewNotes, splitParagraphs, type SectionShape } from "../shared/section-text.ts";
-import { AI_VERSION_KINDS, isCopied, sectionState, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
+import { AI_VERSION_KINDS, isCopied, sectionState, versionToCopy, type ConsistencyResult, type SectionDetail, type SectionRequestInput, type SectionSummary, type SectionVersion, type VersionKind } from "../shared/sections.ts";
 import { ASSESSMENTS_SECTION, PLAN_NAMING_SECTIONS, SUMMARY_SECTION } from "../lib/plan-block.ts";
 import { SECTIONS } from "../lib/rules.ts";
 import { planChangedSince, sectionInputsChangedSince } from "./case-map.ts";
@@ -292,6 +292,13 @@ export function markCopied(data: CaseData, id: ReportSectionId, number: number, 
   const section = storedSection(data, id);
   if (!findVersion(section, number)) return null;
   return withSection(data, id, { ...section, copiedAt: now, copiedVersion: number });
+}
+
+/** The text of the version the BCBA would copy of a section (versionToCopy), or null when it has none: what Revisión y copia shows and its parts copy (item 178). */
+export function textToCopy(data: CaseData, id: ReportSectionId): string | null {
+  const summary = sectionSummaries(data).find((item) => item.id === id);
+  const version = summary ? versionToCopy(summary) : null;
+  return version === null ? null : versionText(data, id, version);
 }
 
 /** The text a request starts from. Null when the version is not there. */

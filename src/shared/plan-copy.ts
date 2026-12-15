@@ -33,6 +33,9 @@ export const FUNCTION_TITLES: Readonly<Record<FunctionName, string>> = {
   automatic: "Automatic Reinforcement",
 };
 
+/** A behavior's Status in ABA Matrix (its list), in an initial assessment: every behavior block of the BCBA's assessments shows it. */
+export const BEHAVIOR_STATUS = "Ongoing";
+
 const MEASURE_TITLES: Readonly<Record<string, string>> = {
   "percent-opportunities": "Percentage of opportunities",
   "task-analysis-steps": "Percentage of task analysis steps completed independently",
@@ -49,12 +52,14 @@ export interface CopyField {
   markers: number;
   /** [REVIEW: ...] marks in it: the AI's text, copied without its mark (item 157). */
   reviews: number;
+  /** Shown with its text under its name (a medication, a paragraph of section 13): the name alone does not say which it is. */
+  preview?: true;
 }
 
 export interface CopyGroup {
   id: string;
-  /** The ABA Matrix section number: 10, 11, 12, 14, 15 or 16. */
-  section: 10 | 11 | 12 | 14 | 15 | 16;
+  /** The ABA Matrix section number: 10, 11, 12, 14, 15 or 16 (the plan), 5 or 13 (the report's parts, src/shared/report-copy.ts). */
+  section: 5 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
   /** Its name, in English (a program's title, a function's name, "Glossary"). */
   label: string;
   fields: CopyField[];
@@ -169,7 +174,7 @@ function measurementSentence(behavior: PlanMapInput["behaviors"][number], readin
  * procedure, Baseline (three dated points), Weekly baseline, STO#1, Period, Intensity. Table 8
  * (Maladaptive Behaviors Summary) is built by ABA Matrix from these blocks (the BCBA's answer p14q16),
  * so it has no fields of its own any more (reading T5-3; T7 copied a section 8 baseline sentence).
- * Barrier tags are boxes to tick (values). The ladders and the LTO are never written. A value the BCBA
+ * Barrier tags are boxes to tick and the Status a value to select (values). The ladders and the LTO are never written. A value the BCBA
  * has not accepted is copied with a [CHECK]; with the map's behaviors not approved, the
  * Topography says so with a [CHECK].
  */
@@ -202,6 +207,8 @@ export function behaviorCopy(input: Pick<PlanCopyInput, "plan" | "map" | "behavi
       ],
       values: [
         { label: "Barrier (tick)", value: (barriers.length > 0 ? barriers.join(", ") : "[MISSING: barrier]") + (behavior.barriers?.check ? ` [CHECK: ${behavior.barriers.check}]` : "") },
+        // Set in ABA Matrix, after the baseline and before the STO ladder: an initial assessment's behaviors are ongoing (item 178).
+        { label: "Status (select)", value: BEHAVIOR_STATUS },
         { label: "Unit", value: unit },
         { label: "Step", value: String(step) },
       ],

@@ -5,7 +5,7 @@ import { caseCopyGroups, isCopied, type CopyGroup } from "../../../shared/plan-c
 import type { PlanView } from "../../../shared/plan.ts";
 import { Button } from "../components/Button.tsx";
 import { ReviewCount } from "../components/ReviewMark.tsx";
-import { Icon } from "../components/Icon.tsx";
+import { Icon, type IconName } from "../components/Icon.tsx";
 import { usePatchOpenedCase } from "../open-case.tsx";
 import { useCopyFields } from "./copy.tsx";
 
@@ -55,6 +55,16 @@ function CopiedMark() {
   );
 }
 
+/** The report's parts (item 178) by their group: an icon says what kind of part it is at a glance. */
+function groupIcon(group: CopyGroup): IconName | null {
+  if (group.section === 5) return "note";
+  if (group.id === "s13:sessions") return "clock";
+  if (group.id.startsWith("s13:behavior:")) return "pulse";
+  if (group.id === "s13:prq") return "people";
+  if (group.section === 13) return "document";
+  return null;
+}
+
 /** One section's field groups: each group's name, the values she chooses in ABA Matrix (boxes to tick), and each field with its markers, its mark and its own Copiar. */
 export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly CopyGroup[]; plan: PlanView; onCopy: (ids: string[]) => void; last: ReturnType<typeof useCopyFields>["last"] }) {
   const { t } = useTranslation();
@@ -62,9 +72,11 @@ export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly C
     <ul className="flex flex-col gap-2">
       {groups.map((group) => {
         const lastHere = last && group.fields.some((field) => last.ids.includes(field.id)) ? last : null;
+        const icon = groupIcon(group);
         return (
           <li key={group.id} data-group={group.id} className="flex flex-col gap-1 rounded-md border border-border bg-surface px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
+              {icon ? <Icon name={icon} className="shrink-0 text-fg-muted" /> : null}
               <span lang="en" className="flex-1 text-sm font-semibold">
                 {group.label}
               </span>
@@ -87,6 +99,12 @@ export function FieldGroups({ groups, plan, onCopy, last }: { groups: readonly C
                     <Icon name="copy" />
                     {t("section.copyShort")}
                   </Button>
+                  {/* A medication or a paragraph of section 13: its text, so you see which one you copy. */}
+                  {field.preview ? (
+                    <p data-testid="field-preview" lang="en" className="line-clamp-2 w-full text-fg-muted">
+                      {field.text}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>

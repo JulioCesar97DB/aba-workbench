@@ -24,9 +24,10 @@ import { Highlighted, MarkNotSaved } from "./Section.tsx";
 import { AiFindings, useAiReviewCard, useFindingsFor } from "../review/AiReview.tsx";
 import { FieldGroups, useReviewPlan } from "../plan/review-fields.tsx";
 import { TextLink } from "../components/Link.tsx";
-import { fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
-import { isCopied as isFieldCopied, type CopyGroup } from "../../../shared/plan-copy.ts";
-import type { PlanView } from "../../../shared/plan.ts";
+import { caseFacts, fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
+import { isCopied as isFieldCopied, planItemNames, type CopyGroup } from "../../../shared/plan-copy.ts";
+import { planMapInputOf, type PlanView } from "../../../shared/plan.ts";
+import { reportCopyGroups } from "../../../shared/report-copy.ts";
 import { SOURCE_TYPE_NAMES, type SourceType } from "../../../shared/sources.ts";
 
 /*
@@ -111,8 +112,20 @@ export function ReviewScreen() {
   const total = REPORT_SECTIONS.length;
   const plan = useReviewPlan(opened.id);
   const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
-  const entries = matrixOrder({ groups: plan.groups, sources: opened.sources.sources, behaviors, behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined });
   const rowById = new Map(rows.map((row) => [row.summary.id, row]));
+  // The report's parts copied one by one (item 178): 5's medications and 13's paragraphs, as the main process copies them.
+  const assessments = rowById.get("assessments-conducted")?.text ?? null;
+  const reportGroups = plan.read ? reportCopyGroups({ map: plan.read.map, assessments, names: planItemNames(plan.read.plan, planMapInputOf(plan.read.map).behaviors) }) : [];
+  const groups = [...plan.groups, ...reportGroups];
+  const entries = matrixOrder({
+    groups,
+    sources: opened.sources.sources,
+    behaviors,
+    behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined,
+    facts: plan.read ? caseFacts(plan.read.map) : undefined,
+  });
+  // Section 13 has text but the app cannot tell its parts apart: it says so, and the section's own copy stays.
+  const unsplit = plan.read !== null && (assessments ?? "").trim() !== "" && !reportGroups.some((group) => group.section === 13);
   const aiCard = useAiReviewCard(opened.id, rows.some((row) => (row.text ?? "").trim() !== ""));
 
   /** The sections being copied now: a second press while one runs does nothing (review round 1, minor 7). */
@@ -148,7 +161,7 @@ export function ReviewScreen() {
 
   const header = <StepHeader eyebrow={reviewEyebrow(t)} title={stepTitle(t, "review")} />;
   return (
-    <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} groups={plan.groups} plan={plan.read?.plan ?? null} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
+    <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} groups={groups} plan={plan.read?.plan ?? null} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
       <div className="flex flex-col gap-5">
         <p role="status" data-testid="review-announcer" className="sr-only">
           {said}
@@ -184,7 +197,7 @@ export function ReviewScreen() {
                 ) : (
                   <MatrixHeading entry={entry} />
                 )}
-                <MatrixBody caseId={opened.id} entry={entry} plan={plan} onCopy={(ids) => void copyFields(ids)} />
+                <MatrixBody caseId={opened.id} entry={entry} plan={plan} unsplit={entry.number === 13 && unsplit} onCopy={(ids) => void copyFields(ids)} />
                 <EntryFindings caseId={opened.id} entry={entry} plan={plan.read?.plan ?? null} sections={opened.sections} />
               </li>
             );
@@ -304,14 +317,14 @@ function MatrixHeading({ entry }: { entry: MatrixEntry }) {
   );
 }
 
-/** The sections copied field by field: with nothing to copy yet, they say what is missing. */
-const FIELD_SECTIONS = new Set([10, 11, 12, 14, 15]);
+/** The sections copied field by field: with nothing to copy yet, they say what is missing (5: the case map's medications). */
+const FIELD_SECTIONS = new Set([5, 10, 11, 12, 14, 15]);
 
 /** Under a section's heading: its field groups (T5), and what ABA Matrix expects where it has boxes or template text. */
-function MatrixBody({ caseId, entry, plan, onCopy }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan>; onCopy: (ids: string[]) => void }) {
+function MatrixBody({ caseId, entry, plan, unsplit, onCopy }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan>; unsplit: boolean; onCopy: (ids: string[]) => void }) {
   const { t } = useTranslation();
   const empty = plan.read !== null && entry.groups.length === 0 && FIELD_SECTIONS.has(entry.number);
-  if (entry.groups.length === 0 && entry.notes.length === 0 && !empty) return null;
+  if (entry.groups.length === 0 && entry.notes.length === 0 && !empty && !unsplit) return null;
   return (
     <div className="flex flex-col gap-2 pr-4 pl-12.5">
       {entry.groups.length > 0 && plan.read ? <FieldGroups groups={entry.groups} plan={plan.read.plan} onCopy={onCopy} last={plan.last} /> : null}
@@ -319,6 +332,10 @@ function MatrixBody({ caseId, entry, plan, onCopy }: { caseId: string; entry: Ma
         <p className="text-sm text-fg-muted">
           {entry.number === 10 ? (
             t("review.matrix.behaviorsEmpty")
+          ) : entry.number === 5 ? (
+            <>
+              {t("review.matrix.medicationsEmpty")} <TextLink to={casePath(caseId, "case-map")}>{t("review.matrix.toMap")}</TextLink>
+            </>
           ) : (
             <>
               {t("review.matrix.planEmpty")} <TextLink to={casePath(caseId, "interventions")}>{t("review.matrix.toPlan")}</TextLink>
@@ -326,11 +343,27 @@ function MatrixBody({ caseId, entry, plan, onCopy }: { caseId: string; entry: Ma
           )}
         </p>
       ) : null}
+      {unsplit ? (
+        <p data-testid="parts-unsplit" className="text-sm text-fg-muted">
+          {t("review.matrix.partsUnsplit")}
+        </p>
+      ) : null}
+      {entry.groups.some((group) => group.id === "s13:other") ? (
+        <p data-testid="parts-other" className="flex items-start gap-2 text-sm text-warning">
+          <Icon name="alert" className="mt-0.5 shrink-0" />
+          {t("review.matrix.partsOther")}
+        </p>
+      ) : null}
       {entry.notes.length > 0 ? (
         <ul data-testid="matrix-notes" className="flex flex-col gap-1 text-sm">
           {entry.notes.map((note, index) => (
             <li key={`${note.key}-${index}`} data-note={note.key} className="flex items-start gap-2">
-              <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", note.kind === "tick" || note.kind === "upload" ? "bg-accent" : "bg-border")} />
+              {note.kind === "fill" ? (
+                // A table you fill in: a table icon, so it reads apart from boxes to tick and template text.
+                <Icon name="table" className="mt-0.5 shrink-0 text-accent" />
+              ) : (
+                <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", note.kind === "tick" || note.kind === "upload" ? "bg-accent" : "bg-border")} />
+              )}
               <span className="break-words">
                 {noteText(t, note)}
                 {note.check ? (
@@ -359,7 +392,7 @@ function noteText(t: TFunction, note: MatrixNote): ReactNode {
   return text.split(/(\u{E000}|\u{E001})/u).map((part, index) =>
     part === ITEMS ? (
       <span key={index} lang="en" className="font-medium">
-        {items.join(", ")}
+        {items.join(note.kind === "fill" ? "; " : ", ")}
       </span>
     ) : part === LABEL ? (
       <span key={index} lang="en" className="font-medium">

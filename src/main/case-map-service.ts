@@ -22,7 +22,9 @@ import {
   type PlanPartId,
 } from "../shared/plan.ts";
 import { MAX_REQUEST_LENGTH } from "../shared/section-text.ts";
-import { caseCopyGroups } from "../shared/plan-copy.ts";
+import { caseCopyGroups, planItemNames } from "../shared/plan-copy.ts";
+import { reportCopyGroups } from "../shared/report-copy.ts";
+import { textToCopy } from "./case-sections.ts";
 import { withoutCopyNotes } from "../shared/copy-text.ts";
 import { reviewNotes } from "../shared/section-text.ts";
 import { defaultModel } from "../shared/models.ts";
@@ -211,14 +213,19 @@ export class CaseMapService {
   /**
    * Copies plan fields for ABA Matrix (D22, D23): rendered by code from what is saved, put on
    * the clipboard as plain text, then marked copied with a fingerprint of the text. Several
-   * fields that make up a block go as the whole block's text.
+   * fields that make up a block go as the whole block's text. The report's parts copied one by
+   * one (section 5's medications, section 13's paragraphs; src/shared/report-copy.ts) go the same way.
    */
   async copyPlanFields(caseId: unknown, fieldIds: unknown): Promise<PlanCopyResult> {
     const ids = parse(FieldIdsSchema, fieldIds, "not fields of the plan.");
     const read = await this.cases.changeCase(caseId, () => ({ save: null, value: null }));
     if (read.kind !== "saved" && read.kind !== "unchanged") return { outcome: "case-unavailable" };
     const instructions = await this.planInstructions();
-    const groups = caseCopyGroups(planView(read.data), caseMapView(read.data), instructions.hbiIntro?.text ?? null);
+    const plan = planView(read.data);
+    const map = caseMapView(read.data);
+    // The report's parts too (item 178): 5's medications and 13's paragraphs of the version the BCBA would copy.
+    const report = reportCopyGroups({ map, assessments: textToCopy(read.data, "assessments-conducted"), names: planItemNames(plan, planMapInputOf(map).behaviors) });
+    const groups = [...caseCopyGroups(plan, map, instructions.hbiIntro?.text ?? null), ...report];
     const fields = ids.map((id) => groups.flatMap((group) => group.fields).find((field) => field.id === id));
     if (fields.some((field) => field === undefined)) return { outcome: "field-not-found" };
     const chosen = fields as NonNullable<(typeof fields)[number]>[];
