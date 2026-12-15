@@ -17,6 +17,8 @@ import { quoteForPlanPrompt } from "./rules.ts";
 
 export const PLAN_REVIEW_SCHEMA_NAME = "plan_review";
 export const PLAN_REVIEW_RULES_FILE = "plan-review.md";
+/** What the review's system text holds, in order: its own rules, then the writing rules its texts follow (item 179). */
+export const PLAN_REVIEW_SYSTEM_FILES = [PLAN_REVIEW_RULES_FILE, "style.md"] as const;
 
 type Schema = Record<string, unknown>;
 const str: Schema = { type: "string" };

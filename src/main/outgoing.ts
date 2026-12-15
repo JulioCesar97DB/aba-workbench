@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import type { PromptParts, SourceDocument } from "../lib/providers/types.ts";
 import type { PdfNote } from "../shared/send-review.ts";
-import { buildReviewPrompt, REVIEW_RULES_FILE, type reviewedBehaviors, type ReviewFormat } from "../lib/definition-review.ts";
+import { buildReviewPrompt, REVIEW_SYSTEM_FILES, type reviewedBehaviors, type ReviewFormat } from "../lib/definition-review.ts";
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, type JudgedSection, type JudgeInput } from "../lib/judge.ts";
 import { buildPlanJudgePrompt, PLAN_JUDGE_PROMPT_VERSION, type PlanJudgeCase, type PlanJudgeInput } from "../lib/plan-judge.ts";
-import { buildPlanReviewPrompt, PLAN_REVIEW_RULES_FILE, type PlanReviewFormat } from "../lib/plan-review.ts";
+import { buildPlanReviewPrompt, PLAN_REVIEW_SYSTEM_FILES, type PlanReviewFormat } from "../lib/plan-review.ts";
 import { AI_REVIEW_RULES_FILE, buildAiReviewPrompt, type AiReviewFormat, type ReviewedSection } from "../lib/ai-review.ts";
 import { splitParagraphs } from "../shared/section-text.ts";
-import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, buildTextAssistPrompt, loadRulesFile, sectionRequestSystem, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
+import { buildCaseMapPrompt, buildPlanPrompt, buildSectionPrompt, buildTextAssistPrompt, joinedRules, loadRulesFile, PLAN_RULES_FILES, sectionRequestSystem, SECTIONS, type ContextSection, type MapPromptInput, type PlanPromptInput, type SectionId, type SectionRequest } from "../lib/rules.ts";
 import { isSourceType, SOURCE_TYPE_NAMES } from "../shared/sources.ts";
 import { mapUsedOf, planBlockSent, type MapUsed, type PlanBlockInput } from "../lib/plan-block.ts";
 import type { AssessmentSummarySource } from "./assessment-context.ts";
@@ -248,12 +248,12 @@ async function sectionsSent<S extends { text: string }>(privacy: OutgoingPrivacy
  * de-identified (an example can say "when Ana, his mother, …"); the ids are the app's.
  */
 export async function prepareDefinitionReviewRequest(input: { behaviors: ReturnType<typeof reviewedBehaviors>; format: ReviewFormat; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedWith<{ behaviors: ReturnType<typeof reviewedBehaviors> }>> {
-  const rules = await loadRulesFile(input.rulesDir, REVIEW_RULES_FILE);
+  const rules = await joinedRules(REVIEW_SYSTEM_FILES, input.rulesDir);
   input.privacy.markSourcesDone();
   const behaviors = await input.privacy.value(input.behaviors, "The behaviors' definitions");
   return preparedOf(input.privacy, {
     prompt: buildReviewPrompt(rules.body, behaviors, input.format),
-    rulesVersions: { [rules.id]: rules.version },
+    rulesVersions: rules.rulesVersions,
     sourcesUsed: [],
     sent: { behaviors },
   });
@@ -624,13 +624,13 @@ export async function preparePlanRequest(input: Omit<PlanPromptInput, "sources" 
 
 /** The review of the plan (D19): the behaviors' definitions and the plan as saved, its own rules, no sources; every value de-identified. */
 export async function preparePlanReviewRequest(input: { behaviors: unknown; plan: unknown; format: PlanReviewFormat; rulesDir: string; privacy: OutgoingPrivacy }): Promise<PreparedRequest> {
-  const rules = await loadRulesFile(input.rulesDir, PLAN_REVIEW_RULES_FILE);
+  const rules = await joinedRules(PLAN_REVIEW_SYSTEM_FILES, input.rulesDir);
   input.privacy.markSourcesDone();
   const behaviors = await input.privacy.value(input.behaviors, "The behaviors' definitions");
   const plan = await input.privacy.value(input.plan, "The plan");
   return preparedOf(input.privacy, {
     prompt: buildPlanReviewPrompt(rules.body, { behaviors, plan }, input.format),
-    rulesVersions: { [rules.id]: rules.version },
+    rulesVersions: rules.rulesVersions,
     sourcesUsed: [],
     sent: null,
   });
@@ -653,10 +653,12 @@ export async function prepareAiReviewRequest(input: {
   privacy: OutgoingPrivacy;
 }): Promise<PreparedRequest> {
   const { privacy } = input;
-  const [base, reviewRules, sectionRules] = await Promise.all([
+  const [base, reviewRules, sectionRules, planRules] = await Promise.all([
     sectionRequestSystem(input.rulesDir),
     loadRulesFile(input.rulesDir, AI_REVIEW_RULES_FILE),
     Promise.all(input.sections.map((section) => loadRulesFile(input.rulesDir, SECTIONS[section.id].file))),
+    // The plan rules go with the accepted plan (item 179): the review judges its items by them.
+    input.plan ? joinedRules(PLAN_RULES_FILES, input.rulesDir) : null,
   ]);
   const sources = await loadSources(privacy, input.sources);
   const sections: ReviewedSection[] = [];
@@ -664,9 +666,9 @@ export async function prepareAiReviewRequest(input: {
   const plan = await privacy.optionalJson(input.plan, "Your accepted plan");
   const notes = await privacy.optional(input.notes, "Your session notes");
   const assessment = await assessmentSent(privacy, input.assessment);
-  const rulesVersions = { ...base.rulesVersions, [reviewRules.id]: reviewRules.version, ...Object.fromEntries(sectionRules.map((rules) => [rules.id, rules.version])) };
+  const rulesVersions = { ...base.rulesVersions, [reviewRules.id]: reviewRules.version, ...Object.fromEntries(sectionRules.map((rules) => [rules.id, rules.version])), ...(planRules?.rulesVersions ?? {}) };
   return preparedOf(privacy, {
-    prompt: buildAiReviewPrompt({ system: base.system, reviewRules: reviewRules.body, sources, sections, plan, notes, assessment, part: input.part, format: input.format }),
+    prompt: buildAiReviewPrompt({ system: base.system, reviewRules: reviewRules.body, planRules: plan ? (planRules?.body ?? null) : null, sources, sections, plan, notes, assessment, part: input.part, format: input.format }),
     rulesVersions,
     sourcesUsed: input.sources.map(({ id, title }) => ({ id, title })),
     sent: null,

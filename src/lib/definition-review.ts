@@ -21,6 +21,8 @@ import { quoteForPrompt } from "./rules.ts";
 export const REVIEW_SCHEMA_NAME = "definition_review";
 /** The rules file the review's prompt is built from. */
 export const REVIEW_RULES_FILE = "definition-review.md";
+/** What the review's system text holds, in order: its own rules, then the definition rules and the writing rules its suggested definition follows (item 179). */
+export const REVIEW_SYSTEM_FILES = [REVIEW_RULES_FILE, "behaviors.md", "style.md"] as const;
 
 type Schema = Record<string, unknown>;
 const str: Schema = { type: "string" };

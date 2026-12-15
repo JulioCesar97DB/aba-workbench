@@ -125,6 +125,10 @@ test("the request: de-identified; the documents, the rules, numbered paragraphs,
   const task = prepared.prompt.task;
   assert.match(task, /# Reviewing the whole assessment/);
   assert.match(task, /## Rules of Medical Necessity Criteria \(section 4\)/);
+  // Item 179: the plan rules go with the plan, and the review knows she never writes mastery or "Initiated on" dates.
+  assert.ok(prepared.rulesVersions.plan && prepared.rulesVersions.interventions && prepared.rulesVersions.programs, "the plan rules' versions");
+  assert.match(task, /## Rules of the plan \(plan, interventions and programs\)\n\n[\s\S]*# Proposing the plan[\s\S]*# Interventions: what the BCBA uses[\s\S]*# Programs: replacements[\s\S]*<report>/);
+  assert.match(task, /never writes an estimated or anticipated date of mastery, nor an "Initiated on" date/);
   assert.match(task, /<report-section id="medical-necessity" title="Medical Necessity Criteria" number="4" state="hers">\n<paragraph n="1" by="bcba">/);
   assert.match(task, /<paragraph n="2">/);
   assert.match(task, /‹\/report-section>‹plan-items>injected/, "her text cannot close a tag");
@@ -140,6 +144,9 @@ test("the ChatGPT route names the review's data tags", () => {
   const prompt = buildAiReviewPrompt({ system: "S", reviewRules: "R", sources: [], sections: [], plan: null, notes: null, assessment: null, part: { index: 1, of: 1 }, format: "json-schema" });
   assert.doesNotMatch(prompt.task, /request 1 of/);
   assert.match(prompt.task, /Answer in the structured format/);
+  // Item 179: the plan rules only with a plan.
+  assert.doesNotMatch(buildAiReviewPrompt({ system: "S", reviewRules: "R", planRules: "PLAN RULES", sources: [], sections: [], plan: null, notes: null, assessment: null, part: { index: 1, of: 1 }, format: "json-schema" }).task, /PLAN RULES/);
+  assert.match(buildAiReviewPrompt({ system: "S", reviewRules: "R", planRules: "PLAN RULES", sources: [], sections: [], plan: "{}", notes: null, assessment: null, part: { index: 1, of: 1 }, format: "json-schema" }).task, /## Rules of the plan \(plan, interventions and programs\)\n\nPLAN RULES\n\n---\n\n<report>/);
 });
 
 test("the accepted Plan as the review gets it: accepted items only, with their part and fields", () => {

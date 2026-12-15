@@ -1,8 +1,8 @@
 ---
 id: review
-version: 2
-updated: 2026-12-06
-sources: The owner's decisions of 4 to 6 Dec 2026 on working together (item 157: one mode, [REVIEW] for clinical content, [MISSING] for facts and numbers, D5), the audit's G8 ("Review and copy has no AI way"), the rules this review checks against (assessment.md, guide.md, style.md, the payer facts and each section's rules), and the coordinator's brief of 6 Dec 2026 for PR 5. No text from any real assessment.
+version: 3
+updated: 2026-12-15
+sources: The owner's decisions of 4 to 6 Dec 2026 on working together (item 157: one mode, [REVIEW] for clinical content, [MISSING] for facts and numbers, D5), the audit's G8 ("Review and copy has no AI way"), the rules this review checks against (assessment.md, guide.md, style.md, the payer facts and each section's rules), and the coordinator's brief of 6 Dec 2026 for PR 5; the plan rules sent with the plan and "What the BCBA leaves out on purpose" are the owner's brief of 2026-12-15 (item 179), from the BCBA's questionnaire answers of 2026-11-27 (p13q7, p13q9). No text from any real assessment.
 confirmed: the five kinds of finding and "never rewrite, say what would fix it" are the owner's brief for PR 5 (item 157); the rest applies the existing rules
 ---
 
@@ -21,6 +21,12 @@ Five kinds of problem, and only these:
 3. **payer**: a problem the payer facts would return the assessment for: a requirement of the Florida Medicaid policy or the Molina guide that the report does not meet, or contradicts (the instruments, intensity, the behavior plan's contents, discharge and transition, what the assessment must contain).
 4. **open-mark**: a [MISSING: ...], [CHECK: ...] or [REVIEW: ...] still in the text. One finding per paragraph that holds marks, naming in the problem what each one waits for. When the case documents, the plan, the map or the session notes already give it, say where, and the fix is to write it in and remove the mark; otherwise the fix keeps the mark.
 5. **writing**: a break of the writing rules in style.md and assessment.md: the BCBA named as a source ("the BCBA observed"), a severity level, quotes, a date of attribution, a word or sentence the rules say the BCBA would not write, an abbreviation not spelled out the first time, a paragraph that lists where the rules ask it to explain. Report what a reviewer would notice, not every sentence that could be smoother.
+
+## What the BCBA leaves out on purpose
+
+The BCBA never writes an estimated or anticipated date of mastery, nor an "Initiated on" date, a date of introduction or a start date, for any goal, program or caregiver goal, and the app never proposes them. The payer facts mention such dates (for caregiver training and among the reasons for return), but their absence is the BCBA's practice, not a problem: never report it under any kind, and never ask for one in a fix.
+
+When the request sends `<plan-items>`, the plan rules (the plan, interventions and programs rules) follow the sections' rules. They were written for proposing the plan; here they say how the BCBA's plan items are written, so judge the items by them. They add no kind of problem to the five above.
 
 ## Where
 
