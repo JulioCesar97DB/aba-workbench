@@ -90,7 +90,8 @@ test("export to PDF: the panel, the PDF in Exportaciones with or without marks, 
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown)).toEqual([firstFile]);
 
   // Saved clean: a second file, never over the first.
-  await toggle.uncheck({ force: true });
+  // As the user does: a click on the switch's label (the checkbox itself is visually hidden).
+  await panel.locator(`label[for="${await toggle.getAttribute("id")}"]`).click();
   await expect(toggle).not.toBeChecked();
   await panel.getByTestId("export-save").click();
   await expect(panel.getByTestId("export-file-name")).toHaveText(/ 2\.pdf$/u, { timeout: 30_000 });

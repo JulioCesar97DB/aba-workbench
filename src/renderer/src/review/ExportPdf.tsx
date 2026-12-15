@@ -165,7 +165,7 @@ function ExportPanel({ caseId, onClose }: { caseId: string; onClose: () => void 
                 </ul>
               )}
             </section>
-            <label htmlFor={toggleId} className="flex cursor-pointer items-start gap-3 rounded-md border border-border px-3.5 py-3 has-checked:border-accent has-checked:bg-accent-subtle/40">
+            <label htmlFor={toggleId} className="relative flex cursor-pointer items-start gap-3 rounded-md border border-border px-3.5 py-3 has-checked:border-accent has-checked:bg-accent-subtle/40">
               <input
                 id={toggleId}
                 type="checkbox"
