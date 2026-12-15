@@ -577,6 +577,12 @@ export async function buildCaseMapPrompt(input: MapPromptInput, rulesDir: string
  */
 export const PLAN_RULES_FILES = ["plan.md", "interventions.md", "programs.md"] as const;
 
+/** Rules files joined as one system text, with their versions. */
+export async function joinedRules(files: readonly string[], rulesDir: string = DEFAULT_RULES_DIR): Promise<{ body: string; rulesVersions: Record<string, string> }> {
+  const loaded = await Promise.all(files.map((file) => loadRulesFile(rulesDir, file)));
+  return { body: loaded.map((f) => f.body).join("\n\n---\n\n"), rulesVersions: Object.fromEntries(loaded.map((f) => [f.id, f.version])) };
+}
+
 /** The ABC request (T6) sends its own rules only: it proposes examples from what the BCBA recorded, not the plan. */
 export const ABC_RULES_FILES = ["abc.md"] as const;
 
@@ -604,7 +610,7 @@ export function planFocusAsk(focus: PlanFocusPrompt): string {
     return [
       `Complete request for ${fields ?? "every field listed in emptyFields"} of the item in <focus-item> ("One field or one item", in the plan's rules).`,
       whole + ` Write ${fields ?? "those fields"}; give every other field as it is in <focus-item>: the app takes only what was asked for.`,
-      "Write the field as these rules say for its part, building on everything the item, the plan and the assessment already hold and never contradicting them. Clinical content nothing gives is written and ends with [REVIEW: ...]; a fact or a number nothing gives (a parameter's value, a period, a count) is written [MISSING: what is missing] (D5), never invented; a baseline the sources do not give is left out, as for a whole request, and the app marks it.",
+      "Write the field as these rules say for its part, building on everything the item, the plan and the assessment already hold and never contradicting them. Clinical content nothing gives is written and ends with [REVIEW: ...]; a fact or a number nothing gives (a period, a count) is written [MISSING: what is missing] (D5), never invented; a parameter's value of a strategy or a glossary entry is the BCBA's usual value from the plan rules (\"Parameters\"), marked [REVIEW: the BCBA's usual value; not set for this child yet], and [MISSING: what is missing] only when they give none (the owner's decisions of 2026-12-15); a baseline the sources do not give is left out, as for a whole request, and the app marks it.",
     ].join("\n");
   }
   if (focus.item) {
