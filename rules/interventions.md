@@ -62,6 +62,7 @@ A strategy enters only when this child's antecedents call for it; never add one 
 - No "Implementation:" label. Vary how the second part opens so the entries do not read alike: "For Nadia, ...", "With Nadia, the RBT will ...", "During homework, ...".
 - Entries in alphabetical order, every strategy named in section 14 and every teaching procedure the programs use, by the same exact names. That is usually 25 to 40 entries; never add one to reach the count.
 - Each entry runs 60 to 130 words: the definition sentence, then two to six sentences for this child.
+- "Registered behavior technician (RBT)" in full in the first entry, in alphabetical order, that names the RBT; "the RBT" in the others. Section 14 does the same once, in its first text that names the RBT.
 
 ## What the BCBA started
 

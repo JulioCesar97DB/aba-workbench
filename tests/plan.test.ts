@@ -473,6 +473,18 @@ test("checks (item 179): abbreviations in the plan's texts are written in full o
     ["glossary", "glo-2", "DRO"],
   ], "FCT and RBT are spelled out in the glossary; DRO is not; section 14 starts again, flagged once per item");
   assert.deepEqual(acronyms(checksOf(data, "Interventions follow the BCBA's plan; PECS is used.")).filter(([part]) => part === "planInputs"), [["planInputs", "plan", "PECS"]], "the intro is read with section 14");
+  assert.deepEqual(acronyms(checksOf(data, "The registered behavior technician (RBT) follows the plan; the RBT uses PECS.")), [
+    ["planInputs", "plan", "PECS"],
+    ["interventions", "hbi-1", "FCT"],
+    ["glossary", "glo-2", "DRO"],
+  ], "the intro opens section 14: an abbreviation it spells out holds for the entries, and one it uses first is flagged on it");
+  // Review of item 179: replacement programs go to section 11, skills to 12; a preventive strategy's name is pasted into 14.
+  let programs = withMap();
+  [programs] = add(programs, "programs", { kind: "replacement", title: claim("Requesting a break"), definition: claim("Uses functional communication training (FCT) to ask for a break.") });
+  [programs] = add(programs, "programs", { kind: "skill", title: claim("Washing hands"), definition: claim("Washes hands; FCT prompts are faded.") });
+  [programs] = add(programs, "strategies", { name: claim("Picture Exchange Communication System (PECS)"), kind: "antecedent", functions: ["escape"] });
+  [programs] = add(programs, "interventions", { function: "escape", kind: "positive", behaviorIds: [], groupId: null, text: claim("Through PECS, a break follows each exchange."), strategyIds: [], safetyFirst: false });
+  assert.deepEqual(acronyms(checksOf(programs)), [["programs", "prg-2", "FCT"]], "FCT spelled out in section 11 does not cover section 12; PECS spelled out in a block's strategy name covers section 14");
   const intro = checksOf(withMap(), "The interventions below are organized by the hypothesized function of each behavior.").filter((finding) => finding.kind === "writing");
   assert.deepEqual(intro.map((finding) => (finding.kind === "writing" ? finding.group : "")), ["hypothesized"], "a saved intro is never rewritten: the check flags it");
   assert.deepEqual(checksOf(withMap(), HBI_INTRO_DRAFT).filter((finding) => finding.kind === "writing"), [], "our draft passes her writing checks");

@@ -23,7 +23,7 @@ import { REPORT_SECTIONS, type ReportSectionId } from "../src/shared/report-sect
  * Changed by the owner's decision of 2026-12-04 (item 157): what the BCBA's instructions do not give is written and marked [REVIEW: ...].
  */
 // Item 179 (the owner's brief of 2026-12-15): kind 3 names the usual practice a section's rules give (Discharge, the Crisis Plan's monitoring, Risk Assessment's fidelity checks), marked [REVIEW: ...].
-const KIND3_HASH = "fbe2f2264c807a3b";
+const KIND3_HASH = "7e4d010cd7296621";
 /**
  * Each confirmed section's practice as the judge reads it (herPractice), as of T9's accepted baseline: sha256, first 16 hex digits.
  * Environmental Changes, Generalization and Maintenance, Discharge and Crisis Plan changed by the owner's decision of 2026-12-04

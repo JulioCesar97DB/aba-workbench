@@ -405,7 +405,15 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
   // spelled out there is flagged once, on the first item that uses it.
   type Abbreviation = { part: PlanPartId; id: string; name: string; view: PlanViewId; fn: FunctionName | null; token: string; excerpt: string };
   const abbreviations = new Map<string, { texts: string[]; used: Abbreviation[] }>();
-  const write = (part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>, lead = "") => {
+  /** Adds a text to its report section's pool, by the section ABA Matrix receives it in (plan-copy.ts). */
+  const pool = (section: number, part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, own: string) => {
+    const key = String(section);
+    const group = abbreviations.get(key) ?? { texts: [], used: [] };
+    abbreviations.set(key, group);
+    group.texts.push(own);
+    for (const hit of acronymHits(own)) if (hit.detail) group.used.push({ part, id, name, view, fn, token: hit.detail, excerpt: hit.sentence });
+  };
+  const write = (section: number, part: PlanPartId, id: string, name: string, view: PlanViewId, fn: FunctionName | null, texts: ReadonlyArray<string>, lead = "") => {
     const seen = new Set<WritingGroup>();
     for (const value of texts) {
       for (const found of writingFindings(value, { kind: "field" })) {
@@ -414,25 +422,27 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
         findings.push({ view, function: fn, kind: "writing", item: { part, id }, itemName: name, group: found.group, excerpt: found.excerpt, ...(found.detail !== undefined ? { detail: found.detail } : {}) });
       }
     }
-    const section = part === "planInputs" ? "interventions" : part;
-    const group = abbreviations.get(section) ?? { texts: [], used: [] };
-    abbreviations.set(section, group);
-    const own = [lead, ...texts].filter((value) => value.trim() !== "").join("\n\n");
-    group.texts.push(own);
-    for (const hit of acronymHits(own)) if (hit.detail) group.used.push({ part, id, name, view, fn, token: hit.detail, excerpt: hit.sentence });
+    pool(section, part, id, name, view, fn, [lead, ...texts].filter((value) => value.trim() !== "").join("\n\n"));
   };
+  // Section 14 in the order it is pasted: the intro, then the blocks' strategy names and replacement titles, then the entries.
+  if (input.hbiIntro) {
+    const first = blocks[0]?.function ?? null;
+    write(14, "planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
+  }
+  for (const strategy of strategies) {
+    if (strategy.kind !== "antecedent" || strategy.functions.length === 0) continue;
+    const where = blockOf(strategy.functions[0]);
+    pool(14, "strategies", strategy.id, nameOf(strategy.name, strategy.id), where.view, where.fn, text(strategy.name));
+  }
+  for (const program of programs) if (program.kind === "replacement") pool(14, "programs", program.id, nameOf(program.title, program.id), "programs", null, text(program.title));
   for (const entry of plan.parts.interventions.items.filter((item) => !isRejected(item))) {
     const where = blockOf(entry.function);
     const unitName = entry.behaviorIds.map((id) => nameOf(behaviorsById.get(id)?.name, id)).join("; ") || "Positive";
-    write("interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
+    write(14, "interventions", entry.id, entry.kind === "positive" ? "Positive" : unitName, where.view, where.fn, [text(entry.text)]);
   }
-  for (const program of programs) write("programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
-  for (const entry of glossary) write("glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)], strategyName(entry.strategyId) + ":");
-  for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write("caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
-  if (input.hbiIntro) {
-    const first = blocks[0]?.function ?? null;
-    write("planInputs", "plan", "Hypothesis Based Interventions", first ? `fn:${first}` : "glossary", first, [input.hbiIntro]);
-  }
+  for (const program of programs) write(program.kind === "replacement" ? 11 : 12, "programs", program.id, nameOf(program.title, program.id), "programs", null, [text(program.definition), ...program.procedure.map(text)]);
+  for (const entry of glossary) write(15, "glossary", entry.id, strategyName(entry.strategyId), "glossary", null, [text(entry.definition), text(entry.implementation)], strategyName(entry.strategyId) + ":");
+  for (const goal of plan.parts.caregiverGoals.items.filter((item) => !isRejected(item))) write(16, "caregiverGoals", goal.id, nameOf(goal.title, goal.id), "goals", null, [text(goal.procedure)]);
   for (const { texts, used } of abbreviations.values()) {
     const all = texts.join("\n\n");
     const flagged = new Set<string>();
