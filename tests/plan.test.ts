@@ -936,6 +936,20 @@ test("STO#1 and period of programs and caregiver goals (item 178): one item per 
   for (const sent of [planBlockInput(first), reviewInputOf(first), doNotProposeOf(planView(first))]) assert.doesNotMatch(JSON.stringify(sent) ?? "", /pgl-|6 months|programGoals/u);
 });
 
+test("STO#1 and period (item 178): a full part makes room by dropping entries of programs and goals no longer in the plan or rejected", () => {
+  let data = planForCopy();
+  // 90 entries of programs that were removed since (invented ids), and one of a live program.
+  for (let index = 0; index < 89; index++) [data] = add(data, "programGoals", { itemId: `prg-${200 + index}`, sto1: claim("30"), period: null });
+  [data] = add(data, "programGoals", { itemId: "prg-1", sto1: claim("25"), period: claim("6 months") });
+  assert.equal(planView(data).parts.programGoals.items.length, 90);
+  // A new entry for a live goal fits: the orphans go, the live program's entry stays.
+  const [after, newId] = add(data, "programGoals", { itemId: "cgg-1", sto1: claim("15"), period: null });
+  const items = planView(after).parts.programGoals.items;
+  assert.deepEqual(items.map((item) => item.itemId), ["prg-1", "cgg-1"]);
+  assert.equal(items[1].id, newId);
+  assert.equal(items[0].sto1?.value, "25");
+});
+
 test("weekly baselines: goals of behaviors that left the map leave room for new ones, up to 90 (review of T7, S4)", () => {
   let data = withMap();
   for (let index = 0; index < 31; index++) [data] = add(data, "behaviorGoals", { behaviorId: `beh-${100 + index}`, weekly: claim("10"), point1: null, point2: null, point3: null, sto1: null, period: null });

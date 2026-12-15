@@ -665,8 +665,10 @@ export const es: Messages = {
     stoGoal: {
       title: "STO#1 y periodo",
       note: "ABA Matrix arma los STO y el LTO a partir de estos dos.",
-      rule: "Tu línea base ({{baseline}} %) más 10, el primer paso hacia el dominio.",
-      capped: "Tu línea base más 10 pasa el criterio de dominio ({{mastery}} %), así que el STO#1 es el criterio de dominio. Revísalo.",
+      rule: "La línea base ({{baseline}} %) más 10, el primer paso hacia el dominio.",
+      yours: "Tu STO#1. Vacía la casilla para ver de nuevo la propuesta de la app.",
+      full: "Este caso ya tiene {{limit}} STO#1 de programas y metas, así que este no se guardó. Rechaza o quita un programa o una meta que ya no uses, y vuelve a escribirlo.",
+      capped: "La línea base más 10 pasa el criterio de dominio ({{mastery}} %), así que el STO#1 es el criterio de dominio. Revísalo.",
       none: "Sin una línea base en porcentaje no hay STO#1: da la línea base, o escribe tú el STO#1.",
     },
     goalNoBaseline: "Línea base sin dar",

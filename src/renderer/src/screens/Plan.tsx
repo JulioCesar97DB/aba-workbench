@@ -698,7 +698,7 @@ function ProgramsView({ selected, target, onSelect, ...props }: ViewProps & { se
         {chosen && !isRejected(chosen) ? (
           <ItemCard key={chosen.id} caseId={caseId} part="programs" item={chosen} title={programName(chosen)} findings={findingsOf(chosen.id)} data={data} context={context} startEditing={fresh === chosen.id}>
             <ProgramBody program={chosen} />
-            <StoGoal key={chosen.id} caseId={caseId} data={data} stored={storedGoalOf(plan.parts.programGoals.items, chosen.id)} view={programGoalView(chosen, storedGoalOf(plan.parts.programGoals.items, chosen.id))} />
+            <StoGoal key={chosen.id} caseId={caseId} data={data} count={plan.parts.programGoals.items.length} stored={storedGoalOf(plan.parts.programGoals.items, chosen.id)} view={programGoalView(chosen, storedGoalOf(plan.parts.programGoals.items, chosen.id))} />
           </ItemCard>
         ) : (
           <p className="text-md text-fg-muted">{t("planStep.noPrograms")}</p>
@@ -816,7 +816,7 @@ function GoalsView(props: ViewProps) {
                 <p className="text-sm">
                   {baseline === null ? t("planStep.goalNoBaseline") : t("planStep.goalBaseline", { percent: baseline.percent })} · {t("planStep.masteryLine", { percent: mastery })}
                 </p>
-                <StoGoal key={goal.id} caseId={caseId} data={data} stored={storedGoalOf(plan.parts.programGoals.items, goal.id)} view={caregiverGoalView(goal, storedGoalOf(plan.parts.programGoals.items, goal.id))} />
+                <StoGoal key={goal.id} caseId={caseId} data={data} count={plan.parts.programGoals.items.length} stored={storedGoalOf(plan.parts.programGoals.items, goal.id)} view={caregiverGoalView(goal, storedGoalOf(plan.parts.programGoals.items, goal.id))} />
               </ItemCard>
             );
           })}

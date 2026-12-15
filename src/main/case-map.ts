@@ -992,7 +992,7 @@ export function saveMapItem<D extends WithCaseMap>(
   const input = parseItemInput(part, collection, rawInput);
   const stored = storedPart(data, part);
   const content = currentContent(stored);
-  const items = itemsOf(content, collection);
+  const items = collection === "items" ? withRoomForProgramGoals(data, part, itemsOf(content, collection)) : itemsOf(content, collection);
   let index = items.findIndex((item) => item.id === itemId);
   if (index === -1) {
     // An edit of an item the version shown does not hold (the BCBA showed an older version, or
@@ -1103,12 +1103,29 @@ export function removeAnsweredEntry<D extends WithCaseMap>(data: D, target: { pa
   }
 }
 
+/**
+ * Room in a full programGoals part (item 178): the STO#1 and period of programs and caregiver goals that are no longer in the plan, or
+ * that the BCBA rejected, go from the version the BCBA works in (earlier versions keep them). Live programs (60) and goals (6) always
+ * fit under the limit, so a full part only ever holds such entries. Any other part, or a part with room, is left as it is.
+ */
+function withRoomForProgramGoals(data: WithCaseMap, part: PartId, items: StoredItem[]): StoredItem[] {
+  if (part !== "programGoals" || items.length < PART_LIMITS.programGoals) return items;
+  const live = new Set(
+    (["programs", "caregiverGoals"] as const).flatMap((owner) =>
+      currentContent(storedPart(data, owner))
+        .items.filter((item) => item.decision !== "rejected")
+        .map((item) => item.id),
+    ),
+  );
+  return items.filter((item) => typeof item.itemId === "string" && live.has(item.itemId));
+}
+
 /** Adds an item (or a group) the BCBA typed or started: the BCBA's, with a new id. */
 export function addMapItem<D extends WithCaseMap>(data: D, part: PartId, collection: MapCollection, rawInput: unknown, editing: number | null, now: string): { data: D; version: number; itemId: string } {
   const input = parseItemInput(part, collection, rawInput);
   const stored = storedPart(data, part);
   const content = currentContent(stored);
-  const items = itemsOf(content, collection);
+  const items = collection === "items" ? withRoomForProgramGoals(data, part, itemsOf(content, collection)) : itemsOf(content, collection);
   const limit = collection === "groups" ? MAX_MAP_GROUPS : PART_LIMITS[part];
   if (SINGLE_ITEM[part] && items.length > 0) refuse("this part has one item.");
   if (items.length >= limit) refuse("this part is full.");

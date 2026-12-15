@@ -269,6 +269,8 @@ export async function stoGoalFlow(page: Page, deps: PlanFlowDeps): Promise<void>
   await program.getByTestId("accept-sto1").click();
   await expect(program.getByTestId("goal-sto1")).toHaveValue("20");
   await expect(program).toContainText("Yours");
+  // Her own value: the plus-10 rule gives way to a line saying it is hers.
+  await expect(program.getByTestId("line-sto1")).toHaveText("Your STO#1. Clear the box to see the app's proposal again.");
   await program.getByTestId("goal-period").fill("4 months");
   await program.getByTestId("goal-period").blur();
   await expect.poll(() => [stored("prg-1")?.sto1?.value, stored("prg-1")?.period?.value]).toEqual(["20", "4 months"]);

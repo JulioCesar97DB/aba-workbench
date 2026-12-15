@@ -677,8 +677,10 @@ export const en = {
     stoGoal: {
       title: "STO#1 and period",
       note: "ABA Matrix builds the STOs and the LTO from these two.",
-      rule: "Your baseline ({{baseline}}%) plus 10, the first step toward mastery.",
-      capped: "Your baseline plus 10 passes the mastery criterion ({{mastery}}%), so STO#1 is the mastery criterion. Check it.",
+      rule: "The baseline ({{baseline}}%) plus 10, the first step toward mastery.",
+      yours: "Your STO#1. Clear the box to see the app's proposal again.",
+      full: "This case already holds {{limit}} STO#1 entries for programs and goals, so this one was not saved. Reject or remove a program or goal you no longer use, then type it again.",
+      capped: "The baseline plus 10 passes the mastery criterion ({{mastery}}%), so STO#1 is the mastery criterion. Check it.",
       none: "No STO#1 without a baseline in percent: give the baseline, or type STO#1 yourself.",
     },
     goalNoBaseline: "Baseline not given",
