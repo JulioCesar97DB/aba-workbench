@@ -1,8 +1,8 @@
 ---
 id: programs
-version: 5
-updated: 2026-12-06
-sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that the BCBA's confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs the BCBA names. Completing or correcting one field or one item is the owner's decision of 2026-12-05 (item 157, one mode). No text from any real assessment.
+version: 6
+updated: 2026-12-15
+sources: The BCBA's questionnaire answers of 2026-11-27 (parts 7 and 10, in our own words), the owner's notes on three of the BCBA's assessments (2026-11-23; patterns only, in our own words), the owner's decision of 2026-11-28 that the BCBA's confirmed practice is the default in these rules for every user, and the owner's decision of 2026-12-04 that the AI develops the programs the BCBA names. Completing or correcting one field or one item is the owner's decision of 2026-12-05 (item 157, one mode). The guardrails of every procedure are the owner's brief of 2026-12-15 (item 179), from the owner's notes on the BCBA's patterns. No text from any real assessment.
 confirmed: yes, by the BCBA's questionnaire answers of 2026-11-27
 ---
 
@@ -40,6 +40,12 @@ The same holds for any program or caregiver goal the BCBA started: `<plan-so-far
 
 - The definition says what the child does when the opportunity comes, in observable terms, with its scoring rule.
 - Every phrase the child is taught or prompted to say is written in English ("help, please", "break"), whatever language the family speaks at home. The family's language for therapy belongs only in the first paragraph of Background Information.
+- The BCBA's guardrails, in every procedure of a replacement or a skill:
+  - Never withhold something the child needs (food, drink, the bathroom, rest, comfort) to create an opportunity to ask for it.
+  - Never set up distress on purpose to create an opportunity.
+  - Personal care (toileting, dressing, bathing) is taught with the child's privacy kept.
+  - No false promises: never offer something that will not be given.
+  - Never make eye contact, an exact phrase, or the end of crying a condition for honoring the child's request or delivering the reinforcer.
 - A skill with a task analysis has its steps numbered inside the procedure, as few as possible: 4 to 6 steps. No step is a physiological need: a toileting task analysis never counts the voiding itself as a step.
 
 ## Baselines
