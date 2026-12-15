@@ -11,6 +11,7 @@ import { caseFacts, matrixOrder } from "../src/shared/matrix-order.ts";
 import { behaviorCopy } from "../src/shared/plan-copy.ts";
 import { assessmentParts, assessmentsCopy, medicationCopy, reportCopyGroups } from "../src/shared/report-copy.ts";
 import { withoutCopyNotes } from "../src/shared/copy-text.ts";
+import { fingerprint } from "../src/shared/plan.ts";
 
 /* The report's parts copied one by one (item 178): src/shared/report-copy.ts, and the notes of the tables the BCBA fills in. Invented data only. */
 
@@ -85,9 +86,13 @@ test("section 5: one field per medication of the case map, its [CHECK] on screen
   const [group] = medicationCopy([claim("Risperidone 0.5 mg, twice daily"), claim("  "), claim("Melatonin 3 mg at bedtime", "dose from the caregiver")]);
   assert.equal(group.section, 5);
   assert.deepEqual(group.fields.map((field) => [field.id, field.label, field.text]), [
-    ["s5:medication:1", "Medication 1", "Risperidone 0.5 mg, twice daily"],
-    ["s5:medication:2", "Medication 2", "Melatonin 3 mg at bedtime [CHECK: dose from the caregiver]"],
+    [`s5:medication:${fingerprint("risperidone 0.5 mg, twice daily")}`, "Medication 1", "Risperidone 0.5 mg, twice daily"],
+    [`s5:medication:${fingerprint("melatonin 3 mg at bedtime [check: dose from the caregiver]")}`, "Medication 2", "Melatonin 3 mg at bedtime [CHECK: dose from the caregiver]"],
   ]);
+  // Removing the first keeps the second's id, so its copied mark; the same medication twice gets two ids.
+  assert.equal(medicationCopy([claim("Melatonin 3 mg at bedtime", "dose from the caregiver")])[0].fields[0].id, group.fields[1].id);
+  const twice = medicationCopy([claim("Melatonin 3 mg"), claim("Melatonin 3 mg")])[0].fields.map((item) => item.id);
+  assert.equal(new Set(twice).size, 2);
   assert.equal(withoutCopyNotes(group.fields[1].text), "Melatonin 3 mg at bedtime");
   assert.deepEqual(medicationCopy([]), []);
   const map = { parts: { client: { items: [{ id: "client", medications: [claim("Guanfacine 1 mg")] }] }, behaviors: { items: behaviors } } } as unknown as Parameters<typeof reportCopyGroups>[0]["map"];
@@ -169,18 +174,37 @@ test("plan service: a medication and a part of section 13 are copied and marked 
     const saved = await cases.changeCase(caseId, (data: CaseData, _folder: string, now: string) => ({ save: saveOwnText(data, "assessments-conducted", text, null, now)!.data, value: null }));
     assert.equal(saved.kind, "saved");
 
-    const medication = await service.copyPlanFields(caseId, ["s5:medication:1"]);
+    const medicationId = `s5:medication:${fingerprint("melatonin 3 mg at bedtime [check: dose from the caregiver]")}`;
+    const medication = await service.copyPlanFields(caseId, [medicationId]);
     assert.ok(medication.outcome === "copied" && medication.result?.outcome === "saved");
     assert.equal(clipboard.at(-1), "Melatonin 3 mg at bedtime", "the [CHECK] stays on screen");
-    assert.ok(medication.result.plan.copied["s5:medication:1"]);
+    assert.ok(medication.result.plan.copied[medicationId]);
     const hypothesis = await service.copyPlanFields(caseId, [`s13:hypothesis:${behavior.itemId}`]);
     assert.ok(hypothesis.outcome === "copied" && hypothesis.result?.outcome === "saved");
     assert.equal(clipboard.at(-1), "When told to leave the park, Leo engages in elopement, in order to escape the transition.");
-    const note = await service.copyPlanFields(caseId, ["s13:session:1"]);
+    const note = await service.copyPlanFields(caseId, [`s13:session:${fingerprint(session(1).toLowerCase())}`]);
     assert.ok(note.outcome === "copied");
     assert.equal(clipboard.at(-1), session(1));
-    assert.deepEqual(await service.copyPlanFields(caseId, ["s13:session:2"]), { outcome: "field-not-found" });
+    assert.deepEqual(await service.copyPlanFields(caseId, [`s13:session:${fingerprint(session(2).toLowerCase())}`]), { outcome: "field-not-found" });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("section 13 (review): a hypothesis goes to the behavior the child engages in, not one its antecedent names", () => {
+  const map = [{ id: "beh-1", name: claim("Elopement") }, { id: "beh-2", name: claim("Hitting") }, { id: "beh-3", name: claim("Aggression") }, { id: "beh-4", name: claim("Physical aggression") }];
+  const text = [session(1), "Hitting: hit the table.", "When blocked from elopement, Leo engages in hitting in order to escape.", "When told no, Leo engages in physical aggression, in order to gain attention.", "When asked, Leo cries and then hitting starts. [MISSING: its function]"].join("\n\n");
+  const parts = assessmentParts(text, map)!;
+  assert.deepEqual(parts.filter((part) => part.kind === "hypothesis").map((part) => part.behaviorId), ["beh-2", "beh-4"]);
+});
+
+test("section 13 (review): at most three sessions, the rest apart as other paragraphs; names match whole words; two behaviors of one name each get theirs", () => {
+  const map = [{ id: "beh-1", name: claim("Hit") }, { id: "beh-2", name: claim("Elopement") }];
+  const text = [session(1), session(2), session(3), "History: Leo hit his brother at home.", "Hit: During direct observation, Leo hit the RBT.", "When asked to wait, Leo engages in hit, in order to escape."].join("\n\n");
+  const groups = assessmentsCopy(text, map, new Map());
+  assert.deepEqual(groups.map((group) => [group.id, group.fields.length]), [["s13:sessions", 3], ["s13:behavior:beh-1", 2], ["s13:other", 1]]);
+  assert.match(groups[2].fields[0].text, /^History:/u, "\"Hit\" does not match \"History\", and a fourth leading paragraph is not a session");
+  const twins = [{ id: "beh-1", name: claim("Tantrum") }, { id: "beh-2", name: claim("Tantrum") }];
+  const both = assessmentParts([session(1), "Tantrum: at home.", "Tantrum: at school.", "When asked, Leo engages in a tantrum, in order to escape.", "When told no, Leo engages in a tantrum, in order to gain attention."].join("\n\n"), twins)!;
+  assert.deepEqual(both.filter((part) => part.behaviorId).map((part) => [part.kind, part.behaviorId]), [["abc", "beh-1"], ["abc", "beh-2"], ["hypothesis", "beh-1"], ["hypothesis", "beh-2"]]);
 });

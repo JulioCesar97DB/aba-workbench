@@ -1000,6 +1000,7 @@ export const en = {
       diagnosis: "Diagnosis code: the agency fills it in, nothing to write. The medication table is yours: one row per medication.",
       medicationsEmpty: "The case map has no medications. If the child takes any, add them to the client in the case map and they show here, one row each.",
       toMap: "Go to the case map",
+      partsOther: "Some paragraphs are not a session note, an ABC paragraph or a hypothesis the app could place (more than three sessions, or a behavior not named as in the case map). They are under Other paragraphs: check where each one goes.",
       partsUnsplit: "The app cannot tell this version's parts apart (no paragraph names a behavior of the case map), so copy the whole section with the button above.",
       documentsTick: "Tick: {{items}}.",
       documentsNone: "The case has no documents yet: no boxes to tick yet.",

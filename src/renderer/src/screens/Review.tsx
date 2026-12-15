@@ -348,6 +348,12 @@ function MatrixBody({ caseId, entry, plan, unsplit, onCopy }: { caseId: string; 
           {t("review.matrix.partsUnsplit")}
         </p>
       ) : null}
+      {entry.groups.some((group) => group.id === "s13:other") ? (
+        <p data-testid="parts-other" className="flex items-start gap-2 text-sm text-warning">
+          <Icon name="alert" className="mt-0.5 shrink-0" />
+          {t("review.matrix.partsOther")}
+        </p>
+      ) : null}
       {entry.notes.length > 0 ? (
         <ul data-testid="matrix-notes" className="flex flex-col gap-1 text-sm">
           {entry.notes.map((note, index) => (

@@ -988,6 +988,7 @@ export const es: Messages = {
       diagnosis: "Código de diagnóstico: lo llena la agencia, no hay nada que escribir. La tabla de medicamentos es tuya: una fila por medicamento.",
       medicationsEmpty: "El mapa del caso no tiene medicamentos. Si el niño toma alguno, agrégalo al cliente en el mapa del caso y aparecerá aquí, una fila cada uno.",
       toMap: "Ir al mapa del caso",
+      partsOther: "Algunos párrafos no son una nota de sesión, un párrafo ABC ni una hipótesis que la app pudiera ubicar (más de tres sesiones, o una conducta no nombrada como en el mapa del caso). Están en Other paragraphs: revisa dónde va cada uno.",
       partsUnsplit: "La app no puede separar las partes de esta versión (ningún párrafo nombra una conducta del mapa del caso); copia la sección entera con el botón de arriba.",
       documentsTick: "Marca: {{items}}.",
       documentsNone: "El caso aún no tiene documentos: todavía no hay casillas que marcar.",
