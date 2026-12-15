@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { defaultCasesFolder, firstScreen, goTo, test } from "./app.ts";
-import { byHandFlow, proposalsFlow, weeklyFlow, type PlanFlowDeps } from "./plan-flow.ts";
+import { byHandFlow, proposalsFlow, stoGoalFlow, weeklyFlow, type PlanFlowDeps } from "./plan-flow.ts";
 import { PLAN_CASE, planCaseText } from "./plan-fixture.ts";
 
 /*
@@ -47,6 +47,17 @@ test("weekly baseline and STO#1: proposed by code, accepted, the agency's step, 
   const app = await launch();
   const page = await firstScreen(app);
   await weeklyFlow(page, {
+    goTo: (address) => goTo(page, address),
+    caseData: () => JSON.parse(readFileSync(caseFile, "utf8")),
+    clipboard: () => app.evaluate(({ clipboard }) => clipboard.readText()),
+  });
+});
+
+test("STO#1 and period of programs and caregiver goals: proposed by code, accepted or typed, her period, copied field by field (item 178)", async ({ launch, home }) => {
+  const caseFile = seed(home, true);
+  const app = await launch();
+  const page = await firstScreen(app);
+  await stoGoalFlow(page, {
     goTo: (address) => goTo(page, address),
     caseData: () => JSON.parse(readFileSync(caseFile, "utf8")),
     clipboard: () => app.evaluate(({ clipboard }) => clipboard.readText()),

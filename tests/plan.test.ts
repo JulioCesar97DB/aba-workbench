@@ -636,7 +636,10 @@ test("copy: only accepted items, field by field, in ABA Matrix's order, plain te
     [16, "Caregivers will implement the interventions"],
   ]);
   const replacement = groups[0];
-  assert.deepEqual(replacement.fields.map((field) => field.label), ["Name", "Definition", "Procedure", "Baseline"]);
+  assert.deepEqual(replacement.fields.map((field) => field.label), ["Name", "Definition", "Procedure", "Baseline", "STO#1", "Period"]);
+  // STO#1 (item 178): the baseline plus 10, proposed by the app until she accepts it; the period is hers only.
+  assert.equal(replacement.fields[4].text, "20 [CHECK: proposed by the app; accept or correct it]");
+  assert.equal(replacement.fields[5].text, "[MISSING: period to reach the objective]");
   assert.equal(replacement.fields[2].text, "1. Place the break card within reach.\n2. Wait 5 s for an independent request.\n3. Record each opportunity.");
   assert.equal(replacement.fields[3].text, "A baseline of 10%.");
   assert.deepEqual(replacement.values, [
@@ -662,7 +665,14 @@ test("copy: only accepted items, field by field, in ABA Matrix's order, plain te
   assert.ok(escape.whole?.startsWith("Behaviors:\nNon-compliant behavior, Physical aggression, Elopement\n\nPreventive Strategies:\nVisual schedule"));
   // The glossary: only the entry whose strategy is accepted; the proposal's entry waits.
   assert.equal(groups[4].fields[0].text, "Visual schedule: A sequence of pictures of the day's activities. For Tomás, the RBT will show three pictures.");
-  assert.deepEqual(groups[5].fields.map((field) => field.text), ["Caregivers will implement the interventions", "The BCBA will model each strategy.", "A baseline of 0%."]);
+  // A caregiver goal's STO#1 (item 178): its baseline of 0 plus 10, proposed until she accepts it.
+  assert.deepEqual(groups[5].fields.map((field) => field.text), [
+    "Caregivers will implement the interventions",
+    "The BCBA will model each strategy.",
+    "A baseline of 0%.",
+    "10 [CHECK: proposed by the app; accept or correct it]",
+    "[MISSING: period to reach the objective]",
+  ]);
   for (const group of groups) for (const field of group.fields) assert.doesNotMatch(field.text, /\*\*|^#|<[a-z]/mu, "plain text: no markdown or HTML");
   // Accepting the proposals brings their names in, alphabetically.
   const accepted = decidePlanItems(planForCopy(), ["stg-1", "stg-2", "stg-3"].map((itemId) => ({ part: "strategies" as const, itemId, decision: "accepted" as const })), {}, T2, true);
@@ -900,6 +910,30 @@ test("weekly baselines: one item per behavior, hers when typed; the step on the 
   const { planBlockInput } = await import("../src/main/case-map.ts");
   assert.doesNotMatch(JSON.stringify(planBlockInput(hours.data)), /bgl-|3 months|stoStep/u, "nothing of it reaches a section request");
   assert.ok(readableCaseFileText(hours.data), "reads back whole");
+});
+
+test("STO#1 and period of programs and caregiver goals (item 178): one item per program or goal, hers when typed, copied as hers, never sent", async () => {
+  const data = planForCopy();
+  const [first, goalId] = add(data, "programGoals", { itemId: "prg-1", sto1: claim("25"), period: claim("6 months") });
+  const goal = planView(first).parts.programGoals.items[0];
+  assert.ok(goalId.startsWith("pgl-"));
+  assert.equal(goal.itemId, "prg-1");
+  assert.equal(goal.sto1?.origin, "her");
+  // Not decided item by item: it does not count among the plan's decisions, and typing it never accepts the program.
+  assert.equal(planSummaryOf(first).total, planSummaryOf(data).total);
+  assert.deepEqual(planView(first).parts.programs.items.map((item) => item.decision), planView(data).parts.programs.items.map((item) => item.decision));
+  const copied = (from: CaseData) => planGroups(planCopy({ ...viewOf(from), hbiIntro: null })).find((group) => group.id === "prg-1")!.fields;
+  assert.deepEqual(copied(first).slice(4).map((field) => [field.label, field.text]), [["STO#1", "25"], ["Period", "6 months"]]);
+  // Clearing STO#1 brings the proposal back; the period stays hers.
+  const cleared = saveMapItem(first, "programGoals", "items", goalId, { itemId: "prg-1", sto1: null, period: claim("6 months") }, null, T2);
+  assert.ok(cleared && cleared !== "item-not-found");
+  assert.equal(planView(cleared.data).parts.programGoals.items[0].sto1, null);
+  assert.equal(copied(cleared.data)[4].text, "20 [CHECK: proposed by the app; accept or correct it]");
+  assert.ok(readableCaseFileText(cleared.data), "reads back whole");
+  // Never in what a section, the plan's AI review or a plan proposal is sent.
+  const { planBlockInput } = await import("../src/main/case-map.ts");
+  const { doNotProposeOf, reviewInputOf } = await import("../src/main/plan-draft.ts");
+  for (const sent of [planBlockInput(first), reviewInputOf(first), doNotProposeOf(planView(first))]) assert.doesNotMatch(JSON.stringify(sent) ?? "", /pgl-|6 months|programGoals/u);
 });
 
 test("weekly baselines: goals of behaviors that left the map leave room for new ones, up to 90 (review of T7, S4)", () => {

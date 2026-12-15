@@ -524,6 +524,7 @@ export const en = {
       caregiverGoals: "Caregiver goals",
       abcExamples: "ABC examples",
       behaviorGoals: "Weekly baselines and STO#1",
+      programGoals: "STO#1 and periods of programs and goals",
       planInputs: "Plan inputs",
     },
     fromMapNote: "The functions come from your map: primary and secondary. A behavior with two functions appears in both blocks, as in ABA Matrix.",
@@ -673,6 +674,13 @@ export const en = {
     },
     goalsFull: "Six goals, the most a plan holds (rejected ones count too).",
     goalBaseline: "Baseline {{percent}}%",
+    stoGoal: {
+      title: "STO#1 and period",
+      note: "ABA Matrix builds the STOs and the LTO from these two.",
+      rule: "Your baseline ({{baseline}}%) plus 10, the first step toward mastery.",
+      capped: "Your baseline plus 10 passes the mastery criterion ({{mastery}}%), so STO#1 is the mastery criterion. Check it.",
+      none: "No STO#1 without a baseline in percent: give the baseline, or type STO#1 yourself.",
+    },
     goalNoBaseline: "Baseline not given",
     strategyKind: {
       antecedent: "Antecedent (preventive)",

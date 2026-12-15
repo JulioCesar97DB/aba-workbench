@@ -105,7 +105,7 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await tabs(page).getByRole("button", { name: /^Copy for ABA Matrix/ }).click();
   await expect(heading(page)).toHaveText("Copy for ABA Matrix");
   // One row per program and block, as mockup 07; a block opens on its fields.
-  await expect(page.locator('[data-group="prg-1"]')).toContainText("Requesting a break4 fields");
+  await expect(page.locator('[data-group="prg-1"]')).toContainText("Requesting a break6 fields");
   await page.locator('[data-group="hbi:escape"]').click();
   const field = page.locator('[data-field="hbi:escape:preventive"]');
   await field.click();
@@ -255,4 +255,42 @@ export async function weeklyFlow(page: Page, deps: PlanFlowDeps): Promise<void> 
   await page.locator('[data-field="s10:beh-5:period"]').click();
   await page.getByTestId("plan-copy-field").click();
   await expect.poll(() => deps.clipboard()).toBe("12 weeks");
+}
+
+/** Item 178: STO#1 and the period of a program and a caregiver goal, proposed by code (the baseline plus 10), accepted or typed, her period, and their copy fields. */
+export async function stoGoalFlow(page: Page, deps: PlanFlowDeps): Promise<void> {
+  const stored = (itemId: string) => deps.caseData().caseMap?.parts.programGoals?.versions.at(-1)?.content.items.find((item) => item.itemId === itemId) as Record<string, { value: string } | null> | undefined;
+  await deps.goTo(`${PLAN}?view=programs&item=prg-1`);
+  const program = page.locator('[data-sto-goal="prg-1"]');
+  // 1, 0 and 2 of 10: a baseline of 10%; STO#1 is 10 + 10, proposed until she accepts it.
+  await expect(program.getByTestId("goal-sto1")).toHaveAttribute("placeholder", "20");
+  await expect(program.getByTestId("line-sto1")).toContainText("plus 10");
+  const decision = await card(page, "prg-1").getAttribute("data-decision");
+  await program.getByTestId("accept-sto1").click();
+  await expect(program.getByTestId("goal-sto1")).toHaveValue("20");
+  await expect(program).toContainText("Yours");
+  await program.getByTestId("goal-period").fill("4 months");
+  await program.getByTestId("goal-period").blur();
+  await expect.poll(() => [stored("prg-1")?.sto1?.value, stored("prg-1")?.period?.value]).toEqual(["20", "4 months"]);
+  // Her STO#1 and period never decide the program for her.
+  await expect(card(page, "prg-1")).toHaveAttribute("data-decision", decision ?? "");
+
+  // A caregiver goal: its baseline of 0 plus 10; she types her own.
+  await tabs(page).getByRole("button", { name: /^Caregiver goals/ }).click();
+  const goal = page.locator('[data-sto-goal="cgg-1"]');
+  await expect(goal.getByTestId("goal-sto1")).toHaveAttribute("placeholder", "10");
+  await goal.getByTestId("goal-sto1").fill("15");
+  await goal.getByTestId("goal-sto1").blur();
+  await expect.poll(() => stored("cgg-1")?.sto1?.value).toBe("15");
+
+  // Copy: accepted, the program's STO#1 and period are fields of their own in section 11.
+  await tabs(page).getByRole("button", { name: /^Programs/ }).click();
+  if (decision === "proposed") await card(page, "prg-1").getByRole("button", { name: "Accept", exact: true }).click();
+  await tabs(page).getByRole("button", { name: /^Copy for ABA Matrix/ }).click();
+  await page.locator('[data-group="prg-1"]').click();
+  await page.locator('[data-field="prg-1:sto1"]').click();
+  await expect(page.getByTestId("plan-copy-text")).toHaveText("20");
+  await page.locator('[data-field="prg-1:period"]').click();
+  await page.getByTestId("plan-copy-field").click();
+  await expect.poll(() => deps.clipboard()).toBe("4 months");
 }

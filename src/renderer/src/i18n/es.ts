@@ -512,6 +512,7 @@ export const es: Messages = {
       caregiverGoals: "Metas de los cuidadores",
       abcExamples: "Ejemplos ABC",
       behaviorGoals: "Baselines semanales y STO#1",
+      programGoals: "STO#1 y periodos de programas y metas",
       planInputs: "Datos del plan",
     },
     fromMapNote: "Las funciones salen de tu mapa: primarias y secundarias. Una conducta con dos funciones aparece en los dos bloques, como en ABA Matrix.",
@@ -661,6 +662,13 @@ export const es: Messages = {
     },
     goalsFull: "Seis metas, el máximo de un plan (las rechazadas también cuentan).",
     goalBaseline: "Línea base {{percent}} %",
+    stoGoal: {
+      title: "STO#1 y periodo",
+      note: "ABA Matrix arma los STO y el LTO a partir de estos dos.",
+      rule: "Tu línea base ({{baseline}} %) más 10, el primer paso hacia el dominio.",
+      capped: "Tu línea base más 10 pasa el criterio de dominio ({{mastery}} %), así que el STO#1 es el criterio de dominio. Revísalo.",
+      none: "Sin una línea base en porcentaje no hay STO#1: da la línea base, o escribe tú el STO#1.",
+    },
     goalNoBaseline: "Línea base sin dar",
     strategyKind: {
       antecedent: "Antecedente (preventiva)",
