@@ -241,6 +241,8 @@ export type PdfProblem =
   | "cannot-read"
   /** Writing the copy into the case's folder failed (a full disk, say). */
   | "not-copied"
+  /** A PDF the app exported (in a case folder's Exportaciones): an export never becomes a source. */
+  | "exported-pdf"
   /** Its exact bytes are already one of the case's sources. */
   | "already-added"
   /** Its exact bytes are a source the clinician removed: restore that one instead. */

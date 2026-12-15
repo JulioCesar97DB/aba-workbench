@@ -1,6 +1,8 @@
-import { lstat, open, readdir, readFile, rm, stat } from "node:fs/promises";
+import { lstat, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { documentKind, looksLikePdf, MAX_PDF_BYTES } from "../shared/sources.ts";
+import { isExportFolderName } from "../shared/assessment-export.ts";
+import { CASE_FILE_NAME } from "./case-file.ts";
 import { pdfFileNames } from "./case-folder-name.ts";
 import { flushFolder } from "./durable-write.ts";
 
@@ -81,7 +83,27 @@ export function checkDroppedPdf(bytes: Uint8Array): LoadedPdf {
 }
 
 /** A PDF or a Word document to add: its bytes and its kind, or why it cannot be added. */
-export type LoadedDocument = { ok: true; bytes: Uint8Array; kind: "pdf" | "docx" } | { ok: false; problem: "too-large" | "cannot-read" | "not-a-pdf" | "word-doc" };
+export type LoadedDocument = { ok: true; bytes: Uint8Array; kind: "pdf" | "docx" } | { ok: false; problem: "too-large" | "cannot-read" | "not-a-pdf" | "word-doc" | "exported-pdf" };
+
+/**
+ * Whether a file is one the app exported: inside a folder named Exportaciones (any case) whose parent folder holds a
+ * case's data file. Checked on the path as given and on the file's real path, so a link to an export is caught too.
+ * An export never becomes a source (owner's decision of 2026-12-15).
+ */
+export async function isExportedFile(file: string): Promise<boolean> {
+  const inExport = async (start: string) => {
+    for (let dir = path.dirname(path.resolve(start)); ; dir = path.dirname(dir)) {
+      if (isExportFolderName(path.basename(dir))) {
+        const caseFile = path.join(path.dirname(dir), CASE_FILE_NAME);
+        if (await lstat(caseFile).then(() => true, () => false)) return true;
+      }
+      if (path.dirname(dir) === dir) return false;
+    }
+  };
+  if (await inExport(file)) return true;
+  const real = await realpath(file).catch(() => null);
+  return real !== null && real !== file && (await inExport(real));
+}
 
 /** Bytes checked as a document named `name`: a PDF, a Word document (.docx), or refused (an old .doc, anything else). */
 export function checkDocument(bytes: Uint8Array, name: string): LoadedDocument {

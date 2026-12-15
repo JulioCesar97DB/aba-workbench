@@ -12,6 +12,8 @@ import {
   type ChooseCasesFolderResult,
   type Connections,
   type CreateCaseResult,
+  type ExportPdfResult,
+  type ExportPreviewResult,
   type Language,
   type OpenCaseResult,
   type RemoveConnectionResult,
@@ -46,6 +48,7 @@ import { z } from "zod";
 import type { SendReviewAnswer, SendReviewAnswerResult, SentSourceResult } from "../shared/send-review.ts";
 import type { SendReviews } from "./send-review.ts";
 import type { UpdateService } from "./updates.ts";
+import type { AssessmentExportService } from "./assessment-export.ts";
 
 /** The BCBA's answer on the screen before sending, as the interface sends it: nothing else is accepted. */
 const SendReviewAnswerSchema = z.discriminatedUnion("kind", [
@@ -94,6 +97,8 @@ export function registerIpc(options: {
   sendReviews?: SendReviews;
   /** In-app updates (src/main/updates.ts). */
   updates?: UpdateService;
+  /** Export of the whole assessment to a PDF (src/main/assessment-export.ts). */
+  assessmentExport?: AssessmentExportService;
 }): { runningGenerations: () => number; refuseNewGenerations: (refusing: boolean) => void } {
   const generations = new GenerationRegistry();
   const aiPreferences = async (): Promise<AiPreferences> => {
@@ -711,6 +716,31 @@ export function registerIpc(options: {
   ipcMain.handle(IPC_CHANNELS.cancelGeneration, (event, generationId: unknown): void => {
     assertTrusted(event);
     if (typeof generationId === "string") generations.cancel(event.sender.id, generationId);
+  });
+
+  /*
+   * Export of the whole assessment to a PDF: the interface gives the case and the marks' choice, never a path; the
+   * PDF is saved in the case's own folder and sent nowhere. "Show in folder" names a file the export gave, which the
+   * main process finds again in that case's export folder.
+   */
+  const assessmentExport = options.assessmentExport;
+  ipcMain.handle(IPC_CHANNELS.previewAssessmentExport, (event, caseId: unknown): Promise<ExportPreviewResult> => {
+    assertTrusted(event);
+    if (!assessmentExport) return Promise.resolve({ outcome: "case-unavailable" });
+    return sectionCall(() => assessmentExport.preview(caseId), "The assessment could not be read.");
+  });
+  ipcMain.handle(IPC_CHANNELS.exportAssessmentPdf, (event, caseId: unknown, exportOptions: unknown): Promise<ExportPdfResult> => {
+    assertTrusted(event);
+    if (!assessmentExport) return Promise.resolve({ outcome: "failed", problem: "failed" });
+    return sectionCall(() => assessmentExport.export(caseId, exportOptions), "The PDF could not be saved.");
+  });
+  ipcMain.handle(IPC_CHANNELS.showExportedPdf, async (event, caseId: unknown, fileName: unknown): Promise<boolean> => {
+    assertTrusted(event);
+    if (!assessmentExport) return false;
+    const file = await sectionCall(() => assessmentExport.exportedFile(caseId, fileName), "The PDF could not be shown.");
+    if (!file) return false;
+    shell.showItemInFolder(file);
+    return true;
   });
 
   // In-app updates (src/main/updates.ts): the state, and the notice's three actions.

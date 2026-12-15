@@ -22,7 +22,7 @@ import { errorCode as syncErrorCode } from "./synced-folder.ts";
 import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadDocumentTablesResult, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
 import { tablesFromPipes } from "../shared/table-import.ts";
 import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData, type StoredFileSource, type StoredPdfText } from "./case-file.ts";
-import { checkDocument, copyPdfIntoFolder, findSamePdf, isDocumentFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
+import { checkDocument, copyPdfIntoFolder, findSamePdf, isDocumentFile, isExportedFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
 import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, sameRecord, sendablePdfText, type ReadPdfText } from "./pdf-sources.ts";
 import { DOCX_TEXT_EXTRACTOR, docxTextRecord, hasCurrentDocxText, sendableDocxText, type ReadDocxText } from "./docx-sources.ts";
 import { MAX_READERS } from "./pdf-text/isolated.ts";
@@ -41,6 +41,7 @@ import {
   sourceText,
 } from "./case-sources.ts";
 import { caseFolderNames } from "./case-folder-name.ts";
+import { isExportedPath } from "../shared/assessment-export.ts";
 import { SectionInputError, sectionSummaries, sessionNotes } from "./case-sections.ts";
 import { mapProgress } from "../shared/case-progress.ts";
 import { caseMapSummary, caseMapView, planSummaryOf } from "./case-map.ts";
@@ -181,6 +182,8 @@ export async function scanCaseFiles(folder: string): Promise<CaseFile[]> {
   const files: CaseFile[] = [];
   for (const entry of entries) {
     if (!entry.isFile() || entry.name.startsWith(".") || !/\.(?:pdf|docx)$/i.test(entry.name) || entry.name.startsWith("~$")) continue;
+    // The PDFs the app exports (Exportaciones) are never offered as sources: only the folder's top is read, and that folder is left out by name too.
+    if (isExportedPath(entry.name)) continue;
     try {
       const info = await stat(path.join(folder, entry.name));
       files.push({ name: entry.name, bytes: info.size, modifiedAt: info.mtime.toISOString() });
@@ -815,7 +818,8 @@ export class CaseLibrary {
   async addChosenPdfs(caseId: unknown, files: readonly string[]): Promise<AddPdfsResult> {
     return this.addPdfs(
       caseId,
-      files.map((file) => ({ name: path.basename(file), load: () => readChosenDocument(file) })),
+      // A PDF the app exported (in a case folder's Exportaciones) is refused: an export never becomes a source.
+      files.map((file) => ({ name: path.basename(file), load: async () => ((await isExportedFile(file)) ? { ok: false as const, problem: "exported-pdf" as const } : readChosenDocument(file)) })),
     );
   }
 
@@ -844,6 +848,7 @@ export class CaseLibrary {
         problems.push({ name, problem });
         return { save: null, value: null };
       };
+      if (isExportedPath(name)) return refuse("exported-pdf");
       const entry = files.find((file) => file.name === name);
       if (!entry) return refuse("cannot-read");
       const user = data.sources.find((source) => source.kind !== "text" && source.file === name);
@@ -870,7 +875,7 @@ export class CaseLibrary {
     const source = checkSourceId(sourceId);
     const result = await this.withCase(id, async (data, folder) => {
       const entry = data.sources.find((item) => item.id === source);
-      if (entry === undefined || entry.kind === "text" || !(entry.kind === "pdf" ? /\.pdf$/i : /\.docx$/i).test(entry.file)) return { save: null, value: null };
+      if (entry === undefined || entry.kind === "text" || !(entry.kind === "pdf" ? /\.pdf$/i : /\.docx$/i).test(entry.file) || isExportedPath(entry.file)) return { save: null, value: null };
       const file = path.join(folder, entry.file);
       if (path.dirname(file) !== folder) return { save: null, value: null };
       return { save: null, value: (await isDocumentFile(file, entry.kind)) ? file : null };
