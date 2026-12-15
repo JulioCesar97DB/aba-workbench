@@ -936,6 +936,26 @@ test("STO#1 and period of programs and caregiver goals (item 178): one item per 
   for (const sent of [planBlockInput(first), reviewInputOf(first), doNotProposeOf(planView(first))]) assert.doesNotMatch(JSON.stringify(sent) ?? "", /pgl-|6 months|programGoals/u);
 });
 
+test("STO#1 and period (item 178): counted in the shared copied-field progress, and a missing period goes through the [MISSING] guard", async () => {
+  const { copyFieldsProgress } = await import("../src/shared/plan-copy.ts");
+  const { missingToConfirm } = await import("../src/shared/copy-text.ts");
+  const data = planForCopy();
+  const map = caseMapView(data);
+  const ids = (from: CaseData) => planCopy({ ...viewOf(from), hbiIntro: null }).flatMap((group) => group.fields.map((field) => field.id));
+  // Two fields more per accepted program and caregiver goal (prg-1, prg-2, cgg-1): all in the total.
+  for (const id of ["prg-1", "prg-2", "cgg-1"]) for (const end of [":sto1", ":period"]) assert.ok(ids(data).includes(id + end), id + end);
+  assert.equal(copyFieldsProgress(planView(data), map, null).total, ids(data).length);
+  // A period not given yet is a [MISSING] the copy asks about; with the BCBA's period it copies as it is.
+  const period = (from: CaseData) => planCopy({ ...viewOf(from), hbiIntro: null }).flatMap((group) => group.fields).find((field) => field.id === "prg-1:period")!.text;
+  assert.deepEqual(missingToConfirm(period(data), null), ["period to reach the objective"]);
+  const [typed] = add(data, "programGoals", { itemId: "prg-1", sto1: null, period: claim("6 months") });
+  assert.equal(missingToConfirm(period(typed), null), null);
+  // Copied, it counts as copied.
+  const field = planCopy({ ...viewOf(typed), hbiIntro: null }).flatMap((group) => group.fields).find((item) => item.id === "prg-1:period")!;
+  const marked = markPlanCopied(typed, [{ id: field.id, fingerprint: fingerprint(field.text) }], T2);
+  assert.equal(copyFieldsProgress(planView(marked), caseMapView(marked), null).copied, copyFieldsProgress(planView(typed), caseMapView(typed), null).copied + 1);
+});
+
 test("STO#1 and period (item 178): a full part makes room by dropping entries of programs and goals no longer in the plan or rejected", () => {
   let data = planForCopy();
   // 90 entries of programs that were removed since (invented ids), and one of a live program.
