@@ -115,17 +115,17 @@ export function exportSummary(doc: AssessmentExport): ExportSummary {
   return { entries: doc.entries.map(({ number, title, status }) => ({ number, title, status })), marks: doc.marks };
 }
 
-/** A [MISSING: ...] marker, as section-text.ts reads it, with the spaces before it. */
-const MISSING = /[ \t]*\[[ \t]*MISSING\s*:\s*[^\]]*\]/giu;
+/** A [MISSING: ...] marker, with the spaces before it; its note may hold one level of brackets ("[MISSING: a [b]]"), so nothing of it is left. */
+const MISSING = /[ \t]*\[[ \t]*MISSING\s*:[^[\]]*(?:\[[^[\]]*\][^[\]]*)*\]/giu;
 
 /**
- * The text as the clean PDF shows it: no [REVIEW] mark and no [CHECK] note (as a copy, copy-text.ts), and no
- * [MISSING: ...] either. What is left is tidied: doubled spaces, a space before punctuation, empty brackets, and
+ * The text as the clean PDF shows it: no [REVIEW] mark and no [CHECK] note (as a copy, copy-text.ts), and each
+ * [MISSING: ...] a blank to fill in (" ______"), so a sentence never reads as complete when it is not. What is left is tidied: doubled spaces, a space before punctuation, empty brackets, and
  * a line left with nothing but a label's colon.
  */
 export function withoutExportMarks(text: string): string {
   return withoutCopyNotes(text)
-    .replace(MISSING, "")
+    .replace(MISSING, " ______")
     .split("\n")
     .map((line) => line.replace(/(\S)[ \t]{2,}/gu, "$1 ").replace(/[ \t]+([.,;:!?)])/gu, "$1").replace(/\(\s*\)/gu, "").replace(/^[ \t]*[.,;:]+[ \t]*$/u, "").trimEnd())
     .join("\n")

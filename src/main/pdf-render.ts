@@ -57,7 +57,6 @@ let ready = false;
 function exportSession(): Electron.Session {
   const ses = session.fromPartition(PARTITION);
   if (!ready) {
-    ready = true;
     ses.protocol.handle(SCHEME, (request) => {
       const html = pages.get(new URL(request.url).pathname.slice(1));
       return html === undefined ? new Response("Not found", { status: 404 }) : new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
@@ -66,6 +65,8 @@ function exportSession(): Electron.Session {
     ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !(details.url.startsWith(`${SCHEME}:`) || details.url.startsWith("data:")) }));
     ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
+    // Only once all is registered: a failure here is tried again by the next export.
+    ready = true;
   }
   return ses;
 }
@@ -106,6 +107,8 @@ export async function renderPdf(html: string, templates: { headerTemplate: strin
         generateTaggedPDF: true,
       });
     })();
+    // When the timeout wins, the window is destroyed and the work then fails: nothing is left unhandled.
+    work.catch(() => undefined);
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error("The PDF took too long.")), TIMEOUT_MS);
     });

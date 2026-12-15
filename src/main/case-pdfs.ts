@@ -86,6 +86,36 @@ export function checkDroppedPdf(bytes: Uint8Array): LoadedPdf {
 export type LoadedDocument = { ok: true; bytes: Uint8Array; kind: "pdf" | "docx" } | { ok: false; problem: "too-large" | "cannot-read" | "not-a-pdf" | "word-doc" | "exported-pdf" };
 
 /**
+ * Whether these bytes are a PDF in the case folder's Exportaciones (any case of the name): a dropped file arrives with
+ * no path, and an export copied elsewhere keeps its bytes, so an export is told by them too. Only files of the same size are read.
+ */
+export async function isExportedBytes(caseFolder: string, bytes: Uint8Array): Promise<boolean> {
+  let names: string[];
+  try {
+    names = await readdir(caseFolder);
+  } catch {
+    return false;
+  }
+  for (const name of names.filter(isExportFolderName)) {
+    const folder = path.join(caseFolder, name);
+    try {
+      const info = await lstat(folder);
+      if (!info.isDirectory()) continue;
+      const candidates: Array<{ name: string; bytes: number }> = [];
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const size = await stat(path.join(folder, entry.name)).then((s) => s.size, () => -1);
+        if (size === bytes.byteLength) candidates.push({ name: entry.name, bytes: size });
+      }
+      if ((await findSamePdf(folder, bytes, candidates)) !== null) return true;
+    } catch {
+      // Unreadable: nothing in it can be told apart.
+    }
+  }
+  return false;
+}
+
+/**
  * Whether a file is one the app exported: inside a folder named Exportaciones (any case) whose parent folder holds a
  * case's data file. Checked on the path as given and on the file's real path, so a link to an export is caught too.
  * An export never becomes a source (owner's decision of 2026-12-15).

@@ -79,13 +79,16 @@ test("export: the 22 sections in ABA Matrix's order, each with its state, and th
 });
 
 test("export: with the marks off nothing that looks like a code is left", () => {
-  assert.equal(withoutExportMarks("He has [MISSING: diagnosis date] a diagnosis. [CHECK: confirm] Done [REVIEW: hours]."), "He has a diagnosis. Done.");
-  assert.equal(withoutExportMarks("[MISSING: baseline]"), "");
-  assert.equal(withoutExportMarks("Caregiver's report: [MISSING: baseline point]"), "Caregiver's report:");
+  assert.equal(withoutExportMarks("He has [MISSING: diagnosis date] a diagnosis. [CHECK: confirm] Done [REVIEW: hours]."), "He has ______ a diagnosis. Done.");
+  // A missing detail leaves a blank to fill in, so the sentence never reads as complete.
+  assert.equal(withoutExportMarks("He was diagnosed on [MISSING: date]."), "He was diagnosed on ______.");
+  assert.equal(withoutExportMarks("[MISSING: baseline]"), "______");
+  assert.equal(withoutExportMarks("Caregiver's report: [MISSING: baseline point]"), "Caregiver's report: ______");
+  assert.equal(withoutExportMarks("x [MISSING: a [b]] y"), "x ______ y");
   const html = assessmentHtml(assessmentExport(input()), { marks: false, language: "en", label: "Leo R. (invented)", date: "2026-12-15" });
   for (const code of ["[MISSING", "[CHECK", "[REVIEW", "stg-1", "<mark"]) assert.ok(!html.includes(code), code);
-  // A field left empty shows a dash, never a blank.
-  assert.match(html, /Baseline<\/div><div class="field-text">—<\/div>/u);
+  // A field that is all missing shows the blank to fill in.
+  assert.match(html, /Baseline<\/div><div class="field-text">______<\/div>/u);
   // No count of marks on the first page either.
   assert.ok(!html.includes("Marks still pending"));
 });
@@ -239,7 +242,23 @@ test("export: an exported PDF is never offered or added as a source", async () =
   writeFileSync(path.join(plain, "report.pdf"), PDF("report"));
   assert.equal(await isExportedFile(path.join(plain, "report.pdf")), false);
 
-  // Nothing was copied to the top of the case folder; the export is where it was.
-  assert.deepEqual(readdirSync(caseFolder).sort(), [EXPORT_FOLDER, "Vineland-3.pdf", "aba-case.json"].sort());
+  // Not added when dropped onto the window (a name and bytes, no path), nor when a copy made elsewhere is chosen: told by its bytes.
+  const dropped = await lib.addDroppedPdf(id, { name: saved.fileName, data: readFileSync(exported) });
+  assert.ok(dropped.outcome === "done");
+  assert.deepEqual(dropped.problems, [{ name: saved.fileName, problem: "exported-pdf" }]);
+  assert.deepEqual(dropped.added, []);
+  const copyElsewhere = path.join(tempFolder(), "assessment copy.pdf");
+  writeFileSync(copyElsewhere, readFileSync(exported));
+  const chosenCopy = await lib.addChosenPdfs(id, [copyElsewhere]);
+  assert.ok(chosenCopy.outcome === "done");
+  assert.deepEqual(chosenCopy.problems, [{ name: "assessment copy.pdf", problem: "exported-pdf" }]);
+  assert.deepEqual(chosenCopy.sources.sources, []);
+  // A different PDF dropped is still added: only the export's bytes are refused.
+  const other = await lib.addDroppedPdf(id, { name: "IEP.pdf", data: PDF("iep") });
+  assert.ok(other.outcome === "done");
+  assert.equal(other.added.length, 1);
+
+  // Nothing was copied to the top of the case folder but the other PDF; the export is where it was.
+  assert.deepEqual(readdirSync(caseFolder).sort(), [EXPORT_FOLDER, "IEP.pdf", "Vineland-3.pdf", "aba-case.json"].sort());
   assert.deepEqual(readFileSync(exported), PDF("export"));
 });

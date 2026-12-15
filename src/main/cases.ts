@@ -22,7 +22,7 @@ import { errorCode as syncErrorCode } from "./synced-folder.ts";
 import { guessPdfType, MAX_SOURCES, type AddPdfsResult, type CaseSources, type PdfProblem, type ReadDocumentTablesResult, type ReadSourceTextResult, type SourceSaveResult } from "../shared/sources.ts";
 import { tablesFromPipes } from "../shared/table-import.ts";
 import { CASE_FILE_NAME, ClientAgeSchema, MAX_CASE_FILE_BYTES, MAX_LISTED_FILES, newCaseData, nextUpdatedAt, readableCaseFileText, readCaseFile, type CaseData, type StoredFileSource, type StoredPdfText } from "./case-file.ts";
-import { checkDocument, copyPdfIntoFolder, findSamePdf, isDocumentFile, isExportedFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
+import { checkDocument, copyPdfIntoFolder, findSamePdf, isDocumentFile, isExportedBytes, isExportedFile, readChosenDocument, readChosenPdf, readFileBytes, type LoadedDocument } from "./case-pdfs.ts";
 import { hasCurrentText, PDF_TEXT_EXTRACTOR, pdfTextRecord, sameRecord, sendablePdfText, type ReadPdfText } from "./pdf-sources.ts";
 import { DOCX_TEXT_EXTRACTOR, docxTextRecord, hasCurrentDocxText, sendableDocxText, type ReadDocxText } from "./docx-sources.ts";
 import { MAX_READERS } from "./pdf-text/isolated.ts";
@@ -781,6 +781,11 @@ export class CaseLibrary {
         const loaded = await pdf.load();
         if (!loaded.ok) {
           problems.push({ name: pdf.name, problem: loaded.problem });
+          continue;
+        }
+        // An export of this case (Exportaciones), dropped or copied elsewhere and chosen: told by its bytes, never a source.
+        if (await isExportedBytes(folder, loaded.bytes)) {
+          problems.push({ name: pdf.name, problem: "exported-pdf" });
           continue;
         }
         if (next.sources.length >= MAX_SOURCES) {
