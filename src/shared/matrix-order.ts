@@ -4,13 +4,14 @@
  * T8); the plan's and the behaviors' blocks are copied field by field (src/shared/plan-copy.ts,
  * marks per field, D23); what ABA Matrix has as boxes or template text shows what to tick or
  * that there is nothing to write (the BCBA's answers p3q1, p6q3, p8q7, p8q8, p12q6, p13q10, p14q16).
- * Nothing here is invented: a box is named only when the case supports it.
+ * Nothing here is invented: a box is named only when the case supports it. The tables the BCBA
+ * fills in (13, 18, 21) get a note of what goes in them (item 178), with what the case map holds.
  *
  * Plain data, no React: tests/matrix-order.test.ts checks it. The screen translates the notes'
  * keys; the box names stay in English, as ABA Matrix writes them.
  */
 
-import { TEMPLATE_SECTIONS, type FunctionName } from "./case-map.ts";
+import { TEMPLATE_SECTIONS, type CaregiverItem, type CaseMapView, type ClientItem, type FunctionName, type MapPartId, type SettingItem, type StrengthItem } from "./case-map.ts";
 import { FUNCTION_TITLES, type CopyGroup } from "./plan-copy.ts";
 import type { ReportSectionId } from "./report-sections.ts";
 import type { SourceType } from "./sources.ts";
@@ -59,7 +60,9 @@ export const REPORT_SECTION_NUMBER: Readonly<Record<ReportSectionId, number>> = 
 /**
  * A note on what ABA Matrix expects, by kind:
  * - "generated": ABA Matrix fills it (Recipient Information, its tables 8 and 9);
- * - "template": template text or boxes, nothing to write (Diagnosis Code, Intensity Keys, the crisis blocks, Consent and signature);
+ * - "template": template text or boxes, nothing to write (the diagnosis code, which the agency fills in; Intensity Keys, the crisis blocks, Consent and signature);
+ * - "fill": a table the BCBA fills in (13's observation, tools and preference tables, 18's phases, 21's services and schedule):
+ *   what goes in it, and with `items` what the case already holds for it. Never a number of hours, units or a mastery date (the BCBA's rule);
  * - "tick": boxes to tick, named in `items` (label: whose boxes, a behavior's name);
  * - "untick": boxes the case gives no reason to tick (`items`);
  * - "no-box": the case's documents with no box (`items`);
@@ -80,11 +83,21 @@ export type MatrixNoteKey =
   | "scoresUpload"
   | "scoresNone"
   | "crisisBlocks"
-  | "consent";
+  | "consent"
+  | "observationTable"
+  | "observationSettings"
+  | "toolsList"
+  | "toolsNone"
+  | "preferenceTable"
+  | "preferenceItems"
+  | "dischargePhases"
+  | "servicesTable"
+  | "weeklySchedule"
+  | "weeklyAvailability";
 
 export interface MatrixNote {
   key: MatrixNoteKey;
-  kind: "generated" | "template" | "tick" | "untick" | "no-box" | "upload" | "no-upload" | "unknown";
+  kind: "generated" | "template" | "tick" | "untick" | "no-box" | "upload" | "no-upload" | "unknown" | "fill";
   label?: string;
   items?: string[];
   /** A doubt on the boxes, shown after them as [CHECK: ...]: the map's behaviors not approved, or the function's own check. */
@@ -113,13 +126,61 @@ export interface MatrixInput {
   }>;
   /** Whether the case map's behaviors part is approved: when false, every function line carries a [CHECK] (never ticked silently). Absent reads as approved. */
   behaviorsApproved?: boolean;
+  /** What the case map holds for the tables the BCBA fills in (caseFacts): absent reads as nothing. */
+  facts?: Partial<MatrixFacts>;
 }
+
+/** What the case map holds for the tables the BCBA fills in, each as the text shown. */
+export interface MatrixFacts {
+  /** The observation settings: name, by whom, dates. */
+  settings: string[];
+  /** The strengths of kind preference or reinforcer. */
+  preferences: string[];
+  /** The child's schedule and each caregiver's availability. */
+  availability: string[];
+}
+
+const text = (claim: { value: string } | null | undefined) => claim?.value.trim() ?? "";
+
+/** The case map's facts for the tables (MatrixFacts), from the map as read. */
+export function caseFacts(map: Pick<CaseMapView, "parts">): MatrixFacts {
+  const items = <T,>(part: MapPartId) => (map.parts[part]?.items ?? []) as unknown as T[];
+  const settings = items<SettingItem>("settings")
+    .map((setting) => {
+      const extra = [text(setting.by), text(setting.dates)].filter((part) => part !== "");
+      return text(setting.name) === "" ? "" : extra.length > 0 ? `${text(setting.name)} (${extra.join(", ")})` : text(setting.name);
+    })
+    .filter((entry) => entry !== "");
+  const preferences = items<StrengthItem>("strengths")
+    .filter((strength) => ["preference", "reinforcer"].includes(text(strength.kind)))
+    .map((strength) => text(strength.text))
+    .filter((entry) => entry !== "");
+  const client = items<ClientItem>("client")[0];
+  const availability = [
+    ...(client && text(client.schedule) !== "" ? [`Child: ${text(client.schedule)}`] : []),
+    ...items<CaregiverItem>("caregivers")
+      .filter((caregiver) => text(caregiver.availability) !== "")
+      .map((caregiver) => `${text(caregiver.role) || "Caregiver"}: ${text(caregiver.availability)}`),
+  ];
+  return { settings, preferences, availability };
+}
+
+/** The assessment tools a case's documents and function evidence show, as ABA Matrix's tools list names them (not the documents' boxes of section 2). */
+const TOOL_OF: Partial<Record<SourceType, string>> = {
+  "fba-questionnaire": "FBA questionnaire",
+  "parent-interview": "Caregiver interview",
+  "direct-observation": "Direct observation (ABC recording)",
+  "vineland-3": "Vineland-3",
+  "basc-3": "BASC-3 PRQ",
+  "ablls-r": "ABLLS-R",
+};
 
 /** The 22 sections, each with what is copied, ticked or left to ABA Matrix there. */
 export function matrixOrder(input: MatrixInput): MatrixEntry[] {
   const active = input.sources.filter((source) => source.removedAt === null);
   const types = new Set(active.map((source) => source.type));
   const tools = new Set(input.behaviors.flatMap((behavior) => (behavior.function.evidence ?? []).filter((item) => item.result?.value.trim()).map((item) => item.tool)));
+  const facts: MatrixFacts = { settings: [], preferences: [], availability: [], ...input.facts };
   const sectionAt = new Map(Object.entries(REPORT_SECTION_NUMBER).map(([id, number]) => [number, id as ReportSectionId]));
 
   return TEMPLATE_SECTIONS.map((title, index) => {
@@ -160,6 +221,19 @@ export function matrixOrder(input: MatrixInput): MatrixEntry[] {
       const absent = SCORE_REPORTS.filter((report) => !types.has(report.type)).map((report) => report.name);
       if (present.length > 0) notes.push({ key: "scoresUpload", kind: "upload", items: present });
       if (absent.length > 0) notes.push({ key: "scoresNone", kind: "no-upload", items: absent });
+      // The tables the BCBA fills in (item 178): what goes in each, and what the case holds for it.
+      notes.push({ key: "observationTable", kind: "fill" });
+      if (facts.settings.length > 0) notes.push({ key: "observationSettings", kind: "fill", items: facts.settings });
+      const used = [...Object.entries(TOOL_OF).filter(([type]) => types.has(type as SourceType)).map(([, name]) => name!), ...(tools.has("fast") ? ["FAST"] : []), ...(tools.has("mas") ? ["MAS"] : [])];
+      notes.push(used.length > 0 ? { key: "toolsList", kind: "fill", items: used } : { key: "toolsNone", kind: "fill" });
+      notes.push({ key: "preferenceTable", kind: "fill" });
+      if (facts.preferences.length > 0) notes.push({ key: "preferenceItems", kind: "fill", items: facts.preferences });
+    }
+    if (number === 18) notes.push({ key: "dischargePhases", kind: "fill" });
+    if (number === 21) {
+      // Never a number of hours or units (the BCBA's rule, p13q1 to p13q3): what to fill, and the availability the case holds.
+      notes.push({ key: "servicesTable", kind: "fill" }, { key: "weeklySchedule", kind: "fill" });
+      if (facts.availability.length > 0) notes.push({ key: "weeklyAvailability", kind: "fill", items: facts.availability });
     }
     if (number === 20) notes.push({ key: "crisisBlocks", kind: "template" });
     if (number === 22) notes.push({ key: "consent", kind: "template" });
