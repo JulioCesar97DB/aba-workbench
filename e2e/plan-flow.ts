@@ -27,6 +27,13 @@ function itemOf(deps: PlanFlowDeps, part: string, id: string): Record<string, un
   return current?.content.items.find((item) => item.id === id);
 }
 
+/** A plan part's items as saved now. */
+function planItems(deps: PlanFlowDeps, part: string): Array<Record<string, unknown>> {
+  const stored = deps.caseData().caseMap?.parts[part];
+  const current = stored?.versions.find((version) => (version as unknown as { number: number }).number === stored.currentVersion) ?? stored?.versions.at(-1);
+  return current?.content.items ?? [];
+}
+
 /** The AI's proposals (as PR 2 will write them) decided by hand: the blocks, accept, edit, reject and recover, "Aceptar lo que queda", the checks, and copy with its marks. */
 export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<void> {
   await deps.goTo(`${PLAN}?view=fn:escape`);
@@ -132,6 +139,8 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   const behavior = matrix.locator('[data-matrix="10"] [data-group^="s10:"]').first();
   const name = behavior.locator('[data-field$=":name"]');
   const label = (await behavior.locator("span[lang='en']").first().textContent())?.trim() ?? "";
+  // Each field shows the text it copies (item 178).
+  await expect(name.getByTestId("field-text")).toHaveText(label);
   await name.getByRole("button", { name: /^Copy / }).click();
   await expect.poll(() => deps.clipboard()).toBe(label);
   await expect(name.getByTestId("plan-copied")).toBeVisible();
@@ -153,6 +162,18 @@ export async function proposalsFlow(page: Page, deps: PlanFlowDeps): Promise<voi
   await expect(matrix.locator('[data-matrix="18"] [data-note="dischargePhases"]')).toContainText("proposes no hours");
   await expect(matrix.locator('[data-matrix="21"] [data-note="servicesTable"]')).toContainText("never proposes hours or units");
   await expect(matrix.locator('[data-matrix="21"] [data-note="weeklySchedule"]')).toBeVisible();
+  // Plan items still undecided are never copied: said here, with the way to the Plan (item 178).
+  const undecided = ["strategies", "interventions", "programs", "glossary", "caregiverGoals"].reduce((sum, part) => sum + (planItems(deps, part).filter((item) => item.decision !== "accepted" && item.decision !== "rejected").length), 0);
+  await expect(page.getByTestId("review-undecided")).toHaveCount(undecided > 0 ? 1 : 0);
+  // The progress counts the sections and the fields (item 178).
+  await expect(page.getByTestId("review-progress-all")).toHaveText(/^\d+ of \d+ copied$/);
+  await expect(page.getByTestId("fields-progress")).toBeVisible();
+
+  // Read all: the fields too, under their sections, in ABA Matrix's order (item 178).
+  await page.getByTestId("read-all").click();
+  await expect(page.locator("article")).toHaveCount(22);
+  await expect(page.locator('article[data-matrix="14"] [data-field="hbi:escape:behaviors"]')).toContainText("Non-compliant behavior");
+  await expect(page.locator('article[data-matrix="10"] [data-field$=":name"]').first()).toContainText(label);
 }
 
 /** An empty plan, written by hand: the two ways, her weekly hours and the count, a strategy, a program with its computed baseline and mastery. */

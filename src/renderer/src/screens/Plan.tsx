@@ -6,7 +6,7 @@ import { FUNCTION_NAMES, type ClientItem, type FunctionName } from "../../../sha
 import { planOutOfDate } from "../../../shared/plan-marks.ts";
 import { FINDING_GROUPS, findingItems, groupOf, planChecks, reviewFindings, type PlanFinding, type PlanViewId } from "../../../shared/plan-checks.ts";
 import { ageInYears, byName, caregiverBaseline, caregiverMastery, masteryPercent, programTarget, skillBaseline } from "../../../shared/plan-compute.ts";
-import { aiFilledCount, baselineSentence, caseCopyGroups, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
+import { aiFilledCount, baselineSentence, caseCopyGroups, copyFieldsProgress, FUNCTION_TITLES, isCopied, planCopy, undecidedCount } from "../../../shared/plan-copy.ts";
 import {
   DECIDED_PARTS,
   HBI_INTRO_DRAFT,
@@ -33,7 +33,7 @@ import { TextLink } from "../components/Link.tsx";
 import { NextStepCard } from "../components/NextStepCard.tsx";
 import { StatusBadge } from "../components/StatusBadge.tsx";
 import { TransWithTerms } from "../components/Trans.tsx";
-import { useOpenedCase } from "../open-case.tsx";
+import { useOpenedCase, usePatchOpenedCase } from "../open-case.tsx";
 import { CopyList, CopyPreview, useCopyFields } from "../plan/copy.tsx";
 import { usePlanData, type PlanData } from "../plan/data.ts";
 import { useOnPlanSaved } from "../plan/ai.ts";
@@ -85,6 +85,7 @@ const programName = (item: { title: { value: string } | null; id: string }) => i
 export function PlanScreen() {
   const { t } = useTranslation();
   const opened = useOpenedCase();
+  const patch = usePatchOpenedCase();
   const caseId = opened.id;
   const data = usePlanData(caseId);
   const [params, setParams] = useSearchParams();
@@ -197,7 +198,15 @@ export function PlanScreen() {
       {view !== "checks" && view !== "copy" && view !== "start" ? <QaRail t={t} findings={viewFindings} view={view} title={title} onSee={(finding) => go(finding.view, findingItems(finding)[0]?.id ?? null)} /> : null}
       {view === "start" ? <BeforeRail map={map} /> : null}
       {view === "start" || view === "programs" ? <CountRail caseId={caseId} data={data} plan={plan} target={target} programs={plan.parts.programs.items.filter((item) => !isRejected(item)).length} /> : null}
-      {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail caseId={caseId} instructions={instructions} onSaved={data.setInstructions} /> : null}
+      {view.startsWith("fn:") || view === "copy" || view === "start" ? <IntroRail
+            caseId={caseId}
+            instructions={instructions}
+            onSaved={(next) => {
+              data.setInstructions(next);
+              // The intro field's copied mark follows the intro (item 178): the sidebar's count, at once.
+              patch(caseId, { plan: { ...opened.plan, fields: copyFieldsProgress(plan, map, next.hbiIntro?.text ?? null) } });
+            }}
+          /> : null}
       {view === "start" || view.startsWith("fn:") ? <PlanInstructionsRail caseId={caseId} text={instructions.text} onSaved={(text) => data.setInstructions({ ...instructions, text })} /> : null}
       {view === "checks" ? <ChecksRail /> : null}
       {view === "copy" ? <CopyRail undecided={undecidedCount(plan)} findings={findings.length} markers={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.markers, 0)} reviews={groups.flatMap((group) => group.fields).reduce((sum, field) => sum + field.reviews, 0)} aiFilled={aiFilledCount(plan)} /> : null}

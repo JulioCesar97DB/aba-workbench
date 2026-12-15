@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REPORT_SECTIONS } from "../src/shared/report-sections.ts";
 import type { SectionSummary } from "../src/shared/sections.ts";
-import { copiedSections, readySections, stepCount, stepState, type StepInputs } from "../src/renderer/src/step-states.ts";
+import { copiedSections, readySections, reviewProgress, stepCount, stepState, type StepInputs } from "../src/renderer/src/step-states.ts";
 
 /*
  * The sidebar's step states and counts (owner's decision T18): computed from the case's
@@ -69,4 +69,22 @@ test("step states: Review and copy counts the sections copied as they are now (T
   assert.equal(stepCount("review", some)?.shown, `6/${total}`);
   const all = { ...none, sections: REPORT_SECTIONS.map(() => ({ state: "hers" as const, copied: true })) };
   assert.equal(stepState("review", all), "done");
+});
+
+test("step states: Review and copy is done only once every field is copied too (item 178), and counts sections and fields", () => {
+  const total = REPORT_SECTIONS.length;
+  const allSections = REPORT_SECTIONS.map(() => ({ state: "approved" as const, copied: true }));
+  // Every section copied, 12 of 29 fields: under way, "23/40".
+  const fieldsLeft = { ...none, sections: allSections, plan: { decided: 4, total: 4, fields: { copied: 12, total: 29 } } };
+  assert.equal(stepState("review", fieldsLeft), "in-progress");
+  assert.deepEqual(stepCount("review", fieldsLeft), { shown: `${total + 12}/${total + 29}`, spoken: { key: "review", values: { copied: total + 12, total: total + 29 } } });
+  assert.deepEqual(reviewProgress(fieldsLeft), { copied: total + 12, total: total + 29, sections: total, fields: { copied: 12, total: 29 } });
+  // Every field copied too: done.
+  assert.equal(stepState("review", { ...fieldsLeft, plan: { decided: 4, total: 4, fields: { copied: 29, total: 29 } } }), "done");
+  // A field copied before any section: under way, and counted.
+  const fieldFirst = { ...none, sections: sections("approved"), plan: { decided: 1, total: 1, fields: { copied: 1, total: 5 } } };
+  assert.equal(stepState("review", fieldFirst), "in-progress");
+  assert.equal(stepCount("review", fieldFirst)?.shown, `1/${total + 5}`);
+  // A plan summary with no fields (an older main process): the sections alone, as before.
+  assert.equal(stepState("review", { ...none, sections: allSections, plan: { decided: 0, total: 0 } }), "done");
 });

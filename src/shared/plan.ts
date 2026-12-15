@@ -277,6 +277,11 @@ export interface PlanView {
 export interface PlanSummary {
   decided: number;
   total: number;
+  /**
+   * The fields to copy for ABA Matrix (plan-copy.ts: the behaviors' blocks and the accepted plan's fields), and how many are
+   * copied as they are now (item 178): Revisión y copia is done only once they are too. Absent where it is not known (read as none).
+   */
+  fields?: { copied: number; total: number };
 }
 
 /** The BCBA's plan standing instructions (D17) and the HBI intro (D16), from instructions.json. */

@@ -3,6 +3,7 @@ import { createHashRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { AppInfoProvider } from "./app-info.tsx";
 import { ConnectionsProvider } from "./connections.tsx";
+import { CopyGuardProvider } from "./copy-guard.tsx";
 import { TooltipProvider } from "./components/Tooltip.tsx";
 import { BulkPasteScreen } from "./screens/BulkPaste.tsx";
 import { CaseRoute, ReportScreen } from "./screens/Case.tsx";
@@ -67,7 +68,9 @@ export function App() {
       <AppInfoProvider>
         <ConnectionsProvider>
           <TooltipProvider>
-            <RouterProvider router={router} />
+            <CopyGuardProvider>
+              <RouterProvider router={router} />
+            </CopyGuardProvider>
           </TooltipProvider>
         </ConnectionsProvider>
       </AppInfoProvider>

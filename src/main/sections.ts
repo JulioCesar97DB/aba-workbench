@@ -58,7 +58,7 @@ import { runSectionGeneration } from "./section-generation.ts";
 import { assessmentContextOf } from "./assessment-context.ts";
 import { isPrepareAgain } from "./send-review.ts";
 import { caseMapView, planBlockInput, planView } from "./case-map.ts";
-import { clipboardText } from "../shared/copy-text.ts";
+import { clipboardText, confirmedMissingOf, missingToConfirm } from "../shared/copy-text.ts";
 import { planMapInputOf } from "../shared/plan.ts";
 import { planItemNames } from "../shared/plan-copy.ts";
 
@@ -202,9 +202,10 @@ export class SectionService {
     return this.notesChange(caseId, (data, now) => startNewSession(data, now));
   }
 
-  async copy(caseId: unknown, sectionId: unknown, version: unknown): Promise<CopySectionResult> {
+  async copy(caseId: unknown, sectionId: unknown, version: unknown, confirmedMissing: unknown = null): Promise<CopySectionResult> {
     const id = parse(SectionIdSchema, sectionId, "not a section.");
     const number = parse(VersionSchema, version, "not a version.");
+    const confirmed = confirmedMissingOf(confirmedMissing);
     // What goes on the clipboard: the app's item ids resolved to their names, and no [CHECK] note (task 8, step 2) or [REVIEW] mark (item 157).
     const result = await this.options.cases.changeCase(caseId, (data) => {
       const text = versionText(data, id, number);
@@ -212,6 +213,9 @@ export class SectionService {
     });
     if (result.kind !== "unchanged" && result.kind !== "saved") return { outcome: "case-unavailable" };
     if (result.value === null) return { outcome: "version-not-found" };
+    // A [MISSING] the BCBA was not asked about: nothing is copied, the interface asks (item 178).
+    const missing = missingToConfirm(result.value.text, confirmed);
+    if (missing) return { outcome: "missing", missing };
     await this.options.writeClipboard(result.value.text);
     // Marked only once the clipboard holds it (T8): a mark never says more than happened.
     const marked = await this.change(caseId, id, (data, now) => markCopied(data, id, number, now) ?? "version-not-found");

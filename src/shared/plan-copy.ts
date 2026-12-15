@@ -334,6 +334,32 @@ export function caseCopyGroups(plan: PlanView, map: Pick<CaseMapView, "parts">, 
   return planCopy({ plan, map: planMapInputOf(map), hbiIntro, behaviorsApproved: map.parts.behaviors.status === "approved" });
 }
 
+/**
+ * What a copy of these fields shows, before the clipboard's own changes (withoutCopyNotes): one
+ * field's text, a function block's whole text when the ids are its fields, else the texts one
+ * after the other. The main process copies this; the interface checks it for [MISSING] first.
+ */
+export function copiedFieldsText(groups: readonly CopyGroup[], ids: readonly string[]): string | null {
+  const all = groups.flatMap((group) => group.fields);
+  const chosen = ids.map((id) => all.find((field) => field.id === id));
+  if (chosen.length === 0 || chosen.some((field) => field === undefined)) return null;
+  const fields = chosen as CopyField[];
+  if (fields.length === 1) return fields[0].text;
+  const block = groups.find((group) => group.whole !== null && group.fields.length === fields.length && group.fields.every((field) => ids.includes(field.id)));
+  return block?.whole ?? fields.map((field) => field.text).join("\n\n");
+}
+
+/**
+ * The fields to copy for ABA Matrix and how many are copied as they are now (item 178): Revisión y copia's count and the
+ * sidebar's, Home's and the summary's (the plan summary), from the same function so they always agree. `hbiIntro` is the
+ * intro the BCBA confirmed (instructions.json), or null for our draft; `report`, the report's parts (report-copy.ts).
+ */
+export function copyFieldsProgress(plan: PlanView, map: Pick<CaseMapView, "parts">, hbiIntro: string | null, report: readonly CopyGroup[] = []): { copied: number; total: number } {
+  // The report's parts count where they are the only way in (5's medications); 13's paragraphs are copied whole with their section too.
+  const fields = [...caseCopyGroups(plan, map, hbiIntro), ...report.filter((group) => group.section === 5)].flatMap((group) => group.fields);
+  return { copied: fields.filter((field) => isCopied(plan, field)).length, total: fields.length };
+}
+
 /** Whether a field is copied as it is now: its mark's fingerprint is the text's. */
 export function isCopied(plan: PlanView, item: CopyField): boolean {
   return plan.copied[item.id]?.fingerprint === fingerprint(item.text);

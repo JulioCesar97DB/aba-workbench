@@ -27,6 +27,15 @@ test("markers are found with their paragraph, in order", () => {
   assert.deepEqual(findMarkers("No [brackets] that matter."), []);
 });
 
+test("item 178: a bare [MISSING] or [CHECK] is a marker too, and a note keeps one level of brackets", () => {
+  assert.deepEqual(findMarkers("A [MISSING] and [ check ] and [MISSING: is [CLIENT] six]."), [
+    { kind: "missing", note: "", paragraph: 0 },
+    { kind: "check", note: "", paragraph: 0 },
+    { kind: "missing", note: "is [CLIENT] six", paragraph: 0 },
+  ]);
+  assert.deepEqual(findMarkers("Not markers: [MISSINGNESS], [CHECKED], [MISSING-x]."), []);
+});
+
 test("item 157: [REVIEW] marks are found like the others, listed, resolved one at a time, and found anywhere in a map or plan item", () => {
   assert.deepEqual(findMarkers("A support. [REVIEW: proposed]\n\nB [MISSING: minutes]."), [
     { kind: "review", note: "proposed", paragraph: 0 },

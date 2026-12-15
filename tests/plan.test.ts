@@ -15,6 +15,10 @@ import { aversiveTerm, elopementFeet, latencySeconds, offsetSeconds, parameterNu
 import { ageInYears, caregiverBaseline, masteryPercent, parameterSeconds, programTarget, roundToTen, sessionPercent, skillBaseline } from "../src/shared/plan-compute.ts";
 import { baselineSentence, isCopied, planCopy } from "../src/shared/plan-copy.ts";
 
+/** A plan summary's decisions only: its fields to copy are checked where a test is about them. */
+import { rememberHbiIntro } from "../src/main/hbi-intro.ts";
+const decisions = (summary: { decided: number; total: number }) => ({ decided: summary.decided, total: summary.total });
+
 /*
  * The plan by hand (the Plan step, PR 1): schema 6 and its migration, decisions per item,
  * the function blocks, every computation, every code check (texts that should pass and
@@ -73,7 +77,7 @@ test("schema 6: a version 5 case with a map opens unchanged, with no plan, and i
   const plan = planView(read.data);
   for (const part of Object.values(plan.parts)) assert.deepEqual(part.items, []);
   assert.deepEqual(plan.copied, {});
-  assert.deepEqual(planSummaryOf(read.data), { decided: 0, total: 0 });
+  assert.deepEqual(planSummaryOf(read.data), { decided: 0, total: 0, fields: { copied: 0, total: 32 } }, "the map's behaviors' blocks are fields to copy");
   // Saved again, it is a current-version file holding the same map.
   const text = readableCaseFileText(read.data);
   assert.ok(text);
@@ -131,7 +135,7 @@ test("decisions: an item she adds is hers and accepted; an AI proposal waits as 
   assert.equal(mine.decidedAt, T1);
   const proposed = planView(withProposals()).parts.strategies.items;
   assert.deepEqual(proposed.map((item) => item.decision), ["proposed", "proposed", "proposed"]);
-  assert.deepEqual(planSummaryOf(withProposals()), { decided: 0, total: 3 });
+  assert.deepEqual(decisions(planSummaryOf(withProposals())), { decided: 0, total: 3 });
 });
 
 test("decisions: editing a proposal accepts it (D3); the AI's version stays as it was", () => {
@@ -168,7 +172,7 @@ test("decisions: accept, reject and recover go into her editing pass; Aceptar lo
   assert.equal(rest.versions.strategies, pass, "the same editing pass: no version per click");
   data = rest.data;
   assert.deepEqual(planView(data).parts.strategies.items.map((item) => item.decision), ["accepted", "rejected", "accepted"]);
-  assert.deepEqual(planSummaryOf(data), { decided: 3, total: 3 });
+  assert.deepEqual(decisions(planSummaryOf(data)), { decided: 3, total: 3 });
   // Recuperar: back to undecided.
   const recovered = decidePlanItems(data, [{ part: "strategies", itemId: "stg-2", decision: "proposed" }], { strategies: pass }, T2);
   assert.ok(recovered && recovered !== "item-not-found");
@@ -740,7 +744,7 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   assert.ok(behavior.outcome === "saved");
   const strategy = await service.addItem(caseId, "strategies", "items", json({ name: claim("Visual schedule"), kind: "antecedent", functions: ["escape"] }), null);
   assert.ok(strategy.outcome === "saved" && strategy.itemId === "stg-1");
-  assert.deepEqual(strategy.planSummary, { decided: 1, total: 1 });
+  assert.deepEqual(decisions(strategy.planSummary), { decided: 1, total: 1 });
   // Item 157: a [REVIEW] mark on a value stays in the plan and never reaches the clipboard.
   const typed = await service.saveItem(caseId, "strategies", "items", "stg-1", json({ name: claim("Visual schedule board [REVIEW: proposed from the escape pattern]") }), strategy.version);
   assert.ok(typed.outcome === "saved");
@@ -751,7 +755,7 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   assert.deepEqual(read.instructions, { text: "", hbiIntro: null });
   const rejected = await service.decide(caseId, [{ part: "strategies", itemId: "stg-1", decision: "rejected" }], { strategies: typed.version }, false);
   assert.ok(rejected.outcome === "saved");
-  assert.deepEqual(rejected.planSummary, { decided: 1, total: 1 });
+  assert.deepEqual(decisions(rejected.planSummary), { decided: 1, total: 1 });
   const recovered = await service.decide(caseId, [{ part: "strategies", itemId: "stg-1", decision: "accepted" }], rejected.versions ?? {}, false);
   assert.ok(recovered.outcome === "saved");
 
@@ -760,7 +764,13 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
   assert.deepEqual(clipboard, ["Visual schedule board"]);
   assert.equal(copied.reviews, 1, "the copy counts the [REVIEW] mark it left out");
   assert.ok(copied.result.plan.copied["hbi:escape:preventive"]);
-  const whole = await service.copyPlanFields(caseId, ["hbi:escape:behaviors", "hbi:escape:preventive", "hbi:escape:replacement", "hbi:escape:management"]);
+  const block = ["hbi:escape:behaviors", "hbi:escape:preventive", "hbi:escape:replacement", "hbi:escape:management"];
+  // Item 178: the block still has [MISSING]: nothing copied until she confirms what the main process names.
+  const asked = await service.copyPlanFields(caseId, block);
+  assert.ok(asked.outcome === "missing");
+  assert.deepEqual(asked.missing, ["replacement skills", "management strategies"]);
+  assert.equal(clipboard.length, 1);
+  const whole = await service.copyPlanFields(caseId, block, asked.missing);
   assert.ok(whole.outcome === "copied");
   assert.match(clipboard[1], /^Behaviors:\nNon-compliant behavior\n\nPreventive Strategies:\nVisual schedule board\n\nReplacement Skills:\n\[MISSING: replacement skills\]/u);
   assert.equal(whole.markers, 2);
@@ -775,7 +785,15 @@ test("plan service: add by hand, decide, copy a field and the whole block; the s
 
   const opened = await cases.open(caseId);
   assert.ok(opened.outcome === "opened");
-  assert.deepEqual(opened.case.plan, { decided: 1, total: 1 });
+  assert.deepEqual(decisions(opened.case.plan), { decided: 1, total: 1 });
+  // Item 178: the whole escape block and the intro are copied; the behavior's block is not yet, so Revisión y copia is not done.
+  assert.deepEqual(opened.case.plan.fields, { copied: 5, total: 13 });
+  // Another intro confirmed: the intro field is not copied as it is now, in the sidebar's count as in Revisión y copia's (review of item 178).
+  assert.equal((await service.confirmHbiIntro("Her new intro.")).outcome, "saved");
+  const reopened = await cases.open(caseId);
+  assert.ok(reopened.outcome === "opened");
+  assert.deepEqual(reopened.case.plan.fields, { copied: 4, total: 13 });
+  rememberHbiIntro(null);
   assert.equal(JSON.parse(readFileSync(caseFile, "utf8")).schemaVersion, CASE_SCHEMA_VERSION);
 });
 

@@ -388,7 +388,7 @@ test("cases: create a case, list it, open it; the folder holds only its data fil
         caseMap: { approved: 0, withContent: 0 },
         mapPartToApprove: null,
         sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", copied: false })),
-        plan: { decided: 0, total: 0 },
+        plan: { decided: 0, total: 0, fields: { copied: 0, total: 0 } },
       },
     },
   ]);
@@ -403,13 +403,13 @@ test("cases: create a case, list it, open it; the folder holds only its data fil
       sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", currentVersion: null, approvedVersion: null, versionCount: 0, costUsd: 0, copiedVersion: null, copied: false, reviews: 0 })),
       notes: "",
       caseMap: { approved: 0, withContent: 0 },
-      plan: { decided: 0, total: 0 },
+      plan: { decided: 0, total: 0, fields: { copied: 0, total: 0 } },
       progress: {
         sources: 0,
         caseMap: { approved: 0, withContent: 0 },
         mapPartToApprove: null,
         sections: REPORT_SECTIONS.map((section) => ({ id: section.id, state: "not-started", copied: false })),
-        plan: { decided: 0, total: 0 },
+        plan: { decided: 0, total: 0, fields: { copied: 0, total: 0 } },
       },
     },
   });

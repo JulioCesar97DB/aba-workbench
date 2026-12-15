@@ -35,7 +35,9 @@ import {
 } from "../shared/case-map.ts";
 import type { DefinitionReviewFinding, DefinitionReviewView } from "../shared/definition-checks.ts";
 import { BLOCK_FIELD, BLOCK_PLAN_PARTS, sectionInputFingerprint, sentFingerprint, type BlockPlan, type BlockPlanPart, type PlanBlockInput, type SectionInputPart } from "../lib/plan-block.ts";
-import { undecidedCount } from "../shared/plan-copy.ts";
+import { copyFieldsProgress, planItemNames, undecidedCount } from "../shared/plan-copy.ts";
+import { reportCopyGroups } from "../shared/report-copy.ts";
+import { confirmedHbiIntro } from "./hbi-intro.ts";
 import type { PlanReviewFinding, PlanReviewView } from "../shared/plan-review.ts";
 import {
   MAX_BASELINE_SESSIONS,
@@ -46,6 +48,7 @@ import {
   PLAN_PART_LIMITS,
   PLAN_PARTS,
   isPlanPartId,
+  planMapInputOf,
   planSummary,
   strategyFingerprint,
   type PlanCopiedMark,
@@ -1223,8 +1226,16 @@ export function planView(data: WithCaseMap): PlanView {
   return { parts, copied, revision: data.updatedAt, review: planReviewView(data), shortfall: planShortfallOf(data) };
 }
 
-export function planSummaryOf(data: WithCaseMap): PlanSummary {
-  return planSummary(planView(data).parts);
+/**
+ * The plan's decisions, and its fields to copy with how many are copied as they are now (item 178), counted as Revisión y
+ * copia counts them (copyFieldsProgress), with the HBI intro the BCBA confirmed (hbi-intro.ts).
+ */
+export function planSummaryOf(data: WithCaseMap, hbiIntro: string | null = confirmedHbiIntro()): PlanSummary {
+  const view = planView(data);
+  const map = caseMapView(data);
+  // 5's medications are fields too (item 178); 13's paragraphs are not counted (its section is copied whole), so no section text is needed here.
+  const report = reportCopyGroups({ map, assessments: null, names: planItemNames(view, planMapInputOf(map).behaviors) });
+  return { ...planSummary(view.parts), fields: copyFieldsProgress(view, map, hbiIntro, report) };
 }
 
 /**

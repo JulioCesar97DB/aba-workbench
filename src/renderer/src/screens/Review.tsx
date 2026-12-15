@@ -24,9 +24,10 @@ import { Highlighted, MarkNotSaved } from "./Section.tsx";
 import { AiFindings, useAiReviewCard, useFindingsFor } from "../review/AiReview.tsx";
 import { ExportPdfButton } from "../review/ExportPdf.tsx";
 import { FieldGroups, useReviewPlan } from "../plan/review-fields.tsx";
+import { DECLINED, useGuardedCopy } from "../copy-guard.tsx";
 import { TextLink } from "../components/Link.tsx";
 import { caseFacts, fieldTotals, matrixOrder, type MatrixEntry, type MatrixNote } from "../../../shared/matrix-order.ts";
-import { isCopied as isFieldCopied, planItemNames, type CopyGroup } from "../../../shared/plan-copy.ts";
+import { copyFieldsProgress, isCopied as isFieldCopied, planItemNames, undecidedCount, type CopyGroup } from "../../../shared/plan-copy.ts";
 import { planMapInputOf, type PlanView } from "../../../shared/plan.ts";
 import { reportCopyGroups } from "../../../shared/report-copy.ts";
 import { SOURCE_TYPE_NAMES, type SourceType } from "../../../shared/sources.ts";
@@ -112,21 +113,12 @@ export function ReviewScreen() {
   const copied = copiedSections(rows.map((row) => row.summary));
   const total = REPORT_SECTIONS.length;
   const plan = useReviewPlan(opened.id);
-  const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
   const rowById = new Map(rows.map((row) => [row.summary.id, row]));
-  // The report's parts copied one by one (item 178): 5's medications and 13's paragraphs, as the main process copies them.
-  const assessments = rowById.get("assessments-conducted")?.text ?? null;
-  const reportGroups = plan.read ? reportCopyGroups({ map: plan.read.map, assessments, names: planItemNames(plan.read.plan, planMapInputOf(plan.read.map).behaviors) }) : [];
-  const groups = [...plan.groups, ...reportGroups];
-  const entries = matrixOrder({
-    groups,
-    sources: opened.sources.sources,
-    behaviors,
-    behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined,
-    facts: plan.read ? caseFacts(plan.read.map) : undefined,
-  });
-  // Section 13 has text but the app cannot tell its parts apart: it says so, and the section's own copy stays.
-  const unsplit = plan.read !== null && (assessments ?? "").trim() !== "" && !reportGroups.some((group) => group.section === 13);
+  const { entries, unsplit, fields } = useMatrixView(plan, rows);
+  const guardedCopy = useGuardedCopy();
+  // Everything to copy (item 178): the sections and every field; the step is done once all of it is copied as it is now.
+  const allDone = copied === total && (fields === null || fields.copied === fields.fields);
+  const undecided = plan.read ? undecidedCount(plan.read.plan) : 0;
   const aiCard = useAiReviewCard(opened.id, rows.some((row) => (row.text ?? "").trim() !== ""));
 
   /** The sections being copied now: a second press while one runs does nothing (review round 1, minor 7). */
@@ -138,8 +130,11 @@ export function ReviewScreen() {
     if (version === null || copying.current.has(summary.id)) return;
     copying.current.add(summary.id);
     setSaid("");
-    const result = await window.aba.copySection(opened.id, summary.id, version).catch(() => null);
+    // A [MISSING] still in what the main process would copy: asked first (item 178); "fill it first" copies nothing.
+    const answer = await guardedCopy((confirmed) => window.aba.copySection(opened.id, summary.id, version, confirmed)).catch(() => null);
     copying.current.delete(summary.id);
+    if (answer === DECLINED) return;
+    const result = answer;
     let next: LastCopy;
     if (result?.outcome === "copied") {
       if (result.marked) patch(opened.id, { sections: result.marked.sections });
@@ -155,6 +150,7 @@ export function ReviewScreen() {
   async function copyFields(ids: string[]) {
     setSaid("");
     const done = await plan.copy(ids);
+    if (done === null) return;
     const copiedWords = done.ok ? (done.markers > 0 ? t("planStep.copy.doneMarked", { count: done.markers }) : t("planStep.copy.done")) : t("planStep.copy.failed");
     const words = done.ok && done.reviews > 0 ? `${copiedWords} ${t("reviewMark.copied", { count: done.reviews })}` : copiedWords;
     setSaid(done.ok && !done.marked ? `${words} ${t("planStep.copy.notMarked")}` : words);
@@ -162,17 +158,29 @@ export function ReviewScreen() {
 
   const header = <StepHeader eyebrow={reviewEyebrow(t)} title={stepTitle(t, "review")} secondary={<ExportPdfButton caseId={opened.id} />} />;
   return (
-    <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} groups={groups} plan={plan.read?.plan ?? null} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
+    <WorkArea header={header} rail={<ReviewRail rows={rows} copied={copied} fields={fields} />} railLabel={t("review.progressHeading")} contentClassName="max-w-list">
       <div className="flex flex-col gap-5">
         <p role="status" data-testid="review-announcer" className="sr-only">
           {said}
         </p>
         <p className="max-w-reading text-md">{t("review.intro")}</p>
-        {copied === total ? (
+        {allDone ? (
           <p data-testid="review-all-copied" className="flex max-w-reading items-start gap-2 text-md font-medium text-success">
             <Icon name="check" className="mt-1 shrink-0" />
-            {t("review.allCopied", { total })}
+            {fields && fields.fields > 0 ? t("review.allCopiedFields", { total: total + fields.fields }) : t("review.allCopied", { total })}
           </p>
+        ) : null}
+        {undecided > 0 ? (
+          // Plan items neither accepted nor rejected are never copied (item 178): said here, with the way to decide them.
+          <div data-testid="review-undecided" role="note" className="flex max-w-reading items-start gap-2.5 rounded-md bg-warning-subtle px-3 py-2.5 text-sm text-warning">
+            <Icon name="alert" className="mt-0.5 shrink-0" />
+            <p className="flex flex-col gap-1">
+              <span className="font-medium">{t("review.undecided", { count: undecided })}</span>
+              <TextLink to={casePath(opened.id, "interventions")} data-testid="review-undecided-link">
+                {t("review.undecidedLink")}
+              </TextLink>
+            </p>
+          </div>
         ) : null}
         {failed ? (
           <p role="alert" className="text-sm font-medium text-danger">
@@ -318,17 +326,58 @@ function MatrixHeading({ entry }: { entry: MatrixEntry }) {
   );
 }
 
+/**
+ * ABA Matrix's 22 sections for the opened case (src/shared/matrix-order.ts), for Revisión y copia and "Leer todo": the plan's
+ * field groups and the report's parts (item 178: 5's medications and 13's paragraphs, as the main process copies them), the
+ * notes, whether 13 has text the app cannot tell apart, and the fields' count, counted as the sidebar, Home and the summary
+ * count them (copyFieldsProgress, through the plan summary), so they agree.
+ */
+function useMatrixView(plan: ReturnType<typeof useReviewPlan>, rows: ReadonlyArray<{ summary: SectionSummary; text: string | null }>) {
+  const opened = useOpenedCase();
+  const behaviors = (plan.read?.map.parts.behaviors.items ?? []) as unknown as Parameters<typeof matrixOrder>[0]["behaviors"];
+  const assessments = rows.find((row) => row.summary.id === "assessments-conducted")?.text ?? null;
+  const reportGroups = plan.read ? reportCopyGroups({ map: plan.read.map, assessments, names: planItemNames(plan.read.plan, planMapInputOf(plan.read.map).behaviors) }) : [];
+  const groups: CopyGroup[] = [...plan.groups, ...reportGroups];
+  const entries = matrixOrder({
+    groups,
+    sources: opened.sources.sources,
+    behaviors,
+    behaviorsApproved: plan.read ? plan.read.map.parts.behaviors.status === "approved" : undefined,
+    facts: plan.read ? caseFacts(plan.read.map) : undefined,
+  });
+  // Section 13 has text but the app cannot tell its parts apart: it says so, and the section's own copy stays.
+  const unsplit = plan.read !== null && (assessments ?? "").trim() !== "" && !reportGroups.some((group) => group.section === 13);
+  const counted = plan.read ? copyFieldsProgress(plan.read.plan, plan.read.map, plan.read.instructions.hbiIntro?.text ?? null, reportGroups) : null;
+  const fields = plan.read && counted ? { ...fieldTotals(groups, (field) => isFieldCopied(plan.read!.plan, field)), copied: counted.copied, fields: counted.total } : null;
+  return { entries, groups, unsplit, fields };
+}
+
 /** The sections copied field by field: with nothing to copy yet, they say what is missing (5: the case map's medications). */
 const FIELD_SECTIONS = new Set([5, 10, 11, 12, 14, 15]);
 
 /** Under a section's heading: its field groups (T5), and what ABA Matrix expects where it has boxes or template text. */
 function MatrixBody({ caseId, entry, plan, unsplit, onCopy }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan>; unsplit: boolean; onCopy: (ids: string[]) => void }) {
-  const { t } = useTranslation();
-  const empty = plan.read !== null && entry.groups.length === 0 && FIELD_SECTIONS.has(entry.number);
-  if (entry.groups.length === 0 && entry.notes.length === 0 && !empty && !unsplit) return null;
+  if (!hasMatrixExtras(entry, plan, unsplit) && entry.groups.length === 0) return null;
   return (
     <div className="flex flex-col gap-2 pr-4 pl-12.5">
       {entry.groups.length > 0 && plan.read ? <FieldGroups groups={entry.groups} plan={plan.read.plan} onCopy={onCopy} last={plan.last} /> : null}
+      <MatrixExtras caseId={caseId} entry={entry} plan={plan} unsplit={unsplit} />
+    </div>
+  );
+}
+
+function hasMatrixExtras(entry: MatrixEntry, plan: ReturnType<typeof useReviewPlan>, unsplit: boolean): boolean {
+  const empty = plan.read !== null && entry.groups.length === 0 && FIELD_SECTIONS.has(entry.number);
+  return entry.notes.length > 0 || empty || (unsplit && entry.number === 13);
+}
+
+/** What a section says besides its fields (Revisión y copia and "Leer todo"): nothing to copy yet and where to add it, parts it cannot tell apart, and what ABA Matrix expects where it has boxes, tables or template text. */
+function MatrixExtras({ caseId, entry, plan, unsplit: unsplitCase }: { caseId: string; entry: MatrixEntry; plan: ReturnType<typeof useReviewPlan>; unsplit: boolean }) {
+  const { t } = useTranslation();
+  const empty = plan.read !== null && entry.groups.length === 0 && FIELD_SECTIONS.has(entry.number);
+  const unsplit = unsplitCase && entry.number === 13;
+  return (
+    <>
       {empty ? (
         <p className="text-sm text-fg-muted">
           {entry.number === 10 ? (
@@ -378,7 +427,7 @@ function MatrixBody({ caseId, entry, plan, unsplit, onCopy }: { caseId: string; 
           ))}
         </ul>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -468,9 +517,8 @@ function copySentence(t: TFunction, last: LastCopy): string {
 }
 
 /** The rail (layout rule 7): how many are copied, then "Antes de pegar". */
-function ReviewRail({ rows, copied, groups, plan }: { rows: Array<{ summary: SectionSummary; text: string | null }>; copied: number; groups: readonly CopyGroup[]; plan: PlanView | null }) {
+function ReviewRail({ rows, copied, fields }: { rows: Array<{ summary: SectionSummary; text: string | null }>; copied: number; fields: ReturnType<typeof fieldTotals> | null }) {
   const { t } = useTranslation();
-  const fields = plan ? fieldTotals(groups, (field) => isFieldCopied(plan, field)) : null;
   const progressId = useId();
   const pasteId = useId();
   const total = REPORT_SECTIONS.length;
@@ -481,7 +529,11 @@ function ReviewRail({ rows, copied, groups, plan }: { rows: Array<{ summary: Sec
         <Eyebrow id={progressId} className="text-fg-muted">
           {t("review.progressHeading")}
         </Eyebrow>
-        <p className="text-md font-semibold">{t("review.progress", { copied, total })}</p>
+        {/* Everything to copy, sections and fields (item 178): "12 of 40 copied". */}
+        <p data-testid="review-progress-all" className="text-md font-semibold">
+          {t("review.progress", { copied: copied + (fields?.copied ?? 0), total: total + (fields?.fields ?? 0) })}
+        </p>
+        {fields && fields.fields > 0 ? <p className="text-sm font-medium">{t("review.sectionsProgress", { copied, total })}</p> : null}
         <span aria-hidden="true" className="flex gap-1">
           {rows.map((row) => (
             <span key={row.summary.id} className={cn("h-1.5 flex-1 rounded-full", row.summary.copied ? "bg-dot-done" : "bg-border")} />
@@ -535,12 +587,19 @@ function ReviewRail({ rows, copied, groups, plan }: { rows: Array<{ summary: Sec
   );
 }
 
-/** "Leer todo" (#/cases/<id>/review/read): every section, read only, one after the other, in one scroll. */
+/**
+ * "Leer todo" (#/cases/<id>/review/read): everything that goes to ABA Matrix, read only, in ABA Matrix's order, in one
+ * scroll (item 178): its 22 sections, each report section's text, each field of the behaviors' blocks and the plan as it
+ * is copied, and what ABA Matrix fills itself or has as boxes and template text.
+ */
 export function ReadAllScreen() {
   const { t } = useTranslation();
   const opened = useOpenedCase();
   const { rows, failed, read } = useReport();
-  const headings = useRef(new Map<ReportSectionId, HTMLHeadingElement>());
+  const plan = useReviewPlan(opened.id);
+  const { entries, unsplit } = useMatrixView(plan, rows);
+  const rowById = new Map(rows.map((row) => [row.summary.id, row]));
+  const headings = useRef(new Map<number, HTMLHeadingElement>());
   const header = (
     <StepHeader
       eyebrow={`${reviewEyebrow(t)} · ${stepTitle(t, "review")}`}
@@ -558,19 +617,19 @@ export function ReadAllScreen() {
         {t("review.contents")}
       </Eyebrow>
       <ol className="flex flex-col text-sm">
-        {rows.map((row, index) => (
-          <li key={row.summary.id}>
+        {entries.map((entry) => (
+          <li key={entry.number}>
             <button
               type="button"
               onClick={() => {
-                const heading = headings.current.get(row.summary.id);
+                const heading = headings.current.get(entry.number);
                 heading?.scrollIntoView({ block: "start" });
                 heading?.focus({ preventScroll: true });
               }}
               className="flex min-h-control-sm w-full items-baseline gap-2 rounded-sm py-1 text-left hover:underline"
             >
-              <span className="w-4 shrink-0 text-right font-mono text-xs text-fg-muted tabular-nums">{index + 1}</span>
-              <span lang="en">{REPORT_SECTIONS[index].title}</span>
+              <span className="w-5 shrink-0 text-right font-mono text-xs text-fg-muted tabular-nums">{entry.number}</span>
+              <span lang="en">{entry.title}</span>
             </button>
           </li>
         ))}
@@ -579,44 +638,82 @@ export function ReadAllScreen() {
   );
   return (
     <WorkArea header={header} rail={rail} railLabel={t("review.contents")}>
-      <div className="flex max-w-reading flex-col gap-8" aria-busy={!read}>
+      <div className="flex max-w-reading flex-col gap-8" aria-busy={!read || plan.read === null}>
         <p className="text-md">{t("review.readIntro")}</p>
         {failed ? (
           <p role="alert" className="text-sm font-medium text-danger">
             {t("review.readFailed")}
           </p>
         ) : null}
-        {rows.map((row, index) => {
-          const section = REPORT_SECTIONS[index];
-          const paragraphs = row.text === null ? [] : splitParagraphs(row.text);
+        {entries.map((entry) => {
+          const row = entry.section ? rowById.get(entry.section) : undefined;
+          const paragraphs = row?.text ? splitParagraphs(row.text) : [];
           return (
-            <article key={section.id} data-section={section.id} className="flex flex-col gap-3">
+            <article key={entry.number} data-matrix={entry.number} data-section={row?.summary.id} className="flex flex-col gap-3">
               <header className="flex flex-col gap-0.5 border-b border-border pb-2">
                 <h2
                   tabIndex={-1}
                   ref={(element) => {
-                    if (element) headings.current.set(section.id, element);
-                    else headings.current.delete(section.id);
+                    if (element) headings.current.set(entry.number, element);
+                    else headings.current.delete(entry.number);
                   }}
                   className="scroll-mt-4 text-lg font-semibold outline-none"
                 >
-                  <span className="mr-2 font-mono text-sm font-normal text-fg-muted tabular-nums">{index + 1}</span>
-                  <span lang="en">{section.title}</span>
+                  <span className="mr-2 font-mono text-sm font-normal text-fg-muted tabular-nums">{entry.number}</span>
+                  <span lang="en">{entry.title}</span>
                 </h2>
-                <p className="text-sm text-fg-muted">
-                  {sectionStateText(t, row.summary).long}
-                  {row.summary.copied ? ` · ${t("chip.copied")}` : null}
-                </p>
-              </header>
-              {row.summary.state === "not-started" ? (
-                <p className="text-sm text-fg-muted">{t("review.readNotStarted")}</p>
-              ) : (
-                paragraphs.map((paragraph, paragraphIndex) => (
-                  <p key={paragraphIndex} lang="en" className="text-md whitespace-pre-line">
-                    <Highlighted text={paragraph} />
+                {row ? (
+                  <p className="text-sm text-fg-muted">
+                    {sectionStateText(t, row.summary).long}
+                    {row.summary.copied ? ` · ${t("chip.copied")}` : null}
                   </p>
-                ))
-              )}
+                ) : null}
+              </header>
+              {row ? (
+                row.summary.state === "not-started" ? (
+                  <p className="text-sm text-fg-muted">{t("review.readNotStarted")}</p>
+                ) : (
+                  paragraphs.map((paragraph, paragraphIndex) => (
+                    <p key={paragraphIndex} lang="en" className="text-md whitespace-pre-line">
+                      <Highlighted text={paragraph} />
+                    </p>
+                  ))
+                )
+              ) : null}
+              {entry.groups.map((group) => (
+                <section key={group.id} data-group={group.id} className="flex flex-col gap-2">
+                  <h3 lang="en" className="text-md font-semibold">
+                    {group.label}
+                  </h3>
+                  {group.fields.map((field) => (
+                    <div key={field.id} data-field={field.id} className="flex flex-col gap-1">
+                      {group.fields.length > 1 ? (
+                        <p lang="en" className="text-sm font-medium text-fg-muted">
+                          {field.label}
+                        </p>
+                      ) : null}
+                      <p lang="en" className="text-md whitespace-pre-line">
+                        <Highlighted text={field.text} />
+                      </p>
+                    </div>
+                  ))}
+                  {group.values.length > 0 ? (
+                    <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                      {group.values.map((value) => (
+                        <div key={value.label} className="flex gap-1.5">
+                          <dt className="text-fg-muted" lang="en">
+                            {value.label}:
+                          </dt>
+                          <dd lang="en" className="font-medium">
+                            {value.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                </section>
+              ))}
+              <MatrixExtras caseId={opened.id} entry={entry} plan={plan} unsplit={unsplit} />
             </article>
           );
         })}

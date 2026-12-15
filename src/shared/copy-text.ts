@@ -1,4 +1,4 @@
-import { cutReviewMarks } from "./section-text.ts";
+import { cutReviewMarks, markerSpans } from "./section-text.ts";
 
 /*
  * What a copied text must never carry into ABA Matrix (task 8, step 2; owner's decision,
@@ -12,6 +12,9 @@ import { cutReviewMarks } from "./section-text.ts";
  * - [REVIEW: ...] marks (owner's decision of 2026-12-04, item 157): what the AI wrote because
  *   the documents lack it stays on screen, marked, and goes to the clipboard without its
  *   mark (withoutCopyNotes); the copy counts them, so the BCBA is warned, never blocked.
+ * - [MISSING: ...] (owner's decision for item 178): it still goes to the clipboard as it is, but
+ *   every copy asks first, naming what is missing (missingNotes), so the BCBA can fill it first
+ *   or copy anyway. One path in the interface (copy-guard.tsx) asks for every copy.
  *
  * What is sent to the AI is never changed here: these run on the copy only (the step's
  * number also when a proposed step is stored).
@@ -87,4 +90,31 @@ export function withoutCopyNotes(text: string): string {
 /** The text a copy puts on the clipboard: item ids resolved, and no [CHECK] note or [REVIEW] mark. */
 export function clipboardText(text: string, names: ReadonlyMap<string, string>): string {
   return withoutCopyNotes(resolveItemIds(text, names));
+}
+
+/**
+ * What each [MISSING: ...] in a text says is missing, in order, each said once ("" for a bare
+ * "[MISSING:]" or a bare "[MISSING]"). One inside a [REVIEW] mark is not counted: the mark goes whole from the clipboard.
+ */
+export function missingNotes(text: string): string[] {
+  // A note written over several lines is named on one.
+  return [...new Set(markerSpans(text).filter((span) => span.kind === "missing").map((span) => span.note.replace(/\s+/gu, " ").trim()))];
+}
+
+/**
+ * The [MISSING] a copy must ask about before it puts `text` on the clipboard (item 178), or null when it may copy: none
+ * left, or every one is among the notes the BCBA chose to copy anyway (`confirmed`). The main process runs it on the
+ * exact text it is about to copy, so no copy reaches the clipboard with a [MISSING] the BCBA was not asked about.
+ */
+export function missingToConfirm(text: string, confirmed: readonly string[] | null): string[] | null {
+  const notes = missingNotes(text);
+  if (notes.length === 0) return null;
+  return confirmed !== null && notes.every((note) => confirmed.includes(note)) ? null : notes;
+}
+
+/** `confirmedMissing` as the interface sent it: null, or a list of notes; anything else is refused. */
+export function confirmedMissingOf(value: unknown): string[] | null {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value) && value.length <= 500 && value.every((note) => typeof note === "string" && note.length <= 2000)) return value as string[];
+  throw new Error("Refused: not the [MISSING] notes of a copy.");
 }

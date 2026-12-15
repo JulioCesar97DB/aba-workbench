@@ -23,7 +23,7 @@ import { useFailedSaves } from "../case-saves.tsx";
 import { markStartedFromParts } from "../half-done.ts";
 import { currentStep, nextThing, nextThingPath, stepStates, type NextInputs, type NextThing } from "../next-thing.ts";
 import { useNextWords } from "../next-thing-words.tsx";
-import { copiedSections, readySections } from "../step-states.ts";
+import { copiedSections, readySections, reviewProgress } from "../step-states.ts";
 import { PageHeader } from "../shell/PageHeader.tsx";
 import { Eyebrow, WorkArea } from "../shell/WorkArea.tsx";
 
@@ -200,7 +200,11 @@ function progressWords(t: TFunction, progress: CaseProgress, step: CaseStep | nu
   if (step === "sources") return t("home.progress.noDocuments");
   if (step === "case-map") return caseMap.withContent === 0 ? t("home.progress.mapNotStarted", { count: sources }) : t("home.progress.mapParts", { approved: caseMap.approved, total: caseMap.withContent });
   if (step === "report") return t("home.progress.reportReady", { ready: readySections(sections), total });
-  if (step === "review") return t("home.progress.reviewCopied", { copied: copiedSections(sections), total });
+  if (step === "review") {
+    // The sections and the fields (item 178), once the plan has fields to copy.
+    const review = reviewProgress(progress);
+    return review.fields.total > 0 ? t("home.progress.reviewItemsCopied", { copied: review.copied, total: review.total }) : t("home.progress.reviewCopied", { copied: copiedSections(sections), total });
+  }
   return t("home.progress.allCopied", { total });
 }
 

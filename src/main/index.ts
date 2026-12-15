@@ -426,7 +426,7 @@ app.on("second-instance", () => {
   mainWindow.focus();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!isFirstInstance) return;
   denyAllPermissions();
   serveRenderer(rendererDir);
@@ -437,6 +437,8 @@ app.whenReady().then(() => {
     // Main-process log only; the interface never sees the path.
     console.error(`The writing rules were not found in ${rulesDir}. Generations will fail.`);
   }
+  // The confirmed HBI intro, read once before the first window, so every plan summary counts its field exactly (item 178).
+  await instructionsStore.plan().catch(() => undefined);
   createWindow();
   // The packaged app looks for an update once, in the background; a failure is only logged.
   void updates.checkAtLaunch();
