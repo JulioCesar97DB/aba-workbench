@@ -41,6 +41,7 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
  * its text as the app read it in "docxText" (the same record as a PDF's "pdfText"); the list of files also lists the .docx files
  * at the top of the folder. An older app does not know the kind and would drop the documents from what it sends without a
  * word, so the version is raised and an older app refuses the case.
+ * Version 15 adds STO#1 and the period of each replacement, skill and caregiver goal (item 178), inside the plan.
  * Later phases add their own keys and raise the version, with a migration.
  *
  * Rules that keep a user's data safe:
@@ -52,7 +53,7 @@ import { StoredSendReviewSchema } from "./send-review-store.ts";
 
 export const CASE_FILE_NAME = "aba-case.json";
 /** Raise it, and add a step to MIGRATIONS, when the shape changes. */
-export const CASE_SCHEMA_VERSION = 14;
+export const CASE_SCHEMA_VERSION = 15;
 /**
  * A data file larger than this is not one the app wrote, and a save that would make one
  * is refused. Pasted texts live in the file: a case with a dozen long reports is a few
@@ -347,7 +348,9 @@ export type Migration = (data: Record<string, unknown>) => Record<string, unknow
  * file), and a version 12 file as version 13 with no field of a plan item filled by the AI in an item of the BCBA's (item 157, D1: the
  * migration adds nothing; an older app would show those fields as the BCBA's, so it refuses a version 13 file), and a version 13 file
  * as version 14 with no field of a map item filled by the AI in an item of the BCBA's (item 157, PR C: the migration adds nothing; an
- * older app would show those fields as the BCBA's, so it refuses a version 14 file); it is
+ * older app would show those fields as the BCBA's, so it refuses a version 14 file), and a version 14 file as version 15 with no STO#1 or
+ * period of a replacement, a skill or a caregiver goal (item 178: the migration adds nothing; the proposals show, and an older app
+ * refuses a version 15 file); it is
  * written in the current version only when the case is next saved.
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
@@ -377,6 +380,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   12: (data) => data,
   // Nothing to add: a map item's AI-filled and declined fields are optional (item 157, PR C).
   13: (data) => data,
+  // Nothing to add: the programs' and goals' STO#1 and period are an optional plan part of the case map (item 178).
+  14: (data) => data,
 };
 
 export type CaseFileProblem = "damaged" | "newer-version";
