@@ -11,6 +11,15 @@
 
 import type { ClientAge } from "./api.ts";
 import type { MasteryCategory, PlanParameter, ProgramItem } from "./plan.ts";
+import { cutReviewMarks } from "./section-text.ts";
+
+/**
+ * A parameter's value as the checks read it: without its [REVIEW: ...] mark. Her usual values are written with one when the AI
+ * proposes them (item 179, D5), and the number beside the mark is still the parameter. A [MISSING: ...] value stays no number.
+ */
+export function parameterValueText(value: string | null | undefined): string {
+  return cutReviewMarks(value ?? "").trim();
+}
 
 /** A plain non-negative number, alone in its text ("12", "12.5", "20 %", "20%"): anything else is null. */
 export function plainNumber(text: string | null | undefined, { percent = false }: { percent?: boolean } = {}): number | null {
@@ -180,7 +189,7 @@ const AT_ONCE = /^(?:immediately|at once|right away|inmediatamente|de inmediato|
 
 /** A parameter as seconds: a plain number in s or min, or "immediately" (0). Null otherwise. */
 export function parameterSeconds(parameter: Pick<PlanParameter, "value" | "unit">): number | null {
-  const text = (parameter.value?.value ?? "").trim();
+  const text = parameterValueText(parameter.value?.value);
   if (AT_ONCE.test(text)) return 0;
   const value = plainNumber(text);
   if (value === null) return null;
@@ -192,7 +201,7 @@ export function parameterSeconds(parameter: Pick<PlanParameter, "value" | "unit"
 /** A parameter as feet: a plain number in ft. Null otherwise. */
 export function parameterFeet(parameter: Pick<PlanParameter, "value" | "unit">): number | null {
   if (parameter.unit !== "ft") return null;
-  return plainNumber(parameter.value?.value);
+  return plainNumber(parameterValueText(parameter.value?.value));
 }
 
 /** Alphabetical order of names, case and accents aside (D15). */

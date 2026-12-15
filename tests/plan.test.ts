@@ -491,6 +491,18 @@ test("checks (item 179): abbreviations in the plan's texts are written in full o
   assert.doesNotMatch(HBI_INTRO_DRAFT, /hypothes/i);
 });
 
+test("checks (item 179, real run): a parameter with her usual value marked [REVIEW] is read by its number, in the glossary and against a definition", () => {
+  let data = withMap();
+  const review = " [REVIEW: usual value]";
+  [data] = add(data, "strategies", { name: claim("Transition warning"), kind: "antecedent", functions: ["escape"], parameters: [param("Warning", "interval", "3 to 5" + review, "min")] });
+  [data] = add(data, "strategies", { name: claim("Functional communication training"), kind: "teaching", functions: [], parameters: [param("Wait", "prompt-delay", "5" + review, "s")] });
+  [data] = add(data, "glossary", { strategyId: "stg-1", definition: claim("A warning signals a change before it comes."), implementation: claim("The RBT warns Tomás 3 to 5 minutes before the tablet ends." + review) });
+  [data] = add(data, "glossary", { strategyId: "stg-2", definition: claim("Teaching a request that gets the same outcome."), implementation: claim("The RBT waits 5 seconds for a request." + review) });
+  assert.deepEqual(checksOf(data).filter((finding) => finding.kind === "glossary-number"), [], "3 to 5 min and 5 s are the strategies' own numbers");
+  assert.equal(parameterSeconds({ value: { value: "5" + review, refs: [], origin: "her", check: null }, unit: "s" }), 5, "the latency and offset checks read it too");
+  assert.equal(parameterSeconds({ value: { value: "[MISSING: the wait]", refs: [], origin: "her", check: null }, unit: "s" }), null, "a missing value is still no number");
+});
+
 test("checks: the glossary covers every strategy by the same name, with its numbers, no Implementation: label, and varied openings", () => {
   let data = withMap();
   [data] = add(data, "strategies", { name: claim("Effective instruction delivery"), kind: "antecedent", functions: ["escape"], parameters: [param("Wait", "prompt-delay", "5", "s")] });

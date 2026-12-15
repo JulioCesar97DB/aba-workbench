@@ -24,7 +24,7 @@
 import { FUNCTION_NAMES, type FunctionName } from "./case-map.ts";
 import { thresholdPairs } from "./case-map-thresholds.ts";
 import { partOfItem, reviewedBeforeEdit, type PlanReviewFinding } from "./plan-review.ts";
-import { plainNumber, parameterFeet, parameterSeconds } from "./plan-compute.ts";
+import { plainNumber, parameterFeet, parameterSeconds, parameterValueText } from "./plan-compute.ts";
 import {
   EQUIVALENT_OUTCOMES,
   blockContent,
@@ -474,7 +474,7 @@ export function planChecks(input: PlanCheckInput): PlanFinding[] {
     const body = `${text(entry.definition)} ${text(entry.implementation)}`;
     if (/(?:^|\n|\.\s+)\s*implementation\s*:/iu.test(body)) findings.push({ view: "glossary", function: null, kind: "implementation-label", item, itemName });
     if (entry.writtenFrom !== null && entry.writtenFrom !== strategyFingerprint(strategy)) findings.push({ view: "glossary", function: null, kind: "glossary-stale", item, itemName });
-    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(text(parameter.value), parameter.unit).map((value) => ({ value, unit: parameter.unit })));
+    const allowed = strategy.parameters.flatMap((parameter) => parameterNumbers(parameterValueText(text(parameter.value)), parameter.unit).map((value) => ({ value, unit: parameter.unit })));
     for (const pair of thresholdPairs(body)) {
       const unit = pair.unit === "m" ? null : pair.unit;
       if (unit === null) continue;
